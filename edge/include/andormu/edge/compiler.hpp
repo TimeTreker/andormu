@@ -1,0 +1,30 @@
+#pragma once
+
+#include "graph.hpp"
+#include <cstddef>
+#include <utility>
+
+namespace andormu::edge {
+struct Slot {
+    Task task;
+    Time start;
+    Time finish;
+    Time latest_start;
+    std::size_t sequence;
+};
+
+class Plan {
+public:
+    const std::string& revision() const noexcept { return revision_; }
+    const std::vector<Slot>& slots() const noexcept { return slots_; }
+
+private:
+    friend Result<Plan> compile(Graph graph);
+    explicit Plan(std::string revision) : revision_(std::move(revision)) {}
+    std::string revision_;
+    std::vector<Slot> slots_;
+};
+
+// Tests only the supplied mapping and order. No feasibility claim for other orders.
+Result<Plan> compile(Graph graph);
+}  // namespace andormu::edge
