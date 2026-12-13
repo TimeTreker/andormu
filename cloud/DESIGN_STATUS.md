@@ -1,8 +1,10 @@
-# Design Status
+# Andormu Cloud design status
 
 **Phase:** 0 — Goal / Architecture / Product / Contract design
 
 **Coding:** blocked by design gate
+
+The control plane targets [Java](adr/0019-java-control-plane.md). The framework, JDK version, persistence stack and build tool remain open.
 
 ## Accepted boundary decisions
 
@@ -41,4 +43,4 @@ See ADR-0013 through ADR-0018 for the accepted execution-platform boundary.
 - Async/deferred completion callback/poll/watch protocol details.
 - Minimum adapter mappings for service, data-engine, and compute backends.
 
-See `review/PHASE0_REVIEW.md`.
+See the [Phase 0 review](review/PHASE0_REVIEW.md).

@@ -1,16 +1,16 @@
 ---
 name: Design question
-description: Track an unresolved Andormu Phase-0 product or architecture question
+description: Track a design question for a specific project
 title: "design: "
 labels: ["design"]
 ---
+
+## Project and relevant document
 
 ## Question
 
 ## Why it matters
 
-## Candidate options
+## Options and trade-offs
 
-## Semantics/contracts affected
-
-## Decision required before Design Gate?
+## Decision needed

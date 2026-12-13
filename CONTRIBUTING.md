@@ -1,34 +1,10 @@
-# Contributing during Phase 0
+# Contributing to Andormu
 
-Andormu is currently in **design-first Phase 0**.
+Choose the project your change affects. Follow its own review process.
 
-## Allowed contributions
+- [Cloud contributions](cloud/CONTRIBUTING.md)
+- [Edge contributions](edge/CONTRIBUTING.md)
 
-- Goal and non-goal clarification.
-- Architecture diagrams and state-machine proposals.
-- Product workflows and operational UX.
-- Contract proposals in Markdown.
-- ADRs and design questions.
-- Competitive research with primary-source references.
-- Review checklists and acceptance criteria.
+Keep product documentation, decisions, examples and tests inside the owning directory. Use project-relative links so each directory remains readable on its own. Scope a product change to that project. Changes to repository navigation and administration belong at the root.
 
-## Not allowed before the Design Gate
-
-- Runtime implementation code.
-- API server implementation.
-- Database migrations.
-- Kubernetes controllers/operators.
-- Generated SDKs.
-- Executable JSON/Proto schemas presented as final contracts.
-- CI that builds/releases product binaries.
-
-The `coding/` directory exists only to capture future work without prematurely implementing it.
-
-## Design changes
-
-Semantic changes should update:
-
-1. The relevant architecture/product document.
-2. Any affected contract-design document.
-3. An ADR if the change establishes or overturns a durable decision.
-4. `review/PHASE0_REVIEW.md` if it changes the Design Gate.
+In issues and pull requests, name the affected project and link its relevant documents. Use the full path when citing an ADR because each project numbers decisions independently.

@@ -24,4 +24,4 @@ tests/
   adapters/
 ```
 
-The final language/framework choice is intentionally undecided.
+The control plane targets [Java](../adr/0019-java-control-plane.md). The package layout, framework and build tool remain open.

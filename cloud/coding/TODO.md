@@ -24,4 +24,4 @@ After the Design Gate, likely implementation work includes:
 - [ ] Add conformance tests for state/dependency/retry/cancel semantics.
 - [ ] Add fault-injection tests for controller crash and duplicate dispatch.
 
-This list is intentionally implementation-agnostic; language/database/runtime choices are not Phase-0 decisions unless required by semantics.
+The [Java target](../adr/0019-java-control-plane.md) applies to the control plane. Database, framework and deployment choices remain open.

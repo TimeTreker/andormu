@@ -1,26 +1,13 @@
-## Phase-0 design change
+## Scope
 
-### Problem / question
+- [ ] Cloud
+- [ ] Edge
+- [ ] Repository administration
 
-### Proposed decision
+## Problem and proposed change
 
-### Semantics affected
+## Affected design documents or decisions
 
-- [ ] Workflow state
-- [ ] Task/attempt state
-- [ ] Dependency rules
-- [ ] Retry/timeout
-- [ ] Cancellation/finalizer
-- [ ] Recovery/redrive
-- [ ] Resource boundary
-- [ ] Event/idempotency
-- [ ] Product UX
-- [ ] Contract/versioning
+## Verification and outstanding questions
 
-### ADR required?
-
-### Open questions
-
-### No implementation code added
-
-- [ ] Confirmed
+<!-- Follow the selected project's contribution guide. For a move, verify local links and retained content. -->

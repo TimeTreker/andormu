@@ -1,10 +1,14 @@
-# Andormu
+# Andormu Cloud
 
-**Durable Control Plane for Timeways — Bronze Dragonflight's vendor-neutral execution platform**
+**Java · Durable control plane for Timeways**
+
+In this project, “Andormu” refers to Andormu Cloud. This includes the original decision records and all references to the Timeways control plane.
+
+[Design status](DESIGN_STATUS.md) · [Java decision](adr/0019-java-control-plane.md) · [Design review](review/PHASE0_REVIEW.md) · [Contributing](CONTRIBUTING.md)
 
 > **Phase 0 — Product & Architecture Design Baseline**
 >
-> This repository intentionally contains **no implementation code**. The current goal is to land the product goals, execution semantics, architecture boundaries, contracts, ADRs, and design-gate criteria before implementation begins.
+> This project intentionally contains **no implementation code**. The current goal is to land the product goals, execution semantics, architecture boundaries, contracts, ADRs, and design-gate criteria before implementation begins.
 
 ## Mission
 
@@ -149,7 +153,7 @@ We **do not copy any one product wholesale**. Cloud/vendor products and standard
 12. **Canonical contracts are Bronze-owned and vendor-neutral.** Semantic portability matters more than translating one vendor's syntax to another.
 13. **Reuse standardized infrastructure.** Mature messaging, stream/batch processing, container, compute, GPU, storage, database, and observability systems are integrated, not reimplemented.
 14. **One orchestration authority per DAG layer.** External workflow/data engines may fulfill an Andormu task, but Andormu must not duplicate ownership of the same internal execution graph.
-15. **No coding before Design Gate.** See `review/PHASE0_REVIEW.md` and `coding/ENTRY_CRITERIA.md`.
+15. **No coding before Design Gate.** See the [design review](review/PHASE0_REVIEW.md) and [coding entry criteria](coding/ENTRY_CRITERIA.md).
 
 Accepted architectural decisions are tracked in `DESIGN_STATUS.md` and ADRs. Detailed state, retry, persistence, redrive, dynamic-graph, and adapter protocol decisions remain subject to Phase-0 review where marked Proposed.
 
@@ -159,10 +163,10 @@ The canonical Phase-0 production example is an OSS/Kafka-triggered data closed l
 
 See [`docs/01-architecture/PRODUCTION_DATA_LOOP_EXAMPLE.md`](docs/01-architecture/PRODUCTION_DATA_LOOP_EXAMPLE.md) and [`docs/01-architecture/EXECUTION_BINDING.md`](docs/01-architecture/EXECUTION_BINDING.md).
 
-## Repository map
+## Project map
 
 ```text
-andormu/
+cloud/
 ├── docs/00-goals/             Goal clarification and success criteria
 ├── docs/01-architecture/      Execution model and semantic design
 ├── docs/02-product/           Product UX / operational experience

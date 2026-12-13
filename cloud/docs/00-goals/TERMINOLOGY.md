@@ -3,7 +3,7 @@
 | Term | Meaning |
 |---|---|
 | Timeways | Bronze Dragonflight's vendor-neutral execution platform. It combines Andormu's durable control-plane semantics with standard service, data-processing, compute, messaging, storage, and observability infrastructure. |
-| Andormu | The durable control plane of Timeways. It owns canonical workflow/task orchestration semantics, logical admission, durable execution state, and recovery. |
+| Andormu Cloud (Andormu) | The durable control plane of Timeways. It owns canonical workflow/task orchestration semantics, logical admission, durable execution state, and recovery. |
 | Execution Plane | The heterogeneous external systems that perform actual work: services, workers, data engines, compute runtimes, and cloud/on-prem platforms. These systems are not reimplemented by Andormu. |
 | WorkflowDefinition | Reusable logical workflow authored/generated before execution. |
 | WorkflowRevision | Immutable version of a WorkflowDefinition. |
