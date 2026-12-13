@@ -1,14 +1,29 @@
 # Andormu Edge design review
 
-**Status** Open. The [design](../docs/DESIGN.zh-CN.md) and [worked traces](../docs/TRACES.zh-CN.md) provide examples for review. No target-hardware acceptance results are recorded here.
+**Status** Open. [Audit findings](AUDIT.zh-CN.md) · [Design](../docs/DESIGN.zh-CN.md) · [Traces](../docs/TRACES.zh-CN.md) · [Review calculations](CHECKS.md)
 
-| Question | Evidence to collect |
+This is a verification plan. No target measurements are recorded here. The trace IDs identify scenarios in the worked examples. The small enumerations check selected reasoning only.
+
+## Protocol checks
+
+| Traces | Inject or vary | Reject the implementation if |
+|---|---|---|
+| T1–T3 | Same-tick delivery and seal in both orders, a late wakeup, session start and the next 100 ms boundary | A sealed input changes, a negative index wraps, or an arrival after the receiver cutoff is accepted |
+| G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
+| PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
+| PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |
+| R1–R2 | Receive a consumer first, overflow the replay window, duplicate a release under a new sequence, fill the receipt queue | The global view hides a gap, completion blocks on delivery, or resources are freed twice |
+| M1–M2 | Query before recording, omit a child stream, replay an old fence or duplicate a reader return, lose the exporter | A slot is reused with any unresolved reader, mapping, diagnostic hold or device access |
+| S1 | Race two state writers and crash on either side of publication | Readers see a torn manifest, a stale state parent wins, or an independent missing delivery rolls back a committed state |
+| F1–F2 | Pause the planner, lose the arbiter, isolate only some submission paths, delay first usable output | A standby self-promotes, accepts old output or treats residual grant time as guaranteed service |
+
+## Target measurements
+
+| Decision | Required evidence |
 |---|---|
-| Can timing jitter change a consumer's input? | Repeat the 20 Hz perception and 100 Hz control example with reordered completions. Compare frozen input IDs, parent state and late-delivery decisions. |
-| Does the base plan remain feasible across periods? | Check release windows, state dependencies, protected reservations and peak simultaneous buffer use across the period boundary. |
-| Is shared GPU access enforceable? | Inventory submission paths. Demonstrate exclusion under duplicate grants, process loss and a kernel that outlives its grant. |
-| Does the global view recover after lost receipts? | Replay out-of-order observations and missing sequence numbers. Verify that uncertain ownership prevents early reuse. |
-| Does rolling repair justify its cost? | Compare deadline misses, data age and planning overhead against a static plan using identical loads. Include thermal throttling and bursts. |
-| What remains available after planner loss? | Measure detection, isolation, drain and takeover. Record the behavior when the remaining grant window is insufficient. |
+| Admit a base plan | Bound CPU wakeup, lock blocking, interrupts, device submission, transfer, release and protected reservations. Verify outstanding work, state and pool capacity across the repeating boundary. |
+| Permit same-device takeover | Show exclusion of every former submitter and publisher, including a paused process that resumes. Measure drain or controlled reset and recovery to first valid output. Document the independent response when exclusion fails. |
+| Set queue and memory limits | Measure peak live references, completion slots, recovery traffic and the behavior at capacity. Verify that diagnostics cannot starve execution. |
+| Enable rolling repair | Compare static and rolling plans using the same releases, interference and thermal conditions. Report deadline misses, longest miss streak, input age, planning CPU, patch rejection rate and worst dispatch delay. |
 
-Record the target platform, software revisions, workload, limits and observed violations with each result. Keep simulation evidence separate from device measurements.
+Attach platform and software revisions, graph and plan digests, clock source and uncertainty, workload, limits, raw evidence and violations. Keep simulated results separate from device measurements. A missing bound remains open.
