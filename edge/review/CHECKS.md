@@ -12,25 +12,26 @@ sed -n '/^```python$/,/^```$/p' review/CHECKS.md | sed '1d;$d' | python3 -
 from itertools import permutations
 
 # T1, T2, PATCH2. Brute-force permitted finish times vs the reverse bound.
-deadline, visible, transfer = 75, 80, 3
-legal = [t for t in range(40, 81) if t + transfer <= deadline]
-assert max(legal) == deadline - transfer == 72
-assert [t for t in range(40, visible - transfer + 1) if t not in legal] == list(range(73, 78))
-assert [finish + 2 <= deadline for finish in (53, 72)] == [True, True]
+deadline, visible, transfer, guard = 75, 80, 2, 1
+legal = [t for t in range(40, 81) if t + transfer < deadline]
+assert max(legal) == deadline - transfer - guard == 72
+assert [t for t in range(40, visible - transfer - guard + 1) if t not in legal] == list(range(73, 78))
+assert [finish + 2 < deadline for finish in (53, 72)] == [True, True]
 assert 72 + 4 > deadline
-assert [arrival <= deadline for arrival in (74, 76)] == [True, False]
+assert [arrival < deadline for arrival in (74, 76)] == [True, False]
 
 def sealed(events):
     candidate = False
     for time, event in events:
         if event == "seal" or event == "read":
             return candidate if event == "seal" else False
-        if time <= deadline:
+        if time < deadline:
             candidate = True
     raise AssertionError("missing seal or consumer")
 
 for order in permutations(("arrival", "seal")):
-    assert sealed([(75, event) for event in order]) == (order[0] == "arrival")
+    assert not sealed([(75, event) for event in order])
+assert sealed([(74, "arrival"), (75, "seal")])
 assert not sealed([(76, "arrival"), (78, "seal")])
 assert not sealed([(73, "arrival"), (80, "read"), (81, "seal")])
 

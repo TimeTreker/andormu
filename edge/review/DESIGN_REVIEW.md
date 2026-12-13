@@ -8,7 +8,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 
 | Traces | Inject or vary | Reject the implementation if |
 |---|---|---|
-| T1–T3 | Same-tick delivery and seal in both orders, a late wakeup, session start and the next 100 ms boundary | A sealed input changes, a negative index wraps, or an arrival after the receiver cutoff is accepted |
+| T1–T3 | Same-tick delivery and seal in both orders, a late wakeup, session start and the next 100 ms boundary | A sealed input changes, a negative index wraps, or an arrival at or after the receiver cutoff is accepted |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |
@@ -27,3 +27,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | Enable rolling repair | Compare static and rolling plans using the same releases, interference and thermal conditions. Report deadline misses, longest miss streak, input age, planning CPU, patch rejection rate and worst dispatch delay. |
 
 Attach platform and software revisions, graph and plan digests, clock source and uncertainty, workload, limits, raw evidence and violations. Keep simulated results separate from device measurements. A missing bound remains open.
+
+## Second review and implementation scope
+
+See [implementation sequence](../docs/IMPLEMENTATION.zh-CN.md) and [additional traces](../docs/TRACES.zh-CN.md). The host can exercise G3, T4, T5 and I1. L1, F3 and M3 require the dispatcher, capacity model and mode manager respectively. Measure interference under the same clock, shape and thermal profile used for admission. A finite trace cannot establish cyclic schedulability.

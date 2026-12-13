@@ -14,9 +14,9 @@ Each transition has one owner and a specific piece of evidence. Messages can car
 |---|---|---|
 | Reserve a slot | Global Scheduler | A single successor for the resource generation, a valid budget and a matching plan decision |
 | Start work | Checked submission path | Live grant at the point of consumption, correct owner, valid inputs, predecessor release and one unused slot, consumed atomically against cancellation |
-| Hand off a resource | Current resource owner through its checked entry point | Matching device completion, confirmed closure before submission, or controlled recovery after isolation |
+| Hand off a resource | Current resource owner through its checked entry point | Contiguous retirement through the predecessor, based on matched completions, confirmed pre-submit closures or controlled recovery after isolation |
 | Publish a state transition | State partition owner | Current business authority, eligible attempt, expected parent and a unique commit record |
-| Bind a timed input | Receiving data runtime | Receiver-ordered validation and seal, then activation at the configured visibility boundary |
+| Bind a timed input | Receiving data runtime | Group validation with an exclusive registration cutoff and one seal, then activation at the configured visibility boundary |
 | Reuse a buffer | Pool owner | All delivery references retired, no outstanding device access or diagnostic retention, matching generation |
 
 An expired output can coexist with active device work. An old receipt can retire its own outstanding operation after an authority change. It cannot publish new state or clear another operation's reservation.
