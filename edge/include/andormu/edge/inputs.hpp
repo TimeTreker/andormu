@@ -6,7 +6,7 @@ namespace andormu::edge {
 struct Arrival {
     std::string port;
     std::string producer;
-    Time registered;
+    Time registered = 0;
     Stamp stamp;
 };
 

@@ -10,15 +10,15 @@ namespace andormu::edge {
 using Time = std::int64_t;  // Integer microseconds from session start.
 
 struct Stamp {
-    Time sampled;
-    std::uint64_t clock_epoch;
-    std::uint64_t calibration;
+    Time sampled = 0;
+    std::uint64_t clock_epoch = 0;
+    std::uint64_t calibration = 0;
 };
 
 struct Timing {
-    Time cutoff;   // Exclusive, at receiver registration.
-    Time visible;  // Inclusive, at consumer.
-    Time guard;    // Positive planning margin.
+    Time cutoff = 0;   // Exclusive, at receiver registration.
+    Time visible = 0;  // Inclusive, at consumer.
+    Time guard = 0;    // Positive planning margin.
 };
 
 struct Binding {
@@ -34,10 +34,10 @@ struct Binding {
 struct Task {
     std::string id;
     std::string lane;
-    std::uint32_t order;
-    Time release;
-    Time budget;
-    Time deadline;
+    std::uint32_t order = 0;
+    Time release = 0;
+    Time budget = 0;
+    Time deadline = 0;
     std::string output_type;
     std::optional<Stamp> source;
     std::vector<Binding> inputs;

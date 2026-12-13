@@ -1,8 +1,31 @@
 # Andormu Edge
 
-**C++ · Architecture v0.11 · Single SoC, multiple processes**
+**C++17 · Architecture v0.11 · Host reference implementation**
 
-Andormu Edge schedules periodic and event-driven computation on a vehicle computer. The first design targets CPU workers and a shared GPU. A running application can advance locally without a network service.
+Andormu Edge targets real-time computation on a vehicle computer. The first executable reference compiles finite, fully expanded task graphs with a specified lane order and replays them in virtual time. It runs on a development host without a GPU. CPU and GPU lanes represent reservations. No algorithm plugin, device kernel or vehicle command is executed.
+
+## Build and run
+
+From this directory, use CMake 3.16 or later and a C++17 toolchain.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+(cd build && ctest --output-on-failure)
+./build/edge_replay
+```
+
+The [example](examples/replay.cpp) compiles one trajectory producer and one control tick. With the same plan, inputs registered at 55 or 74 ms become visible at 80 ms. Registration at 75 ms misses the exclusive cutoff.
+
+| Entry point | What it checks |
+|---|---|
+| [Graph and bindings](include/andormu/edge/graph.hpp) | Expanded instance IDs, lanes, timing, source stamps and exact typed inputs |
+| [compile](include/andormu/edge/compiler.hpp) | Dependency and resource cycles, scheduling windows, deadlines and immutable reservations |
+| [resolve](include/andormu/edge/inputs.hpp) | Whole-group input selection, age, skew, calibration and clock epoch |
+| [Timeline](include/andormu/edge/timeline.hpp) | Exclusive starts and contiguous retirement through cancellations |
+| [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
+
+See the [multi-rate regression](tests/multirate.cpp) for an explicit 20/10/100 Hz graph. Rate expansion is currently supplied by the caller. The next step is a template expander with a separate plan validator. The [device runtime](docs/RUNTIME.zh-CN.md) remains a design proposal.
 
 ## Review status
 
@@ -12,13 +35,12 @@ The [design audit](review/AUDIT.zh-CN.md) found gaps in grant expiry, timed deli
 
 [详细设计与实现顺序](docs/IMPLEMENTATION.zh-CN.md) · [Static reference decision](adr/0003-static-reference.md)
 
-
 - [车端智驾 DAG 调度与执行系统](docs/DESIGN.zh-CN.md) covers graph compilation, deadlines, scheduling, execution, memory ownership, replay and fault containment.
 - [协议推演与评审用例](docs/TRACES.zh-CN.md) follows concrete frames through GPU handoff, delayed receipts, schedule repair and takeover.
 - [C++ runtime decision](adr/0001-native-runtime.md) records the implementation target.
 - [Design review](review/DESIGN_REVIEW.md) lists open questions and the evidence needed to answer them.
 
-## How one frame progresses
+## Intended device execution
 
 1. The offline compiler binds pass dependencies, input selection rules, timing budgets and legal resource mappings to a base plan.
 2. Runtime Master verifies the deployment and activates the plan. The Global Scheduler reserves shared capacity and can revise future assignments.
@@ -27,6 +49,6 @@ The [design audit](review/AUDIT.zh-CN.md) found gaps in grant expiry, timed deli
 
 ## What to verify first
 
-In the worked example, planning can finish at 53 ms or 72 ms. If the receiver validates and registers the candidate strictly before 75 ms, the control tick at 70 ms still consumes the previous trajectory and the tick at 80 ms consumes the new one. A delivery after the cutoff produces an explicit missing result.
+In the worked example, planning can finish at 53 ms or 72 ms. If the receiver validates and registers the candidate strictly before 75 ms, the control tick at 70 ms still consumes the previous trajectory and the tick at 80 ms consumes the new one. A delivery at or after the cutoff produces an explicit missing result.
 
 The timing values illustrate a contract. Hardware timing bounds, isolation and fault response still require validation on the target system.

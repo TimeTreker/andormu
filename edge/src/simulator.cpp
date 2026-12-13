@@ -1,6 +1,7 @@
 #include "andormu/edge/simulator.hpp"
 #include "andormu/edge/timeline.hpp"
 
+#include <functional>
 #include <limits>
 #include <map>
 #include <queue>

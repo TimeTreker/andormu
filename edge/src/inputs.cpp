@@ -51,6 +51,7 @@ Result<Snapshot> resolve(const Task& task, Time at, std::vector<Arrival> arrival
         if (item.registered > at) return fail(Error::NotVisible, item.port);
         if (stamp.clock_epoch != oldest.clock_epoch) return fail(Error::ClockEpoch, item.port);
         if (stamp.calibration != oldest.calibration) return fail(Error::Calibration, item.port);
+        if (binding.max_age && *binding.max_age < 0) return fail(Error::InvalidTime, item.port);
         if (binding.max_age && at - stamp.sampled > *binding.max_age)
             return fail(Error::Age, item.port);
         oldest.sampled = std::min(oldest.sampled, stamp.sampled);

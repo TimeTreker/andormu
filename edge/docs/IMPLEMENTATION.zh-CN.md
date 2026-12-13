@@ -18,6 +18,22 @@
 | [模式与恢复](MODES.zh-CN.md) | 模式请求、边界状态 → 激活决定 | 证明接管前提、状态继承和容量。未经验证的路径保持关闭 |
 | 可选优化 | 已验证的静态基线 → 候选动态计划 | 先在原预约内提前派发，再做增量修复，最后评估滚动优化。任何优化都应独立开关 |
 
+## 对应源码
+
+在 `edge/` 下按[构建说明](../README.md)运行。使用 [Graph](../include/andormu/edge/graph.hpp) 组装输入，调用 [compile](../include/andormu/edge/compiler.hpp) 获取只读计划。保存编译结果的生命周期，检查 `std::get_if<Diagnostic>` 后再读取计划。对同一计划多次调用 [simulate](../include/andormu/edge/simulator.hpp) 时，每次调用独立分配事件队列和资源账本。调用方不得保留已销毁 Plan 内的槽引用。
+
+| 单元 | 代码 | 回归测试 |
+|---|---|---|
+| 输入与资源 | [inputs.cpp](../src/inputs.cpp) · [timeline.cpp](../src/timeline.cpp) | [contracts](../tests/contracts.cpp) |
+| 有限图编译 | [compiler.cpp](../src/compiler.cpp) | [compiler](../tests/compiler.cpp) |
+| 静态执行 | [simulator.cpp](../src/simulator.cpp) | [simulator](../tests/simulator.cpp) · [multirate](../tests/multirate.cpp) |
+
+## 下一开发单元的接口
+
+周期展开器接受 `TemplateGraph`、半开 `[begin,end)` 窗口和 `BoundaryState`。首批仅接受整数微秒周期、固定相位和显式索引绑定。先用整数运算计算落入窗口的 tick 范围，检查实例上限再分配。禁止负索引转换为无符号数。对每个输入按采样时间找指定的生产实例，窗口外版本须有边界记录，缺少预热源则给出诊断。初版拒绝非整微秒周期，后续以有理数时基扩展。展开产物仍使用当前 Graph，任何省略、补帧或降级都需显式配置。
+
+独立计划校验器输入展开图和 Plan，分别比对实例全集、每个槽的成本与释放窗口、同域区间、每条边的传输与生效、静态输入版本、跨窗引用和状态父版本。使用按 lane 起点排序的扫描与逐边检查，不调用编译器的同一前推实现。测试应破坏一个边界条件并断言具体拒绝原因。先让模板版本与手工展开的 [48 实例基线](../tests/multirate.cpp)逐项一致，再扩展到非零窗口起点、跨窗状态和前序未释放的情况。
+
 ## 依赖方向
 
 ```mermaid
