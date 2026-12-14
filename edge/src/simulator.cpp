@@ -64,6 +64,8 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
     std::map<std::string, Timeline> lanes;
     for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
     Outputs outputs;
+    for (const auto& [id, prior] : plan.boundary().outputs)
+        outputs.emplace(id, Output{prior.finish, prior.stamp});
     std::map<std::string,Stamp> running;
     Trace trace;
     while (!queue.empty()) {

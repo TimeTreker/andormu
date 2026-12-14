@@ -30,7 +30,20 @@ Result<Plan> compile(Graph graph) {
     std::map<Id, Task*> tasks;
     std::map<Id, Node> nodes;
     std::map<Id, std::map<std::uint32_t,Id>> lanes;
+    const auto& boundary = graph.boundary;
+    if (boundary.at < 0) return Diagnostic{Error::InvalidBoundary, {}, "window start"};
+    for (const auto& [lane, free_at] : boundary.available)
+        if (lane.empty() || free_at < boundary.at)
+            return Diagnostic{Error::InvalidBoundary, lane, "availability"};
+    for (const auto& [id, prior] : boundary.outputs) {
+        if (id.empty() || prior.type.empty() || prior.stamp.sampled < 0 ||
+            prior.finish < prior.stamp.sampled || prior.finish > boundary.at)
+            return Diagnostic{Error::InvalidBoundary, id, "prior output"};
+    }
     for (auto& t : graph.tasks) {
+        if (boundary.outputs.count(t.id) || (boundary.at && t.release < boundary.at) ||
+            (boundary.at && !boundary.available.count(t.lane)))
+            return issue(Error::InvalidBoundary, t, "identity, release or lane");
         if (t.id.empty() || t.lane.empty() || t.output_type.empty() ||
             t.source.has_value() != t.inputs.empty())
             return issue(Error::InvalidGraph, t, "identity, lane, type or source role");
@@ -56,14 +69,17 @@ Result<Plan> compile(Graph graph) {
             if (b.port.empty() || b.port == previous)
                 return issue(Error::InvalidPort, *t, b.port);
             previous = b.port;
-            if (!tasks.count(b.producer)) return issue(Error::UnknownProducer, *t, b.producer);
-            if (b.type != tasks.at(b.producer)->output_type)
+            const auto prior = boundary.outputs.find(b.producer);
+            const bool imported = prior != boundary.outputs.end();
+            if (!imported && !tasks.count(b.producer))
+                return issue(Error::UnknownProducer, *t, b.producer);
+            if (b.type != (imported ? prior->second.type : tasks.at(b.producer)->output_type))
                 return issue(Error::TypeMismatch, *t, b.port);
             if (b.transfer < 0 || (b.max_age && *b.max_age < 0) ||
                 (b.timing && (b.timing->guard <= 0 || b.timing->guard > b.timing->cutoff ||
                               b.timing->cutoff > b.timing->visible)))
                 return issue(Error::InvalidTime, *t, b.port);
-            link(b.producer, id);
+            if (!imported) link(b.producer, id);
         }
     }
     for (const auto& lane : lanes) {
@@ -93,23 +109,28 @@ Result<Plan> compile(Graph graph) {
         if (n.incoming) return Diagnostic{Error::Cycle, id, "blocked after adding lane order"};
 
     constexpr auto limit = std::numeric_limits<Time>::max();
-    Plan plan(std::move(graph.revision));
+    Plan plan(std::move(graph.revision), std::move(graph.boundary));
     for (const auto& id : order) {
         auto& n = nodes.at(id);
         Task& t = *tasks.at(id);
         Time start = t.release;
+        const auto free_at = plan.boundary().available.find(t.lane);
+        if (free_at != plan.boundary().available.end()) start = std::max(start, free_at->second);
         if (!n.resource_parent.empty())
             start = std::max(start, nodes.at(n.resource_parent).finish);
         std::vector<Arrival> arrivals;
         for (const auto& b : t.inputs) {
-            const auto& parent = nodes.at(b.producer);
-            if (parent.finish > limit - b.transfer)
+            const auto prior = plan.boundary().outputs.find(b.producer);
+            const bool imported = prior != plan.boundary().outputs.end();
+            const Time finish = imported ? prior->second.finish : nodes.at(b.producer).finish;
+            const Stamp origin = imported ? prior->second.stamp : nodes.at(b.producer).origin;
+            if (finish > limit - b.transfer)
                 return issue(Error::Overflow, t, b.port);
-            const Time registration = parent.finish + b.transfer;
+            const Time registration = finish + b.transfer;
             if (b.timing && registration > b.timing->cutoff - b.timing->guard)
                 return issue(Error::Cutoff, t, b.port);
             start = std::max(start, b.timing ? b.timing->visible : registration);
-            arrivals.push_back({b.port,b.producer,registration,parent.origin});
+            arrivals.push_back({b.port,b.producer,registration,origin});
         }
         if (start > limit - t.budget) return issue(Error::Overflow, t, "finish");
         n.finish = start + t.budget;
@@ -127,7 +148,9 @@ Result<Plan> compile(Graph graph) {
         const auto& n = nodes.at(t.id);
         Time latest = n.latest_finish - t.budget;
         for (const auto& b : t.inputs) {
-            const Time sampled = nodes.at(b.producer).origin.sampled;
+            const auto prior = plan.boundary().outputs.find(b.producer);
+            const Time sampled = prior == plan.boundary().outputs.end()
+                ? nodes.at(b.producer).origin.sampled : prior->second.stamp.sampled;
             // A mathematical bound above the representable horizon cannot tighten it.
             if (b.max_age && *b.max_age <= limit - sampled)
                 latest = std::min(latest, sampled + *b.max_age);
@@ -139,6 +162,7 @@ Result<Plan> compile(Graph graph) {
             parent.latest_finish = std::min(parent.latest_finish,latest);
         }
         for (const auto& b : t.inputs) {
+            if (plan.boundary().outputs.count(b.producer)) continue;
             auto& parent = nodes.at(b.producer);
             const Time bound = b.timing ? b.timing->cutoff - b.timing->guard : latest;
             parent.latest_finish = std::min(parent.latest_finish, bound - b.transfer);

@@ -1,5 +1,6 @@
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
+#include "andormu/edge/periodic.hpp"
 
 #include <algorithm>
 #include <random>
@@ -36,9 +37,36 @@ Graph scenario() {
     return g;
 }
 
+TemplateGraph periodic_scenario() {
+    return {"multirate",{
+        {"cam","capture",50000,0,3000,3000,"image",SourceClock{1,7},{},{},0,6},
+        {"bev","gpu",50000,0,33000,36000,"bev",{},
+         {{{"cam","cam","image",0,{},{}}}},{},0,6},
+        {"loc","loc",100000,30000,5000,9000,"pose",SourceClock{1,7},{},{},0,3},
+        {"plan","planner",100000,40000,32000,40000,"trajectory",{},
+         {{{"bev","bev","bev",3000,Timing{40000,40000,1000},40000}},
+          {{"loc","loc","pose",0,{},10000}}},30000,0,3},
+        {"ctrl","ctrl",10000,0,1000,10000,"command",{},
+         {{{"plan","plan","trajectory",2000,Timing{35000,40000,1000},170000}}},{},8,38}
+    }};
+}
+
 int main() {
     Graph g = scenario();
-    auto plan = std::get<Plan>(compile(g));
+    auto manual = std::get<Plan>(compile(g));
+    auto templates = periodic_scenario();
+    auto expanded = std::get<Graph>(expand(templates,{0,380000}));
+    auto plan = std::get<Plan>(compile(expanded));
+    CHECK(plan.slots().size() == 48 && plan.slots().size() == manual.slots().size());
+    for (std::size_t i=0; i<plan.slots().size(); ++i) {
+        const auto& a = plan.slots()[i];
+        const auto& b = manual.slots()[i];
+        CHECK(a.task.id == b.task.id && a.sequence == b.sequence && a.start == b.start &&
+              a.finish == b.finish && a.latest_start == b.latest_start);
+        CHECK(a.task.inputs.size() == b.task.inputs.size());
+        for (std::size_t j=0; j<a.task.inputs.size(); ++j)
+            CHECK(a.task.inputs[j].producer == b.task.inputs[j].producer);
+    }
     auto normal = std::get<Trace>(simulate(plan));
     CHECK(normal.size() == 2*g.tasks.size());
     unsigned consumed = 0;
@@ -65,6 +93,8 @@ int main() {
 
     std::mt19937 random(42);
     for (int run=0; run<100; ++run) {
+        std::shuffle(templates.tasks.begin(),templates.tasks.end(),random);
+        g = std::get<Graph>(expand(templates,{0,380000}));
         std::shuffle(g.tasks.begin(),g.tasks.end(),random);
         auto shuffled = std::get<Plan>(compile(g));
         std::vector<Injection> jitter;

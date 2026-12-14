@@ -16,11 +16,14 @@ struct Slot {
 class Plan {
 public:
     const std::string& revision() const noexcept { return revision_; }
+    const BoundaryState& boundary() const noexcept { return boundary_; }
     const std::vector<Slot>& slots() const noexcept { return slots_; }
 
 private:
     friend Result<Plan> compile(Graph graph);
-    explicit Plan(std::string revision) : revision_(std::move(revision)) {}
+    Plan(std::string revision, BoundaryState boundary)
+        : boundary_(std::move(boundary)), revision_(std::move(revision)) {}
+    BoundaryState boundary_;
     std::string revision_;
     std::vector<Slot> slots_;
 };

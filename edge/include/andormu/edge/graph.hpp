@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <variant>
@@ -44,16 +45,31 @@ struct Task {
     std::optional<Time> max_skew;
 };
 
+// Imported outputs have already completed. They do not consume a new slot.
+struct PriorOutput {
+    std::string type;
+    Time finish = 0;
+    Stamp stamp;
+};
+
+struct BoundaryState {
+    Time at = 0;
+    std::map<std::string, PriorOutput> outputs{};
+    std::map<std::string, Time> available{};  // Earliest usable time by lane.
+};
+
 struct Graph {
     std::string revision;
     std::vector<Task> tasks;
+    BoundaryState boundary{};
 };
 
 enum class Error {
     InvalidGraph, DuplicateId, DuplicateOrder, InvalidPort, UnknownProducer,
     TypeMismatch, Cycle, InvalidTime, Overflow, Deadline, Cutoff, NotVisible,
     MissingInput, Age, Skew, ClockEpoch, Calibration, InvalidInjection,
-    Blocked, Invariant
+    Blocked, Invariant, Capacity, InvalidBoundary, PlanMismatch, ResourceConflict,
+    InvalidSlack
 };
 
 struct Diagnostic {
