@@ -18,3 +18,6 @@ endif()
 
 add_executable(edge_replay examples/replay.cpp)
 target_link_libraries(edge_replay PRIVATE andormu_edge)
+
+add_executable(edge_periodic examples/periodic.cpp)
+target_link_libraries(edge_periodic PRIVATE andormu_edge)

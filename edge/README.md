@@ -2,7 +2,7 @@
 
 **C++17 · Architecture v0.11 · Host reference implementation**
 
-Andormu Edge targets real-time computation on a vehicle computer. The first executable reference compiles finite, fully expanded task graphs with a specified lane order and replays them in virtual time. It runs on a development host without a GPU. CPU and GPU lanes represent reservations. No algorithm plugin, device kernel or vehicle command is executed.
+Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and replays them in virtual time. It runs on a development host without a GPU. CPU and GPU lanes represent reservations. No algorithm plugin, device kernel or vehicle command is executed.
 
 ## Build and run
 
@@ -13,6 +13,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 (cd build && ctest --output-on-failure)
 ./build/edge_replay
+./build/edge_periodic
 ```
 
 The [example](examples/replay.cpp) compiles one trajectory producer and one control tick. With the same plan, inputs registered at 55 or 74 ms become visible at 80 ms. Registration at 75 ms misses the exclusive cutoff.
@@ -20,12 +21,14 @@ The [example](examples/replay.cpp) compiles one trajectory producer and one cont
 | Entry point | What it checks |
 |---|---|
 | [Graph and bindings](include/andormu/edge/graph.hpp) | Expanded instance IDs, lanes, timing, source stamps and exact typed inputs |
+| [expand](include/andormu/edge/periodic.hpp) | Bounded periodic releases, exact producer ticks, initial state and cross-window inputs |
+| [validate](include/andormu/edge/validator.hpp) | Candidate identity, lane occupancy, dependency timing, input lineage and slack |
 | [compile](include/andormu/edge/compiler.hpp) | Dependency and resource cycles, scheduling windows, deadlines and immutable reservations |
 | [resolve](include/andormu/edge/inputs.hpp) | Whole-group input selection, age, skew, calibration and clock epoch |
 | [Timeline](include/andormu/edge/timeline.hpp) | Exclusive starts and contiguous retirement through cancellations |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
-See the [multi-rate regression](tests/multirate.cpp) for an explicit 20/10/100 Hz graph. Rate expansion is currently supplied by the caller. The next step is a template expander with a separate plan validator. The [device runtime](docs/RUNTIME.zh-CN.md) remains a design proposal.
+The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. The [device runtime](docs/RUNTIME.zh-CN.md) remains a design proposal.
 
 ## Review status
 

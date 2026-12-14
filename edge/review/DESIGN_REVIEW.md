@@ -41,6 +41,8 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | contracts | Group rejection and timing boundaries. All 24 orders of two cancellations, an earlier completion and a later start attempt | Single writer, no actual driver race |
 | compiler | Fixed GPU ordering, combined cycles, invalid IDs, ports, clocks, negative slack, overflow and age | No order search, arbitrary period proof or device profile validation |
 | simulator | Tie ordering, failed dependencies, cancellation, overrun, late completion and invalid injections | Virtual times and unconditional simulated completion |
-| multirate | 48 explicit instances, 30 control ticks and 100 seeded declaration and cost perturbations. One missed trajectory invalidates exactly ten ticks | Fixed data bindings and one finite horizon. No implicit fallback |
+| multirate | 48 manual and generated instances, 30 control ticks and 100 seeded declaration and cost perturbations. One missed trajectory invalidates exactly ten ticks | Fixed data bindings and one finite horizon. No implicit fallback |
+| periodic | Half-open releases, limits, a seeded feedback edge, a busy lane and a resumed window | Supplied boundary facts, integer periods only |
+| validator | Corrupted plan candidates and 100 generated DAGs with 30 tasks each | A finite graph and its declared input versions only |
 
 The multi-rate fixture models a 3 ms input pass and a 33 ms serialized processing pass. This combines inference and postprocessing in a single reservation for the test. It does not measure their physical resource use.

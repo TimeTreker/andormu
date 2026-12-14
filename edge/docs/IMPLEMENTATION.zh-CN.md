@@ -4,7 +4,7 @@
 
 ## 首个可运行目标
 
-开发机输入一个已经展开的有限 DAG、固定资源映射、每条串行时间线的顺序和时间预算。编译器给出计划或带对象身份的错误。模拟器只在计划时刻尝试执行，生成输入快照、执行与释放事实。第一批实现先验证规则能否组合起来，不测量目标硬件的最坏执行时间。
+开发机接受周期模板或已经展开的有限 DAG。模板按声明生成固定资源顺序和精确输入版本。编译器给出计划或带对象身份的错误。模拟器只在计划时刻尝试执行，生成输入快照、执行与释放事实。第一批实现先验证规则能否组合起来，不测量目标硬件的最坏执行时间。
 
 | 开发单元 | 输入 → 产物 | 验收与后续依赖 |
 |---|---|---|
@@ -12,7 +12,7 @@
 | [输入选择与时间契约](TIMING_INPUTS.zh-CN.md) | 已绑定的输入与登记事实 → 完整 Snapshot 或拒绝原因 | D−1、D、D+1，跨频率、年龄、偏差、时钟和标定。编译和运行共用纯校验函数 |
 | [资源与执行](RESOURCE_EXECUTION.zh-CN.md) | 单域提交、撤销、完成 → 连续释放水位 | 覆盖连续撤销、乱序和重复回执。在途任务阻断后继 |
 | [虚拟执行](SIMULATOR.zh-CN.md) | Plan 与实际耗时 → 有序 Trace | 不用未来耗时做调度。比较正常、缺失、超期、取消及输入次序扰动 |
-| 周期展开与计划校验 | 模板、初值、运行模式 → 带边界条件的周期计划 | 先复用有限图编译器验证各展开窗口，再独立证明跨窗口不变量 |
+| [周期展开与计划校验](PERIODIC.zh-CN.md) | 模板、初值、窗口 → 展开图与计划校验结果 | 逐窗口检查跨界输入与资源占用。无限周期不变量仍待证明 |
 | [进程与线程](RUNTIME.zh-CN.md) | 计划切片与域身份 → CPU Exec 实际回执 | 先单进程、再双进程。注入重复、卡顿、失联、队列满。保留虚拟后端作为对照 |
 | 设备与内存 | 加载清单、共享池、Stream → 匹配代次的完成凭据 | 首先单一提交域。验证跨流汇合、过期隔离与内存归还，再开放多进程 GPU |
 | [模式与恢复](MODES.zh-CN.md) | 模式请求、边界状态 → 激活决定 | 证明接管前提、状态继承和容量。未经验证的路径保持关闭 |
@@ -27,21 +27,26 @@
 | 输入与资源 | [inputs.cpp](../src/inputs.cpp) · [timeline.cpp](../src/timeline.cpp) | [contracts](../tests/contracts.cpp) |
 | 有限图编译 | [compiler.cpp](../src/compiler.cpp) | [compiler](../tests/compiler.cpp) |
 | 静态执行 | [simulator.cpp](../src/simulator.cpp) | [simulator](../tests/simulator.cpp) · [multirate](../tests/multirate.cpp) |
+| 周期展开 | [periodic.cpp](../src/periodic.cpp) | [periodic](../tests/periodic.cpp) · [multirate](../tests/multirate.cpp) |
+| 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
 
 ## 下一开发单元的接口
 
-周期展开器接受 `TemplateGraph`、半开 `[begin,end)` 窗口和 `BoundaryState`。首批仅接受整数微秒周期、固定相位和显式索引绑定。先用整数运算计算落入窗口的 tick 范围，检查实例上限再分配。禁止负索引转换为无符号数。对每个输入按采样时间找指定的生产实例，窗口外版本须有边界记录，缺少预热源则给出诊断。初版拒绝非整微秒周期，后续以有理数时基扩展。展开产物仍使用当前 Graph，任何省略、补帧或降级都需显式配置。
+先实现单进程 [Local Scheduler 与 CPU Exec](RUNTIME.zh-CN.md)。装载时执行 validate，按 lane 建立有界派发队列，提供任务 ID 到回调的显式注册表。调度线程拥有实例状态与 Timeline，工作线程只消费已冻结的快照并写入预留完成槽。每次派发携带计划版本、实例 ID、lane 和序号，校验通过的回执才能推进水位。首版只允许 CPU 任务。未注册回调、队列容量不足或平台能力不满足时在装载阶段拒绝。
 
-独立计划校验器输入展开图和 Plan，分别比对实例全集、每个槽的成本与释放窗口、同域区间、每条边的传输与生效、静态输入版本、跨窗引用和状态父版本。使用按 lane 起点排序的扫描与逐边检查，不调用编译器的同一前推实现。测试应破坏一个边界条件并断言具体拒绝原因。先让模板版本与手工展开的 [48 实例基线](../tests/multirate.cpp)逐项一致，再扩展到非零窗口起点、跨窗状态和前序未释放的情况。
+先用受控时钟和可暂停的测试回调对照虚拟后端，再用单调时钟记录实际唤醒、执行与完成时刻。正常路径比较输入版本和执行顺序，注入超预算、取消、重复回执、队列满和停止期间的在途回调。真实时间误差单独报告，不能将宿主机观测当作车端时限保证。
 
 ## 依赖方向
 
 ```mermaid
 flowchart TD
-    G["Graph"] --> C["Compiler"]
+    E["Periodic expansion"] --> G["Graph"]
+    G --> C["Compiler"]
     I["Snapshot validation"] --> C
     C --> P["Immutable plan"]
-    P --> R["Reference runtime"]
+    G --> A["Plan validation"]
+    P --> A
+    A --> R["Reference runtime"]
     I --> R
     W["Resource timeline"] --> R
     R --> T["Trace"]
