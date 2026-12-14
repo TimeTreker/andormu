@@ -14,7 +14,7 @@ int main() {
     CHECK(failed(expand(data,{0,0}),Error::InvalidTime));
     CHECK(failed(expand(data,{3,13}),Error::InvalidBoundary));
     CHECK(failed(expand(data,{3,13},{3}),Error::InvalidBoundary));
-    BoundaryState carry{3,{},{{"cpu",8}}};
+    BoundaryState carry{3,{},{{"cpu",8}},"r"};
     graph = std::get<Graph>(expand(data,{3,13},carry));
     CHECK(graph.tasks.size()==1 && graph.tasks.front().id=="src/0");
     auto plan = std::get<Plan>(compile(graph));
@@ -32,7 +32,7 @@ int main() {
     data.tasks[0].period = 1;
     constexpr Time top = std::numeric_limits<Time>::max();
     CHECK(failed(expand(data,{0,top}),Error::Capacity));
-    carry = {top-1,{},{{"cpu",top-1}}};
+    carry = {top-1,{},{{"cpu",top-1}},"r"};
     CHECK(failed(expand(data,{top-1,top},carry),Error::Overflow));
     data.tasks[0].budget = data.tasks[0].relative_deadline = 1;
     graph = std::get<Graph>(expand(data,{top-1,top},carry));
@@ -41,13 +41,13 @@ int main() {
     TemplateGraph feedback{"state",{{"filter","cpu",10,0,2,10,"state",{},
         {{{"parent","filter","state",0,{},{}},1}}}}};
     CHECK(failed(expand(feedback,{0,20}),Error::MissingInput));
-    BoundaryState seed{0,{{"filter/-1",{"state",0,{0,1,7}}}},{}};
+    BoundaryState seed{0,{{"filter/-1",{"state",0,{0,1,7}}}},{},"state"};
     CHECK(failed(expand(feedback,{0,20,2,1},seed),Error::Capacity));
     auto left = std::get<Graph>(expand(feedback,{0,20},seed));
     CHECK(left.tasks[0].inputs[0].producer=="filter/-1");
     auto trace = std::get<Trace>(simulate(std::get<Plan>(compile(left))));
     CHECK(trace.size()==4 && trace.back().phase==Phase::Completed);
-    BoundaryState next{20,{},{{"cpu",20}}};
+    BoundaryState next{20,{},{{"cpu",20}},"state"};
     CHECK(failed(expand(feedback,{20,40},next),Error::MissingInput));
     next.outputs["filter/1"] = {"state",trace[3].at,trace[2].snapshot->origin};
     auto right = std::get<Graph>(expand(feedback,{20,40},next));
@@ -55,6 +55,9 @@ int main() {
     auto resumed = std::get<Trace>(simulate(std::get<Plan>(compile(right))));
     CHECK(resumed.size()==4 && resumed[0].snapshot->inputs[0].producer=="filter/1");
     CHECK(resumed[0].snapshot->origin.sampled==0 && resumed[3].at==32);
+    next.revision = "old";
+    CHECK(failed(expand(feedback,{20,40},next),Error::InvalidBoundary));
+    next.revision = "state";
     next.outputs["filter/1"].finish = 21;
     CHECK(failed(expand(feedback,{20,40},next),Error::InvalidBoundary));
     feedback.tasks[0].inputs[0].lag = 0;

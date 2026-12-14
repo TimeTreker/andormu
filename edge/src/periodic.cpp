@@ -24,8 +24,8 @@ std::string identity(const PeriodicTask& task, Time tick) {
 Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& state) {
     if (w.begin < 0 || w.end <= w.begin)
         return Diagnostic{Error::InvalidTime, {}, "empty or reversed window"};
-    if (state.at != w.begin)
-        return Diagnostic{Error::InvalidBoundary, {}, "window start"};
+    if (state.at != w.begin || !state.applies_to(graph.revision))
+        return Diagnostic{Error::InvalidBoundary, {}, "window start or revision"};
     if (graph.revision.empty() || graph.tasks.empty())
         return Diagnostic{Error::InvalidGraph, {}, "empty template or revision"};
 
@@ -62,6 +62,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
 
     Graph result{graph.revision,{}};
     result.boundary.at = w.begin;
+    result.boundary.revision = state.revision;
     result.boundary.available = state.available;
     result.tasks.reserve(count);
     for (const auto& [path,range] : ranges) {

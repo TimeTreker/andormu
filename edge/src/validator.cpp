@@ -11,7 +11,8 @@ bool same(const Stamp& a, const Stamp& b) {
            a.calibration == b.calibration;
 }
 bool same(const BoundaryState& a, const BoundaryState& b) {
-    if (a.at != b.at || a.available != b.available || a.outputs.size() != b.outputs.size())
+    if (a.at != b.at || a.revision != b.revision ||
+        a.available != b.available || a.outputs.size() != b.outputs.size())
         return false;
     for (const auto& [id,x] : a.outputs) {
         const auto it = b.outputs.find(id);
@@ -58,7 +59,7 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
     if (graph.revision.empty() || revision != graph.revision || slots.empty() ||
         slots.size() != graph.tasks.size())
         return Diagnostic{Error::PlanMismatch,{},"revision or instance count"};
-    if (boundary.at < 0 || !same(graph.boundary,boundary))
+    if (boundary.at < 0 || !boundary.applies_to(revision) || !same(graph.boundary,boundary))
         return Diagnostic{Error::InvalidBoundary,{},"carry-in mismatch"};
     for (const auto& [lane,at] : boundary.available)
         if (lane.empty() || at < boundary.at)

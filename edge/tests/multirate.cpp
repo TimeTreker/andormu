@@ -82,6 +82,32 @@ int main() {
     }
     CHECK(consumed == 30);
 
+    // At 100 ms, eight future ticks still need the first trajectory.
+    BoundaryState at100{100000,{{"plan/0",{"trajectory",72000,{0,1,7}}}},{},"multirate"};
+    for (const auto& task : templates.tasks) at100.available[task.lane] = at100.at;
+    auto tail = std::get<Graph>(expand(templates,{100000,380000},at100));
+    auto resumed = std::get<Plan>(compile(tail));
+    CHECK(!validate(tail,resumed));
+    auto suffix = std::get<Trace>(simulate(resumed));
+    const auto head = std::find_if(normal.begin(),normal.end(),[](const Record& e) {
+        return e.at >= 100000;
+    });
+    CHECK(static_cast<std::size_t>(normal.end()-head) == suffix.size());
+    unsigned prior_uses = 0;
+    auto original = head;
+    for (const auto& event : suffix) {
+        CHECK(event.task==original->task && event.at==original->at && event.phase==original->phase);
+        if (event.task.find("ctrl/")==0 && event.phase==Phase::Started) {
+            const auto& input = event.snapshot->inputs.at(0);
+            CHECK(input.producer==original->snapshot->inputs.at(0).producer);
+            if (input.producer=="plan/0") ++prior_uses;
+        }
+        ++original;
+    }
+    CHECK(prior_uses==8);
+    at100.outputs["plan/0"].finish = 73000;
+    CHECK(failed(compile(std::get<Graph>(expand(templates,{100000,380000},at100))),Error::Cutoff));
+
     // One missed trajectory must never fall back implicitly or poison the next interval.
     auto late = std::get<Trace>(simulate(plan,{{"plan/1",33000}}));
     unsigned rejected = 0;

@@ -31,7 +31,8 @@ Result<Plan> compile(Graph graph) {
     std::map<Id, Node> nodes;
     std::map<Id, std::map<std::uint32_t,Id>> lanes;
     const auto& boundary = graph.boundary;
-    if (boundary.at < 0) return Diagnostic{Error::InvalidBoundary, {}, "window start"};
+    if (boundary.at < 0 || !boundary.applies_to(graph.revision))
+        return Diagnostic{Error::InvalidBoundary, {}, "window start or revision"};
     for (const auto& [lane, free_at] : boundary.available)
         if (lane.empty() || free_at < boundary.at)
             return Diagnostic{Error::InvalidBoundary, lane, "availability"};

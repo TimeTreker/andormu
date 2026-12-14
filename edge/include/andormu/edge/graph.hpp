@@ -56,6 +56,12 @@ struct BoundaryState {
     Time at = 0;
     std::map<std::string, PriorOutput> outputs{};
     std::map<std::string, Time> available{};  // Earliest usable time by lane.
+    std::string revision{};  // Required for any carry-in.
+
+    bool applies_to(const std::string& graph_revision) const {
+        if (!revision.empty()) return revision == graph_revision;
+        return at == 0 && outputs.empty() && available.empty();
+    }
 };
 
 struct Graph {

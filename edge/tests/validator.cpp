@@ -85,7 +85,7 @@ int main() {
     reject(g,slots,Error::Overflow);
 
     g = {"prior",{after("new","prev","cpu",0,3)},
-        {10,{{"prev",{"data",7,{2,1,7}}}},{{"cpu",15}}}};
+        {10,{{"prev",{"data",7,{2,1,7}}}},{{"cpu",15}},"prior"}};
     g.tasks[0].release = 10;
     plan = std::get<Plan>(compile(g));
     CHECK(!validate(g,plan));
