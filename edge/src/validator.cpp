@@ -1,0 +1,188 @@
+#include "andormu/edge/validator.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <tuple>
+
+namespace andormu::edge {
+namespace {
+bool same(const Stamp& a, const Stamp& b) {
+    return a.sampled == b.sampled && a.clock_epoch == b.clock_epoch &&
+           a.calibration == b.calibration;
+}
+bool same(const BoundaryState& a, const BoundaryState& b) {
+    if (a.at != b.at || a.available != b.available || a.outputs.size() != b.outputs.size())
+        return false;
+    for (const auto& [id,x] : a.outputs) {
+        const auto it = b.outputs.find(id);
+        if (it == b.outputs.end()) return false;
+        const auto& y = it->second;
+        if (x.finish != y.finish || x.type != y.type || !same(x.stamp,y.stamp)) return false;
+    }
+    return true;
+}
+bool same(const Binding& a, const Binding& b) {
+    if (a.port != b.port || a.producer != b.producer || a.type != b.type ||
+        a.transfer != b.transfer || a.max_age != b.max_age || bool(a.timing) != bool(b.timing))
+        return false;
+    return !a.timing || (a.timing->cutoff == b.timing->cutoff &&
+           a.timing->guard == b.timing->guard && a.timing->visible == b.timing->visible);
+}
+bool matches(const Task& expected, const Task& candidate) {
+    if (expected.lane != candidate.lane || expected.order != candidate.order ||
+        expected.release != candidate.release || expected.budget != candidate.budget ||
+        expected.deadline != candidate.deadline || expected.output_type != candidate.output_type ||
+        expected.max_skew != candidate.max_skew || bool(expected.source) != bool(candidate.source) ||
+        expected.inputs.size() != candidate.inputs.size()) return false;
+    if (expected.source && !same(*expected.source,*candidate.source)) return false;
+    std::map<std::string,const Binding*> ports;
+    for (const auto& b : expected.inputs)
+        if (b.port.empty() || !ports.emplace(b.port,&b).second) return false;
+    auto it = ports.begin();
+    for (const auto& b : candidate.inputs) {
+        if (!same(*it->second,b)) return false;
+        ++it;
+    }
+    return true;
+}
+struct Entry {
+    const Slot* slot;
+    std::size_t position;
+    Time latest;
+};
+}  // namespace
+
+std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& revision,
+                                         const BoundaryState& boundary,
+                                         const std::vector<Slot>& slots) {
+    if (graph.revision.empty() || revision != graph.revision || slots.empty() ||
+        slots.size() != graph.tasks.size())
+        return Diagnostic{Error::PlanMismatch,{},"revision or instance count"};
+    if (boundary.at < 0 || !same(graph.boundary,boundary))
+        return Diagnostic{Error::InvalidBoundary,{},"carry-in mismatch"};
+    for (const auto& [lane,at] : boundary.available)
+        if (lane.empty() || at < boundary.at)
+            return Diagnostic{Error::InvalidBoundary,lane,"availability"};
+    auto outputs = boundary.outputs;
+    for (const auto& [id,v] : outputs)
+        if (id.empty() || v.type.empty() || v.stamp.sampled < 0 ||
+            v.finish < v.stamp.sampled || v.finish > boundary.at)
+            return Diagnostic{Error::InvalidBoundary,id,"imported output"};
+
+    std::map<std::string,const Task*> expected;
+    for (const auto& t : graph.tasks)
+        if (t.id.empty() || outputs.count(t.id) || !expected.emplace(t.id,&t).second)
+            return Diagnostic{Error::InvalidGraph,t.id,"instance identity"};
+
+    std::map<std::string,Entry> index;
+    std::vector<const Slot*> chronological;
+    for (const auto& s : slots) {
+        const auto& t = s.task;
+        const auto it = expected.find(t.id);
+        if (it == expected.end() || !matches(*it->second,t))
+            return Diagnostic{Error::PlanMismatch,t.id,"task or binding changed"};
+        expected.erase(it);
+        if (t.lane.empty() || t.output_type.empty() || t.source.has_value()!=t.inputs.empty() ||
+            t.budget <= 0 || t.release < boundary.at || (t.max_skew && *t.max_skew < 0))
+            return Diagnostic{Error::InvalidGraph,t.id,"role, lane, type or time"};
+        if (s.start < t.release || s.finish <= s.start || s.finish - s.start != t.budget ||
+            s.finish > t.deadline)
+            return Diagnostic{Error::Deadline,t.id,"release, duration or deadline"};
+        if (s.latest_start < s.start || s.latest_start > t.deadline - t.budget)
+            return Diagnostic{Error::InvalidSlack,t.id,"latest start outside window"};
+        index.emplace(t.id,Entry{&s,chronological.size(),t.deadline - t.budget});
+        chronological.push_back(&s);
+    }
+
+    // Check the supplied intervals directly. Neither the compiler's ready queue
+    // nor its forward/backward traversal is used to build a second plan.
+    std::sort(chronological.begin(),chronological.end(),[](const Slot* a,const Slot* b) {
+        return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
+    });
+    std::map<std::string,Entry*> lanes;
+    constexpr Time limit = std::numeric_limits<Time>::max();
+    for (const Slot* s : chronological) {
+        const Task& t = s->task;
+        auto& entry = index.at(t.id);
+        auto& prev = lanes[t.lane];
+        Time earliest = t.release;
+        if (prev) {
+            const auto& p = *prev->slot;
+            if (p.finish > s->start || p.task.order >= t.order ||
+                prev->position >= entry.position || p.sequence+1 != s->sequence)
+                return Diagnostic{Error::ResourceConflict,t.id,t.lane};
+            earliest = std::max(earliest,p.finish);
+            prev->latest = std::min(prev->latest,s->latest_start - p.task.budget);
+        } else {
+            const auto free = boundary.available.find(t.lane);
+            if (boundary.at && free == boundary.available.end())
+                return Diagnostic{Error::InvalidBoundary,t.id,"unknown lane availability"};
+            if (free != boundary.available.end()) earliest = std::max(earliest,free->second);
+            if (s->sequence != 1 || earliest > s->start)
+                return Diagnostic{Error::ResourceConflict,t.id,t.lane};
+        }
+        prev = &entry;
+
+        std::optional<Stamp> oldest = t.source;
+        if (oldest && (oldest->sampled < 0 || oldest->sampled > t.release))
+            return Diagnostic{Error::InvalidTime,t.id,"source stamp"};
+        Time newest = 0;
+        for (const auto& b : t.inputs) {
+            const auto it = outputs.find(b.producer);
+            if (it == outputs.end()) return Diagnostic{Error::MissingInput,t.id,b.port};
+            const auto& out = it->second;
+            if (out.type != b.type) return Diagnostic{Error::TypeMismatch,t.id,b.port};
+            if (b.transfer < 0 || (b.max_age && *b.max_age < 0))
+                return Diagnostic{Error::InvalidTime,t.id,b.port};
+            if (out.finish > limit - b.transfer)
+                return Diagnostic{Error::Overflow,t.id,b.port};
+            const Time registered = out.finish + b.transfer;
+            Time bound = s->latest_start;
+            Time visible = registered;
+            if (b.timing) {
+                const auto& timing = *b.timing;
+                if (timing.guard <= 0 || timing.guard > timing.cutoff ||
+                    timing.cutoff > timing.visible)
+                    return Diagnostic{Error::InvalidTime,t.id,b.port};
+                bound = timing.cutoff - timing.guard;
+                if (registered > bound) return Diagnostic{Error::Cutoff,t.id,b.port};
+                visible = timing.visible;
+            }
+            if (visible > s->start) return Diagnostic{Error::NotVisible,t.id,b.port};
+            earliest = std::max(earliest,visible);
+            const auto parent = index.find(b.producer);
+            if (parent != index.end()) {
+                auto& p = parent->second;
+                if (p.position >= entry.position)
+                    return Diagnostic{Error::PlanMismatch,t.id,"non-topological slots"};
+                p.latest = std::min(p.latest,bound - b.transfer - p.slot->task.budget);
+            }
+
+            const Stamp& x = out.stamp;
+            if (!oldest) oldest = x;
+            if (oldest->clock_epoch != x.clock_epoch)
+                return Diagnostic{Error::ClockEpoch,t.id,b.port};
+            if (oldest->calibration != x.calibration)
+                return Diagnostic{Error::Calibration,t.id,b.port};
+            if (b.max_age) {
+                if (s->start - x.sampled > *b.max_age)
+                    return Diagnostic{Error::Age,t.id,b.port};
+                if (*b.max_age <= limit - x.sampled)
+                    entry.latest = std::min(entry.latest,x.sampled + *b.max_age);
+            }
+            oldest->sampled = std::min(oldest->sampled,x.sampled);
+            newest = std::max(newest,x.sampled);
+        }
+        if (!t.source && t.max_skew && newest - oldest->sampled > *t.max_skew)
+            return Diagnostic{Error::Skew,t.id,"input group"};
+        if (s->start != earliest)
+            return Diagnostic{Error::PlanMismatch,t.id,"unexplained delay in static plan"};
+        outputs.emplace(t.id,PriorOutput{t.output_type,s->finish,*oldest});
+    }
+    // Every local latest-start equation must hold, even when slack was understated.
+    for (const auto& [id,item] : index)
+        if (item.latest != item.slot->latest_start)
+            return Diagnostic{Error::InvalidSlack,id,"successor or age bound"};
+    return std::nullopt;
+}
+}  // namespace andormu::edge

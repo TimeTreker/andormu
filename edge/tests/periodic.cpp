@@ -1,3 +1,4 @@
+#include "andormu/edge/validator.hpp"
 #include "andormu/edge/periodic.hpp"
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
@@ -17,6 +18,7 @@ int main() {
     graph = std::get<Graph>(expand(data,{3,13},carry));
     CHECK(graph.tasks.size()==1 && graph.tasks.front().id=="src/0");
     auto plan = std::get<Plan>(compile(graph));
+    CHECK(!validate(graph,plan));
     CHECK(plan.slots().front().start==8);
     graph.boundary.available["cpu"] = 12;
     CHECK(failed(compile(graph),Error::Deadline));
@@ -49,6 +51,7 @@ int main() {
     CHECK(failed(expand(feedback,{20,40},next),Error::MissingInput));
     next.outputs["filter/1"] = {"state",trace[3].at,trace[2].snapshot->origin};
     auto right = std::get<Graph>(expand(feedback,{20,40},next));
+    CHECK(!validate(right,std::get<Plan>(compile(right))));
     auto resumed = std::get<Trace>(simulate(std::get<Plan>(compile(right))));
     CHECK(resumed.size()==4 && resumed[0].snapshot->inputs[0].producer=="filter/1");
     CHECK(resumed[0].snapshot->origin.sampled==0 && resumed[3].at==32);

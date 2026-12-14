@@ -1,3 +1,4 @@
+#include "andormu/edge/validator.hpp"
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
 #include "andormu/edge/periodic.hpp"
@@ -54,6 +55,7 @@ TemplateGraph periodic_scenario() {
 int main() {
     Graph g = scenario();
     auto manual = std::get<Plan>(compile(g));
+    CHECK(!validate(g,manual));
     auto templates = periodic_scenario();
     auto expanded = std::get<Graph>(expand(templates,{0,380000}));
     auto plan = std::get<Plan>(compile(expanded));
@@ -97,6 +99,7 @@ int main() {
         g = std::get<Graph>(expand(templates,{0,380000}));
         std::shuffle(g.tasks.begin(),g.tasks.end(),random);
         auto shuffled = std::get<Plan>(compile(g));
+        CHECK(!validate(g,shuffled));
         std::vector<Injection> jitter;
         for (const auto& task : g.tasks) {
             const auto duration = std::uniform_int_distribution<Time>(1,task.budget)(random);
