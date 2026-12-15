@@ -31,6 +31,7 @@ enum class Decision { Started, Early, Blocked, Expired, Closed, Stale, Isolated 
 struct LaneState {
     std::size_t released;
     bool isolated;
+    bool standby = false;
 };
 struct LaneReport {
     LaneState state;
@@ -44,7 +45,7 @@ public:
     using Clock = std::function<Time()>; // monotonic session us, synchronous, no reentry
     static Result<std::unique_ptr<GlobalScheduler>> create(
         RunId run, const Graph& graph, Plan plan, const std::map<std::string,Lease>& leases,
-        Clock clock);
+        Clock clock,StartMode start=StartMode::Active);
 
     const Plan& plan() const { return plan_; }
     std::optional<Reservation> lookup(const std::string& task) const;
@@ -63,11 +64,14 @@ public:
 private:
     friend class GpuExec;
     friend class StateStore;
+    friend class ModeManager;
     bool retire_unknown(const Grant& grant); // verified terminal drain, no successful output
     struct Lane {
         explicit Lane(std::size_t count) : timeline(count) {}
         Timeline timeline;
         bool isolated = false;
+        bool standby = false;
+        bool transitioning = false;
     };
     GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
     Reservation* match(const Grant& grant);

@@ -120,6 +120,7 @@ void exercise(Case mode) {
     ::close(gate[0]);
     Memory memory;
     auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory);
+    CHECK(memory.ledger().exported());
     if (mode==Case::StaleBoot || mode==Case::WrongPlan) {
         CHECK(failed(linked,Error::WorkerUnavailable) && memory.exposed);
         CHECK(global->lookup("remote")->stage==Stage::Granted);
@@ -149,7 +150,7 @@ void exercise(Case mode) {
             CHECK(state==(mode==Case::Normal ? S::Completed : S::Failed));
             CHECK(global->lane("gpu")->released==1);
             CHECK(pool.release(out) && remote.close() && !memory.exposed);
-            CHECK(pool.stats().available==1);
+            CHECK(pool.stats().available==1 && !pool.exported());
         } else {
             CHECK(state==S::Unknown && memory.exposed);
             CHECK(!remote.close() && global->lane("gpu")->isolated);
@@ -241,10 +242,10 @@ void recovery(Case mode) {
     if (mode==Case::Crash || mode==Case::Unknown || mode==Case::UnmapFailure ||
         mode==Case::BadProof) {
         CHECK(result==(mode==Case::BadProof ? Status::Conflict : Status::Lost));
-        CHECK(memory.exposed && !pool.release(out) && pool.stats().device_uses==1);
+        CHECK(memory.exposed && pool.exported() && !pool.release(out) && pool.stats().device_uses==1);
         CHECK(!global->lane("gpu")->released && gpu.poll(t)==S::Unknown);
     } else {
-        CHECK(result==Status::Ok && !memory.exposed && global->lane("gpu")->released==1);
+        CHECK(result==Status::Ok && !memory.exposed && !pool.exported() && global->lane("gpu")->released==1);
         CHECK(remote.reconcile(gpu,0ms)==Status::Invalid);
         if (mode==Case::Idle) {
             CHECK(gpu.submit(t)==S::Cancelled && pool.stats().device_uses==0);

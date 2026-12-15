@@ -4,6 +4,7 @@
 #include <tuple>
 
 namespace andormu::edge {
+enum class StartMode { Active, Standby };
 struct RunId {
     std::uint64_t session, master_boot, epoch, version;
     bool valid() const { return session && master_boot && epoch && version; }

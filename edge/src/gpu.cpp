@@ -93,6 +93,9 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     }
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
     if (pool_ && pool_->sealed()) return GpuStatus::Isolated;
+    const auto lane = global_.lane(lane_);
+    if (!lane) return GpuStatus::Invalid;
+    if ((pool_ && pool_->standby()) || lane->standby) return GpuStatus::Blocked;
     const auto state = state_tasks_.find(g.task);
     if (state!=state_tasks_.end()) {
         if (!state->second) return GpuStatus::Blocked;
@@ -118,7 +121,7 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
             a.stamp.clock_epoch != origin.clock_epoch || a.stamp.calibration != origin.calibration)
             return GpuStatus::Invalid;
     }
-    if (global_.lane(g.lane)->isolated) return GpuStatus::Isolated;
+    if (lane->isolated) return GpuStatus::Isolated;
     // Allocate before pinning. No reference can be returned while queued.
     Entry entry{{ticket,GpuStatus::Accepted},std::move(*snapshot),{},&backend};
     entry.pins.reserve(ticket.buffers.size());

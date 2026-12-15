@@ -17,6 +17,23 @@ struct Device : GpuBackend {
 }  // namespace
 
 int main() {
+    // Standby can load a plan and initial state, but cannot exercise either gate.
+    {
+        Graph g{"standby",{fixtures::source("s","gpu",0,1)}};
+        auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+            run,g,std::get<Plan>(compile(g)),{{"s",{owner,50}}},[]{return 0;},StartMode::Standby));
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(
+            {{run,1,1},1,64,1},Storage::Host,StartMode::Standby));
+        Device device;
+        GpuExec gpu(*global,owner,"gpu",device,pool.get());
+        auto store = std::get<std::unique_ptr<StateStore>>(StateStore::create(gpu,{}));
+        const auto grant = global->lookup("s")->grant;
+        CHECK(!pool->acquire(owner,layout) && pool->stats().available==0);
+        CHECK(gpu.accept({grant,1,1},{})==GpuStatus::Blocked);
+        CHECK(global->consume(grant)==Decision::Blocked);
+        CHECK(global->inventory("gpu")->state.standby);
+        CHECK(global->lookup("s")->stage==Stage::Granted);
+    }
     for (int fault=0; fault<4; ++fault) {
         Time now = 0;
         Graph graph{"seq",{fixtures::source("a","gpu",0,2,8),fixtures::source("b","gpu",1,2,20)}};

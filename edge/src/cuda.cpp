@@ -2,8 +2,8 @@
 #include <cstring>
 
 namespace andormu::edge {
-Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec) {
-    auto ledger = BufferPool::create(spec,Storage::External);
+Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec,StartMode start) {
+    auto ledger = BufferPool::create(spec,Storage::External,start);
     if (auto* error = std::get_if<Diagnostic>(&ledger)) return *error;
     auto pool = std::unique_ptr<CudaPool>(new CudaPool);
     pool->ledger_ = std::get<std::unique_ptr<BufferPool>>(std::move(ledger));

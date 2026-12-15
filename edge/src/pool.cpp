@@ -36,11 +36,13 @@ bool valid_buffer(const PoolSpec& s,const BufferRef& ref) {
         ref.offset == ref.slot*s.slot_bytes && ref.bytes && ref.bytes == extent(ref.layout,s.slot_bytes);
 }
 
-Result<std::unique_ptr<BufferPool>> BufferPool::create(PoolSpec spec,Storage storage) {
-    if (!valid_spec(spec) || (storage != Storage::Host && storage != Storage::External))
+Result<std::unique_ptr<BufferPool>> BufferPool::create(PoolSpec spec,Storage storage,StartMode start) {
+    if (!valid_spec(spec) || (storage != Storage::Host && storage != Storage::External) ||
+        (start!=StartMode::Active && start!=StartMode::Standby))
         return Diagnostic{Error::InvalidProgram,{},"invalid buffer pool geometry or identity"};
     try {
         auto pool = std::unique_ptr<BufferPool>(new BufferPool(spec));
+        pool->standby_ = start==StartMode::Standby;
         pool->slots_.resize(spec.slots);
         pool->readers_.resize(spec.slots*spec.readers_per_slot);
         if (storage == Storage::Host)
@@ -61,7 +63,7 @@ BufferPool::~BufferPool() {
 
 std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
     const auto bytes = extent(layout,spec_.slot_bytes);
-    if (sealed_ || !bytes || !producer.valid()) return {};
+    if (sealed_ || standby_ || !bytes || !producer.valid()) return {};
     for (std::size_t i=0; i<slots_.size(); ++i) {
         auto& s = slots_[i];
         if (s.producer.live || s.readers || s.ref.generation == UINT64_MAX) continue;
@@ -95,7 +97,7 @@ bool BufferPool::publish(const BufferUse& u,const std::vector<Reader>& recipient
 }
 bool BufferPool::publish_impl(const BufferUse& u,const std::vector<Reader>& recipients,bool linked) {
     auto* writer = find(u);
-    if (sealed_ || !writer || u.holder.delivery || writer->lost || writer->active ||
+    if (sealed_ || standby_ || !writer || u.holder.delivery || writer->lost || writer->active ||
         recipients.empty() || recipients.size() > spec_.readers_per_slot) return false;
     auto& s = slots_[u.ref.slot];
     if (s.published || s.failed || s.linked!=linked) return false;
@@ -119,7 +121,7 @@ bool BufferPool::quarantined(std::size_t i) const {
 }
 bool BufferPool::accessible(const BufferUse& u) const {
     auto* h = find(u);
-    if (sealed_ || !h || h->active || quarantined(u.ref.slot)) return false;
+    if (sealed_ || standby_ || !h || h->active || quarantined(u.ref.slot)) return false;
     const auto& s = slots_[u.ref.slot];
     return !s.failed && (u.holder.delivery ? s.published : !s.published && !s.linked);
 }
@@ -190,7 +192,7 @@ PoolStats BufferPool::stats() const {
     PoolStats result{slots_.size(),0,0,0,0};
     for (std::size_t i=0; i<slots_.size(); ++i) {
         const auto& s = slots_[i];
-        if (!sealed_ && !s.producer.live && !s.readers && s.ref.generation != UINT64_MAX)
+        if (!sealed_ && !standby_ && !s.producer.live && !s.readers && s.ref.generation != UINT64_MAX)
             ++result.available;
         if (quarantined(i)) ++result.quarantined;
         result.holders += s.producer.live+s.readers;

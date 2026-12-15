@@ -12,8 +12,9 @@ bool Grant::operator==(const Grant& g) const {
 
 Result<std::unique_ptr<GlobalScheduler>> GlobalScheduler::create(
         RunId run,const Graph& graph,Plan plan,const std::map<std::string,Lease>& leases,
-        Clock clock) {
-    if (!run.valid() || leases.empty() || !clock)
+        Clock clock,StartMode start) {
+    if (!run.valid() || leases.empty() || !clock ||
+        (start!=StartMode::Active && start!=StartMode::Standby))
         return Diagnostic{Error::InvalidProgram,{},"run, leases or clock"};
     if (auto error = validate(graph,plan)) return *error;
     const auto digest = fingerprint(plan);
@@ -61,7 +62,8 @@ Result<std::unique_ptr<GlobalScheduler>> GlobalScheduler::create(
     }
     if (scheduler->reservations_.size() != leases.size())
         return Diagnostic{Error::InvalidProgram,{},"lease for unknown task"};
-    for (const auto& [name,n] : counts) scheduler->lanes_.try_emplace(name,n);
+    for (const auto& [name,n] : counts)
+        scheduler->lanes_.try_emplace(name,n).first->second.standby = start==StartMode::Standby;
     return scheduler;
 }
 
@@ -75,7 +77,7 @@ std::optional<LaneState> GlobalScheduler::lane(const std::string& name) const {
     std::lock_guard lock(mutex_);
     auto it = lanes_.find(name);
     if (it == lanes_.end()) return {};
-    return LaneState{it->second.timeline.released(),it->second.isolated};
+    return LaneState{it->second.timeline.released(),it->second.isolated,it->second.standby};
 }
 Reservation* GlobalScheduler::match(const Grant& g) {
     auto it = reservations_.find(g.task);
@@ -100,6 +102,7 @@ Decision GlobalScheduler::consume(const Grant& g) {
     if (r->stage != Stage::Granted) return Decision::Closed;
     auto& lane = lanes_.at(g.lane);
     if (lane.isolated) return Decision::Isolated;
+    if (lane.standby) return Decision::Blocked;
     auto at = sample();
     if (!at) return Decision::Isolated;
     if (*at < g.earliest) return Decision::Early;
@@ -186,7 +189,7 @@ std::optional<LaneReport> GlobalScheduler::inventory(const std::string& name) co
     std::lock_guard lock(mutex_);
     auto it = lanes_.find(name);
     if (it == lanes_.end()) return {};
-    LaneReport report{{it->second.timeline.released(),it->second.isolated},{}};
+    LaneReport report{{it->second.timeline.released(),it->second.isolated,it->second.standby},{}};
     for (const auto& slot : plan_.slots())
         if (slot.task.lane == name)
             report.reservations.push_back(reservations_.at(slot.task.id));

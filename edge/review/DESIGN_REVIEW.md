@@ -50,7 +50,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | cpu_parallel | Two real workers meet at a barrier, then merge immutable values and compare input identities against simulation | No hardware affinity or jitter bound |
 | runtime | Linux process barrier, CPU progress against replay, duplicate receipts, failed input lineage, socket backpressure, stall, disconnect and ordered stop | Preinstalled slices, no cross-process data, recovery or shared accelerator |
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel or lane seal | Injected clock and trusted submission path, no driver or takeover |
-| gpu + global | F2 closure of submission and publication, late completion, grant and holder inventories | Dedicated pool on one lane, no external exclusion proof |
+| gpu + global | F2 standby and closure of submission and publication, late completion, grant, mapping and holder inventories | Dedicated pool on one lane, no external exclusion proof |
 | gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording, early teardown and unknown occupancy | Scripted backend and controlled clock |
 | gpu_ipc | Linux credentials, ordered handoff, expiry, lost submit or completion, separate drain evidence, wrong delivery, worker crash and unmap failure | Scripted backend, trusted processes, no forced exclusion or automatic failover |
 | pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |

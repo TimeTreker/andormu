@@ -24,6 +24,8 @@ class GpuExport {
 public:
     virtual ~GpuExport() = default;
     virtual BufferPool& ledger() = 0;
+private:
+    friend class RemoteGpu;
     virtual bool expose(Owner peer,GpuHandle& handle) = 0;
     virtual bool unmapped(Owner peer) = 0;
 };
@@ -75,6 +77,7 @@ public:
 private:
     friend class RemoteGpu;
     friend class StateStore;
+    friend class ModeManager;
     struct Entry {
         GpuReceipt receipt;
         Snapshot snapshot;

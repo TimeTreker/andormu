@@ -149,7 +149,8 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
                                                       GpuPeer peer,GpuExport& memory,
                                                       std::optional<ipc::Channel> recovery) {
     const auto& actual = memory.ledger().spec();
-    if (!valid(peer) || worker<=0 || memory.ledger().sealed() || !(actual.id==peer.pool.id) ||
+    if (!valid(peer) || worker<=0 || memory.ledger().sealed() || memory.ledger().exported() ||
+        !(actual.id==peer.pool.id) ||
         actual.slots!=peer.pool.slots || actual.slot_bytes!=peer.pool.slot_bytes ||
         actual.readers_per_slot!=peer.pool.readers_per_slot)
         return Diagnostic{Error::InvalidProgram,{},"GPU peer or allocation"};
@@ -159,6 +160,7 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
     if (!memory.expose(link->peer_.slice.local,handle))
         return Diagnostic{Error::WorkerUnavailable,{},"GPU export"};
     link->exposed_ = true;
+    memory.ledger().exported_ = true;
     auto request = header(link->peer_,Op::Open,1);
     request.bytes.insert(request.bytes.end(),handle.begin(),handle.end());
     if (link->channel_.send_packet(request.bytes)!=Status::Ok ||
@@ -217,6 +219,7 @@ bool RemoteGpu::close() {
         status = expect(channel_,worker_,header(peer_,Op::Closed,sequence_).bytes,peer_.timeout);
     if (status!=Status::Ok) return fail(status);
     if (!memory_.unmapped(peer_.slice.local)) return fail(Status::Conflict);
+    memory_.ledger().exported_ = false;
     exposed_ = false;
     channel_.close();
     return true;
@@ -250,6 +253,7 @@ Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
     if (result!=Status::Ok) return result;
     if (entry && !exec.retire_unknown(*entry)) return Status::Conflict;
     if (!memory_.unmapped(peer)) return Status::Conflict;
+    memory_.ledger().exported_ = false;
     active_.reset();
     exposed_ = false;
     return Status::Ok;

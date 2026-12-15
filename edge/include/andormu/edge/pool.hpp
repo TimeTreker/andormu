@@ -65,7 +65,8 @@ bool valid_buffer(const PoolSpec& spec,const BufferRef& ref);
 // For External storage the allocation owner must provide exactly the agreed arena.
 class BufferPool {
 public:
-    static Result<std::unique_ptr<BufferPool>> create(PoolSpec spec,Storage storage=Storage::Host);
+    static Result<std::unique_ptr<BufferPool>> create(PoolSpec spec,Storage storage=Storage::Host,
+                                                       StartMode start=StartMode::Active);
     ~BufferPool();
     BufferPool(const BufferPool&) = delete;
     BufferPool& operator=(const BufferPool&) = delete;
@@ -74,6 +75,8 @@ public:
     // One-way shutdown. Existing tokens can still drain and holders can return.
     void seal() { sealed_ = true; }
     bool sealed() const { return sealed_; }
+    bool standby() const { return standby_; }
+    bool exported() const { return exported_; }
     std::vector<HeldBuffer> inventory() const;
 
     std::optional<BufferUse> acquire(Owner producer,Layout layout);
@@ -92,6 +95,8 @@ public:
 private:
     friend class StateStore;
     friend class GpuExec;
+    friend class ModeManager;
+    friend class RemoteGpu;
     bool publish_impl(const BufferUse& producer,const std::vector<Reader>& recipients,bool linked);
     struct Hold {
         Reader reader{};
@@ -114,6 +119,6 @@ private:
     std::vector<Hold> readers_;
     std::byte* arena_ = nullptr;
     std::uint64_t serial_ = 0;
-    bool sealed_ = false;
+    bool sealed_ = false, standby_ = false, exported_ = false;
 };
 }  // namespace andormu::edge

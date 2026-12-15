@@ -5,7 +5,8 @@ Result<std::unique_ptr<StateStore>> StateStore::create(GpuExec& exec,Partitions 
     if (!exec.pool_ || exec.pool_->sealed() || exec.state_bound_ || !exec.entries_.empty())
         return Diagnostic{Error::InvalidProgram,{},"state registration requires an unused pooled Exec"};
     auto lane = exec.global_.inventory(exec.lane_);
-    if (!lane || lane->state.isolated || lane->reservations.empty() ||
+    if (!lane || lane->state.isolated || lane->state.standby!=exec.pool_->standby() ||
+        lane->reservations.empty() ||
         !(lane->reservations.front().grant.run==exec.pool_->spec().id.run))
         return Diagnostic{Error::PlanMismatch,exec.lane_,"state lane or pool identity"};
     auto store = std::unique_ptr<StateStore>(new StateStore(exec));

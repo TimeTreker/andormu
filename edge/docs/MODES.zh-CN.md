@@ -36,6 +36,12 @@
 
 该函数只检查已声明场景的必要条件，不签发授权。即使预算通过，仍须核对实际排空、状态继承和独立仲裁结果。不能按旧域的排空预算自动解除隔离。
 
+## 待命入口
+
+新代次的 GlobalScheduler 及专用 BufferPool 或 CudaPool 均以 StartMode::Standby 创建。待命时允许预装计划、后端和状态。consume 和 accept 返回 Blocked，池不发放业务引用。状态注册拒绝调度器与池的模式或运行身份不一致。普通独立启动仍默认为 Active。
+
+跨进程映射在导出时登记于池账本，握手失败或关闭丢失时保持 exported。只有主通道或对账通道确认解除映射并结清导出记录后才可清除。实际持有者数为零仍须单独检查此标志。
+
 ## 主机实现的旧代封锁
 
 由 [GpuExec](../include/andormu/edge/gpu.hpp) 的单写线程调用 seal，操作对象是一条独占 lane 及其专用 [BufferPool](BUFFER_POOL.zh-CN.md)。先与 consume 争用同一把调度锁，封锁整条 lane 并撤销所有未消费的 Grant。再永久关闭该池的新分配、读写、发布、设备访问登记和 CUDA 导出。已排队的命令撤销预留，已提交的仍须 poll。已完成但未发布的旧结果不能补发。其他 lane 和独立池照常工作。
