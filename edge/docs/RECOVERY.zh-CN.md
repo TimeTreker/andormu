@@ -19,3 +19,9 @@ ARB v1 保存初始身份、最大时钟观测、时钟故障标志、请求 PID
 1. 原 Exec 线程执行 seal，继续轮询在途工作，收回读者和设备访问，确认解除外部映射。使用 [RetiredLane::archive](../include/andormu/edge/checkpoint.hpp) 替代原地切换。要求调度器只含一个已激活的域、连续释放覆盖全部槽、专用池已封锁且无持有者，未绑定其他转换。写入开始后永久占用源端的转换资格，写入不确定时保持关闭。
 2. CUT v1 包含 PoolId、lane、计划指纹、已释放的总槽数、分区名、格式、版本、下一个 tick、值和旧转换号下界。恢复方传入独立核准的原 PoolId、lane 和计划。restore 返回的 checkpoint 可用于构造新 standby 的 Partitions。只保留最终状态，不能重建旧设备地址、授权、缓冲引用或历史输出。生成终态之前崩溃须保留未决占用。
 3. prepare 复用 ModeManager 的预算、目标配置和时钟检查。Inherit 逐字节核对分区，Reset 要显式批准。转换摘要覆盖检查点和新部署。进入 Installing 后仍须收齐新的提交者与发布者确认。发起仲裁前将完整请求追加到同一原子镜像。写入失败则隔离且不发送。重启看到 attempted 时仅供审计与查询，无论应答是否到达均不能再次激活。决策和共同边界遵守现有规则。存储同步耗时也须计入部署预算。
+
+## CPU 回执对账 R1
+
+用已核实的 Register、Ready 和激活记录创建 [RuntimeReconciler](../include/andormu/edge/reconciliation.hpp)。每个对象对应原始 Slice 和单调激活时刻。只从受信原域接收数据，调用者负责通道认证。next 给出下一条需补传的序号，初值 3。accept 遇到缺口先缓存后续包，按连续顺序重做时间、槽、因果输入和释放检查。与在线 Master 共用 [ReceiptState](../src/receipts.cpp)。同序号逐字节核对，同实例不同序号核对语义，后者只推进传输水位。DomainReport.released 给出各 lane 连续结清的槽数，缺失表示零。历史重放不测量 delivery_us。
+
+install 接受从 3 起的连续原包，按临时副本重建至水位 W，核对已确认前缀和缓存的重叠区，再应用 W 之后的连续包。身份、激活时刻、前缀、因果或顺序错误拒绝整个切面。若仍缺包则保留连续部分并返回 Gap。最多暂存 64 个乱序包，可配置更低上限。溢出返回 Full，needs_snapshot 为真，保留已确认事实，要求新切面至少覆盖最高已见序号。历史包及各自的长度字段总计最多 8 MiB。只有全部实例结清并收到 Drained 才标记排空。Stopped 单独确认。此接口不发送运行命令。

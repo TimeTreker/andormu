@@ -16,6 +16,7 @@ struct DomainReport {
     bool ready = false, drained = false, stopped = false;
     std::map<std::string,ipc::Progress> records;
     std::vector<Time> delivery_us;
+    std::map<std::string,std::size_t> released; // contiguous terminal slots by lane
 };
 struct RuntimeReport {
     ipc::Status status = ipc::Status::Invalid;

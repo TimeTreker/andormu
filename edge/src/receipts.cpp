@@ -1,0 +1,102 @@
+#include "receipts.hpp"
+
+namespace andormu::edge::detail {
+using namespace ipc;
+bool fits(const Slice& slice,const Slot& slot) {
+    Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
+               slot.start,slot.finish,CpuOutcome::Failed,{},Error::CallbackFailed};
+    for (const auto& b : slot.task.inputs) p.inputs.emplace_back(b.port,b.producer);
+    return !encode({slice,Kind::Progress,1,0,0,std::move(p)}).empty();
+}
+
+namespace {
+bool valid(const Progress& p,const Slot& slot) {
+    if (p.lane != slot.task.lane || p.slot != slot.sequence || p.planned != slot.start)
+        return false;
+    switch (p.outcome) {
+    case CpuOutcome::Completed:
+    case CpuOutcome::Cancelled: if (p.issue) return false; break;
+    case CpuOutcome::Expired: if (p.issue != Error::Deadline) return false; break;
+    case CpuOutcome::Failed: if (p.issue != Error::CallbackFailed) return false; break;
+    case CpuOutcome::Rejected:
+        if (!p.issue || (p.finished && p.issue != Error::MissedSlot) ||
+            p.issue == Error::Deadline || p.issue == Error::CallbackFailed) return false;
+        break;
+    }
+    if (p.started) {
+        if (!p.finished || *p.started < slot.start || *p.started >= slot.finish ||
+            *p.finished < *p.started || p.outcome == CpuOutcome::Cancelled ||
+            p.outcome == CpuOutcome::Rejected) return false;
+        if (p.outcome != CpuOutcome::Failed &&
+            (p.outcome == CpuOutcome::Expired) != (*p.finished > slot.task.deadline)) return false;
+    } else {
+        if (p.outcome != CpuOutcome::Cancelled && p.outcome != CpuOutcome::Rejected) return false;
+        if (!p.finished) return p.inputs.empty();
+        if (p.outcome != CpuOutcome::Rejected || *p.finished < slot.finish) return false;
+    }
+    if (p.inputs.size() != slot.task.inputs.size()) return false;
+    for (std::size_t i=0; i<p.inputs.size(); ++i) {
+        const auto& input = slot.task.inputs[i];
+        if (p.inputs[i].first != input.port || p.inputs[i].second != input.producer) return false;
+    }
+    return true;
+}
+}  // namespace
+
+ReceiptState::ReceiptState(const Plan& plan)
+    : boundary(plan.boundary().at),outputs(plan.boundary().outputs) {
+    std::map<std::string,std::size_t> counts;
+    for (const auto& slot : plan.slots()) {
+        slots.emplace(slot.task.id,&slot);
+        ++counts[slot.task.lane];
+    }
+    for (const auto& [lane,count] : counts) lanes.try_emplace(lane,count);
+}
+
+// Terminal notifications from a single dispatcher must prove each handoff.
+// A rejected later reservation can arrive before the active one completes.
+bool ReceiptState::reconcile(const Progress& p,const Slot& slot) {
+    auto& lane = lanes.at(p.lane);
+    if (!p.finished) return lane.timeline.cancel(slot.sequence);
+    auto frozen = detail::freeze(slot,outputs);
+    const auto* snapshot = std::get_if<Snapshot>(&frozen);
+    if (!snapshot || lane.free_at > slot.start || !lane.timeline.start(slot.sequence) ||
+        !lane.timeline.complete(slot.sequence)) return false;
+    lane.free_at = *p.finished;
+    if (p.outcome == CpuOutcome::Completed)
+        outputs.emplace(p.task,PriorOutput{slot.task.output_type,*p.finished,snapshot->origin});
+    return true;
+}
+
+Status ReceiptState::apply(const Message& m,Time activation,DomainReport& report) {
+    if (!activation || m.sent_at<activation || report.stopped) return Status::Invalid;
+    if (report.drained) {
+        if (m.kind!=Kind::Stopped) return Status::Invalid;
+        report.stopped = true;
+        return Status::Ok;
+    }
+    if (m.kind==Kind::Drained) {
+        if (report.records.size()!=slots.size()) return Status::Invalid;
+        report.drained = true;
+        return Status::Ok;
+    }
+    if (m.kind != Kind::Progress) return Status::Invalid;
+    const auto& p = *m.progress;
+    auto slot = slots.find(p.task);
+    if (slot == slots.end() || !valid(p,*slot->second)) return Status::Invalid;
+    if (p.finished && *p.finished-boundary > m.sent_at-activation)
+        return Status::Invalid;
+    const auto it = report.records.find(p.task);
+    if (it != report.records.end()) {
+        const auto& old = it->second;
+        if (old.outcome != p.outcome || old.started != p.started ||
+            old.finished != p.finished || old.inputs != p.inputs || old.issue != p.issue)
+            return Status::Conflict;
+        return Status::Duplicate;
+    }
+    if (!reconcile(p,*slot->second)) return Status::Invalid;
+    report.records.emplace(p.task,p);
+    report.released[p.lane] = lanes.at(p.lane).timeline.released();
+    return Status::Ok;
+}
+}  // namespace andormu::edge::detail

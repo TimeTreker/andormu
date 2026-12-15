@@ -31,6 +31,7 @@
 | 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
 | [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
+| [运行时回执对账](RECOVERY.zh-CN.md) | [receipts.cpp](../src/receipts.cpp) · [reconciliation.cpp](../src/reconciliation.cpp) | [reconciliation](../tests/reconciliation.cpp) |
 | [全局授权](RESOURCE_EXECUTION.zh-CN.md) | [global.cpp](../src/global.cpp) | [global](../tests/global.cpp) |
 | [GPU 执行](GPU_EXEC.zh-CN.md) | [gpu.cpp](../src/gpu.cpp) | [gpu](../tests/gpu.cpp) |
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
