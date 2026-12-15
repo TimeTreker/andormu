@@ -39,6 +39,12 @@ bool CudaPool::unmapped(Owner peer) {
     importer_.reset();
     return true;
 }
+bool CudaPool::discard_after_reset(Owner peer) {
+    if (!ledger_->sealed() || !unmapped(peer)) return false;
+    base_ = 0;
+    context_ = nullptr;
+    return true;
+}
 
 Result<std::unique_ptr<CudaBackend>> CudaBackend::create(
         std::map<std::string,CudaPass> passes,std::size_t streams,std::size_t bytes,CudaPool* pool) {
@@ -68,7 +74,8 @@ Result<std::unique_ptr<CudaBackend>> CudaBackend::create(
 
 bool CudaBackend::current() const {
     CUcontext ctx = nullptr;
-    return context_ && cuCtxGetCurrent(&ctx) == CUDA_SUCCESS && ctx == context_;
+    return context_ && (!pool_ || pool_->base_) &&
+        cuCtxGetCurrent(&ctx) == CUDA_SUCCESS && ctx == context_;
 }
 CudaBackend::~CudaBackend() {
     // An unresolved submission may still touch the workspace. Leave it and

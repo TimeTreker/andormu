@@ -28,6 +28,9 @@ private:
     friend class RemoteGpu;
     virtual bool expose(Owner peer,GpuHandle& handle) = 0;
     virtual bool unmapped(Owner peer) = 0;
+    // A platform reset invalidated the entire allocation. Never free an old
+    // device address in a replacement context. Unsupported by default.
+    virtual bool discard_after_reset(Owner) { return false; }
 };
 class GpuBackend {
 public:

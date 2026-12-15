@@ -6,6 +6,7 @@
 #include <climits>
 #include <poll.h>
 #include <set>
+#include <sys/random.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
@@ -19,7 +20,8 @@ using ipc::Status;
 using ipc::wire::Writer;
 using ipc::wire::Reader;
 enum class Op : std::uint8_t {
-    Open=1, Ready, Launch, Submitted, Done, DrainedFailure, Close, Closed, Retired
+    Open=1, Ready, Launch, Submitted, Done, DrainedFailure, Close, Closed, Retired,
+    CheckReset, ResetVerified
 };
 constexpr std::size_t max_inputs = 64;
 
@@ -303,7 +305,7 @@ Status RemoteGpu::force_isolate(GpuExec& exec,milliseconds wait) {
 }
 
 Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
-    if (!recovery_ || wait.count()<0 || wait.count()>INT_MAX) return Status::Invalid;
+    if (verifier_ || !recovery_ || wait.count()<0 || wait.count()>INT_MAX) return Status::Invalid;
     const auto sealed = seal(exec);
     if (sealed!=Status::Ok) return sealed;
     const auto peer = peer_.slice.local;
@@ -320,6 +322,68 @@ Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
     active_.reset();
     exposed_ = false;
     return Status::Ok;
+}
+
+namespace {
+constexpr std::size_t nonce_size = 16;
+Packet reset_scope(const GpuPeer& peer,pid_t worker) {
+    auto w = header(peer,Op::CheckReset,1);
+    w.put(static_cast<std::uint64_t>(worker));
+    return std::move(w.bytes);
+}
+}  // namespace
+
+Status RemoteGpu::confirm_reset(GpuExec& exec,const ipc::Channel& channel,pid_t supervisor,
+                                milliseconds wait) {
+    if (!excluded_ || getpid()!=controller_ || supervisor<=0 || supervisor==worker_ ||
+        supervisor==controller_ || wait.count()<0 || wait.count()>INT_MAX ||
+        (verifier_ && verifier_!=supervisor)) return Status::Invalid;
+    const auto sealed = seal(exec);
+    if (sealed!=Status::Ok) return sealed;
+    auto* entry = active_ ? exec.match(*active_) : nullptr;
+    auto& pool = memory_.ledger();
+    if ((entry && entry->receipt.status!=GpuStatus::Unknown) ||
+        pool.stats().device_uses!=(entry ? entry->pins.size() : 0)) return Status::Conflict;
+    if (!verifier_) {
+        // Challenge only after pidfd exit. A reply from an earlier reset or
+        // another launch cannot certify this fence. Never repeat the request.
+        auto packet = reset_scope(peer_,worker_);
+        const auto n = packet.size();
+        packet.resize(n+nonce_size);
+        if (getrandom(packet.data()+n,nonce_size,GRND_NONBLOCK)!=nonce_size) return Status::Lost;
+        const auto sent = channel.send_packet(packet);
+        if (sent!=Status::Ok) return sent;
+        verifier_ = supervisor;
+        packet[4] = static_cast<std::uint8_t>(Op::ResetVerified);
+        expected_reset_ = std::move(packet);
+        if (recovery_) recovery_->close();
+    }
+    const auto result = expect(channel,verifier_,expected_reset_,wait);
+    if (result!=Status::Ok) return result;
+    if (!memory_.discard_after_reset(peer_.slice.local)) return Status::Conflict;
+    if (entry && !exec.retire_unknown(*entry)) return Status::Conflict;
+    pool.exported_ = exposed_ = false;
+    active_.reset();
+    return Status::Ok;
+}
+
+Status attest_gpu_reset(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
+                        pid_t worker,const std::function<bool()>& verify,milliseconds wait) {
+    if (!valid(peer) || !verify || worker<=0 || broker<=0 || broker==worker ||
+        getpid()==worker || getpid()==broker) return Status::Invalid;
+    Packet packet;
+    const auto status = channel.receive_packet(broker,packet,wait);
+    if (status!=Status::Ok) return status;
+    const auto expected = reset_scope(peer,worker);
+    if (!prefix(packet,expected) || packet.size()!=expected.size()+nonce_size)
+        return Status::Conflict;
+    try {
+        if (!verify()) return Status::Lost;
+    } catch (...) {
+        return Status::Lost;
+    }
+    packet[4] = static_cast<std::uint8_t>(Op::ResetVerified);
+    return channel.send_packet(packet);
 }
 
 Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,

@@ -18,6 +18,7 @@ private:
     CudaPool() = default;
     bool expose(Owner peer,GpuHandle& handle) override;
     bool unmapped(Owner peer) override;
+    bool discard_after_reset(Owner peer) override;
     std::optional<Owner> importer_;
     std::unique_ptr<BufferPool> ledger_;
     CUcontext context_ = nullptr;

@@ -34,10 +34,16 @@ struct Memory final : GpuExport {
         exposed = false;
         return true;
     }
+    bool discard_after_reset(Owner peer) override {
+        CHECK(peer==worker && exposed && pool->sealed() && pool->stats().device_uses==1);
+        exposed = false;
+        return true;
+    }
 };
 
 enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
-                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle, Forced };
+                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle,
+                  Forced, ResetDenied, ResetStale, ResetCorrupt };
 struct Device final : GpuBackend {
     Case mode;
     int gate, calls = 0, command = -1;
@@ -206,7 +212,8 @@ void recovery(Case mode) {
     tx.close();
     ::close(gate[0]);
     Memory memory;
-    const bool managed = mode==Case::Forced;
+    const bool managed = mode==Case::Forced || mode==Case::ResetDenied ||
+                         mode==Case::ResetStale || mode==Case::ResetCorrupt;
     auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx),
         managed ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     auto& remote = *std::get<std::unique_ptr<RemoteGpu>>(linked);
@@ -230,6 +237,8 @@ void recovery(Case mode) {
         CHECK(gpu.submit(t)==(ack_lost ? S::Unknown : S::Submitted));
         if (managed) {
             CHECK(!remote.excluded());
+            auto [control,service] = ipc::Channel::pair();
+            CHECK(remote.confirm_reset(gpu,control,pid+1,0ms)==Status::Invalid);
             auto result = remote.force_isolate(gpu,0ms);
             CHECK(result==Status::Timeout || result==Status::Ok);
             CHECK(remote.force_isolate(gpu,2s)==Status::Ok && remote.excluded());
@@ -241,6 +250,48 @@ void recovery(Case mode) {
             CHECK(gpu.poll(t)==S::Unknown && gpu.submit(t)==S::Unknown);
             CHECK(pool.sealed() && pool.exported() && pool.stats().device_uses==1);
             CHECK(!pool.release(out) && !pool.publish(out,{{worker,1}}) && !remote.close());
+            const auto supervisor = fork();
+            CHECK(supervisor>=0);
+            if (!supervisor) {
+                control.close();
+                if (mode==Case::ResetCorrupt) {
+                    ipc::Packet packet;
+                    CHECK(service.receive_packet(parent,packet,2s)==Status::Ok);
+                    packet[4] = 11;
+                    packet.back() ^= 1;
+                    CHECK(service.send_packet(packet)==Status::Ok);
+                    _exit(0);
+                }
+                auto expected = peer;
+                if (mode==Case::ResetStale) ++expected.pool.id.generation;
+                const auto checked = attest_gpu_reset(service,parent,expected,pid,[&]{
+                    CHECK(mode!=Case::ResetStale);
+                    std::this_thread::sleep_for(10ms);
+                    return mode==Case::Forced;
+                },2s);
+                CHECK(checked==(mode==Case::ResetStale ? Status::Conflict :
+                               mode==Case::Forced ? Status::Ok : Status::Lost));
+                _exit(0);
+            }
+            service.close();
+            auto verified = remote.confirm_reset(gpu,control,supervisor,0ms);
+            if (verified==Status::Timeout) {
+                CHECK(memory.exposed && pool.stats().device_uses==1);
+                CHECK(remote.confirm_reset(gpu,control,supervisor+1,0ms)==Status::Invalid);
+                verified = remote.confirm_reset(gpu,control,supervisor,2s);
+            }
+            CHECK(waitpid(supervisor,&status,0)==supervisor && WIFEXITED(status) && !WEXITSTATUS(status));
+            if (mode==Case::Forced) {
+                CHECK(verified==Status::Ok && !memory.exposed && !pool.exported());
+                CHECK(global->lane("gpu")->released==1 && global->lane("gpu")->isolated);
+                CHECK(gpu.poll(t)==S::Drained && !gpu.receipt(t)->completed);
+                CHECK(!pool.stats().holders && !pool.acquire(worker,layout));
+                CHECK(remote.confirm_reset(gpu,control,supervisor,0ms)==Status::Invalid);
+            } else {
+                CHECK(verified==(mode==Case::ResetCorrupt ? Status::Conflict : Status::Lost));
+                CHECK(memory.exposed && pool.exported() && pool.stats().device_uses==1);
+                CHECK(!global->lane("gpu")->released && gpu.poll(t)==S::Unknown);
+            }
             ::close(gate[1]);
             return;
         }
@@ -284,7 +335,8 @@ void recovery(Case mode) {
 }
 }  // namespace
 int main() {
-    recovery(Case::Forced);
+    for (auto mode : {Case::Forced,Case::ResetDenied,Case::ResetStale,Case::ResetCorrupt})
+        recovery(mode);
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);
     for (auto mode : {Case::Seal,Case::LostAck,Case::LostDone,Case::Crash,

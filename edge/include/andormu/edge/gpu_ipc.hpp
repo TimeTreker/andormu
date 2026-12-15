@@ -28,6 +28,10 @@ public:
     // ManagedChild only. Seal the lane, kill the pinned direct child, wait for
     // process exit without reaping. Ok proves exclusion, never device drain.
     ipc::Status force_isolate(GpuExec& exec,std::chrono::milliseconds wait);
+    // Ask a separately provisioned supervisor for proof of whole-domain reset.
+    // Use a private channel. Preserve it across Timeout retries.
+    ipc::Status confirm_reset(GpuExec& exec,const ipc::Channel& channel,pid_t supervisor,
+                              std::chrono::milliseconds wait);
     bool excluded() const { return excluded_; }
     ipc::Status status() const { return status_; }
 private:
@@ -54,7 +58,14 @@ private:
     int pidfd_ = -1;
     pid_t controller_ = 0;
     bool signalled_ = false, excluded_ = false;
+    pid_t verifier_ = 0;
+    ipc::Packet expected_reset_;
 };
+
+// Trusted supervisor, one request. The platform callback must independently
+// verify exclusion, no outstanding DMA and invalidation of the entire mapping.
+ipc::Status attest_gpu_reset(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
+    pid_t worker,const std::function<bool()>& verify,std::chrono::milliseconds wait);
 
 // Importer-side checked entry. The trusted manifest is provisioned independently
 // of the socket. It contains this boot's grants from the one global authority.
