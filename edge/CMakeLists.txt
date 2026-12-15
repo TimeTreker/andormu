@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 project(andormu_edge LANGUAGES CXX)
-add_library(andormu_edge src/inputs.cpp src/timeline.cpp src/compiler.cpp src/simulator.cpp src/periodic.cpp src/validator.cpp src/cpu.cpp src/identity.cpp src/global.cpp src/gpu.cpp)
+add_library(andormu_edge
+  src/inputs.cpp src/timeline.cpp src/compiler.cpp src/simulator.cpp
+  src/periodic.cpp src/validator.cpp src/cpu.cpp src/identity.cpp
+  src/global.cpp src/gpu.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp)
   set(linux_tests ipc runtime)
@@ -31,3 +34,21 @@ target_link_libraries(edge_periodic PRIVATE andormu_edge)
 
 add_executable(edge_cpu examples/cpu.cpp)
 target_link_libraries(edge_cpu PRIVATE andormu_edge)
+
+option(ANDORMU_EDGE_CUDA "Build the CUDA Driver API backend and hardware test" OFF)
+if(ANDORMU_EDGE_CUDA)
+  find_path(EDGE_CUDA_INCLUDE_DIR cuda.h HINTS ENV CUDA_PATH ENV CUDA_HOME /usr/local/cuda PATH_SUFFIXES include)
+  find_library(EDGE_CUDA_DRIVER cuda HINTS ENV CUDA_PATH ENV CUDA_HOME PATH_SUFFIXES lib64)
+  if(NOT EDGE_CUDA_INCLUDE_DIR OR NOT EDGE_CUDA_DRIVER)
+    message(FATAL_ERROR "CUDA backend requires cuda.h and the CUDA driver library")
+  endif()
+  add_library(andormu_edge_cuda src/cuda.cpp)
+  target_include_directories(andormu_edge_cuda SYSTEM PUBLIC ${EDGE_CUDA_INCLUDE_DIR})
+  target_link_libraries(andormu_edge_cuda PUBLIC andormu_edge ${EDGE_CUDA_DRIVER})
+  if(BUILD_TESTING)
+    add_executable(test_cuda tests/cuda.cpp)
+    target_link_libraries(test_cuda PRIVATE andormu_edge_cuda)
+    add_test(NAME cuda COMMAND test_cuda)
+    set_tests_properties(cuda PROPERTIES TIMEOUT 30 LABELS hardware)
+  endif()
+endif()
