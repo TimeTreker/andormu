@@ -11,6 +11,7 @@ struct GpuPeer {
     Time origin; // steady-clock us at session time zero, shared by both processes
     std::chrono::milliseconds timeout;
 };
+enum class WorkerControl { Cooperative, ManagedChild };
 
 // Exporter-side adapter. One live mapping and at most one outstanding command.
 // Bind with GpuExec::bind_peer. Call close after draining and before freeing the pool.
@@ -18,12 +19,16 @@ class RemoteGpu final : public GpuBackend {
 public:
     static Result<std::unique_ptr<RemoteGpu>> connect(ipc::Channel channel,pid_t worker,
                                                        GpuPeer peer,GpuExport& memory,
-                                                       std::optional<ipc::Channel> recovery={});
+                                                       std::optional<ipc::Channel> recovery={},
+                                                       WorkerControl control=WorkerControl::Cooperative);
     ~RemoteGpu() override;
     bool close();
-    // Permanent shutdown. Retry Timeout on the same object. Only a matching
-    // retirement on the independent channel can clear an ambiguous submission.
+    // Permanent shutdown. Retry Timeout on the same object.
     ipc::Status reconcile(GpuExec& exec,std::chrono::milliseconds wait);
+    // ManagedChild only. Seal the lane, kill the pinned direct child, wait for
+    // process exit without reaping. Ok proves exclusion, never device drain.
+    ipc::Status force_isolate(GpuExec& exec,std::chrono::milliseconds wait);
+    bool excluded() const { return excluded_; }
     ipc::Status status() const { return status_; }
 private:
     RemoteGpu(ipc::Channel channel,pid_t worker,GpuPeer peer,GpuExport& memory,
@@ -34,6 +39,7 @@ private:
     bool enqueue(const GpuTicket& ticket,const Snapshot& snapshot) override;
     DeviceSignal query(const GpuTicket& ticket) override;
     bool fail(ipc::Status status);
+    ipc::Status seal(GpuExec& exec);
     ipc::Channel channel_;
     pid_t worker_;
     GpuPeer peer_;
@@ -45,6 +51,9 @@ private:
     std::optional<GpuTicket> active_;
     std::chrono::steady_clock::time_point deadline_;
     bool exposed_ = false;
+    int pidfd_ = -1;
+    pid_t controller_ = 0;
+    bool signalled_ = false, excluded_ = false;
 };
 
 // Importer-side checked entry. The trusted manifest is provisioned independently

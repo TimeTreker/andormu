@@ -83,7 +83,7 @@ void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& pl
 }
 
 void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
-            ipc::Channel recovery,int gate) {
+            ipc::Channel recovery,int gate,bool force) {
     Context ctx;
     auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(spec));
     auto& pool = arena->ledger();
@@ -97,7 +97,8 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     };
     auto backend = std::get<std::unique_ptr<CudaBackend>>(CudaBackend::create(
         {{"seed",producer},{"increment",ctx.pass(1,1)},{"read",read}},2,64,arena.get()));
-    auto linked = RemoteGpu::connect(std::move(channel),child,peer,*arena,std::move(recovery));
+    auto linked = RemoteGpu::connect(std::move(channel),child,peer,*arena,std::move(recovery),
+        force ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     CHECK(std::holds_alternative<std::unique_ptr<RemoteGpu>>(linked));
     auto& other = *std::get<std::unique_ptr<RemoteGpu>>(linked);
     GpuExec gpu(global,local,"gpu",*backend,&pool);
@@ -137,6 +138,16 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
             CHECK(arena->exported() && pool.sealed() && pool.stats().device_uses==2);
             CHECK(gpu.poll(t)==S::Unknown && !pool.release(*out));
             CHECK(global.lane("gpu")->isolated && global.lane("gpu")->released==1);
+            if (force) {
+                CHECK(other.force_isolate(gpu,5s)==ipc::Status::Ok && other.excluded());
+                CHECK(other.reconcile(gpu,1s)==ipc::Status::Lost);
+                CHECK(gpu.poll(t)==S::Unknown && global.lane("gpu")->released==1);
+                CHECK(arena->exported() && pool.exported() && pool.stats().device_uses==2);
+                CHECK(!pool.acquire(remote,layout) && !pool.release(*input) && !pool.release(*out));
+                CHECK(pool.release({input->ref,diagnostic}));
+                CHECK(cuMemFreeHost(result)==CUDA_SUCCESS);
+                return;
+            }
             CHECK(::write(gate,"g",1)==1);
             CHECK(other.reconcile(gpu,5s)==ipc::Status::Ok);
             CHECK(!arena->exported() && gpu.poll(t)==S::Drained && !gpu.receipt(t)->completed);
@@ -177,7 +188,8 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
 }  // namespace
 
 int main(int argc,char** argv) {
-    CHECK(argc==1 || (argc==2 && std::string(argv[1])=="--retire"));
+    const bool force = argc==2 && std::string(argv[1])=="--force";
+    CHECK(argc==1 || force || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
     for (const auto* id : {"double1","increment","double2","read"}) {
@@ -215,8 +227,10 @@ int main(int argc,char** argv) {
     b.close();
     tx.close();
     if (gate[0]>=0) ::close(gate[0]);
-    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1]);
+    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force);
     if (gate[1]>=0) ::close(gate[1]);
     int status;
-    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
+    CHECK(waitpid(pid,&status,0)==pid);
+    if (force) CHECK(WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL);
+    else CHECK(WIFEXITED(status) && !WEXITSTATUS(status));
 }

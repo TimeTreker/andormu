@@ -2,9 +2,14 @@
 #include "wire.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <climits>
+#include <poll.h>
 #include <set>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 
 namespace andormu::edge {
 namespace {
@@ -134,6 +139,7 @@ RemoteGpu::RemoteGpu(ipc::Channel channel,pid_t worker,GpuPeer peer,GpuExport& m
       recovery_(std::move(recovery)),expected_retirement_(header(peer_,Op::Retired,1).bytes) {}
 RemoteGpu::~RemoteGpu() {
     if (exposed_) fail(Status::Lost);
+    if (pidfd_>=0) ::close(pidfd_);
 }
 bool RemoteGpu::fail(Status status) {
     status_ = status;
@@ -147,15 +153,33 @@ bool RemoteGpu::fail(Status status) {
 
 Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t worker,
                                                       GpuPeer peer,GpuExport& memory,
-                                                      std::optional<ipc::Channel> recovery) {
+                                                      std::optional<ipc::Channel> recovery,
+                                                      WorkerControl control) {
     const auto& actual = memory.ledger().spec();
-    if (!valid(peer) || worker<=0 || memory.ledger().sealed() || memory.ledger().exported() ||
+    if (!valid(peer) || worker<=0 || worker==getpid() ||
+        (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
+        memory.ledger().sealed() || memory.ledger().exported() ||
         !(actual.id==peer.pool.id) ||
         actual.slots!=peer.pool.slots || actual.slot_bytes!=peer.pool.slot_bytes ||
         actual.readers_per_slot!=peer.pool.readers_per_slot)
         return Diagnostic{Error::InvalidProgram,{},"GPU peer or allocation"};
     auto link = std::unique_ptr<RemoteGpu>(
         new RemoteGpu(std::move(channel),worker,std::move(peer),memory,std::move(recovery)));
+    if (control==WorkerControl::ManagedChild) {
+#if defined(SYS_pidfd_open) && defined(SYS_pidfd_send_signal)
+        link->pidfd_ = static_cast<int>(syscall(SYS_pidfd_open,worker,0));
+        siginfo_t info{};
+        // A pidfd can refer to an unrelated process. Check parentage before
+        // exposing the allocation, then authenticate Ready on the private socket.
+        if (link->pidfd_<0 ||
+            waitid(P_PIDFD,static_cast<id_t>(link->pidfd_),&info,WEXITED|WNOHANG|WNOWAIT) ||
+            info.si_pid!=0)
+            return Diagnostic{Error::WorkerUnavailable,{},"live managed GPU child required"};
+        link->controller_ = getpid();
+#else
+        return Diagnostic{Error::WorkerUnavailable,{},"pidfd support required"};
+#endif
+    }
     GpuHandle handle{};
     if (!memory.expose(link->peer_.slice.local,handle))
         return Diagnostic{Error::WorkerUnavailable,{},"GPU export"};
@@ -224,10 +248,10 @@ bool RemoteGpu::close() {
     channel_.close();
     return true;
 }
-Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
+Status RemoteGpu::seal(GpuExec& exec) {
     const auto peer = peer_.slice.local;
     auto bound = exec.backends_.find(peer.domain);
-    if (!recovery_ || !exposed_ || wait.count()<0 || wait.count()>INT_MAX ||
+    if (!exposed_ ||
         exec.pool_!=&memory_.ledger() || exec.lane_!=peer_.lane ||
         bound==exec.backends_.end() || !(bound->second.first==peer) ||
         bound->second.second!=this)
@@ -245,6 +269,45 @@ Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
     // path and retain all old accesses until its separate proof arrives.
     if (status_==Status::Ok) fail(Status::Lost);
     if (entry && entry->receipt.status==GpuStatus::Submitted) exec.quarantine(*entry);
+    return Status::Ok;
+}
+
+Status RemoteGpu::force_isolate(GpuExec& exec,milliseconds wait) {
+    if (pidfd_<0 || controller_!=getpid() || wait.count()<0 || wait.count()>INT_MAX)
+        return Status::Invalid;
+    const auto sealed = seal(exec);
+    if (sealed!=Status::Ok || excluded_) return sealed;
+#if defined(SYS_pidfd_send_signal)
+    if (!signalled_) {
+        if (syscall(SYS_pidfd_send_signal,pidfd_,SIGKILL,nullptr,0) && errno!=ESRCH)
+            return Status::Lost;
+        signalled_ = true;
+    }
+    const auto until = steady_clock::now()+wait;
+    pollfd pfd{pidfd_,POLLIN,0};
+    for (;;) {
+        const auto left = ceil<milliseconds>(until-steady_clock::now()).count();
+        const auto rc = ::poll(&pfd,1,static_cast<int>(std::max<decltype(wait.count())>(0,left)));
+        if (rc<0 && errno==EINTR) {
+            if (steady_clock::now()>=until) return Status::Timeout;
+            continue;
+        }
+        if (!rc) return Status::Timeout;
+        if (rc<0 || !(pfd.revents&POLLIN)) return Status::Lost;
+        excluded_ = true;
+        return Status::Ok;
+    }
+#else
+    return Status::Invalid;
+#endif
+}
+
+Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
+    if (!recovery_ || wait.count()<0 || wait.count()>INT_MAX) return Status::Invalid;
+    const auto sealed = seal(exec);
+    if (sealed!=Status::Ok) return sealed;
+    const auto peer = peer_.slice.local;
+    auto* entry = active_ ? exec.match(*active_) : nullptr;
     if (memory_.ledger().stats().device_uses != (entry ? entry->pins.size() : 0))
         return Status::Conflict;
     const auto result = expect(*recovery_,worker_,expected_retirement_,wait);

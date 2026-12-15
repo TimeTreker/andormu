@@ -37,7 +37,7 @@ struct Memory final : GpuExport {
 };
 
 enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
-                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle };
+                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle, Forced };
 struct Device final : GpuBackend {
     Case mode;
     int gate, calls = 0, command = -1;
@@ -206,7 +206,9 @@ void recovery(Case mode) {
     tx.close();
     ::close(gate[0]);
     Memory memory;
-    auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx));
+    const bool managed = mode==Case::Forced;
+    auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx),
+        managed ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     auto& remote = *std::get<std::unique_ptr<RemoteGpu>>(linked);
     auto& pool = memory.ledger();
     GpuExec gpu(*global,worker,"gpu",remote,&pool);
@@ -216,6 +218,9 @@ void recovery(Case mode) {
         stale,graph,plan,{{"remote",{worker,3000000}}},[&]{return now()-origin;}));
     GpuExec wrong(*other,worker,"gpu",remote,&pool);
     CHECK(remote.reconcile(wrong,0ms)==Status::Stale);
+    CHECK(remote.force_isolate(wrong,0ms)==(managed ? Status::Stale : Status::Invalid));
+    CHECK(remote.force_isolate(gpu,-1ms)==Status::Invalid);
+    if (!managed) CHECK(remote.force_isolate(gpu,0ms)==Status::Invalid);
     CHECK(!other->lane("gpu")->isolated && !pool.sealed());
     const auto out = pool.acquire(worker,layout).value();
     t.buffers = {out};
@@ -223,6 +228,22 @@ void recovery(Case mode) {
     if (mode!=Case::Idle) {
         const bool ack_lost = mode==Case::LostAck || mode==Case::BadProof;
         CHECK(gpu.submit(t)==(ack_lost ? S::Unknown : S::Submitted));
+        if (managed) {
+            CHECK(!remote.excluded());
+            auto result = remote.force_isolate(gpu,0ms);
+            CHECK(result==Status::Timeout || result==Status::Ok);
+            CHECK(remote.force_isolate(gpu,2s)==Status::Ok && remote.excluded());
+            int status;
+            CHECK(waitpid(pid,&status,0)==pid && WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL);
+            CHECK(remote.force_isolate(gpu,0ms)==Status::Ok);
+            CHECK(remote.reconcile(gpu,0ms)==Status::Lost);
+            CHECK(global->lane("gpu")->isolated && global->lane("gpu")->released==0);
+            CHECK(gpu.poll(t)==S::Unknown && gpu.submit(t)==S::Unknown);
+            CHECK(pool.sealed() && pool.exported() && pool.stats().device_uses==1);
+            CHECK(!pool.release(out) && !pool.publish(out,{{worker,1}}) && !remote.close());
+            ::close(gate[1]);
+            return;
+        }
         if (mode!=Case::BadProof) {
             if (mode!=Case::LostDone) {
                 CHECK(remote.reconcile(gpu,0ms)==Status::Timeout);
@@ -263,6 +284,7 @@ void recovery(Case mode) {
 }
 }  // namespace
 int main() {
+    recovery(Case::Forced);
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);
     for (auto mode : {Case::Seal,Case::LostAck,Case::LostDone,Case::Crash,
