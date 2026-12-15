@@ -36,6 +36,8 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [GpuExec](include/andormu/edge/gpu.hpp) | Checked submission and generation-matched asynchronous completion |
 | [RemoteGpu](include/andormu/edge/gpu_ipc.hpp) | Linux grant handoff, mapped pool references and completion from a separate process |
 | [assess_transition](include/andormu/edge/modes.hpp) | Offline service gap, recovery deadline, receipt capacity and simultaneous memory demand for one [fault scenario](docs/MODES.zh-CN.md) |
+| [StateStore](include/andormu/edge/state.hpp) | Sequential state versions and publication of an output and its state as one operation |
+| [ModeManager](include/andormu/edge/transition.hpp) | Single-lane change of authority, checkpoint verification, installation acknowledgements and activation at a common logical tick |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
 The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. On Linux, run `ctest --test-dir build -V -R runtime` to see [process execution](docs/RUNTIME.zh-CN.md) and separate worker wake and receipt delays.
@@ -57,6 +59,8 @@ On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedica
 The `cuda_retire` test closes the command socket with a CUDA stream still pending. A second socket carries the worker's final drain and unmap record. The exporter retires the old command, preserves an unrelated diagnostic reference and keeps the old pool sealed. A crashed worker cannot supply this evidence.
 
 ## Review status
+
+The [mode transition test](tests/transition.cpp) stages a higher epoch with both scheduler and pool in standby. It drains the old lane, checks inherited or explicitly reset state, collects installation acknowledgements and asks an arbiter for a decision. Only a matching commit at the agreed activation boundary can open the replacement. The test uses an injected clock and a scripted arbiter. See the [mode protocol](docs/MODES.zh-CN.md) for its failure cases.
 
 The [design audit](review/AUDIT.zh-CN.md) found gaps in grant expiry, timed delivery, buffer reuse and takeover. The revised [execution protocol](adr/0002-execution-evidence.md) is proposed for review. Same-device takeover remains conditional on proving that all old submission and publication paths can be closed and outstanding work can be retired.
 

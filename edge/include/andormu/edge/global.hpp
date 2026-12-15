@@ -72,6 +72,7 @@ private:
         bool isolated = false;
         bool standby = false;
         bool transitioning = false;
+        std::uint64_t last_transition = 0;
     };
     GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
     Reservation* match(const Grant& grant);

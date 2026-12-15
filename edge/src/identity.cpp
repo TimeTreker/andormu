@@ -1,28 +1,8 @@
-#include "andormu/edge/identity.hpp"
+#include "hash.hpp"
 
 namespace andormu::edge {
-namespace {
-// FNV-1a over length-prefixed bytes and big-endian integers. No native padding.
-struct Hash {
-    std::uint64_t value = 14695981039346656037ULL;
-    void byte(unsigned char b) { value = (value ^ b) * 1099511628211ULL; }
-    void add(std::uint64_t n) {
-        for (int i=56; i>=0; i-=8) byte(static_cast<unsigned char>(n >> i));
-    }
-    void add(const std::string& s) {
-        add(s.size());
-        for (unsigned char c : s) byte(c);
-    }
-    void add(Stamp s) { add(s.sampled); add(s.clock_epoch); add(s.calibration); }
-    void optional(std::optional<Time> t) {
-        byte(t.has_value());
-        if (t) add(*t);
-    }
-};
-}  // namespace
-
 std::uint64_t fingerprint(const Plan& plan) {
-    Hash h;
+    detail::Hash h;
     const auto& b = plan.boundary();
     h.add(plan.revision()); h.add(b.revision); h.add(b.at);
     h.add(b.available.size());
