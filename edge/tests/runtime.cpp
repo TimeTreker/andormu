@@ -1,0 +1,178 @@
+#include "andormu/edge/runtime.hpp"
+#include "andormu/edge/simulator.hpp"
+#include "check.hpp"
+#include "fixtures.hpp"
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+
+using namespace andormu::edge;
+using namespace andormu::edge::ipc;
+using namespace std::chrono_literals;
+
+namespace {
+constexpr RunId run{101,102,7,41};
+constexpr Owner owner{8,5};
+Graph example(std::string suffix) {
+    return {"slice",{fixtures::source("read"+suffix,"a"+suffix,0,50000,100000),
+        fixtures::after("scale"+suffix,"read"+suffix,"b"+suffix,0,50000,150000)}};
+}
+CpuProgram program(const Graph& g) {
+    CpuProgram p;
+    p.cpu_lanes = {g.tasks[0].lane,g.tasks[1].lane};
+    p.callbacks[g.tasks[0].id] = [](const CpuCall&) { return 21; };
+    p.callbacks[g.tasks[1].id] = [](const CpuCall& c) {
+        return 2*std::any_cast<int>(*c.inputs.at("in"));
+    };
+    return p;
+}
+void join(pid_t pid) {
+    int status = 0;
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
+}
+
+void normal(int count) {
+    std::vector<CpuDomain> domains;
+    std::vector<pid_t> children;
+    const auto parent = getpid();
+    for (int i=0; i<count; ++i) {
+        auto g = example(std::to_string(i));
+        const auto plan = std::get<Plan>(compile(g));
+        auto [a,b] = Channel::pair();
+        Owner local{owner.domain+static_cast<unsigned>(i),owner.boot};
+        const pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+            domains.clear();
+            a.close();
+            auto result = serve_cpu(std::move(b),parent,run,local,g,plan,program(g),2s);
+            CHECK(result.status==Status::Ok && result.execution);
+            auto& records = std::get<CpuReport>(*result.execution).records;
+            CHECK(records.size()==2 && records.back().output);
+            CHECK(std::any_cast<int>(*records.back().output)==42);
+            _exit(0);
+        }
+        children.push_back(pid);
+        domains.push_back({local,pid,std::move(a),g,plan});
+    }
+    RuntimeMaster master(run);
+    auto result = master.run(std::move(domains),2s);
+    for (auto pid : children) join(pid);
+    CHECK(result.status==Status::Ok && result.activation>0);
+    for (const auto& [id,d] : result.domains) {
+        CHECK(d.ready && d.drained && d.stopped && d.confirmed==6);
+        CHECK(d.records.size()==2 && d.delivery_us.size()==2);
+        auto g = example(std::to_string(id-owner.domain));
+        const auto plan = std::get<Plan>(compile(g));
+        const auto cpu = std::get<CpuReport>(LocalScheduler(g,plan,program(g)).run());
+        const auto trace = std::get<Trace>(simulate(plan));
+        std::size_t started = 0;
+        for (const auto& ref : trace) {
+            const auto& p = d.records.at(ref.task);
+            if (ref.phase!=Phase::Started) {
+                CHECK(ref.phase==Phase::Completed && p.outcome==CpuOutcome::Completed);
+                continue;
+            }
+            const auto& r = cpu.records.at(started++);
+            CHECK(p.outcome==r.outcome && p.task==r.task);
+            CHECK(p.planned==r.planned && p.planned==ref.at && *p.started>=ref.at);
+            CHECK(p.inputs.size()==ref.snapshot->inputs.size());
+            for (std::size_t i=0; i<p.inputs.size(); ++i) {
+                CHECK(p.inputs[i].second==ref.snapshot->inputs[i].producer);
+                CHECK(p.inputs[i].second==r.snapshot->inputs[i].producer);
+            }
+            std::cout << p.task << " wake_us=" << *p.started-p.planned << '\n';
+        }
+        for (auto us : d.delivery_us) std::cout << "receipt_us=" << us << '\n';
+    }
+}
+
+enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot };
+void inject(Fault fault,Status expected) {
+    auto g = example("");
+    auto plan = std::get<Plan>(compile(g));
+    auto [a,b] = Channel::pair();
+    const auto parent = getpid();
+    auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        a.close();
+        Slice s{run,owner,fingerprint(plan)};
+        if (fault==Fault::WrongPlan) ++s.run.version;
+        if (fault==Fault::OldBoot) --s.local.boot;
+        Message reg{s,Kind::Register,1,0};
+        CHECK(b.send(reg)==Status::Ok);
+        if (fault==Fault::WrongPlan || fault==Fault::OldBoot) _exit(0);
+        Message m{};
+        CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Load);
+        if (fault==Fault::Stall) {
+            CHECK(b.receive(parent,m,2s)==Status::Lost);
+            _exit(0);
+        }
+        CHECK(b.send(reg)==Status::Ok);
+        CHECK(b.send({s,Kind::Ready,2,0})==Status::Ok);
+        CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Activate);
+        if (fault==Fault::Disconnect) _exit(0);
+        std::this_thread::sleep_until(std::chrono::steady_clock::time_point(
+                                      std::chrono::microseconds(m.activate_at)));
+        std::uint64_t seq = fault==Fault::Gap ? 4 : 3;
+        for (const auto& slot : plan.slots()) {
+            Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
+                       slot.start,slot.finish,CpuOutcome::Completed,{}};
+            if (!slot.task.source)
+                p.inputs.emplace_back("in",fault==Fault::WrongInput ? "stale" : "read");
+            const auto sent = m.activate_at+slot.finish;
+            std::this_thread::sleep_until(std::chrono::steady_clock::time_point(
+                                          std::chrono::microseconds(sent)));
+            Message event{s,Kind::Progress,seq++,sent,0,p};
+            CHECK(b.send(event)==Status::Ok);
+            if (fault==Fault::Gap) _exit(0);
+            if (fault==Fault::Duplicate) {
+                CHECK(b.send(event)==Status::Ok);
+                event.seq = seq++;
+                CHECK(b.send(event)==Status::Ok);
+            }
+        }
+        if (fault==Fault::WrongInput) _exit(0);
+        CHECK(b.send({s,Kind::Drained,seq++,m.activate_at})==Status::Ok);
+        CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Stop);
+        CHECK(b.send({s,Kind::Stopped,seq,m.sent_at})==Status::Ok);
+        _exit(0);
+    }
+    b.close();
+    std::vector<CpuDomain> domains;
+    domains.push_back({owner,pid,std::move(a),g,plan});
+    auto result = RuntimeMaster(run).run(std::move(domains),fault==Fault::Stall ? 200ms : 2s);
+    join(pid);
+    CHECK(result.status==expected);
+    const auto& d = result.domains.at(owner.domain);
+    CHECK(d.stopped==(expected==Status::Ok));
+    if (fault==Fault::Gap || fault==Fault::Disconnect)
+        CHECK(!d.drained && d.records.empty() && d.confirmed==2);
+    if (fault==Fault::Duplicate) CHECK(d.records.size()==2 && d.confirmed==8);
+    if (fault==Fault::WrongInput) CHECK(d.records.size()==1);
+    if (!d.ready) CHECK(!result.activation);
+}
+}  // namespace
+
+int main() {
+    auto g = example("");
+    auto plan = std::get<Plan>(compile(g));
+    CpuHooks hooks;
+    hooks.arm = [] { return std::nullopt; };
+    CHECK(failed(LocalScheduler(g,plan,program(g)).run(hooks),Error::InvalidProgram));
+    hooks.arm = {};
+    hooks.terminal = [](const CpuRecord&) { return false; };
+    auto report = std::get<CpuReport>(LocalScheduler(g,plan,program(g)).run(hooks));
+    CHECK(report.records.front().outcome==CpuOutcome::Completed);
+    CHECK(report.records.back().outcome==CpuOutcome::Cancelled);
+    normal(1);
+    normal(2);
+    inject(Fault::WrongPlan,Status::Stale);
+    inject(Fault::OldBoot,Status::Stale);
+    inject(Fault::Stall,Status::Timeout);
+    inject(Fault::Duplicate,Status::Ok);
+    inject(Fault::Gap,Status::Gap);
+    inject(Fault::Disconnect,Status::Lost);
+    inject(Fault::WrongInput,Status::Invalid);
+}

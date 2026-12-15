@@ -54,6 +54,13 @@ struct CpuReport {
     std::vector<CpuRecord> records;
 };
 
+// Optional steady-clock integration. Invoked on the dispatcher, outside its lock.
+// A missing epoch aborts activation. A failed notification stops new handoffs.
+struct CpuHooks {
+    std::function<std::optional<std::chrono::steady_clock::time_point>()> arm;
+    std::function<bool(const CpuRecord&)> terminal;
+};
+
 class LocalScheduler {
 public:
     LocalScheduler(Graph graph, Plan plan, CpuProgram program, CpuClock clock = CpuClock::Steady);
@@ -62,7 +69,7 @@ public:
     LocalScheduler& operator=(const LocalScheduler&) = delete;
 
     // Single use. The calling thread dispatches and joins all workers before returning.
-    Result<CpuReport> run();
+    Result<CpuReport> run(CpuHooks hooks = {});
     // Thread-safe controls. A successful handoff is irrevocable, including during stop.
     bool cancel(const std::string& task);
     void request_stop();

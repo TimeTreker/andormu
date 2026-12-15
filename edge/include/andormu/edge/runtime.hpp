@@ -1,0 +1,47 @@
+#pragma once
+
+#include "ipc.hpp"
+
+namespace andormu::edge {
+struct CpuDomain {
+    Owner owner;
+    pid_t pid;
+    ipc::Channel channel;
+    Graph graph;
+    Plan plan;
+};
+struct DomainReport {
+    ipc::Slice slice;
+    std::uint64_t confirmed = 0;
+    bool ready = false, drained = false, stopped = false;
+    std::map<std::string,ipc::Progress> records;
+    std::vector<Time> delivery_us;
+};
+struct RuntimeReport {
+    ipc::Status status = ipc::Status::Invalid;
+    Time activation = 0;
+    std::map<std::uint64_t,DomainReport> domains;
+};
+
+// Single use. Owns the channels, not process creation or waitpid.
+// timeout bounds each interval without new progress across the deployment.
+class RuntimeMaster {
+public:
+    explicit RuntimeMaster(RunId run) : run_(run) {}
+    RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
+                      std::chrono::milliseconds lead = std::chrono::milliseconds(20));
+private:
+    RunId run_;
+    bool used_ = false;
+};
+
+struct LocalReport {
+    ipc::Status status;
+    std::optional<Result<CpuReport>> execution;
+};
+
+// Runs in the child with an independently provisioned slice and local payloads.
+LocalReport serve_cpu(ipc::Channel channel, pid_t master, RunId run, Owner owner,
+                      Graph graph, Plan plan, CpuProgram program,
+                      std::chrono::milliseconds timeout);
+}  // namespace andormu::edge

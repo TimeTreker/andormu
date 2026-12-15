@@ -59,6 +59,7 @@ struct LocalScheduler::Impl {
     detail::Outputs outputs;
     CpuValues values;
     std::vector<CpuValue> discarded;
+    std::vector<const CpuRecord*> notifications;
     std::size_t in_flight = 0;
     std::size_t ready_workers = 0;
 
@@ -72,6 +73,7 @@ struct LocalScheduler::Impl {
         if (clock == CpuClock::Manual) return manual;
         const auto delta = std::chrono::duration_cast<Micros>(Steady::now()-epoch).count();
         const Time start = plan.boundary().at;
+        if (delta <= 0) return start;
         constexpr auto limit = std::numeric_limits<Time>::max();
         return delta > limit-start ? limit : start+delta;
     }
@@ -113,6 +115,7 @@ struct LocalScheduler::Impl {
         report.records.resize(ordered.size());
         commands.reserve(ordered.size());
         discarded.reserve(ordered.size());
+        notifications.reserve(lanes.size()+1);
         for (const Slot* slot : ordered) {
             auto& r = report.records[commands.size()];
             r.task = slot->task.id;
@@ -158,6 +161,7 @@ struct LocalScheduler::Impl {
         r.retired = now();
         r.released = lane.timeline.released();
         states.at(r.task) = State::Terminal;
+        notifications.push_back(&r);
         changed.notify_all();
     }
 
@@ -230,12 +234,26 @@ struct LocalScheduler::Impl {
         return true;
     }
 
-    std::optional<Diagnostic> schedule(Lock& lock) {
+    std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0;
-        while (next < commands.size() || in_flight) {
+        while (next < commands.size() || in_flight || !notifications.empty()) {
             for (auto& [name,lane] : lanes)
                 if (lane.receipt && !collect(lane))
                     return Diagnostic{Error::Invariant,name,"unmatched CPU receipt"};
+            if (!notifications.empty()) {
+                if (hooks.terminal) {
+                    lock.unlock();
+                    bool ok = true;
+                    for (const auto* r : notifications) {
+                        if (!hooks.terminal(*r)) ok = false;
+                    }
+                    lock.lock();
+                    if (!ok) stopping = true;
+                    notifications.clear();
+                    continue; // Collect completions that arrived while unlocked.
+                }
+                notifications.clear();
+            }
             if (next == commands.size()) {
                 if (in_flight) changed.wait(lock);
                 continue;
@@ -266,7 +284,7 @@ struct LocalScheduler::Impl {
             if (item.second.worker.joinable()) item.second.worker.join();
     }
 
-    Result<CpuReport> run() {
+    Result<CpuReport> run(const CpuHooks& hooks) {
         Lock lock(mutex);
         if (used) return Diagnostic{Error::InvalidProgram,{},"scheduler already used"};
         used = true;
@@ -280,12 +298,24 @@ struct LocalScheduler::Impl {
                 }
                 // Thread creation and initial scheduling do not consume the first slot.
                 changed.wait(lock,[&] { return ready_workers == lanes.size(); });
-                epoch = Steady::now();
-                issue = schedule(lock);
+                if (hooks.arm) {
+                    lock.unlock();
+                    const auto activation = hooks.arm();
+                    lock.lock();
+                    if (!activation || clock != CpuClock::Steady)
+                        issue = Diagnostic{Error::InvalidProgram,{},"activation refused"};
+                    else {
+                        epoch = *activation;
+                        changed.wait_until(lock,epoch,[&]{ return stopping; });
+                    }
+                } else epoch = Steady::now();
+                if (!issue) issue = schedule(lock,hooks);
             }
         } catch (const std::system_error&) {
+            if (!lock.owns_lock()) lock.lock();
             issue = Diagnostic{Error::WorkerUnavailable,{},"CPU worker or wait unavailable"};
         } catch (...) {
+            if (!lock.owns_lock()) lock.lock();
             finish(lock);
             throw;
         }
@@ -299,7 +329,7 @@ struct LocalScheduler::Impl {
 LocalScheduler::LocalScheduler(Graph g,Plan p,CpuProgram program,CpuClock clock)
     : impl_(std::make_unique<Impl>(std::move(g),std::move(p),std::move(program),clock)) {}
 LocalScheduler::~LocalScheduler() = default;
-Result<CpuReport> LocalScheduler::run() { return impl_->run(); }
+Result<CpuReport> LocalScheduler::run(CpuHooks hooks) { return impl_->run(hooks); }
 
 bool LocalScheduler::cancel(const std::string& task) {
     Lock lock(impl_->mutex);

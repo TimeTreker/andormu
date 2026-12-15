@@ -30,14 +30,13 @@
 | 周期展开 | [periodic.cpp](../src/periodic.cpp) | [periodic](../tests/periodic.cpp) · [multirate](../tests/multirate.cpp) |
 | 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
+| [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
 
 ## 下一开发单元的接口
 
-当前开发基线是单进程、每个 CPU lane 一个工作线程。先运行 README 的构建命令和全部测试，再用 [CPU 示例](../examples/cpu.cpp)核对输入版本及实际时间。修改执行语义时同时维护虚拟后端和受控时钟反例。
+当前 Linux 主机基线为 Runtime Master 与独立的 CPU 执行进程。按 README 构建并运行全部测试。用 [CPU 示例](../examples/cpu.cpp)核对输入版本与实际时间，进程对照测试另行报告通信延迟。真实设备、主机与受控时钟的证据分别记录。
 
-下一单元为 [Runtime Master 与本地进程通信](RUNTIME.zh-CN.md)。先用两个本地进程验证注册、计划版本核验、就绪屏障、激活、进展回执和有序停止。使用 Unix 域有序消息，进程身份带启动代次。不得将单进程命令地址、std::any 或内部结构的内存布局直接放到线上。首个测试只部署进程内数据依赖，跨进程只传控制与状态。
-
-验收应覆盖重复回执、序号缺口、错误计划版本、队列满、对端退出与重启后旧消息。失联时禁止用超时推断设备已释放。对照单进程与虚拟后端的输入版本、终态和逻辑时刻，独立报告进程通信与唤醒开销。共享 GPU 授权、跨进程数据池和动态修补后续单独实现。
+下一步按静态预约实现 Global Scheduler 和单一提交域的 GPU Exec。先验证授权窗口、连续释放和撤销，再验证设备事件、跨流汇合和错误隔离。共享数据池、跨进程 GPU 和动态修补后续单独实现。
 
 ## 依赖方向
 
