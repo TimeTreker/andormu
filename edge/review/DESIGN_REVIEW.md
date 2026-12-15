@@ -64,6 +64,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | cuda_ipc (Linux, opt-in) | Two CUDA contexts in separate processes, a single mapped device pool, five grant handoffs and two slot generations | One trusted importer on the same GPU, no forced revocation or takeover |
 | cuda_retire (Linux, opt-in) | F2 command channel loss during a stalled CUDA stream, independent drain and unmap receipt, retained diagnostic reader | Cooperative shutdown only, no driver failure or hard latency bound |
 | cuda_transition (Linux, opt-in) | S1 and F2 kernel result committed in epoch 7 and consumed in epoch 8, distinct device pools and a separate decision process | One GPU context, logical activation clock, no crash recovery |
+| cuda_recovery (Linux, opt-in) | F2 CUDA process and context replacement after verified drain, new boot identities, durable state and supervisor records matching the same request | Cooperative retirement, logical activation tick, no forced device exclusion |
 | ipc | Linux credentials, malformed and truncated packets, duplicates, conflicts, gaps, stale boots, full sockets and disconnects | Trusted peers, bounded in-memory sequence history |
 
 The multi-rate fixture models a 3 ms input pass and a 33 ms serialized processing pass. This combines inference and postprocessing in a single reservation for the test. It does not measure their physical resource use.

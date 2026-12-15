@@ -24,15 +24,20 @@ struct Device final : GpuBackend {
     bool enqueue(const GpuTicket&,const Snapshot&) override { return true; }
     DeviceSignal query(const GpuTicket&) override { return signal; }
 };
-std::unique_ptr<GlobalScheduler> calendar(Time& now,StartMode start,std::uint64_t epoch=8) {
+struct Actors {
+    std::uint64_t master = 10;
+    Owner submitter = writer, peer = other;
+};
+std::unique_ptr<GlobalScheduler> calendar(Time& now,StartMode start,std::uint64_t epoch=8,
+                                           Actors actors={}) {
     const bool standby = start==StartMode::Standby;
-    const RunId run{1,10,standby ? epoch : 7,standby ? 42u : 41u};
+    const RunId run{1,actors.master,standby ? epoch : 7,standby ? 42u : 41u};
     Graph g{standby ? "new" : "old",{fixtures::source("write","gpu",0,2,40),
                                     fixtures::source("other","gpu",1,2,50)}};
     if (standby) g.tasks[0].release = 20;
     g.tasks[1].release = 30;
     return std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
-        run,g,std::get<Plan>(compile(g)),{{"write",{writer,40}},{"other",{other,50}}},
+        run,g,std::get<Plan>(compile(g)),{{"write",{actors.submitter,40}},{"other",{actors.peer,50}}},
         [&now]{return now;},start));
 }
 struct Mode {

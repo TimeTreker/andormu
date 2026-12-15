@@ -1,5 +1,7 @@
 #include "andormu/edge/arbiter.hpp"
+#include "andormu/edge/checkpoint.hpp"
 #include "andormu/edge/cuda.hpp"
+#include "recovery_fixture.hpp"
 #include "transition_fixture.hpp"
 
 #include <sys/wait.h>
@@ -47,8 +49,9 @@ struct CudaMode {
     std::unique_ptr<CudaBackend> backend;
     std::unique_ptr<GpuExec> gpu;
     std::unique_ptr<StateStore> state;
-    CudaMode(Time& now,StartMode start,const StateValue& initial,CUfunction fn,unsigned* result) {
-        global = calendar(now,start);
+    CudaMode(Time& now,StartMode start,const StateValue& initial,CUfunction fn,unsigned* result,
+             Actors actors={}) {
+        global = calendar(now,start,8,actors);
         const auto run = global->lookup("write")->grant.run;
         pool = std::get<std::unique_ptr<CudaPool>>(CudaPool::create({{run,1,run.epoch},1,64,1},start));
         auto pass = [this,fn,result](const CudaCall& call) {
@@ -62,16 +65,17 @@ struct CudaMode {
         };
         backend = std::get<std::unique_ptr<CudaBackend>>(CudaBackend::create(
             {{"write",pass},{"other",pass}},2,64,pool.get()));
-        gpu = std::make_unique<GpuExec>(*global,writer,"gpu",*backend,&pool->ledger());
-        CHECK(gpu->bind_peer(other,*backend));
+        gpu = std::make_unique<GpuExec>(*global,actors.submitter,"gpu",*backend,&pool->ledger());
+        CHECK(gpu->bind_peer(actors.peer,*backend));
         state = std::get<std::unique_ptr<StateStore>>(
             StateStore::create(*gpu,{{"p",{initial,8,{"write"}}}}));
     }
     GpuTicket step(unsigned* result,unsigned expected) {
         const auto parent = state->checkpoint().at("p");
         auto& ledger = pool->ledger();
-        const auto out = ledger.acquire(writer,layout).value();
-        GpuTicket t{global->lookup("write")->grant,1,1,{out}};
+        const auto grant = global->lookup("write")->grant;
+        const auto out = ledger.acquire(grant.owner,layout).value();
+        GpuTicket t{grant,1,1,{out}};
         CHECK(gpu->accept(t,{})==GpuStatus::Accepted && gpu->submit(t)==GpuStatus::Submitted);
         auto status = gpu->poll(t);
         while (status==GpuStatus::Submitted) {
@@ -86,19 +90,9 @@ struct CudaMode {
         return t;
     }
 };
-}  // namespace
 
-int main() {
-    auto [client,server] = ipc::Channel::pair();
-    const auto parent = getpid();
-    auto child = fork();
-    CHECK(child>=0);
-    if (!child) {
-        client.close();
-        supervise(std::move(server),parent);
-        _exit(0);
-    }
-    server.close();
+template<class Test>
+void with_context(Test test) {
     CUdevice device{};
     CUcontext ctx{};
     CUmodule module{};
@@ -109,9 +103,90 @@ int main() {
     CHECK(cuModuleLoadData(&module,kernel)==CUDA_SUCCESS);
     CHECK(cuModuleGetFunction(&fn,module,"step")==CUDA_SUCCESS);
     CHECK(cuMemHostAlloc(&pinned,sizeof(unsigned),0)==CUDA_SUCCESS);
+    test(fn,static_cast<unsigned*>(pinned));
+    CHECK(cuMemFreeHost(pinned)==CUDA_SUCCESS && cuModuleUnload(module)==CUDA_SUCCESS);
+    CHECK(cuCtxSetCurrent(nullptr)==CUDA_SUCCESS && cuDevicePrimaryCtxRelease(device)==CUDA_SUCCESS);
+}
+
+void recover() {
+    Directory state,authority;
+    constexpr Actors previous{9,{1,3},{3,5}};
+    constexpr PoolId source{{1,9,7,41},1,7};
+    Time now = 0;
+    const auto plan = calendar(now,StartMode::Active,8,previous)->plan();
+    CHECK(EpochArbiter::provision(authority.path,source.run,[&]{return now;}));
+    auto first = fork();
+    CHECK(first>=0);
+    if (!first) {
+        with_context([&](CUfunction fn,unsigned* result) {
+            CudaMode old(now,StartMode::Active,seed,fn,result,previous);
+            old.step(result,2);
+            CHECK(old.gpu->seal() && RetiredLane::archive(state.path,*old.state));
+        });
+        _exit(0);
+    }
+    joined(first);
+    // Compute policy independently using the expected value and host deployment,
+    // before creating the request channel or initializing the new CUDA context.
+    TransitionKey approved{};
     {
+        auto cut = RetiredLane::restore(state.path,source,"gpu",plan);
+        CHECK(cut && cut->checkpoint().at("p")==updated && !cut->attempted());
+        Mode standby(now,StartMode::Standby,updated);
+        auto config = std::get<Manager>(cut->prepare(*standby.state,policy(),
+            [](const TransitionKey&){return std::nullopt;}));
+        approved = config->key();
+    }
+    auto [client,server] = ipc::Channel::pair();
+    const auto parent = getpid();
+    auto supervisor = fork();
+    CHECK(supervisor>=0);
+    if (!supervisor) {
+        client.close();
+        auto arbiter = EpochArbiter::recover(authority.path,source.run,7,0,[&]{return now;});
+        CHECK(arbiter && arbiter->serve(server,parent,{approved,Verdict::Commit},15s)==ipc::Status::Ok);
+        _exit(0);
+    }
+    server.close();
+    with_context([&](CUfunction fn,unsigned* result) {
+        auto cut = RetiredLane::restore(state.path,source,"gpu",plan);
+        CHECK(cut);
+        CudaMode next(now,StartMode::Standby,cut->checkpoint().at("p"),fn,result);
+        auto m = std::get<Manager>(cut->prepare(*next.state,policy(),
+            [&](const TransitionKey& key){return request_ruling(client,supervisor,key,2s);}));
+        CHECK(m->key()==approved && m->phase()==Phase::Installing);
+        install(*m);
+        CHECK(m->decide()==Phase::Committed && next.pool->ledger().standby());
+        now = 20;
+        CHECK(m->activate()==Phase::Active);
+        next.step(result,3);
+        CHECK(next.state->checkpoint().at("p").version==5);
+    });
+    joined(supervisor);
+    auto audit = RetiredLane::restore(state.path,source,"gpu",plan);
+    auto arbiter = EpochArbiter::recover(authority.path,source.run,8,approved.id,[&]{return now;});
+    CHECK(audit && audit->attempted() && *audit->attempted()==approved);
+    CHECK(arbiter && arbiter->current()==approved.target && arbiter->last()->key==approved);
+}
+}  // namespace
+
+int main(int argc,char** argv) {
+    if (argc==2 && std::string(argv[1])=="--recover") {
+        recover();
+        return 0;
+    }
+    auto [client,server] = ipc::Channel::pair();
+    const auto parent = getpid();
+    auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        client.close();
+        supervise(std::move(server),parent);
+        _exit(0);
+    }
+    server.close();
+    with_context([&](CUfunction fn,unsigned* result) {
         Time now = 0;
-        auto* result = static_cast<unsigned*>(pinned);
         CudaMode old(now,StartMode::Active,seed,fn,result);
         const auto t = old.step(result,2);
         const auto checkpoint = old.state->checkpoint().at("p");
@@ -127,10 +202,7 @@ int main() {
         CHECK(next.gpu->accept(t,{})==GpuStatus::Invalid);
         next.step(result,3);
         CHECK(next.state->checkpoint().at("p").version==5);
-    }
-    CHECK(cuMemFreeHost(pinned)==CUDA_SUCCESS && cuModuleUnload(module)==CUDA_SUCCESS);
-    CHECK(cuCtxSetCurrent(nullptr)==CUDA_SUCCESS && cuDevicePrimaryCtxRelease(device)==CUDA_SUCCESS);
-    int status;
-    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    });
+    joined(child);
     std::cout << "CUDA epochs 7 -> 8, state 1 -> 2 -> 3, separate Linux arbiter\n";
 }

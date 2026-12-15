@@ -70,6 +70,8 @@ The `cuda_retire` test closes the command socket with a CUDA stream still pendin
 
 The [CUDA transition test](tests/cuda_transition.cpp) runs an integer kernel in epoch 7, commits a checkpoint, and uses it in epoch 8 after a separate Linux arbiter approves the transition. The two modes have separate device pools in one context. The activation tick is simulated. Run `ctest --test-dir build-cuda -V -R '^cuda_transition$'` to inspect the result.
 
+The `cuda_recovery` variant retires epoch 7, writes the final state, destroys its CUDA context and exits. A new process loads the checkpoint and gets approval from a recovered supervisor before running the next kernel in a new context. The test checks both durable records against the same transition key.
+
 ## Review status
 
 The [mode transition test](tests/transition.cpp) stages a higher epoch with both scheduler and pool in standby. It drains the old lane, checks inherited or explicitly reset state, collects installation acknowledgements and asks an arbiter for a decision. Only a matching commit at the agreed activation boundary can open the replacement. The test uses an injected clock and a scripted arbiter. See the [mode protocol](docs/MODES.zh-CN.md) for its failure cases.

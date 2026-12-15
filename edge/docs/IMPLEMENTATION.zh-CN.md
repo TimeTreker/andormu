@@ -45,6 +45,7 @@
 | [Linux 仲裁进程](MODES.zh-CN.md) | [arbiter.cpp](../src/arbiter.cpp) | [arbiter](../tests/arbiter.cpp) |
 | [持久化与恢复](RECOVERY.zh-CN.md) | [durable.cpp](../src/durable.cpp) | [durable](../tests/durable.cpp) |
 | [终态检查点](RECOVERY.zh-CN.md) | [checkpoint.cpp](../src/checkpoint.cpp) | [checkpoint](../tests/checkpoint.cpp) |
+| [可选 CUDA 进程恢复](RECOVERY.zh-CN.md) | [checkpoint.cpp](../src/checkpoint.cpp) · [cuda.cpp](../src/cuda.cpp) | [cuda_recovery](../tests/cuda_transition.cpp) |
 
 ## 下一开发单元的接口
 
