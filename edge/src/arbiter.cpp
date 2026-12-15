@@ -1,5 +1,5 @@
 #include "andormu/edge/arbiter.hpp"
-#include "wire.hpp"
+#include "durable.hpp"
 
 #include <climits>
 #include <unistd.h>
@@ -9,6 +9,7 @@ namespace {
 using ipc::Status;
 using std::chrono::milliseconds;
 enum class Op : std::uint8_t { Request=1, Commit=2, Abort=3 };
+constexpr unsigned ledger = 0x41524201; // ARB v1
 
 ipc::Packet encode(const TransitionKey& k,Op op) {
     if (!k.id || !k.source.valid() || !k.target.valid() || k.source.epoch>=k.target.epoch ||
@@ -17,17 +18,70 @@ ipc::Packet encode(const TransitionKey& k,Op op) {
     w.put(0x45504301,4); // EPC v1
     w.put(static_cast<std::uint8_t>(op),1);
     w.put(k.id); w.put(k.digest);
-    for (const auto& run : {k.source,k.target}) {
-        w.put(run.session); w.put(run.master_boot); w.put(run.epoch); w.put(run.version);
-    }
+    detail::put_run(w,k.source); detail::put_run(w,k.target);
     w.time(k.decide_before); w.time(k.boundary);
     return std::move(w.bytes);
 }
 }  // namespace
 
+EpochArbiter::EpochArbiter(RunId current,GlobalScheduler::Clock clock)
+    : anchor_(current),current_(current),clock_(std::move(clock)) {}
+EpochArbiter::~EpochArbiter() = default;
+
+bool EpochArbiter::persist(const std::optional<Ruling>& ruling,pid_t requester) {
+    if (!file_) return true;
+    ipc::wire::Writer w;
+    w.put(ledger,4); detail::put_run(w,anchor_);
+    w.time(observed_); w.put(clock_failed_,1);
+    w.put(static_cast<std::uint64_t>(requester));
+    if (ruling) w.blob(encode(ruling->key,ruling->verdict==Verdict::Commit ? Op::Commit : Op::Abort));
+    return file_->save(w);
+}
+
+std::unique_ptr<EpochArbiter> EpochArbiter::provision(const std::string& directory,RunId anchor,
+                                                       GlobalScheduler::Clock clock) {
+    if (!anchor.valid() || !clock) return {};
+    auto arbiter = std::make_unique<EpochArbiter>(anchor,std::move(clock));
+    arbiter->file_ = detail::DurableFile::open(directory,true);
+    if (!arbiter->file_ || !arbiter->persist({},0)) return {};
+    return arbiter;
+}
+
+std::unique_ptr<EpochArbiter> EpochArbiter::recover(const std::string& directory,RunId anchor,
+        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock) {
+    if (!anchor.valid() || !clock || min_epoch<anchor.epoch) return {};
+    auto arbiter = std::make_unique<EpochArbiter>(anchor,std::move(clock));
+    arbiter->file_ = detail::DurableFile::open(directory,false);
+    if (!arbiter->file_) return {};
+    const auto bytes = arbiter->file_->load(ipc::max_packet);
+    ipc::wire::Reader r{bytes};
+    if (r.get(4)!=ledger || !(detail::get_run(r)==anchor)) return {};
+    arbiter->observed_ = r.time();
+    const auto failed = r.get(1), pid = r.get();
+    if (failed>1 || pid>INT_MAX) return {};
+    arbiter->clock_failed_ = failed!=0;
+    if (pid) {
+        const auto packet = r.blob(ipc::max_packet);
+        ipc::wire::Reader p{packet};
+        if (p.get(4)!=0x45504301) return {};
+        const auto op = static_cast<Op>(p.get(1));
+        TransitionKey key{p.get(),p.get(),detail::get_run(p),detail::get_run(p),p.time(),p.time()};
+        if (!p.done() || (op!=Op::Commit && op!=Op::Abort) || encode(key,op)!=packet ||
+            key.source.epoch<anchor.epoch ||
+            (key.source.epoch==anchor.epoch && !(key.source==anchor))) return {};
+        arbiter->requester_ = static_cast<pid_t>(pid);
+        arbiter->last_ = Ruling{key,op==Op::Commit ? Verdict::Commit : Verdict::Abort};
+        arbiter->current_ = op==Op::Commit ? key.target : key.source;
+    }
+    if (!r.done() || arbiter->current_.epoch<min_epoch ||
+        (arbiter->last_ ? arbiter->last_->key.id : 0)<min_transition) return {};
+    return arbiter;
+}
+
 Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,
                            milliseconds timeout) {
     const auto& k = policy.key;
+    if (file_ && !file_->owned()) return Status::Lost;
     const auto request = encode(k,Op::Request);
     if (request.empty() || master==getpid() || !clock_ ||
         (policy.verdict!=Verdict::Commit && policy.verdict!=Verdict::Abort))
@@ -44,19 +98,18 @@ Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling
     } else {
         if (!(current_==k.source) || (last_ && last_->key.id>k.id) || clock_failed_)
             return Status::Stale;
-        try {
-            const auto at = clock_();
-            if (at<observed_) {
-                clock_failed_ = true;
-                return Status::Stale;
-            }
-            observed_ = at;
-            if (at>=k.decide_before) return Status::Stale;
-        } catch (...) {
+        Time at;
+        try { at = clock_(); } catch (...) {
             clock_failed_ = true;
+            persist(last_,requester_);
             return Status::Lost;
         }
+        if (at<observed_) clock_failed_ = true;
+        else observed_ = at;
+        if (clock_failed_ || at>=k.decide_before)
+            return persist(last_,requester_) ? Status::Stale : Status::Lost;
         // Commit before sending. A lost reply cannot authorize a competing successor.
+        if (!persist(policy,master)) return Status::Lost;
         last_ = policy;
         requester_ = master;
         if (policy.verdict==Verdict::Commit) current_ = k.target;

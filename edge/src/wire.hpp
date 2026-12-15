@@ -4,17 +4,24 @@
 
 namespace andormu::edge::ipc::wire {
 struct Writer {
+    explicit Writer(std::size_t limit = max_packet) : capacity(limit) {}
+    const std::size_t capacity;
     Packet bytes;
     bool valid = true;
     void put(std::uint64_t n, int width = 8) {
-        if (bytes.size()+width > max_packet) { valid = false; return; }
+        if (bytes.size()+width > capacity) { valid = false; return; }
         for (int i=width-1; i>=0; --i) bytes.push_back(static_cast<std::uint8_t>(n >> (8*i)));
     }
     void string(const std::string& s) {
-        if (s.empty() || s.size() > max_packet-bytes.size()) { valid = false; return; }
+        if (s.empty() || s.size() > UINT16_MAX) { valid = false; return; }
         put(s.size(),2);
-        if (s.size() > max_packet-bytes.size()) { valid = false; return; }
+        if (s.size() > capacity-bytes.size()) { valid = false; return; }
         bytes.insert(bytes.end(),s.begin(),s.end());
+    }
+    void blob(const Packet& data) {
+        put(data.size());
+        if (data.size() > capacity-bytes.size()) { valid = false; return; }
+        bytes.insert(bytes.end(),data.begin(),data.end());
     }
     void time(Time at) {
         if (at < 0) valid = false;
@@ -38,6 +45,14 @@ struct Reader {
         pos += n;
         return value;
     }
+    Packet blob(std::size_t limit) {
+        const auto n = get();
+        if (n > limit || n > bytes.size()-pos) { valid = false; return {}; }
+        Packet data(bytes.begin()+pos,bytes.begin()+pos+n);
+        pos += n;
+        return data;
+    }
+    bool done() const { return valid && pos==bytes.size(); }
     Time time() {
         const auto n = get();
         if (n > INT64_MAX) { valid = false; return 0; }

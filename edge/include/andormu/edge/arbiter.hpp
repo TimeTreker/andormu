@@ -4,12 +4,19 @@
 #include "transition.hpp"
 
 namespace andormu::edge {
+namespace detail { class DurableFile; }
 // Linux, one supervisor thread per authority. Provision policy independently
-// of the request channel. Loss of this volatile ledger requires external recovery.
+// of the request channel. The ordinary constructor is for volatile deployments.
 class EpochArbiter {
 public:
-    EpochArbiter(RunId current,GlobalScheduler::Clock clock)
-        : current_(current),clock_(std::move(clock)) {}
+    EpochArbiter(RunId current,GlobalScheduler::Clock clock);
+    ~EpochArbiter();
+    // Use a dedicated, existing directory. Never provision in response to
+    // recovery failure. The anchor is the original independently trusted RunId.
+    static std::unique_ptr<EpochArbiter> provision(const std::string& directory,RunId anchor,
+                                                   GlobalScheduler::Clock clock);
+    static std::unique_ptr<EpochArbiter> recover(const std::string& directory,RunId anchor,
+        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock);
     EpochArbiter(const EpochArbiter&) = delete;
     EpochArbiter& operator=(const EpochArbiter&) = delete;
     RunId current() const { return current_; }
@@ -17,7 +24,9 @@ public:
     ipc::Status serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,
                       std::chrono::milliseconds timeout);
 private:
-    RunId current_;
+    bool persist(const std::optional<Ruling>& ruling,pid_t requester);
+    std::unique_ptr<detail::DurableFile> file_;
+    RunId anchor_,current_;
     GlobalScheduler::Clock clock_;
     Time observed_ = 0;
     bool clock_failed_ = false;

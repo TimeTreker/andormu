@@ -43,6 +43,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | state | S1 parent versions, linked publication, sequential admission, replay after release, expiry, isolation and clock rollback | Single writer on the GPU Exec thread, in-memory history only |
 | transition | F2 inherited and reset state, reader and device drain, per-role installation, lost or late decisions, exact activation tick, old-command replay | One controlled lane, injected arbiter and logical clock |
 | arbiter | Independent Linux decision process, exact request and reply checks, veto, lost reply after commit, stale successor and duplicate request | One volatile authority, preinstalled policy, no host crash recovery |
+| durable | F2 supervisor replacement after a lost reply, Abort, writer exclusion, clock rollback, write failure, damaged image and independent floors | Trusted local storage and one kernel boot. Who preserves the external floor after disk loss? |
 | compiler | Fixed GPU ordering, combined cycles, invalid IDs, ports, clocks, negative slack, overflow and age | No order search, arbitrary period proof or device profile validation |
 | simulator | Tie ordering, failed dependencies, cancellation, overrun, late completion and invalid injections | Virtual times and unconditional simulated completion |
 | multirate | 48 manual and generated instances, 30 control ticks and 100 seeded declaration and cost perturbations. One missed trajectory invalidates exactly ten ticks | Fixed data bindings and one finite horizon. No implicit fallback |
