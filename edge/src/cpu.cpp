@@ -60,6 +60,7 @@ struct LocalScheduler::Impl {
     CpuValues values;
     std::vector<CpuValue> discarded;
     std::size_t in_flight = 0;
+    std::size_t ready_workers = 0;
 
     Impl(Graph g, Plan p, CpuProgram registry, CpuClock mode)
         : graph(std::move(g)), plan(std::move(p)), program(std::move(registry)),
@@ -127,6 +128,8 @@ struct LocalScheduler::Impl {
     // and construction of its immutable result. Workers never mutate a timeline.
     void execute(Lane& lane) {
         Lock lock(mutex);
+        ++ready_workers;
+        changed.notify_all();
         for (;;) {
             lane.ready.wait(lock,[&] { return shutdown || (lane.active && !lane.receipt); });
             if (!lane.active || lane.receipt) return;
@@ -275,6 +278,8 @@ struct LocalScheduler::Impl {
                     Lane& lane = item.second;
                     lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
+                // Thread creation and initial scheduling do not consume the first slot.
+                changed.wait(lock,[&] { return ready_workers == lanes.size(); });
                 epoch = Steady::now();
                 issue = schedule(lock);
             }

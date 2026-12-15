@@ -151,6 +151,32 @@ void drain(bool stop) {
     else CHECK(r[2].issue->code==Error::Blocked);
 }
 
+void delayed_dispatch() {
+    // Late wakeup must not admit an input that was still in transit at freeze.
+    Graph g{"late",{source("source","one",0,10),after("read","source","two",0,10)}};
+    g.tasks[1].inputs[0].transfer = 2;
+    auto p = bind_all(g);
+    std::promise<void> entered, release;
+    auto ready = entered.get_future();
+    auto gate = release.get_future();
+    p.callbacks["source"] = [&](const CpuCall&) {
+        entered.set_value();
+        gate.wait();
+        return 7;
+    };
+    LocalScheduler s(g,std::get<Plan>(compile(g)),p,CpuClock::Manual);
+    auto future = launch(s);
+    CHECK(ready.wait_for(2s)==std::future_status::ready);
+    CHECK(s.advance_to(11));
+    release.set_value();
+    CHECK(s.wait_terminal("source",2s));
+    CHECK(s.advance_to(14));
+    auto report = std::get<CpuReport>(future.get());
+    const auto& read = report.records.at(1);
+    CHECK(read.planned==12 && read.decision==14 && !read.started);
+    CHECK(read.issue && read.issue->code==Error::NotVisible);
+}
+
 void errors() {
     Graph g{"fail",{source("A","one",0,10),after("B","A","two",0,10),
                     source("C","one",1,10),source("D","one",2,10)}};
@@ -183,5 +209,6 @@ int main() {
     for (Time x : {53,72,73}) timing(x);
     drain(false);
     drain(true);
+    delayed_dispatch();
     errors();
 }
