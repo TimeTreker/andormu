@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ipc.hpp"
+#include "power.hpp"
 #include "transition.hpp"
 
 namespace andormu::edge {
@@ -17,6 +18,12 @@ public:
                                                    GlobalScheduler::Clock clock);
     static std::unique_ptr<EpochArbiter> recover(const std::string& directory,RunId anchor,
         std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock);
+    // Independent supervisor only. Verify all old entry points and device
+    // access are excluded before resetting the clock and replay identity.
+    static std::unique_ptr<EpochArbiter> recover_after_power_loss(const std::string& directory,
+        RunId anchor,const ColdStart& restart,const std::function<bool(const ColdStart&)>& verify,
+        GlobalScheduler::Clock clock);
+    std::optional<RunId> pending_target() const { return pending_; }
     EpochArbiter(const EpochArbiter&) = delete;
     EpochArbiter& operator=(const EpochArbiter&) = delete;
     RunId current() const { return current_; }
@@ -24,7 +31,10 @@ public:
     ipc::Status serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,
                       std::chrono::milliseconds timeout);
 private:
-    bool persist(const std::optional<Ruling>& ruling,pid_t requester);
+    static std::unique_ptr<EpochArbiter> open_ledger(const std::string& directory,RunId anchor,
+        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock,
+        const std::string& previous_boot);
+    bool persist(const std::optional<Ruling>& ruling,pid_t requester,bool promote=false);
     std::unique_ptr<detail::DurableFile> file_;
     RunId anchor_,current_;
     GlobalScheduler::Clock clock_;
@@ -32,6 +42,7 @@ private:
     bool clock_failed_ = false;
     pid_t requester_ = 0;
     std::optional<Ruling> last_;
+    std::optional<RunId> pending_;
 };
 
 // Synchronous adapter for ModeManager's Arbiter callback. No automatic resend.

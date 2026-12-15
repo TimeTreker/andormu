@@ -10,6 +10,7 @@ using ipc::Status;
 using std::chrono::milliseconds;
 enum class Op : std::uint8_t { Request=1, Commit=2, Abort=3 };
 constexpr unsigned ledger = 0x41524201; // ARB v1
+constexpr unsigned fenced = 0x41524202; // ARB v2, awaiting a cold-start commit
 
 ipc::Packet encode(const TransitionKey& k,Op op) {
     if (!k.id || !k.source.valid() || !k.target.valid() || k.source.epoch>=k.target.epoch ||
@@ -28,12 +29,17 @@ EpochArbiter::EpochArbiter(RunId current,GlobalScheduler::Clock clock)
     : anchor_(current),current_(current),clock_(std::move(clock)) {}
 EpochArbiter::~EpochArbiter() = default;
 
-bool EpochArbiter::persist(const std::optional<Ruling>& ruling,pid_t requester) {
+bool EpochArbiter::persist(const std::optional<Ruling>& ruling,pid_t requester,bool promote) {
     if (!file_) return true;
     ipc::wire::Writer w;
-    w.put(ledger,4); detail::put_run(w,anchor_);
+    const bool restricted = pending_ && !promote;
+    w.put(restricted ? fenced : ledger,4); detail::put_run(w,anchor_);
     w.time(observed_); w.put(clock_failed_,1);
     w.put(static_cast<std::uint64_t>(requester));
+    if (restricted) {
+        detail::put_run(w,*pending_);
+        w.put(ruling.has_value(),1);
+    }
     if (ruling) w.blob(encode(ruling->key,ruling->verdict==Verdict::Commit ? Op::Commit : Op::Abort));
     return file_->save(w);
 }
@@ -49,18 +55,32 @@ std::unique_ptr<EpochArbiter> EpochArbiter::provision(const std::string& directo
 
 std::unique_ptr<EpochArbiter> EpochArbiter::recover(const std::string& directory,RunId anchor,
         std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock) {
+    return open_ledger(directory,anchor,min_epoch,min_transition,std::move(clock),{});
+}
+
+std::unique_ptr<EpochArbiter> EpochArbiter::open_ledger(const std::string& directory,RunId anchor,
+        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock,
+        const std::string& previous_boot) {
     if (!anchor.valid() || !clock || min_epoch<anchor.epoch) return {};
     auto arbiter = std::make_unique<EpochArbiter>(anchor,std::move(clock));
     arbiter->file_ = detail::DurableFile::open(directory,false);
     if (!arbiter->file_) return {};
-    const auto bytes = arbiter->file_->load(ipc::max_packet);
+    const auto bytes = arbiter->file_->load(ipc::max_packet,previous_boot);
     ipc::wire::Reader r{bytes};
-    if (r.get(4)!=ledger || !(detail::get_run(r)==anchor)) return {};
+    const auto version = r.get(4);
+    if ((version!=ledger && version!=fenced) || !(detail::get_run(r)==anchor)) return {};
     arbiter->observed_ = r.time();
     const auto failed = r.get(1), pid = r.get();
     if (failed>1 || pid>INT_MAX) return {};
     arbiter->clock_failed_ = failed!=0;
-    if (pid) {
+    bool has_ruling = pid!=0;
+    if (version==fenced) {
+        arbiter->pending_ = detail::get_run(r);
+        const auto present = r.get(1);
+        if (present>1 || (!present && pid)) return {};
+        has_ruling = present!=0;
+    }
+    if (has_ruling) {
         const auto packet = r.blob(ipc::max_packet);
         ipc::wire::Reader p{packet};
         if (p.get(4)!=0x45504301) return {};
@@ -75,7 +95,38 @@ std::unique_ptr<EpochArbiter> EpochArbiter::recover(const std::string& directory
     }
     if (!r.done() || arbiter->current_.epoch<min_epoch ||
         (arbiter->last_ ? arbiter->last_->key.id : 0)<min_transition) return {};
+    if (arbiter->pending_) {
+        const auto& target = *arbiter->pending_;
+        const auto& source = arbiter->current_;
+        if (!target.valid() || target.epoch<=source.epoch || target.session==source.session ||
+            target.master_boot==source.master_boot) return {};
+    }
     return arbiter;
+}
+
+std::unique_ptr<EpochArbiter> EpochArbiter::recover_after_power_loss(const std::string& directory,
+        RunId anchor,const ColdStart& restart,const std::function<bool(const ColdStart&)>& verify,
+        GlobalScheduler::Clock clock) {
+    if (!restart.valid() || !verify) return {};
+    auto a = open_ledger(directory,anchor,restart.source.epoch,restart.min_transition,
+                         std::move(clock),restart.previous_boot);
+    if (!a || !(a->current_==restart.source) || (a->last_ && a->last_->key.id==UINT64_MAX)) return {};
+    if (a->pending_ && (restart.target.epoch<=a->pending_->epoch ||
+        restart.target.session==a->pending_->session ||
+        restart.target.master_boot==a->pending_->master_boot)) return {};
+    try {
+        if (!verify(restart)) return {};
+    } catch (...) {
+        return {};
+    }
+    // Keep the old ruling for audit and the transition floor, but its PID
+    // and steady-clock timestamps cannot authorize anything on this boot.
+    a->requester_ = 0;
+    a->observed_ = 0;
+    a->clock_failed_ = false;
+    a->pending_ = restart.target;
+    if (!a->persist(a->last_,0)) return {};
+    return a;
 }
 
 Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,
@@ -91,6 +142,7 @@ Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling
     if (received!=Status::Ok) return received;
     if (packet!=request) return Status::Conflict;
 
+    if (pending_ && !(k.target==*pending_)) return Status::Stale;
     const bool duplicate = last_ && last_->key.id==k.id;
     if (duplicate) {
         if (requester_!=master || !(last_->key==k) || last_->verdict!=policy.verdict)
@@ -109,10 +161,13 @@ Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling
         if (clock_failed_ || at>=k.decide_before)
             return persist(last_,requester_) ? Status::Stale : Status::Lost;
         // Commit before sending. A lost reply cannot authorize a competing successor.
-        if (!persist(policy,master)) return Status::Lost;
+        if (!persist(policy,master,policy.verdict==Verdict::Commit)) return Status::Lost;
         last_ = policy;
         requester_ = master;
-        if (policy.verdict==Verdict::Commit) current_ = k.target;
+        if (policy.verdict==Verdict::Commit) {
+            current_ = k.target;
+            pending_.reset();
+        }
     }
     const auto reply = encode(k,last_->verdict==Verdict::Commit ? Op::Commit : Op::Abort);
     const auto sent = channel.send_packet(reply);

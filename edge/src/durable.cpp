@@ -77,8 +77,9 @@ bool DurableFile::save(const ipc::wire::Writer& record) {
     return true;
 }
 
-ipc::Packet DurableFile::load(std::size_t bound) const {
-    if (!owned() || bound>limit) return {};
+ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot) const {
+    if (!owned() || bound>limit || previous_boot==boot_ ||
+        (!previous_boot.empty() && previous_boot.size()!=36)) return {};
     const int fd = openat(dir_,"image",O_RDONLY|flags);
     if (fd<0) return {};
     struct stat st{};
@@ -88,7 +89,8 @@ ipc::Packet DurableFile::load(std::size_t bound) const {
     const bool ok = !bytes.empty() && transfer(fd,bytes,false);
     if (::close(fd) || !ok) return {};
     ipc::wire::Reader r{bytes};
-    if (r.get(4)!=magic || r.string()!=boot_) return {};
+    const auto& expected = previous_boot.empty() ? boot_ : previous_boot;
+    if (r.get(4)!=magic || r.string()!=expected) return {};
     auto record = r.blob(bound);
     const auto hash = checksum(bytes,r.pos);
     if (r.get()!=hash || !r.done()) return {};

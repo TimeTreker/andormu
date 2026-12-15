@@ -12,7 +12,9 @@ public:
     DurableFile(const DurableFile&) = delete;
     bool owned() const;
     bool save(const ipc::wire::Writer& record);
-    ipc::Packet load(std::size_t bound = limit) const;
+    // Empty selects only this boot. Otherwise require the exact, different
+    // boot supplied by the recovery authority. Writes always use this boot.
+    ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
 private:
     DurableFile() = default;
     int dir_ = -1, lock_ = -1;
