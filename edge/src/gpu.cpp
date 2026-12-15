@@ -164,11 +164,12 @@ GpuStatus GpuExec::quarantine(Entry& e) {
     return finish(e,GpuStatus::Unknown);
 }
 bool GpuExec::retire_unknown(Entry& e) {
-    if (!pool_ || !pool_->sealed() || e.receipt.status != GpuStatus::Unknown ||
-        e.pins.empty() || e.pins.size() != e.receipt.ticket.buffers.size()) return false;
+    if ((pool_ && !pool_->sealed()) || (!pool_ && !e.pins.empty()) ||
+        e.receipt.status != GpuStatus::Unknown || e.pins.size() != e.receipt.ticket.buffers.size())
+        return false;
     // Check every token before retiring any. A replacement hold cannot be
     // discharged by an old drain receipt, even if the address is unchanged.
-    const auto held = pool_->inventory();
+    const auto held = pool_ ? pool_->inventory() : std::vector<HeldBuffer>{};
     for (const auto& pin : e.pins) {
         if (std::none_of(held.begin(),held.end(),[&](const HeldBuffer& h) {
             return h.use == pin.use && h.lost && h.active == pin.serial;

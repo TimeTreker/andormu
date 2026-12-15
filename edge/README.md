@@ -72,6 +72,8 @@ The `cuda_retire` test closes the command socket with a CUDA stream still pendin
 
 The `cuda_isolation` test uses [managed child isolation](docs/GPU_IPC.zh-CN.md) to force a stalled importer to exit. The broker pins the child identity at connection time. Process exit alone leaves the old allocation and grant quarantined.
 
+The `cuda_local_isolation` test revokes a [local backend](docs/GPU_EXEC.zh-CN.md) after work was queued without a completion event. It verifies every stream has finished before destroying the streams and retiring the grant. No interrupted output is published.
+
 The [CUDA transition test](tests/cuda_transition.cpp) runs an integer kernel in epoch 7, commits a checkpoint, and uses it in epoch 8 after a separate Linux arbiter approves the transition. The two modes have separate device pools in one context. The activation tick is simulated. Run `ctest --test-dir build-cuda -V -R '^cuda_transition$'` to inspect the result.
 
 The `cuda_recovery` variant retires epoch 7, writes the final state, destroys its CUDA context and exits. A new process loads the checkpoint and gets approval from a recovered supervisor before running the next kernel in a new context. The test checks both durable records against the same transition key.

@@ -87,13 +87,13 @@ CudaBackend::~CudaBackend() {
     if (workspace_) cuMemFree(workspace_);
 }
 bool CudaBackend::supports(const std::string& task) const {
-    return passes_.count(task) && current();
+    return !revoked_ && passes_.count(task) && current();
 }
 bool CudaBackend::supports_pool(const BufferPool& pool) const {
     return pool_ && &pool_->ledger()==&pool;
 }
 bool CudaBackend::open_import(const PoolSpec& spec,const GpuHandle& handle) {
-    if (!current() || active_ || imported_ || pool_ ||
+    if (revoked_ || !current() || active_ || imported_ || pool_ ||
         !valid_buffer(spec,{spec.id,0,1,0,1,{Element::U8,1,1,1}})) return false;
     CUipcMemHandle native{};
     std::memcpy(native.reserved,handle.data(),handle.size());
@@ -121,7 +121,7 @@ bool CudaBackend::close_import() {
     return true;
 }
 bool CudaBackend::enqueue(const GpuTicket& ticket,const Snapshot& snapshot) {
-    if (active_ || !current()) return false;
+    if (revoked_ || active_ || !current()) return false;
     active_ = ticket;
     addresses_.clear();
     for (const auto& use : ticket.buffers) {
@@ -142,7 +142,7 @@ bool CudaBackend::enqueue(const GpuTicket& ticket,const Snapshot& snapshot) {
     return recorded_;
 }
 DeviceSignal CudaBackend::query(const GpuTicket& ticket) {
-    if (!active_ || !(*active_ == ticket) || !recorded_ || !current())
+    if (revoked_ || !active_ || !(*active_ == ticket) || !recorded_ || !current())
         return DeviceSignal::Unknown;
     const auto result = cuEventQuery(events_[0]);
     if (result == CUDA_ERROR_NOT_READY) return DeviceSignal::Pending;
@@ -150,5 +150,38 @@ DeviceSignal CudaBackend::query(const GpuTicket& ticket) {
     recorded_ = false;
     active_.reset();
     return DeviceSignal::Complete;
+}
+
+GpuStatus CudaBackend::force_isolate(GpuExec& exec,const GpuTicket& ticket) {
+    auto* entry = exec.match(ticket);
+    if (!entry || entry->backend!=this || imported_ ||
+        exec.pool_!=(pool_ ? &pool_->ledger() : nullptr) || (pool_ && pool_->exported()))
+        return GpuStatus::Invalid;
+    if (revoked_ && entry->receipt.status==GpuStatus::Drained) return GpuStatus::Drained;
+    if (!active_ || !(*active_==ticket) ||
+        (entry->receipt.status!=GpuStatus::Submitted && entry->receipt.status!=GpuStatus::Unknown))
+        return GpuStatus::Invalid;
+    revoked_ = true;
+    if (!exec.seal()) return GpuStatus::Conflict;
+    if (entry->receipt.status==GpuStatus::Submitted) exec.quarantine(*entry);
+    if (teardown_failed_ || !current()) return GpuStatus::Unknown;
+    // A pass may have queued work and then failed before recording its fence.
+    // Inspect the original streams directly, with the submit path disabled.
+    for (auto stream : streams_)
+        if (cuStreamQuery(stream)!=CUDA_SUCCESS) return GpuStatus::Unknown;
+    for (auto& stream : streams_) {
+        if (cuStreamDestroy(stream)!=CUDA_SUCCESS) {
+            teardown_failed_ = true;
+            return GpuStatus::Unknown;
+        }
+        stream = nullptr;
+    }
+    if (!exec.retire_unknown(*entry)) {
+        teardown_failed_ = true;
+        return GpuStatus::Conflict;
+    }
+    active_.reset();
+    recorded_ = false;
+    return GpuStatus::Drained;
 }
 }  // namespace andormu::edge

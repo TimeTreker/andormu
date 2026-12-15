@@ -119,9 +119,57 @@ void exercise(CUfunction fn,int* results) {
     CHECK(cuEventDestroy(root_done)==CUDA_SUCCESS);
     std::cout << "2 passes, 2 streams, joined fence, verified outputs and workspace reuse\n";
 }
+void isolate(CUfunction fn,bool partial) {
+    Gate gate;
+    constexpr RunId run{7,5,3,1};
+    constexpr Owner owner{3,7};
+    auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create({{run,1,1},1,64,1}));
+    auto& pool = arena->ledger();
+    int calls = 0;
+    CudaPass pass = [&](const CudaCall& call) {
+        ++calls;
+        auto dst = partial ? call.buffers.at(0) : call.workspace;
+        int value = 19;
+        void* args[] = {&dst,&value};
+        auto stream = call.streams.at(1);
+        CHECK(cuLaunchKernel(fn,1,1,1,1,1,1,0,stream,args,nullptr)==CUDA_SUCCESS);
+        CHECK(cuLaunchHostFunc(stream,hold_child,&gate)==CUDA_SUCCESS);
+        // Model a failed pass after real GPU work, before the join is recorded.
+        return partial ? CUDA_ERROR_UNKNOWN : CUDA_SUCCESS;
+    };
+    auto backend = std::get<std::unique_ptr<CudaBackend>>(CudaBackend::create(
+        {{"first",pass},{"later",pass}},2,64,partial ? arena.get() : nullptr));
+    Graph graph{"isolation",{fixtures::source("first","gpu",0,5,30),
+                              fixtures::source("later","gpu",1,5,30)}};
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,graph,std::get<Plan>(compile(graph)),{{"first",{owner,30}},{"later",{owner,30}}},
+        []{return Time{0};}));
+    GpuExec gpu(*global,owner,"gpu",*backend,partial ? &pool : nullptr);
+    GpuTicket t{global->lookup("first")->grant,1,1};
+    if (partial) t.buffers.push_back(pool.acquire(owner,{Element::I32,1,1,4}).value());
+    CHECK(gpu.accept(t,{})==S::Accepted);
+    CHECK(gpu.submit(t)==(partial ? S::Unknown : S::Submitted));
+    CHECK(gate.entered.get_future().wait_for(2s)==std::future_status::ready);
+    auto wrong = t;
+    ++wrong.attempt;
+    CHECK(backend->force_isolate(gpu,wrong)==S::Invalid);
+    CHECK(!pool.sealed() && global->lookup("later")->stage==Stage::Granted);
+    CHECK(backend->force_isolate(gpu,t)==S::Unknown);
+    CHECK(global->lane("gpu")->isolated && !global->lane("gpu")->released);
+    CHECK(global->lookup("later")->stage==Stage::Cancelled);
+    if (partial) CHECK(pool.sealed() && pool.stats().device_uses==1 && !pool.release(t.buffers[0]));
+    gate.release.set_value();
+    const auto until = steady_clock::now()+3s;
+    while (backend->force_isolate(gpu,t)==S::Unknown && steady_clock::now()<until)
+        std::this_thread::sleep_for(50us);
+    CHECK(backend->force_isolate(gpu,t)==S::Drained && !gpu.receipt(t)->completed);
+    CHECK(gpu.submit(t)==S::Drained && calls==1 && global->lane("gpu")->released==2);
+    CHECK(!pool.stats().device_uses && !pool.stats().holders);
+    if (partial) CHECK(!pool.publish(t.buffers[0],{{owner,1}}) && !pool.acquire(owner,{Element::I32,1,1,4}));
+}
 }  // namespace
 
-int main() {
+int main(int argc,char** argv) {
     CHECK(cuInit(0)==CUDA_SUCCESS);
     CUdevice device{};
     CUcontext ctx{};
@@ -134,7 +182,10 @@ int main() {
     CHECK(cuModuleGetFunction(&fn,module,"twice")==CUDA_SUCCESS);
     void* pinned = nullptr;
     CHECK(cuMemHostAlloc(&pinned,4*sizeof(int),0)==CUDA_SUCCESS);
-    exercise(fn,static_cast<int*>(pinned));
+    if (argc==2 && std::string(argv[1])=="--isolate") {
+        isolate(fn,true);
+        isolate(fn,false);
+    } else exercise(fn,static_cast<int*>(pinned));
     CHECK(cuMemFreeHost(pinned)==CUDA_SUCCESS);
     CHECK(cuModuleUnload(module)==CUDA_SUCCESS);
     CHECK(cuCtxSetCurrent(nullptr)==CUDA_SUCCESS);

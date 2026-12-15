@@ -80,6 +80,7 @@ public:
 private:
     friend class RemoteGpu;
     friend class StateStore;
+    friend class CudaBackend;
     friend class ModeManager;
     friend class RetiredLane;
     struct Entry {

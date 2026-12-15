@@ -45,6 +45,10 @@ public:
     ~CudaBackend() override;
     CudaBackend(const CudaBackend&) = delete;
     CudaBackend& operator=(const CudaBackend&) = delete;
+    // Permanently revoke this local backend and its exclusive lane. Recheck
+    // Unknown on the owning thread until every stream has drained. A remote
+    // mapping requires its own isolation and cannot be cleared here.
+    GpuStatus force_isolate(GpuExec& exec,const GpuTicket& ticket);
 
 private:
     CudaBackend() = default;
@@ -64,6 +68,7 @@ private:
     std::size_t bytes_ = 0;
     std::optional<GpuTicket> active_;
     bool recorded_ = false;
+    bool revoked_ = false, teardown_failed_ = false;
     CudaPool* pool_ = nullptr;
     CUdeviceptr imported_ = 0;
     PoolSpec imported_spec_{};
