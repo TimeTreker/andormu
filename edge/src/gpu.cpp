@@ -19,10 +19,10 @@ bool same(const Snapshot& a,const Snapshot& b) {
 
 GpuExec::GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend& backend,
                  BufferPool* pool)
-    : global_(global),pool_(pool) {
+    : global_(global),lane_(std::move(lane)),pool_(pool) {
     bind_peer(owner,backend);
     for (const auto& slot : global.plan().slots())
-        if (slot.task.lane == lane) slots_.emplace(slot.task.id,&slot);
+        if (slot.task.lane == lane_) slots_.emplace(slot.task.id,&slot);
 }
 GpuExec::~GpuExec() {
     // Once the receipt table is gone no future query can prove completion.
@@ -35,8 +35,18 @@ GpuExec::~GpuExec() {
 }
 
 bool GpuExec::bind_peer(Owner peer,GpuBackend& backend) {
-    return entries_.empty() && peer.valid() &&
+    return entries_.empty() && peer.valid() && (!pool_ || !pool_->sealed()) &&
         backends_.emplace(peer.domain,std::make_pair(peer,&backend)).second;
+}
+bool GpuExec::seal() {
+    if (!global_.seal(lane_)) return false;
+    if (pool_) pool_->seal();
+    for (auto& item : entries_) {
+        auto& e = item.second;
+        if (e.receipt.status == GpuStatus::Accepted &&
+            cancel(e.receipt.ticket) != GpuStatus::Cancelled) return false;
+    }
+    return true;
 }
 bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot,
                              const GpuBackend& backend) const {
@@ -81,6 +91,7 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
         return e.receipt.status;
     }
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
+    if (pool_ && pool_->sealed()) return GpuStatus::Isolated;
     auto r = global_.lookup(g.task);
     if (!snapshot || !r || !(r->grant == g) || r->stage != Stage::Granted ||
         !backend.supports(g.task) || !valid_bindings(ticket,*snapshot,backend) ||
@@ -163,6 +174,10 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     auto& r = e->receipt;
     if (r.status != GpuStatus::Accepted) return r.status;
     const auto& g = r.ticket.grant;
+    if (pool_ && pool_->sealed()) {
+        global_.cancel(g);
+        return finish(*e,GpuStatus::Isolated);
+    }
     for (const auto& pin : e->pins)
         if (!pool_->active(pin)) {
             global_.cancel(g);
@@ -212,7 +227,8 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     const auto& t = slots_.at(g.task)->task;
     r.overrun = *r.completed-*r.consumed > t.budget;
     if (signal == DeviceSignal::FailedAndDrained) return finish(*e,GpuStatus::Failed);
-    if (global_.lane(g.lane)->isolated) return finish(*e,GpuStatus::Isolated);
+    if (global_.lane(g.lane)->isolated || (pool_ && pool_->sealed()))
+        return finish(*e,GpuStatus::Isolated);
     for (const auto& pin : e->pins)
         if (!pool_->active(pin)) return finish(*e,GpuStatus::Isolated);
     return finish(*e,*r.completed > t.deadline ? GpuStatus::Late : GpuStatus::Completed);

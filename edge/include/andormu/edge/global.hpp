@@ -32,6 +32,10 @@ struct LaneState {
     std::size_t released;
     bool isolated;
 };
+struct LaneReport {
+    LaneState state;
+    std::vector<Reservation> reservations; // in generation order, from one locked cut
+};
 
 // One non-copyable authority per deployment. Only the controlled Exec may
 // report submission or completion. All transitions serialize with cancellation.
@@ -52,6 +56,9 @@ public:
     bool complete(const Grant& grant);
     bool unknown(const Grant& grant);
     bool isolate(const std::string& lane);
+    // Permanently close admission and cancel all unused grants in one transition.
+    bool seal(const std::string& lane);
+    std::optional<LaneReport> inventory(const std::string& lane) const;
 
 private:
     struct Lane {

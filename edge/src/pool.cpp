@@ -61,7 +61,7 @@ BufferPool::~BufferPool() {
 
 std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
     const auto bytes = extent(layout,spec_.slot_bytes);
-    if (!bytes || !producer.valid()) return {};
+    if (sealed_ || !bytes || !producer.valid()) return {};
     for (std::size_t i=0; i<slots_.size(); ++i) {
         auto& s = slots_[i];
         if (s.producer.live || s.readers || s.ref.generation == UINT64_MAX) continue;
@@ -92,7 +92,7 @@ BufferPool::Hold* BufferPool::find(const BufferUse& u) {
 
 bool BufferPool::publish(const BufferUse& u,const std::vector<Reader>& recipients) {
     auto* writer = find(u);
-    if (!writer || u.holder.delivery || writer->lost || writer->active ||
+    if (sealed_ || !writer || u.holder.delivery || writer->lost || writer->active ||
         recipients.empty() || recipients.size() > spec_.readers_per_slot) return false;
     auto& s = slots_[u.ref.slot];
     if (s.published || s.failed) return false;
@@ -116,7 +116,7 @@ bool BufferPool::quarantined(std::size_t i) const {
 }
 bool BufferPool::accessible(const BufferUse& u) const {
     auto* h = find(u);
-    if (!h || h->active || quarantined(u.ref.slot)) return false;
+    if (sealed_ || !h || h->active || quarantined(u.ref.slot)) return false;
     const auto& s = slots_[u.ref.slot];
     return !s.failed && s.published == (u.holder.delivery != 0);
 }
@@ -170,11 +170,25 @@ bool BufferPool::recover(const BufferUse& u,bool excluded,bool drained) {
     retire(u.ref.slot,*h);
     return true;
 }
+std::vector<HeldBuffer> BufferPool::inventory() const {
+    std::vector<HeldBuffer> report;
+    for (std::size_t i=0; i<slots_.size(); ++i) {
+        const auto& s = slots_[i];
+        auto add = [&](const Hold& h) {
+            if (h.live) report.push_back({{s.ref,h.reader},h.active,h.lost,s.published});
+        };
+        add(s.producer);
+        for (std::size_t j=0; j<spec_.readers_per_slot; ++j)
+            add(readers_[i*spec_.readers_per_slot+j]);
+    }
+    return report;
+}
 PoolStats BufferPool::stats() const {
     PoolStats result{slots_.size(),0,0,0,0};
     for (std::size_t i=0; i<slots_.size(); ++i) {
         const auto& s = slots_[i];
-        if (!s.producer.live && !s.readers && s.ref.generation != UINT64_MAX) ++result.available;
+        if (!sealed_ && !s.producer.live && !s.readers && s.ref.generation != UINT64_MAX)
+            ++result.available;
         if (quarantined(i)) ++result.quarantined;
         result.holders += s.producer.live+s.readers;
         if (s.producer.active) ++result.device_uses;

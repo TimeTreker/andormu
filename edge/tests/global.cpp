@@ -111,4 +111,22 @@ int main() {
               (!cancelled && decision==Decision::Started));
         CHECK(global->consume(grant)==Decision::Closed);
     }
+    // Seal and consume serialize. An earlier start still owns the resource.
+    for (int i=0; i<50; ++i) {
+        global = single();
+        std::thread other([&]{CHECK(global->seal("gpu"));});
+        const auto result = global->consume(grant);
+        other.join();
+        CHECK(global->seal("gpu") && !global->seal("unknown"));
+        auto view = global->inventory("gpu").value();
+        CHECK(view.state.isolated && view.reservations.size()==1);
+        if (result==Decision::Started) {
+            CHECK(!view.state.released && view.reservations[0].stage==Stage::Submitting);
+            CHECK(global->submitted(grant) && global->complete(grant));
+        } else {
+            CHECK(result==Decision::Closed && view.state.released==1);
+            CHECK(view.reservations[0].stage==Stage::Cancelled);
+        }
+        CHECK(global->lane("gpu")->released==1 && !global->inventory("unknown"));
+    }
 }

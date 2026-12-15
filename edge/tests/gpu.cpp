@@ -57,6 +57,43 @@ struct Fixture {
 }  // namespace
 
 int main() {
+    // F2: seal the whole old lane and publication path. A different lane stays live.
+    {
+        Graph graph{"seal",{source("Z","gpu",0,2),source("A","gpu",1,2),
+                            source("B","gpu",2,2),source("C","cpu",0,1)}};
+        const RunId run{11,12,7,41};
+        auto global = std::get<Authority>(GlobalScheduler::create(run,graph,
+            std::get<Plan>(compile(graph)),{{"Z",{owner,50}},{"A",{owner,50}},
+                                            {"B",{owner,50}},{"C",{owner,50}}},[]{return 0;}));
+        Device device;
+        auto pool = std::get<std::unique_ptr<BufferPool>>(
+            BufferPool::create({{run,1,1},4,64,1}));
+        GpuExec gpu(*global,owner,"gpu",device,pool.get());
+        const Layout layout{Element::I32,1,1,4};
+        const auto z = pool->acquire(owner,layout).value();
+        const auto a = pool->acquire(owner,layout).value();
+        const auto prior = pool->acquire(owner,layout).value();
+        GpuTicket running{global->lookup("Z")->grant,1,1,{z}};
+        GpuTicket queued{global->lookup("A")->grant,1,2,{a}};
+        CHECK(gpu.accept(running,{})==S::Accepted && gpu.accept(queued,{})==S::Accepted);
+        CHECK(gpu.submit(running)==S::Submitted && gpu.seal() && gpu.seal());
+        auto report = global->inventory("gpu").value();
+        CHECK(report.state.isolated && !report.state.released && report.reservations.size()==3);
+        CHECK(report.reservations[0].stage==Stage::Submitted);
+        CHECK(report.reservations[1].stage==Stage::Cancelled);
+        CHECK(report.reservations[2].stage==Stage::Cancelled);
+        CHECK(gpu.submit(queued)==S::Cancelled && device.calls==1);
+        CHECK(global->consume(global->lookup("C")->grant)==Decision::Started);
+        auto held = pool->inventory();
+        CHECK(held.size()==3 && held[0].use==z && held[0].active && !held[0].lost);
+        CHECK(!held[1].active && !held[2].published && pool->sealed());
+        CHECK(!pool->publish(prior,{{owner,1}}) && !pool->write(prior) && !pool->begin(prior));
+        CHECK(!pool->release(z) && pool->release(a) && pool->release(prior));
+        device.signal = DeviceSignal::Complete;
+        CHECK(gpu.poll(running)==S::Isolated && global->lane("gpu")->released==3);
+        CHECK(!pool->publish(z,{{owner,1}}) && pool->release(z));
+        CHECK(pool->inventory().empty() && !pool->stats().available && !pool->acquire(owner,layout));
+    }
     // Teardown can close an unused grant, including a concurrent cancellation.
     // An unobserved device completion must instead leave the lane isolated.
     for (int mode=0; mode<3; ++mode) {

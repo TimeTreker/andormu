@@ -52,6 +52,11 @@ enum class Storage { Host, External };
 struct PoolStats {
     std::size_t capacity, available, quarantined, holders, device_uses;
 };
+struct HeldBuffer {
+    BufferUse use;
+    std::uint64_t active; // zero when no device operation is outstanding
+    bool lost, published;
+};
 
 // Structural checks on a descriptor. Authorization also requires a live hold.
 bool valid_buffer(const PoolSpec& spec,const BufferRef& ref);
@@ -66,6 +71,10 @@ public:
     BufferPool& operator=(const BufferPool&) = delete;
     const PoolSpec& spec() const { return spec_; }
     PoolStats stats() const;
+    // One-way shutdown. Existing tokens can still drain and holders can return.
+    void seal() { sealed_ = true; }
+    bool sealed() const { return sealed_; }
+    std::vector<HeldBuffer> inventory() const;
 
     std::optional<BufferUse> acquire(Owner producer,Layout layout);
     bool publish(const BufferUse& producer,const std::vector<Reader>& recipients);
@@ -102,5 +111,6 @@ private:
     std::vector<Hold> readers_;
     std::byte* arena_ = nullptr;
     std::uint64_t serial_ = 0;
+    bool sealed_ = false;
 };
 }  // namespace andormu::edge

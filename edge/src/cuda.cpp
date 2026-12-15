@@ -27,7 +27,7 @@ bool CudaPool::expose(Owner peer,GpuHandle& handle) {
     const auto& spec = ledger_->spec();
     // Only dedicated whole allocations may be shared. Keep private suballocations out.
     constexpr std::size_t granularity = 2*1024*1024;
-    if (importer_ || !peer.valid() || spec.slots*spec.slot_bytes%granularity ||
+    if (importer_ || ledger_->sealed() || !peer.valid() || spec.slots*spec.slot_bytes%granularity ||
         cuCtxGetCurrent(&ctx)!=CUDA_SUCCESS || ctx!=context_ ||
         cuIpcGetMemHandle(&native,base_)!=CUDA_SUCCESS) return false;
     std::memcpy(handle.data(),native.reserved,handle.size());

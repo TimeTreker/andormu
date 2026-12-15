@@ -159,4 +159,28 @@ bool GlobalScheduler::isolate(const std::string& name) {
     it->second.isolated = true;
     return true;
 }
+bool GlobalScheduler::seal(const std::string& name) {
+    std::lock_guard lock(mutex_);
+    auto it = lanes_.find(name);
+    if (it == lanes_.end()) return false;
+    auto& lane = it->second;
+    lane.isolated = true;
+    for (auto& item : reservations_) {
+        auto& r = item.second;
+        if (r.grant.lane != name || r.stage != Stage::Granted) continue;
+        if (!lane.timeline.cancel(r.grant.generation)) return false;
+        r.stage = Stage::Cancelled;
+    }
+    return true;
+}
+std::optional<LaneReport> GlobalScheduler::inventory(const std::string& name) const {
+    std::lock_guard lock(mutex_);
+    auto it = lanes_.find(name);
+    if (it == lanes_.end()) return {};
+    LaneReport report{{it->second.timeline.released(),it->second.isolated},{}};
+    for (const auto& slot : plan_.slots())
+        if (slot.task.lane == name)
+            report.reservations.push_back(reservations_.at(slot.task.id));
+    return report;
+}
 }  // namespace andormu::edge

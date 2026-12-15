@@ -62,6 +62,8 @@ public:
     GpuExec& operator=(const GpuExec&) = delete;
     // Additional controlled submission endpoints share this lane and authority.
     bool bind_peer(Owner peer,GpuBackend& backend);
+    // Permanently close this lane and its dedicated pool. Keep polling in-flight work.
+    bool seal();
 
     // Input registration facts come from the trusted local data path.
     GpuStatus accept(const GpuTicket& ticket,std::vector<Arrival> inputs);
@@ -83,6 +85,7 @@ private:
     bool valid_bindings(const GpuTicket& ticket,const Snapshot& snapshot,
                         const GpuBackend& backend) const;
     GlobalScheduler& global_;
+    const std::string lane_;
     std::map<std::uint64_t,std::pair<Owner,GpuBackend*>> backends_;
     BufferPool* pool_;
     std::map<std::string,const Slot*> slots_;
