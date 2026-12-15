@@ -1,4 +1,4 @@
-# Linux 进程重启与恢复
+# Linux 进程重启与掉电恢复
 
 ## 存储约定
 
@@ -47,3 +47,5 @@ install 接受从 3 起的连续原包，按临时副本重建至水位 W，核�
 1. Master 收齐 Ready 后，先保存 ACT v1 的绝对激活时刻和按域排序的全部 Slice，再发送 Activate。部分发送或崩溃时清单只证明已就绪及预定时刻。工作进程在 Ready 前按最大报文核算整段历史容量，超过 8 MiB 则拒绝。收到 Activate 后写 CPU v1 头，复核时刻后才启动。
 2. 每次生成 Progress、Drained、Stopped 时先保存原始报文，再尝试发送。同步失败时停止新增交接，不再增长失去连续性的历史。仅通道失效时仍记录已交接任务的终态、后续取消和本地 join 后的 Drained。缺少 Stop 不能生成 Stopped。主机版每次同步完整有限前缀，耗时随前缀增长，未提供实时上界。
 3. 原写者退出后，recover_runtime 传入激活目录、原 RunId 和完整的 RecoveryDomain 列表。每项包含原 Owner、Graph、Plan、回执目录和外部确认的最低序号。逐域重放并核实下界。全部 Stopped 才返回 Ok。完整前缀尚未停止返回 Gap。身份或下界冲突、无有效文件、规则错误分别报告 Stale、Lost 或 Invalid。单域失败保留其它已核实的域，任何不完整报告都禁止据此接管。read_receipts 也可为已有 RuntimeReconciler 提供候选切面。历史不能恢复业务载荷或证明未记录的回调没有执行。
+
+掉电后仅做历史核对时，向 recover_runtime 追加原 Linux boot_id。激活清单和每个域的回执必须来自该次启动。返回的 historical_boot 标识旧时间坐标。仍按旧激活时刻校验实际工作时长、计划、输入和每域下界，不与本次开机时长比较。旧记录不能接收本次启动的增量，也不重跑回调或授权资源。在线接口仍拒绝未来时间。

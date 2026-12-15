@@ -54,10 +54,11 @@ bool ReceiptJournal::append(const Packet& packet) {
 }
 }  // namespace detail
 
-std::optional<ReceiptSnapshot> read_receipts(const std::string& directory) {
+namespace {
+std::optional<ReceiptSnapshot> load_receipts(const std::string& directory,const std::string& boot) {
     auto file = DurableFile::open(directory,false);
     if (!file) return {};
-    auto bytes = file->load();
+    auto bytes = file->load(DurableFile::limit,boot);
     wire::Reader r{bytes};
     if (r.get(4)!=cpu_magic) return {};
     ReceiptSnapshot cut{{detail::get_run(r),{r.get(),r.get()},r.get()},r.time(),{}};
@@ -71,9 +72,14 @@ std::optional<ReceiptSnapshot> read_receipts(const std::string& directory) {
     if (!r.done()) return {};
     return cut;
 }
+}  // namespace
+
+std::optional<ReceiptSnapshot> read_receipts(const std::string& directory) {
+    return load_receipts(directory,{});
+}
 
 RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
-                              const std::vector<RecoveryDomain>& domains) {
+        const std::vector<RecoveryDomain>& domains,const std::string& previous_boot) {
     RuntimeReport report;
     if (!run.valid() || domains.empty()) return report;
     for (const auto& d : domains) {
@@ -81,7 +87,7 @@ RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
         report.domains[d.owner.domain].slice = {run,d.owner,fingerprint(d.plan)};
     }
     auto manifest = DurableFile::open(activation_directory,false);
-    auto bytes = manifest ? manifest->load() : Packet{};
+    auto bytes = manifest ? manifest->load(DurableFile::limit,previous_boot) : Packet{};
     wire::Reader r{bytes};
     if (r.get(4)!=master_magic || (report.activation=r.time())<=0) {
         report.status = Status::Lost;
@@ -94,6 +100,7 @@ RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
         report.status = Status::Stale;
         return report;
     }
+    report.historical_boot = previous_boot;
     report.status = Status::Ok;
     for (const auto& d : domains) {
         auto& out = report.domains.at(d.owner.domain);
@@ -103,8 +110,10 @@ RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
             continue;
         }
         out = replica->report(); // Ready barrier, even if activation delivery is unknown
-        auto snapshot = read_receipts(d.receipt_directory);
-        auto status = snapshot ? replica->install(*snapshot) : Status::Lost;
+        auto snapshot = load_receipts(d.receipt_directory,previous_boot);
+        // A prior boot has its own monotonic origin. Still enforce all timing
+        // relative to its exact deployment, with no live deltas or reactivation.
+        auto status = snapshot ? replica->install_impl(*snapshot,!previous_boot.empty()) : Status::Lost;
         if (status==Status::Ok && replica->report().confirmed<d.min_confirmed) status = Status::Stale;
         if (status!=Status::Ok) {
             report.status = status;

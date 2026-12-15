@@ -50,7 +50,9 @@ The [periodic example](examples/periodic.cpp) expands two trajectory producers a
 
 Recovery is opt-in. Use separate, pre-created private directories for the Master activation record, each worker receipt log, the arbiter and each retired GPU lane. The [process tests](tests/recovery.cpp) show the complete CPU setup. Supply the original run identity, complete set of domain plans and trusted minimum sequence numbers when reopening. Only an intact report with every worker stopped returns Ok. A report never grants permission to reissue work.
 
-These reference paths perform synchronous file and directory flushes. They target process replacement within a Linux boot. Device exclusion, power-loss behavior and worst-case storage latency require platform evidence.
+For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/andormu/edge/power.hpp) with the trusted previous Linux boot ID, original authority, minimum transition and a fresh session at a higher epoch. The independent arbiter checks platform exclusion before persisting its permitted target. Standby installation and a new decision are still required. A sealed checkpoint may supply state. Missing state requires an approved reset of every partition. Pass the prior boot ID to `recover_runtime` to inspect historical CPU evidence.
+
+The tests simulate prior boots and interrupt writers around atomic replacement. Deployment validation must cover physical power removal, device reset and worst-case file and directory flush latency.
 
 ## Optional CUDA hardware tests
 
@@ -73,6 +75,8 @@ The `cuda_isolation` test uses [managed child isolation](docs/GPU_IPC.zh-CN.md) 
 The [CUDA transition test](tests/cuda_transition.cpp) runs an integer kernel in epoch 7, commits a checkpoint, and uses it in epoch 8 after a separate Linux arbiter approves the transition. The two modes have separate device pools in one context. The activation tick is simulated. Run `ctest --test-dir build-cuda -V -R '^cuda_transition$'` to inspect the result.
 
 The `cuda_recovery` variant retires epoch 7, writes the final state, destroys its CUDA context and exits. A new process loads the checkpoint and gets approval from a recovered supervisor before running the next kernel in a new context. The test checks both durable records against the same transition key.
+
+The `cuda_power` variant uses a simulated prior Linux boot ID and real CUDA contexts to verify that only the newly authorized session can consume the checkpoint.
 
 ## Review status
 

@@ -8,10 +8,10 @@
 namespace andormu::edge {
 namespace {
 using namespace ipc;
-bool applicable(const Message& m) {
+bool applicable(const Message& m,bool historical=false) {
     using namespace std::chrono;
     return (m.kind==Kind::Progress || m.kind==Kind::Drained || m.kind==Kind::Stopped) &&
-        m.sent_at<=duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+        (historical || m.sent_at<=duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
 struct Prefix {
@@ -25,11 +25,11 @@ struct Prefix {
     std::vector<Packet> history;
     std::size_t bytes = 0;
 
-    Status append(const Packet& packet,Time activation) {
+    Status append(const Packet& packet,Time activation,bool historical=false) {
         if (packet.size()>max_packet || packet.size()+8>detail::DurableFile::limit-bytes)
             return Status::Full;
         const auto m = decode(packet);
-        if (!m || !applicable(*m)) return Status::Invalid;
+        if (!m || !applicable(*m,historical)) return Status::Invalid;
         if (!(m->slice==report.slice)) return Status::Stale;
         if (m->seq!=report.confirmed+1) return Status::Invalid;
         const auto status = state.apply(*m,activation,report);
@@ -117,6 +117,10 @@ Status RuntimeReconciler::accept(const Message& message) {
 }
 
 Status RuntimeReconciler::install(const ReceiptSnapshot& snapshot) {
+    return install_impl(snapshot,false);
+}
+
+Status RuntimeReconciler::install_impl(const ReceiptSnapshot& snapshot,bool historical) {
     auto& s = *impl_;
     if (!(snapshot.slice==report().slice) || snapshot.activation!=s.activation ||
         snapshot.packets.size()<s.prefix.history.size()) return Status::Stale;
@@ -127,7 +131,7 @@ Status RuntimeReconciler::install(const ReceiptSnapshot& snapshot) {
         const auto overlap = s.pending.find(i+3);
         if ((i<s.prefix.history.size() && s.prefix.history[i]!=packet) ||
             (overlap!=s.pending.end() && overlap->second!=packet)) return Status::Conflict;
-        const auto status = candidate.append(packet,s.activation);
+        const auto status = candidate.append(packet,s.activation,historical);
         if (status!=Status::Ok && status!=Status::Duplicate) return status;
     }
     const auto applied = s.flush(candidate);

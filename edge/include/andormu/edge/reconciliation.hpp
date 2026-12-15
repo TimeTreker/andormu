@@ -21,9 +21,10 @@ struct RecoveryDomain {
 
 // Open after the original writers exit. A recovered report never activates
 // workers. Ok requires every expected domain to have recorded Stopped.
+// Supplying an earlier boot ID selects historical evidence only.
 std::optional<ReceiptSnapshot> read_receipts(const std::string& directory);
 RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
-                              const std::vector<RecoveryDomain>& domains);
+    const std::vector<RecoveryDomain>& domains,const std::string& previous_boot={});
 
 // Single writer. Rebuild CPU retirement evidence without issuing commands.
 class RuntimeReconciler {
@@ -38,6 +39,9 @@ public:
     std::uint64_t next() const;
     bool needs_snapshot() const;
 private:
+    friend RuntimeReport recover_runtime(const std::string&,RunId,
+        const std::vector<RecoveryDomain>&,const std::string&);
+    ipc::Status install_impl(const ReceiptSnapshot& snapshot,bool historical);
     struct Impl;
     explicit RuntimeReconciler(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;

@@ -22,6 +22,7 @@ struct RuntimeReport {
     ipc::Status status = ipc::Status::Invalid;
     Time activation = 0;
     std::map<std::uint64_t,DomainReport> domains;
+    std::string historical_boot{}; // nonempty times belong to a prior Linux boot
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

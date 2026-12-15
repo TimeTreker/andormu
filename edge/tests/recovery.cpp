@@ -1,6 +1,7 @@
 #include "andormu/edge/reconciliation.hpp"
 #include "recovery_fixture.hpp"
 #include "fixtures.hpp"
+#include "../src/journal.hpp"
 
 #include <csignal>
 
@@ -121,6 +122,44 @@ void multiple_domains() {
     CHECK(!partial.domains.at(owner.domain+1).drained);
 }
 
+void cold_history() {
+    Directory activation,receipts;
+    const Time old_time = INT64_MAX/2; // deliberately ahead of this boot's uptime
+    const Slice slice{run,owner,fingerprint(plan)};
+    const RecoveryDomain d{owner,graph,plan,receipts.path};
+    {
+        auto manifest = detail::DurableFile::open(activation.path,true);
+        RuntimeReport report;
+        report.activation = old_time;
+        report.domains[owner.domain].slice = slice;
+        CHECK(manifest && manifest->save(detail::deployment(report)));
+        detail::ReceiptJournal journal;
+        CHECK(journal.provision(receipts.path,slice,plan)==Status::Ok);
+        CHECK(journal.activate(slice,old_time));
+        std::uint64_t seq = 3;
+        for (const auto& slot : plan.slots()) {
+            Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
+                       slot.start,slot.finish,CpuOutcome::Completed,{}};
+            if (!slot.task.source) p.inputs.emplace_back("in","a");
+            CHECK(journal.append(encode({slice,Kind::Progress,seq++,old_time+slot.finish,0,p})));
+        }
+        CHECK(journal.append(encode({slice,Kind::Drained,seq,old_time+200000})));
+    }
+    CHECK(recover_runtime(activation.path,run,{d}).status==Status::Invalid);
+    activation.previous();
+    CHECK(recover_runtime(activation.path,run,{d},prior_boot).status==Status::Lost);
+    receipts.previous();
+    CHECK(!read_receipts(receipts.path));
+    CHECK(recover_runtime(activation.path,run,{d}).status==Status::Lost);
+    auto history = recover_runtime(activation.path,run,{d},prior_boot);
+    CHECK(history.status==Status::Gap && history.historical_boot==prior_boot);
+    CHECK(history.activation==old_time && history.domains.at(owner.domain).drained);
+    CHECK(history.domains.at(owner.domain).confirmed==5 && !history.domains.at(owner.domain).stopped);
+    auto newer = d;
+    newer.min_confirmed = 6;
+    CHECK(recover_runtime(activation.path,run,{newer},prior_boot).status==Status::Stale);
+}
+
 // Exit the real Master in the middle of a callback. The original worker
 // must still journal its result, stop further dispatch, join and record drain.
 void master_exit() {
@@ -163,5 +202,6 @@ int main() {
     exercise(Fault::WorkerExit);
     exercise(Fault::Storage);
     multiple_domains();
+    cold_history();
     master_exit();
 }
