@@ -5,16 +5,20 @@
 
 namespace andormu::edge {
 // A dedicated device allocation. Private algorithm workspace is always separate.
-class CudaPool {
+class CudaPool final : public GpuExport {
 public:
     static Result<std::unique_ptr<CudaPool>> create(PoolSpec spec);
-    ~CudaPool();
+    ~CudaPool() override;
     CudaPool(const CudaPool&) = delete;
     CudaPool& operator=(const CudaPool&) = delete;
-    BufferPool& ledger() { return *ledger_; }
+    BufferPool& ledger() override { return *ledger_; }
+    bool exported() const { return importer_.has_value(); }
 private:
     friend class CudaBackend;
     CudaPool() = default;
+    bool expose(Owner peer,GpuHandle& handle) override;
+    bool unmapped(Owner peer) override;
+    std::optional<Owner> importer_;
     std::unique_ptr<BufferPool> ledger_;
     CUcontext context_ = nullptr;
     CUdeviceptr base_ = 0;
@@ -46,6 +50,8 @@ private:
     bool current() const;
     bool supports(const std::string& task) const override;
     bool supports_pool(const BufferPool& pool) const override;
+    bool open_import(const PoolSpec& spec,const GpuHandle& handle) override;
+    bool close_import() override;
     bool enqueue(const GpuTicket&,const Snapshot&) override;
     DeviceSignal query(const GpuTicket&) override;
 
@@ -58,6 +64,8 @@ private:
     std::optional<GpuTicket> active_;
     bool recorded_ = false;
     CudaPool* pool_ = nullptr;
+    CUdeviceptr imported_ = 0;
+    PoolSpec imported_spec_{};
     std::vector<CUdeviceptr> addresses_;
 };
 }  // namespace andormu::edge

@@ -1,8 +1,8 @@
-# 单提交域 GPU Exec
+# GPU Exec 与设备访问
 
 [全局授权](RESOURCE_EXECUTION.zh-CN.md) · [接口](../include/andormu/edge/gpu.hpp) · [实现](../src/gpu.cpp) · [受控回归](../tests/gpu.cpp)
 
-每条受管 GPU lane 由同一进程的单个 GpuExec 串行调用后端，所有权与时钟来自 GlobalScheduler。调用方保持两者存活至全部查询结束，并在未决故障时保留设备上下文和相关内存。主机实现允许按有限计划动态分配，每实例至多一个命令、一个冻结快照和一个回执。每个 lane 一次最多一个在途设备任务。
+每条受管 GPU lane 由唯一 GpuExec 串行调用本地或[远端后端](GPU_IPC.zh-CN.md)，所有权与时钟来自 GlobalScheduler。调用方保持两者存活至全部查询结束，并在未决故障时保留设备上下文和相关内存。主机实现允许按有限计划动态分配，每实例至多一个命令、一个冻结快照和一个回执。每个 lane 一次最多一个在途设备任务。
 
 1. accept 核对完整 Grant、所有者、非零 attempt 和 dispatch、已装载算法与精确输入。按原逻辑 start 调用 resolve。同域输入须有已完成的本地回执，核对原始 Stamp 并拒绝早于完成加传输的登记。其它输入由受信本地数据路径提供。相同命令重传读回当前状态，同实例换命令、复用命令号或篡改输入拒绝。接收不消费额度。
 2. submit 进入全局串行裁决。前序未释放或尚未到 E 时保持 Accepted，调用方须在有效窗口内等待对应事件再尝试。超过 L 或达到 X 则永久关闭。取消只能在消费前获胜。消费后即为 Submitting，不能把驱动异常当成未提交。

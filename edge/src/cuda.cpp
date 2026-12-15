@@ -1,4 +1,5 @@
 #include "andormu/edge/cuda.hpp"
+#include <cstring>
 
 namespace andormu::edge {
 Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec) {
@@ -16,8 +17,27 @@ Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec) {
 }
 CudaPool::~CudaPool() {
     CUcontext current = nullptr;
-    if (base_ && !ledger_->stats().holders && cuCtxGetCurrent(&current)==CUDA_SUCCESS &&
+    if (base_ && !importer_ && !ledger_->stats().holders && cuCtxGetCurrent(&current)==CUDA_SUCCESS &&
         context_==current) cuMemFree(base_);
+}
+bool CudaPool::expose(Owner peer,GpuHandle& handle) {
+    CUcontext ctx = nullptr;
+    CUipcMemHandle native{};
+    static_assert(sizeof(native.reserved)==std::tuple_size<GpuHandle>::value);
+    const auto& spec = ledger_->spec();
+    // Only dedicated whole allocations may be shared. Keep private suballocations out.
+    constexpr std::size_t granularity = 2*1024*1024;
+    if (importer_ || !peer.valid() || spec.slots*spec.slot_bytes%granularity ||
+        cuCtxGetCurrent(&ctx)!=CUDA_SUCCESS || ctx!=context_ ||
+        cuIpcGetMemHandle(&native,base_)!=CUDA_SUCCESS) return false;
+    std::memcpy(handle.data(),native.reserved,handle.size());
+    importer_ = peer;
+    return true;
+}
+bool CudaPool::unmapped(Owner peer) {
+    if (!importer_ || !(*importer_==peer)) return false;
+    importer_.reset();
+    return true;
 }
 
 Result<std::unique_ptr<CudaBackend>> CudaBackend::create(
@@ -54,6 +74,7 @@ CudaBackend::~CudaBackend() {
     // An unresolved submission may still touch the workspace. Leave it and
     // its handles with the owning context for controlled teardown.
     if (active_ || !current()) return;
+    if (imported_) close_import();
     for (auto event : events_) if (event) cuEventDestroy(event);
     for (auto stream : streams_) if (stream) cuStreamDestroy(stream);
     if (workspace_) cuMemFree(workspace_);
@@ -64,13 +85,43 @@ bool CudaBackend::supports(const std::string& task) const {
 bool CudaBackend::supports_pool(const BufferPool& pool) const {
     return pool_ && &pool_->ledger()==&pool;
 }
+bool CudaBackend::open_import(const PoolSpec& spec,const GpuHandle& handle) {
+    if (!current() || active_ || imported_ || pool_ ||
+        !valid_buffer(spec,{spec.id,0,1,0,1,{Element::U8,1,1,1}})) return false;
+    CUipcMemHandle native{};
+    std::memcpy(native.reserved,handle.data(),handle.size());
+    CUdeviceptr mapped = 0;
+    if (cuIpcOpenMemHandle(&mapped,native,CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS)!=CUDA_SUCCESS)
+        return false;
+    std::size_t size = 0;
+    CUdevice current_device{}, source_device{};
+    if (cuCtxGetDevice(&current_device)!=CUDA_SUCCESS ||
+        cuPointerGetAttribute(&source_device,CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL,mapped)!=CUDA_SUCCESS ||
+        source_device!=current_device ||
+        cuPointerGetAttribute(&size,CU_POINTER_ATTRIBUTE_RANGE_SIZE,mapped)!=CUDA_SUCCESS ||
+        size < spec.slots*spec.slot_bytes) {
+        cuIpcCloseMemHandle(mapped);
+        return false;
+    }
+    imported_ = mapped;
+    imported_spec_ = spec;
+    return true;
+}
+bool CudaBackend::close_import() {
+    if (!imported_ || active_ || !current() || cuIpcCloseMemHandle(imported_)!=CUDA_SUCCESS)
+        return false;
+    imported_ = 0;
+    return true;
+}
 bool CudaBackend::enqueue(const GpuTicket& ticket,const Snapshot& snapshot) {
     if (active_ || !current()) return false;
     active_ = ticket;
     addresses_.clear();
     for (const auto& use : ticket.buffers) {
-        if (!pool_ || !valid_buffer(pool_->ledger().spec(),use.ref)) return false;
-        addresses_.push_back(pool_->base_+use.ref.offset);
+        const auto base = pool_ ? pool_->base_ : imported_;
+        const auto& spec = pool_ ? pool_->ledger().spec() : imported_spec_;
+        if (!base || !valid_buffer(spec,use.ref)) return false;
+        addresses_.push_back(base+use.ref.offset);
     }
     const auto& pass = passes_.at(ticket.grant.task);
     if (pass({ticket,snapshot,streams_,workspace_,bytes_,addresses_}) != CUDA_SUCCESS) return false;

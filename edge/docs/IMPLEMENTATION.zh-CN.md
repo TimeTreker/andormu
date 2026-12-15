@@ -36,12 +36,13 @@
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
 | [缓冲池](BUFFER_POOL.zh-CN.md) | [pool.cpp](../src/pool.cpp) | [pool](../tests/pool.cpp) |
 | [跨进程 GPU](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_ipc](../tests/gpu_ipc.cpp) |
+| [可选 CUDA IPC](GPU_IPC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda_ipc](../tests/cuda_ipc.cpp) |
 
 ## 下一开发单元的接口
 
 当前 Linux 主机基线为 Runtime Master 与独立的 CPU 执行进程。按 README 构建并运行全部测试。用 [CPU 示例](../examples/cpu.cpp)核对输入版本与实际时间，进程对照测试另行报告通信延迟。真实设备、主机与受控时钟的证据分别记录。
 
-Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端及可选 CUDA 后端。按 README 在有设备的主机另行验证跨流汇合。有界缓冲池已验证消费引用回收及设备失联时的隔离。本地 GPU 执行已绑定设备访问。跨进程 GPU 协议已接入受控后端，下一步验证真实设备映射，动态修补后续单独实现。
+Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端及可选 CUDA 后端。按 README 在有设备的主机另行验证跨流汇合。有界缓冲池已验证消费引用回收及设备失联时的隔离。本地 GPU 执行已绑定设备访问。Linux 跨进程 GPU 已接入受控后端和可选的 CUDA IPC，使用单卡单导入者及独占交接。下一步验证外部隔离与状态对账，再考虑模式切换和动态修补。
 
 ## 依赖方向
 

@@ -2,7 +2,7 @@
 
 **C++17 · Architecture v0.11 · Host reference implementation**
 
-Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one submission domain. This reference sends no vehicle commands.
+Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one exclusive GPU lane, including a Linux worker in a separate process. This reference sends no vehicle commands.
 
 ## Build and run
 
@@ -33,13 +33,13 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [RuntimeMaster](include/andormu/edge/runtime.hpp) | Linux process registration, synchronized activation, validated CPU progress and ordered shutdown |
 | [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
 | [BufferPool](include/andormu/edge/pool.hpp) | Bounded, generation-checked storage, device access and per-reader reclamation |
-| [GpuExec](include/andormu/edge/gpu.hpp) | Checked single-domain submission and generation-matched asynchronous completion |
+| [GpuExec](include/andormu/edge/gpu.hpp) | Checked submission and generation-matched asynchronous completion |
 | [RemoteGpu](include/andormu/edge/gpu_ipc.hpp) | Linux grant handoff, mapped pool references and completion from a separate process |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
 The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. On Linux, run `ctest --test-dir build -V -R runtime` to see [process execution](docs/RUNTIME.zh-CN.md) and separate worker wake and receipt delays.
 
-## Optional CUDA hardware test
+## Optional CUDA hardware tests
 
 The default build needs no CUDA installation. To enable [CUDA passes](docs/GPU_EXEC.zh-CN.md), use a host with CUDA driver headers, the driver library and a GPU capable of running the test PTX (sm_75 or later). The test uses the Driver API and JIT compilation, so the C++ compiler builds the entire project.
 
@@ -50,6 +50,8 @@ cmake --build build-cuda --parallel
 ```
 
 Set `EDGE_CUDA_INCLUDE_DIR` to the directory containing `cuda.h` and `EDGE_CUDA_DRIVER` to the driver library if discovery fails. The [hardware test](tests/cuda.cpp) holds one stream open, verifies that the other cannot retire the grant, then checks both kernel results before reusing the workspace. [Linux GPU IPC](docs/GPU_IPC.zh-CN.md) uses a dedicated channel for a trusted worker with its own submission context.
+
+On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedicated 2 MiB allocation on one GPU. It verifies the result of five alternating grants and confirms that the importer closes its mapping before the exporter frees the allocation. This path requires CUDA IPC support and a trusted peer. The driver maps the entire allocation. See [buffer ownership](docs/BUFFER_POOL.zh-CN.md) and [GPU sharing](docs/GPU_IPC.zh-CN.md) for the lifetime and isolation rules.
 
 ## Review status
 
