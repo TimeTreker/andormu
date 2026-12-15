@@ -96,6 +96,10 @@ int main() {
         old.device.signal = DeviceSignal::Unknown;
         CHECK(old.gpu->poll(t)==GpuStatus::Unknown);
         CHECK(old.gpu->seal() && !RetiredLane::archive(dir.path,*old.state));
+        // The scripted backend never accesses memory. A supervisor can prove
+        // buffer safety here, but the missing grant receipt still blocks export.
+        CHECK(old.pool->recover(t.buffers.back(),true,true));
+        CHECK(!old.pool->stats().device_uses && !RetiredLane::archive(dir.path,*old.state));
         CHECK(!RetiredLane::restore(dir.path,pool,"gpu",plan));
     }
 }
