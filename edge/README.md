@@ -59,6 +59,8 @@ On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedica
 
 The `cuda_retire` test closes the command socket with a CUDA stream still pending. A second socket carries the worker's final drain and unmap record. The exporter retires the old command, preserves an unrelated diagnostic reference and keeps the old pool sealed. A crashed worker cannot supply this evidence.
 
+The [CUDA transition test](tests/cuda_transition.cpp) runs an integer kernel in epoch 7, commits a checkpoint, and uses it in epoch 8 after a separate Linux arbiter approves the transition. The two modes have separate device pools in one context. The activation tick is simulated. Run `ctest --test-dir build-cuda -V -R '^cuda_transition$'` to inspect the result.
+
 ## Review status
 
 The [mode transition test](tests/transition.cpp) stages a higher epoch with both scheduler and pool in standby. It drains the old lane, checks inherited or explicitly reset state, collects installation acknowledgements and asks an arbiter for a decision. Only a matching commit at the agreed activation boundary can open the replacement. The test uses an injected clock and a scripted arbiter. See the [mode protocol](docs/MODES.zh-CN.md) for its failure cases.
