@@ -44,10 +44,11 @@ void exercise(CUfunction fn,int* results) {
     CudaPass pass = [&](const CudaCall& call) {
         ++calls;
         CHECK(call.streams.size()==2 && call.bytes==2*sizeof(int));
+        CHECK(call.buffers.size()==1 && call.buffers[0]!=call.workspace);
         if (prior) CHECK(prior==call.workspace);
         prior = call.workspace;
         for (int i=0; i<2; ++i) {
-            auto dst = call.workspace+i*sizeof(int);
+            auto dst = (calls==1 ? call.buffers[0] : call.workspace)+i*sizeof(int);
             int input = 20+calls+i;
             void* args[] = {&dst,&input};
             auto stream = call.streams[i];
@@ -55,6 +56,10 @@ void exercise(CUfunction fn,int* results) {
             if (result!=CUDA_SUCCESS) return result;
             result = cuMemcpyDtoHAsync(results+i,dst,sizeof(int),stream);
             if (result!=CUDA_SUCCESS) return result;
+            if (calls==2) {
+                result = cuMemcpyDtoHAsync(results+2+i,call.buffers[0]+i*sizeof(int),sizeof(int),stream);
+                if (result!=CUDA_SUCCESS) return result;
+            }
         }
         if (calls==1) {
             auto result = cuEventRecord(root_done,call.streams[0]);
@@ -63,8 +68,11 @@ void exercise(CUfunction fn,int* results) {
         }
         return CUDA_SUCCESS;
     };
+    auto arena = std::get<std::unique_ptr<CudaPool>>(
+        CudaPool::create({{{1,2,3,4},1,1},1,64,1}));
+    auto& pool = arena->ledger();
     auto device = std::get<std::unique_ptr<CudaBackend>>(
-        CudaBackend::create({{"first",pass},{"second",pass}},2,2*sizeof(int)));
+        CudaBackend::create({{"first",pass},{"second",pass}},2,2*sizeof(int),arena.get()));
     auto second = fixtures::after("second","first","GPU0",1,500000,3000000);
     second.release = 1000000;
     Graph graph{"hardware",{fixtures::source("first","GPU0",0,500000,2000000),second}};
@@ -74,9 +82,11 @@ void exercise(CUfunction fn,int* results) {
     auto clock = [&] { return duration_cast<microseconds>(steady_clock::now()-start).count(); };
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
         {1,2,3,4},graph,plan,{{"first",{owner,2000000}},{"second",{owner,3000000}}},clock));
-    GpuExec gpu(*global,owner,"GPU0",*device);
-    GpuTicket a{global->lookup("first")->grant,1,100};
-    GpuTicket b{global->lookup("second")->grant,1,101};
+    GpuExec gpu(*global,owner,"GPU0",*device,&pool);
+    auto writer = pool.acquire(owner,{Element::I32,1,2,8}).value();
+    BufferUse reader{writer.ref,{owner,1}};
+    GpuTicket a{global->lookup("first")->grant,1,100,{writer}};
+    GpuTicket b{global->lookup("second")->grant,1,101,{reader}};
     auto drain = [&](const GpuTicket& ticket) {
         auto status = gpu.poll(ticket);
         while (status==S::Submitted && clock()<5000000) {
@@ -89,17 +99,22 @@ void exercise(CUfunction fn,int* results) {
     CHECK(gate.entered.get_future().wait_for(2s)==std::future_status::ready);
     CHECK(cuEventSynchronize(root_done)==CUDA_SUCCESS);
     CHECK(gpu.poll(a)==S::Submitted && global->lane("GPU0")->released==0);
+    CHECK(!pool.release(writer) && !pool.publish(writer,{reader.holder}));
     gate.release.set_value();
     drain(a);
     CHECK(results[0]==42 && results[1]==44 && calls==1);
     CHECK(gpu.submit(a)==S::Completed && calls==1);
+    CHECK(pool.publish(writer,{reader.holder}) && pool.release(writer));
     auto receipt = *gpu.receipt(a);
     CHECK(gpu.accept(b,{{"in","first",*receipt.completed,{0,1,1}}})==S::Accepted);
     std::this_thread::sleep_until(start+microseconds(b.grant.earliest));
     CHECK(gpu.submit(b)==S::Submitted);
+    CHECK(!pool.release(reader) && !pool.stats().available);
     CHECK(gpu.poll(a)==S::Completed && global->lane("GPU0")->released==1);
     drain(b);
     CHECK(results[0]==44 && results[1]==46 && calls==2);
+    CHECK(results[2]==42 && results[3]==44);
+    CHECK(pool.release(reader) && pool.stats().available==1);
     CHECK(global->lane("GPU0")->released==2);
     CHECK(cuEventDestroy(root_done)==CUDA_SUCCESS);
     std::cout << "2 passes, 2 streams, joined fence, verified outputs and workspace reuse\n";
@@ -118,7 +133,7 @@ int main() {
     CHECK(cuModuleLoadData(&module,kernel)==CUDA_SUCCESS);
     CHECK(cuModuleGetFunction(&fn,module,"twice")==CUDA_SUCCESS);
     void* pinned = nullptr;
-    CHECK(cuMemHostAlloc(&pinned,2*sizeof(int),0)==CUDA_SUCCESS);
+    CHECK(cuMemHostAlloc(&pinned,4*sizeof(int),0)==CUDA_SUCCESS);
     exercise(fn,static_cast<int*>(pinned));
     CHECK(cuMemFreeHost(pinned)==CUDA_SUCCESS);
     CHECK(cuModuleUnload(module)==CUDA_SUCCESS);

@@ -75,6 +75,7 @@ public:
     const std::byte* read(const BufferUse& consumer) const;
 
     std::optional<DeviceUse> begin(const BufferUse& use);
+    bool active(const DeviceUse& token) const;
     bool end(const DeviceUse& token,AccessEnd outcome);
     void disconnect(Owner owner);
     // Supervisor only. Requires external exclusion AND confirmed device drain.

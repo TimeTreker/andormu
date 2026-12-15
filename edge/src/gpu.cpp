@@ -17,10 +17,34 @@ bool same(const Snapshot& a,const Snapshot& b) {
 }
 }  // namespace
 
-GpuExec::GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend& backend)
-    : global_(global),owner_(owner),backend_(backend) {
+GpuExec::GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend& backend,
+                 BufferPool* pool)
+    : global_(global),owner_(owner),backend_(backend),pool_(pool) {
     for (const auto& slot : global.plan().slots())
         if (slot.task.lane == lane) slots_.emplace(slot.task.id,&slot);
+}
+
+bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot) const {
+    const auto inputs = snapshot.inputs.size();
+    if (!t.buffers.empty()) {
+        if (!pool_ || !(pool_->spec().id.run == t.grant.run) || !backend_.supports_pool(*pool_) ||
+            t.buffers.size() < inputs || t.buffers.size() > inputs+1) return false;
+        for (std::size_t i=0; i<t.buffers.size(); ++i) {
+            const auto& use = t.buffers[i];
+            if (!(use.holder.owner == t.grant.owner) || !pool_->accessible(use) ||
+                (use.holder.delivery != 0) != (i < inputs)) return false;
+            for (std::size_t j=0; j<i; ++j) if (t.buffers[j] == use) return false;
+        }
+    }
+    for (std::size_t i=0; i<inputs; ++i) {
+        auto prior = entries_.find(snapshot.inputs[i].producer);
+        if (prior == entries_.end()) continue;
+        const auto& buffers = prior->second.receipt.ticket.buffers;
+        const bool produced = !buffers.empty() && !buffers.back().holder.delivery;
+        if (produced != !t.buffers.empty()) return false;
+        if (produced && !(buffers.back().ref == t.buffers[i].ref)) return false;
+    }
+    return true;
 }
 
 GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
@@ -40,7 +64,7 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
     auto r = global_.lookup(g.task);
     if (!snapshot || !r || !(r->grant == g) || r->stage != Stage::Granted ||
-        !backend_.supports(g.task)) return GpuStatus::Invalid;
+        !backend_.supports(g.task) || !valid_bindings(ticket,*snapshot)) return GpuStatus::Invalid;
     // For producers in this submission domain, validate the actual completion
     // and lineage as well as the planned binding. Registration cannot be backdated.
     for (std::size_t i=0; i<snapshot->inputs.size(); ++i) {
@@ -58,9 +82,21 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
             return GpuStatus::Invalid;
     }
     if (global_.lane(g.lane)->isolated) return GpuStatus::Isolated;
-    // Allocate the receipt before consuming the one-shot grant.
-    entries_.emplace(g.task,Entry{{ticket,GpuStatus::Accepted},std::move(*snapshot)});
+    // Allocate before pinning. No reference can be returned while queued.
+    Entry entry{{ticket,GpuStatus::Accepted},std::move(*snapshot),{}};
+    entry.pins.reserve(ticket.buffers.size());
+    auto& stored = entries_.emplace(g.task,std::move(entry)).first->second;
     dispatches_.emplace(ticket.dispatch,g.task);
+    for (const auto& use : ticket.buffers) {
+        auto pin = pool_->begin(use);
+        if (!pin) {
+            for (const auto& held : stored.pins) pool_->end(held,AccessEnd::Complete);
+            dispatches_.erase(ticket.dispatch);
+            entries_.erase(g.task);
+            return GpuStatus::Invalid;
+        }
+        stored.pins.push_back(*pin);
+    }
     return GpuStatus::Accepted;
 }
 
@@ -77,14 +113,21 @@ std::optional<GpuReceipt> GpuExec::receipt(const GpuTicket& ticket) const {
 GpuStatus GpuExec::quarantine(Entry& e) {
     const auto& g = e.receipt.ticket.grant;
     if (!global_.unknown(g)) global_.isolate(g.lane);
-    return e.receipt.status = GpuStatus::Unknown;
+    return finish(e,GpuStatus::Unknown);
+}
+GpuStatus GpuExec::finish(Entry& e,GpuStatus status) {
+    const auto outcome = status == GpuStatus::Unknown ? AccessEnd::Unknown :
+        status == GpuStatus::Completed ? AccessEnd::Complete : AccessEnd::Failed;
+    for (const auto& pin : e.pins) pool_->end(pin,outcome);
+    e.pins.clear();
+    return e.receipt.status = status;
 }
 GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
     auto* e = match(ticket);
     if (!e) return GpuStatus::Invalid;
     auto& state = e->receipt.status;
     if (state == GpuStatus::Accepted && global_.cancel(ticket.grant))
-        state = GpuStatus::Cancelled;
+        return finish(*e,GpuStatus::Cancelled);
     return state;
 }
 GpuStatus GpuExec::submit(const GpuTicket& ticket) {
@@ -93,15 +136,22 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     auto& r = e->receipt;
     if (r.status != GpuStatus::Accepted) return r.status;
     const auto& g = r.ticket.grant;
+    for (const auto& pin : e->pins)
+        if (!pool_->active(pin)) {
+            global_.cancel(g);
+            return finish(*e,GpuStatus::Isolated);
+        }
     switch (global_.consume(g)) {
     case Decision::Early: return GpuStatus::Early;
     case Decision::Blocked: return GpuStatus::Blocked;
-    case Decision::Isolated: return GpuStatus::Isolated;
-    case Decision::Expired: return r.status = GpuStatus::Expired;
+    case Decision::Isolated:
+        global_.cancel(g);
+        return finish(*e,GpuStatus::Isolated);
+    case Decision::Expired: return finish(*e,GpuStatus::Expired);
     case Decision::Stale: return GpuStatus::Invalid;
     case Decision::Closed:
         if (global_.lookup(g.task)->stage == Stage::Cancelled)
-            return r.status = GpuStatus::Cancelled;
+            return finish(*e,GpuStatus::Cancelled);
         return GpuStatus::Conflict;
     case Decision::Started: break;
     }
@@ -134,8 +184,10 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     r.completed = global_.lookup(g.task)->completed;
     const auto& t = slots_.at(g.task)->task;
     r.overrun = *r.completed-*r.consumed > t.budget;
-    if (signal == DeviceSignal::FailedAndDrained) return r.status = GpuStatus::Failed;
-    if (global_.lane(g.lane)->isolated) return r.status = GpuStatus::Isolated;
-    return r.status = *r.completed > t.deadline ? GpuStatus::Late : GpuStatus::Completed;
+    if (signal == DeviceSignal::FailedAndDrained) return finish(*e,GpuStatus::Failed);
+    if (global_.lane(g.lane)->isolated) return finish(*e,GpuStatus::Isolated);
+    for (const auto& pin : e->pins)
+        if (!pool_->active(pin)) return finish(*e,GpuStatus::Isolated);
+    return finish(*e,*r.completed > t.deadline ? GpuStatus::Late : GpuStatus::Completed);
 }
 }  // namespace andormu::edge

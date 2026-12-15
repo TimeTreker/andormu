@@ -50,7 +50,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel | Injected clock and trusted submission path, no driver or takeover |
 | gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording and unknown occupancy | Scripted backend and controlled clock |
 | pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |
-| cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
+| cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output, bounded device buffers and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
 | ipc | Linux credentials, malformed and truncated packets, duplicates, conflicts, gaps, stale boots, full sockets and disconnects | Trusted peers, bounded in-memory sequence history |
 
 The multi-rate fixture models a 3 ms input pass and a 33 ms serialized processing pass. This combines inference and postprocessing in a single reservation for the test. It does not measure their physical resource use.

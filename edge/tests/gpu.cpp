@@ -13,6 +13,7 @@ struct Device : GpuBackend {
     bool recorded = true, throws = false;
     DeviceSignal signal = DeviceSignal::Pending;
     std::optional<GpuTicket> active;
+    bool supports_pool(const BufferPool&) const override { return true; }
     bool supports(const std::string& id) const override { return id!="missing"; }
     bool enqueue(const GpuTicket& ticket,const Snapshot&) override {
         CHECK(!active);
@@ -56,6 +57,51 @@ struct Fixture {
 }  // namespace
 
 int main() {
+    for (int mode=0; mode<5; ++mode) {
+        auto pool = std::get<std::unique_ptr<BufferPool>>(
+            BufferPool::create({{{11,12,7,41},1,1},2,64,1}));
+        Fixture f;
+        GpuExec gpu(*f.scheduler,owner,"gpu",f.device,pool.get());
+        auto writer = pool->acquire(owner,{Element::I32,1,2,8}).value();
+        f.a.buffers = {writer};
+        f.now = 8;
+        CHECK(gpu.accept(f.a,{})==S::Accepted && !pool->release(writer));
+        auto conflict = f.a;
+        conflict.buffers.clear();
+        CHECK(gpu.accept(conflict,{})==S::Conflict);
+        if (mode==0) {
+            CHECK(gpu.cancel(f.a)==S::Cancelled);
+        } else if (mode==1) {
+            f.now = 10;
+            CHECK(gpu.submit(f.a)==S::Expired);
+        } else if (mode==2) {
+            f.device.recorded = false;
+            CHECK(gpu.submit(f.a)==S::Unknown);
+            CHECK(pool->stats().quarantined==1 && !pool->release(writer));
+            CHECK(pool->recover(writer,true,true));
+            continue;
+        } else {
+            CHECK(gpu.submit(f.a)==S::Submitted && gpu.poll(f.a)==S::Submitted);
+            CHECK(!pool->publish(writer,{{owner,2}}));
+            f.now = mode==3 ? 18 : 16;
+            f.device.signal = DeviceSignal::Complete;
+            CHECK(gpu.poll(f.a)==(mode==3 ? S::Late : S::Completed));
+            if (mode==4) {
+                auto wrong = *pool->acquire(owner,writer.ref.layout);
+                CHECK(pool->publish(wrong,{{owner,2}}) && pool->publish(writer,{{owner,2}}));
+                f.b.buffers = {{wrong.ref,{owner,2}}};
+                CHECK(gpu.accept(f.b,{{"in","A",16,{0,1,1}}})==S::Invalid);
+                CHECK(pool->release(f.b.buffers[0]) && pool->release(wrong));
+                f.b.buffers = {{writer.ref,{owner,2}}};
+                CHECK(gpu.accept(f.b,{{"in","A",16,{0,1,1}}})==S::Accepted);
+                pool->disconnect(owner);
+                CHECK(gpu.submit(f.b)==S::Isolated && f.device.calls==1);
+                CHECK(pool->recover(f.b.buffers[0],true,true) && pool->recover(writer,true,true));
+                continue;
+            }
+        }
+        CHECK(!pool->publish(writer,{{owner,2}}) && pool->release(writer));
+    }
     {
         Fixture f;
         auto stale = f.a;

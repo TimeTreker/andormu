@@ -142,6 +142,10 @@ std::optional<DeviceUse> BufferPool::begin(const BufferUse& u) {
     find(u)->active = ++serial_;
     return DeviceUse{u,serial_};
 }
+bool BufferPool::active(const DeviceUse& token) const {
+    auto* h = find(token.use);
+    return h && token.serial && token.serial == h->active && !quarantined(token.use.ref.slot);
+}
 bool BufferPool::end(const DeviceUse& token,AccessEnd outcome) {
     auto* h = find(token.use);
     if (!h || !token.serial || token.serial != h->active) return false;
