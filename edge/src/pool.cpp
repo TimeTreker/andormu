@@ -1,0 +1,181 @@
+#include "andormu/edge/pool.hpp"
+
+#include <cstring>
+#include <limits>
+#include <new>
+#include <stdexcept>
+#include <utility>
+
+namespace andormu::edge {
+namespace {
+constexpr std::size_t alignment = 64;
+bool valid_spec(const PoolSpec& s) {
+    constexpr auto max = std::numeric_limits<std::size_t>::max();
+    return s.id.run.valid() && s.id.allocation && s.id.generation &&
+        s.slots && s.slot_bytes && s.slot_bytes%alignment==0 && s.readers_per_slot &&
+        s.slots <= max/s.slot_bytes && s.slots <= max/s.readers_per_slot;
+}
+std::uint64_t extent(Layout l,std::size_t capacity) {
+    std::uint64_t width;
+    switch (l.type) {
+    case Element::U8: width = 1; break;
+    case Element::I32:
+    case Element::F32: width = 4; break;
+    default: return 0;
+    }
+    if (!l.rows || !l.columns || l.columns > capacity/width) return 0;
+    const auto row = l.columns*width;
+    if (l.stride < row || l.stride%width || l.stride > capacity ||
+        l.rows-1 > (capacity-row)/l.stride) return 0;
+    return (l.rows-1)*l.stride+row;
+}
+}  // namespace
+
+bool valid_buffer(const PoolSpec& s,const BufferRef& ref) {
+    return valid_spec(s) && ref.pool == s.id && ref.slot < s.slots && ref.generation &&
+        ref.offset == ref.slot*s.slot_bytes && ref.bytes && ref.bytes == extent(ref.layout,s.slot_bytes);
+}
+
+Result<std::unique_ptr<BufferPool>> BufferPool::create(PoolSpec spec,Storage storage) {
+    if (!valid_spec(spec) || (storage != Storage::Host && storage != Storage::External))
+        return Diagnostic{Error::InvalidProgram,{},"invalid buffer pool geometry or identity"};
+    try {
+        auto pool = std::unique_ptr<BufferPool>(new BufferPool(spec));
+        pool->slots_.resize(spec.slots);
+        pool->readers_.resize(spec.slots*spec.readers_per_slot);
+        if (storage == Storage::Host)
+            pool->arena_ = static_cast<std::byte*>(::operator new(spec.slots*spec.slot_bytes,
+                                                                  std::align_val_t{alignment}));
+        return pool;
+    } catch (const std::bad_alloc&) {
+        return Diagnostic{Error::Capacity,{},"pool allocation"};
+    } catch (const std::length_error&) {
+        return Diagnostic{Error::Capacity,{},"pool metadata"};
+    }
+}
+BufferPool::~BufferPool() {
+    // Never free a DMA target when destruction races unresolved device work.
+    if (arena_ && stats().device_uses) return;
+    ::operator delete(arena_,std::align_val_t{alignment});
+}
+
+std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
+    const auto bytes = extent(layout,spec_.slot_bytes);
+    if (!bytes || !producer.valid()) return {};
+    for (std::size_t i=0; i<slots_.size(); ++i) {
+        auto& s = slots_[i];
+        if (s.producer.live || s.readers || s.ref.generation == UINT64_MAX) continue;
+        s.ref = {spec_.id,i,s.ref.generation+1,i*spec_.slot_bytes,bytes,layout};
+        s.producer = {{producer,0},0,true,false};
+        s.published = s.failed = false;
+        if (arena_) std::memset(arena_+s.ref.offset,0,spec_.slot_bytes);
+        return BufferUse{s.ref,s.producer.reader};
+    }
+    return {};
+}
+
+const BufferPool::Hold* BufferPool::find(const BufferUse& u) const {
+    const auto i = u.ref.slot;
+    if (i >= slots_.size() || !(slots_[i].ref == u.ref)) return nullptr;
+    const auto& s = slots_[i];
+    if (!u.holder.delivery)
+        return s.producer.live && s.producer.reader == u.holder ? &s.producer : nullptr;
+    for (std::size_t j=0; j<spec_.readers_per_slot; ++j) {
+        const auto& h = readers_[i*spec_.readers_per_slot+j];
+        if (h.live && h.reader == u.holder) return &h;
+    }
+    return nullptr;
+}
+BufferPool::Hold* BufferPool::find(const BufferUse& u) {
+    return const_cast<Hold*>(std::as_const(*this).find(u));
+}
+
+bool BufferPool::publish(const BufferUse& u,const std::vector<Reader>& recipients) {
+    auto* writer = find(u);
+    if (!writer || u.holder.delivery || writer->lost || writer->active ||
+        recipients.empty() || recipients.size() > spec_.readers_per_slot) return false;
+    auto& s = slots_[u.ref.slot];
+    if (s.published || s.failed) return false;
+    // Validate the whole manifest before making even one reference readable.
+    for (std::size_t j=0; j<recipients.size(); ++j) {
+        const auto& r = recipients[j];
+        if (!r.owner.valid() || !r.delivery) return false;
+        for (std::size_t k=0; k<j; ++k) if (recipients[k]==r) return false;
+    }
+    for (std::size_t j=0; j<recipients.size(); ++j)
+        readers_[u.ref.slot*spec_.readers_per_slot+j] = {recipients[j],0,true,false};
+    s.readers = recipients.size();
+    s.published = true;
+    return true;
+}
+bool BufferPool::quarantined(std::size_t i) const {
+    if (slots_[i].producer.lost) return true;
+    for (std::size_t j=0; j<spec_.readers_per_slot; ++j)
+        if (readers_[i*spec_.readers_per_slot+j].lost) return true;
+    return false;
+}
+bool BufferPool::accessible(const BufferUse& u) const {
+    auto* h = find(u);
+    if (!h || h->active || quarantined(u.ref.slot)) return false;
+    const auto& s = slots_[u.ref.slot];
+    return !s.failed && s.published == (u.holder.delivery != 0);
+}
+std::byte* BufferPool::write(const BufferUse& u) {
+    return arena_ && !u.holder.delivery && accessible(u) ? arena_+u.ref.offset : nullptr;
+}
+const std::byte* BufferPool::read(const BufferUse& u) const {
+    return arena_ && u.holder.delivery && accessible(u) ? arena_+u.ref.offset : nullptr;
+}
+void BufferPool::retire(std::size_t i,Hold& h) {
+    if (h.reader.delivery) --slots_[i].readers;
+    h = {};
+}
+bool BufferPool::release(const BufferUse& u) {
+    auto* h = find(u);
+    if (!h || h->lost || h->active) return false;
+    retire(u.ref.slot,*h);
+    return true;
+}
+
+std::optional<DeviceUse> BufferPool::begin(const BufferUse& u) {
+    if (serial_ == UINT64_MAX || !accessible(u)) return {};
+    find(u)->active = ++serial_;
+    return DeviceUse{u,serial_};
+}
+bool BufferPool::end(const DeviceUse& token,AccessEnd outcome) {
+    auto* h = find(token.use);
+    if (!h || !token.serial || token.serial != h->active) return false;
+    if (outcome != AccessEnd::Complete && outcome != AccessEnd::Failed) {
+        if (h->lost) return false;
+        h->lost = true;
+        return true; // keep the active token until drain is proven
+    }
+    if (outcome == AccessEnd::Failed && !h->reader.delivery)
+        slots_[token.use.ref.slot].failed = true;
+    h->active = 0;
+    return true;
+}
+void BufferPool::disconnect(Owner owner) {
+    auto lose = [&](Hold& h) { if (h.live && h.reader.owner == owner) h.lost = true; };
+    for (auto& s : slots_) lose(s.producer);
+    for (auto& h : readers_) lose(h);
+}
+bool BufferPool::recover(const BufferUse& u,bool excluded,bool drained) {
+    auto* h = find(u);
+    if (!h || !h->lost || !excluded || !drained) return false;
+    retire(u.ref.slot,*h);
+    return true;
+}
+PoolStats BufferPool::stats() const {
+    PoolStats result{slots_.size(),0,0,0,0};
+    for (std::size_t i=0; i<slots_.size(); ++i) {
+        const auto& s = slots_[i];
+        if (!s.producer.live && !s.readers && s.ref.generation != UINT64_MAX) ++result.available;
+        if (quarantined(i)) ++result.quarantined;
+        result.holders += s.producer.live+s.readers;
+        if (s.producer.active) ++result.device_uses;
+    }
+    for (const auto& h : readers_) if (h.active) ++result.device_uses;
+    return result;
+}
+}  // namespace andormu::edge

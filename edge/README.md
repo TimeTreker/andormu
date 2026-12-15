@@ -32,6 +32,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [LocalScheduler](include/andormu/edge/cpu.hpp) | Plan admission, CPU callbacks, immutable input values, cancellation and completion receipts |
 | [RuntimeMaster](include/andormu/edge/runtime.hpp) | Linux process registration, synchronized activation, validated CPU progress and ordered shutdown |
 | [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
+| [BufferPool](include/andormu/edge/pool.hpp) | Bounded, generation-checked storage, device access and per-reader reclamation |
 | [GpuExec](include/andormu/edge/gpu.hpp) | Checked single-domain submission and generation-matched asynchronous completion |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 

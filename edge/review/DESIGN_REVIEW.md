@@ -49,6 +49,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | runtime | Linux process barrier, CPU progress against replay, duplicate receipts, failed input lineage, socket backpressure, stall, disconnect and ordered stop | Preinstalled slices, no cross-process data, recovery or shared accelerator |
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel | Injected clock and trusted submission path, no driver or takeover |
 | gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording and unknown occupancy | Scripted backend and controlled clock |
+| pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |
 | cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
 | ipc | Linux credentials, malformed and truncated packets, duplicates, conflicts, gaps, stale boots, full sockets and disconnects | Trusted peers, bounded in-memory sequence history |
 
