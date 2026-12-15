@@ -5,8 +5,8 @@ add_library(andormu_edge
   src/periodic.cpp src/validator.cpp src/cpu.cpp src/identity.cpp
   src/global.cpp src/gpu.cpp src/pool.cpp src/modes.cpp src/state.cpp src/transition.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp)
-  set(linux_tests ipc runtime gpu_ipc)
+  target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp)
+  set(linux_tests ipc runtime gpu_ipc arbiter)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(andormu_edge PUBLIC Threads::Threads)

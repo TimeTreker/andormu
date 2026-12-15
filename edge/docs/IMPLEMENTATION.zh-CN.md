@@ -40,6 +40,7 @@
 | [故障与切换预算](MODES.zh-CN.md) | [modes.cpp](../src/modes.cpp) | [modes](../tests/modes.cpp) |
 | [分区状态与联动提交](MODES.zh-CN.md) | [state.cpp](../src/state.cpp) | [state](../tests/state.cpp) |
 | [模式切换与授权代次](MODES.zh-CN.md) | [transition.cpp](../src/transition.cpp) | [transition](../tests/transition.cpp) |
+| [Linux 仲裁进程](MODES.zh-CN.md) | [arbiter.cpp](../src/arbiter.cpp) | [arbiter](../tests/arbiter.cpp) |
 
 ## 下一开发单元的接口
 
