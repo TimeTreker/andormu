@@ -29,12 +29,15 @@
 | 静态执行 | [simulator.cpp](../src/simulator.cpp) | [simulator](../tests/simulator.cpp) · [multirate](../tests/multirate.cpp) |
 | 周期展开 | [periodic.cpp](../src/periodic.cpp) | [periodic](../tests/periodic.cpp) · [multirate](../tests/multirate.cpp) |
 | 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
+| [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
 
 ## 下一开发单元的接口
 
-先实现单进程 [Local Scheduler 与 CPU Exec](RUNTIME.zh-CN.md)。装载时执行 validate，按 lane 建立有界派发队列，提供任务 ID 到回调的显式注册表。调度线程拥有实例状态与 Timeline，工作线程只消费已冻结的快照并写入预留完成槽。每次派发携带计划版本、实例 ID、lane 和序号，校验通过的回执才能推进水位。首版只允许 CPU 任务。未注册回调、队列容量不足或平台能力不满足时在装载阶段拒绝。
+当前开发基线是单进程、每个 CPU lane 一个工作线程。先运行 README 的构建命令和全部测试，再用 [CPU 示例](../examples/cpu.cpp)核对输入版本及实际时间。修改执行语义时同时维护虚拟后端和受控时钟反例。
 
-先用受控时钟和可暂停的测试回调对照虚拟后端，再用单调时钟记录实际唤醒、执行与完成时刻。正常路径比较输入版本和执行顺序，注入超预算、取消、重复回执、队列满和停止期间的在途回调。真实时间误差单独报告，不能将宿主机观测当作车端时限保证。
+下一单元为 [Runtime Master 与本地进程通信](RUNTIME.zh-CN.md)。先用两个本地进程验证注册、计划版本核验、就绪屏障、激活、进展回执和有序停止。使用 Unix 域有序消息，进程身份带启动代次。不得将单进程命令地址、std::any 或内部结构的内存布局直接放到线上。首个测试只部署进程内数据依赖，跨进程只传控制与状态。
+
+验收应覆盖重复回执、序号缺口、错误计划版本、队列满、对端退出与重启后旧消息。失联时禁止用超时推断设备已释放。对照单进程与虚拟后端的输入版本、终态和逻辑时刻，独立报告进程通信与唤醒开销。共享 GPU 授权、跨进程数据池和动态修补后续单独实现。
 
 ## 依赖方向
 
@@ -47,6 +50,10 @@ flowchart TD
     G --> A["Plan validation"]
     P --> A
     A --> R["Reference runtime"]
+    A --> L["Local Scheduler"]
+    L --> C1["CPU workers"]
+    I --> L
+    W --> L
     I --> R
     W["Resource timeline"] --> R
     R --> T["Trace"]

@@ -44,5 +44,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | multirate | 48 manual and generated instances, 30 control ticks and 100 seeded declaration and cost perturbations. One missed trajectory invalidates exactly ten ticks | Fixed data bindings and one finite horizon. No implicit fallback |
 | periodic | Half-open releases, limits, a seeded feedback edge, a busy lane and a resumed window | Supplied boundary facts, integer periods only |
 | validator | Corrupted plan candidates and 100 generated DAGs with 30 tasks each | A finite graph and its declared input versions only |
+| cpu | Real callbacks under manual time, missing imports, stale input, exceptions, lane overrun, cancellation and stop with work in flight | Cooperative shutdown, no recovery from hung code |
+| cpu_parallel | Two real workers meet at a barrier, then merge immutable values and compare input identities against simulation | No hardware affinity or jitter bound |
 
 The multi-rate fixture models a 3 ms input pass and a 33 ms serialized processing pass. This combines inference and postprocessing in a single reservation for the test. It does not measure their physical resource use.
