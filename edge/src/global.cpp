@@ -152,6 +152,15 @@ bool GlobalScheduler::unknown(const Grant& g) {
     lanes_.at(g.lane).isolated = true;
     return true;
 }
+bool GlobalScheduler::retire_unknown(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || r->stage != Stage::Unknown) return false;
+    auto& lane = lanes_.at(g.lane);
+    if (!lane.isolated || !lane.timeline.complete(g.generation)) return false;
+    r->stage = Stage::Drained;
+    return true;
+}
 bool GlobalScheduler::isolate(const std::string& name) {
     std::lock_guard lock(mutex_);
     auto it = lanes_.find(name);

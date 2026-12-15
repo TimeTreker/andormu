@@ -42,7 +42,7 @@ public:
 
 enum class GpuStatus {
     Invalid, Conflict, Accepted, Early, Blocked, Cancelled, Expired, Isolated,
-    Submitted, Completed, Late, Failed, Unknown
+    Submitted, Completed, Late, Failed, Unknown, Drained
 };
 struct GpuReceipt {
     GpuTicket ticket;
@@ -73,6 +73,7 @@ public:
     std::optional<GpuReceipt> receipt(const GpuTicket& ticket) const;
 
 private:
+    friend class RemoteGpu;
     struct Entry {
         GpuReceipt receipt;
         Snapshot snapshot;
@@ -81,6 +82,7 @@ private:
     };
     Entry* match(const GpuTicket& ticket);
     GpuStatus quarantine(Entry& entry);
+    bool retire_unknown(Entry& entry);
     GpuStatus finish(Entry& entry,GpuStatus status);
     bool valid_bindings(const GpuTicket& ticket,const Snapshot& snapshot,
                         const GpuBackend& backend) const;

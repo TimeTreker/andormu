@@ -21,7 +21,7 @@ struct Grant {
     Time earliest, latest, expires, tail;
     bool operator==(const Grant& g) const;
 };
-enum class Stage { Granted, Submitting, Submitted, Completed, Cancelled, Unknown };
+enum class Stage { Granted, Submitting, Submitted, Completed, Cancelled, Unknown, Drained };
 struct Reservation {
     Grant grant;
     Stage stage = Stage::Granted;
@@ -61,6 +61,8 @@ public:
     std::optional<LaneReport> inventory(const std::string& lane) const;
 
 private:
+    friend class GpuExec;
+    bool retire_unknown(const Grant& grant); // verified terminal drain, no successful output
     struct Lane {
         explicit Lane(std::size_t count) : timeline(count) {}
         Timeline timeline;

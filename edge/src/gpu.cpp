@@ -1,4 +1,5 @@
 #include "andormu/edge/gpu.hpp"
+#include <algorithm>
 #include <limits>
 
 namespace andormu::edge {
@@ -152,11 +153,31 @@ GpuStatus GpuExec::quarantine(Entry& e) {
     if (!global_.unknown(g)) global_.isolate(g.lane);
     return finish(e,GpuStatus::Unknown);
 }
+bool GpuExec::retire_unknown(Entry& e) {
+    if (!pool_ || !pool_->sealed() || e.receipt.status != GpuStatus::Unknown ||
+        e.pins.empty() || e.pins.size() != e.receipt.ticket.buffers.size()) return false;
+    // Check every token before retiring any. A replacement hold cannot be
+    // discharged by an old drain receipt, even if the address is unchanged.
+    const auto held = pool_->inventory();
+    for (const auto& pin : e.pins) {
+        if (std::none_of(held.begin(),held.end(),[&](const HeldBuffer& h) {
+            return h.use == pin.use && h.lost && h.active == pin.serial;
+        })) return false;
+    }
+    if (!global_.retire_unknown(e.receipt.ticket.grant)) return false;
+    for (const auto& pin : e.pins) {
+        pool_->end(pin,AccessEnd::Failed);
+        pool_->recover(pin.use,true,true);
+    }
+    e.pins.clear();
+    e.receipt.status = GpuStatus::Drained;
+    return true;
+}
 GpuStatus GpuExec::finish(Entry& e,GpuStatus status) {
     const auto outcome = status == GpuStatus::Unknown ? AccessEnd::Unknown :
         status == GpuStatus::Completed ? AccessEnd::Complete : AccessEnd::Failed;
     for (const auto& pin : e.pins) pool_->end(pin,outcome);
-    e.pins.clear();
+    if (status != GpuStatus::Unknown) e.pins.clear();
     return e.receipt.status = status;
 }
 GpuStatus GpuExec::cancel(const GpuTicket& ticket) {

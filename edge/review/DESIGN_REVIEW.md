@@ -50,7 +50,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel or lane seal | Injected clock and trusted submission path, no driver or takeover |
 | gpu + global | F2 closure of submission and publication, late completion, grant and holder inventories | Dedicated pool on one lane, no external exclusion proof |
 | gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording, early teardown and unknown occupancy | Scripted backend and controlled clock |
-| gpu_ipc | Real Linux peer credentials and ordered GPU handoff, worker-side expiry, wrong receipt, crash, drain and unmap | Scripted backend, trusted processes |
+| gpu_ipc | Linux credentials, ordered handoff, expiry, lost submit or completion, separate drain evidence, wrong delivery, worker crash and unmap failure | Scripted backend, trusted processes, no forced exclusion or automatic failover |
 | pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |
 | cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output, bounded device buffers and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
 | cuda_ipc (Linux, opt-in) | Two CUDA contexts in separate processes, a single mapped device pool, five grant handoffs and two slot generations | One trusted importer on the same GPU, no forced revocation or takeover |

@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "fixtures.hpp"
 
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -35,10 +36,11 @@ struct Memory final : GpuExport {
     }
 };
 
-enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed };
+enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
+                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle };
 struct Device final : GpuBackend {
     Case mode;
-    int gate, calls = 0;
+    int gate, calls = 0, command = -1;
     bool opened = false;
     Device(Case c,int fd) : mode(c),gate(fd) {}
     bool supports(const std::string& task) const override { return task=="remote"; }
@@ -47,7 +49,8 @@ struct Device final : GpuBackend {
         return opened = true;
     }
     bool close_import() override {
-        CHECK(opened && calls==1);
+        CHECK(opened && calls==(mode==Case::Idle ? 0 : 1));
+        if (mode==Case::UnmapFailure) return false;
         opened = false;
         return true;
     }
@@ -55,12 +58,15 @@ struct Device final : GpuBackend {
         CHECK(opened && ++calls==1);
         CHECK(t.buffers.size()==1 && t.buffers.front().ref.layout==layout);
         CHECK(t.grant.owner==worker && t.dispatch==17 && t.attempt==1);
+        if (mode==Case::LostAck) CHECK(shutdown(command,SHUT_WR)==0);
         return true;
     }
     DeviceSignal query(const GpuTicket&) override {
         char ch;
         CHECK(::read(gate,&ch,1)==1);
         if (mode==Case::Crash) _exit(0);
+        if (mode==Case::Unknown) return DeviceSignal::Unknown;
+        if (mode==Case::LostDone) CHECK(shutdown(command,SHUT_WR)==0);
         return mode==Case::Failed ? DeviceSignal::FailedAndDrained : DeviceSignal::Complete;
     }
 };
@@ -155,8 +161,109 @@ void exercise(Case mode) {
     int status;
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
 }
+
+void recovery(Case mode) {
+    Graph graph{"retire",{fixtures::source("remote","gpu",0,100000,3000000)}};
+    const auto plan = std::get<Plan>(compile(graph));
+    const auto origin = now();
+    const GpuPeer peer{{run,worker,fingerprint(plan)},"gpu",spec,origin,2s};
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,graph,plan,{{"remote",{worker,3000000}}},[&]{return now()-origin;}));
+    GpuTicket t{global->lookup("remote")->grant,1,17};
+    auto [a,b] = ipc::Channel::pair();
+    auto [rx,tx] = ipc::Channel::pair();
+    int gate[2];
+    CHECK(pipe(gate)==0);
+    const auto parent = getpid();
+    auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        a.close();
+        rx.close();
+        ::close(gate[1]);
+        if (mode==Case::BadProof) {
+            ipc::Packet p;
+            CHECK(b.receive_packet(parent,p,2s)==Status::Ok);
+            p.resize(p.size()-GpuHandle{}.size());
+            p[4] = 2;
+            CHECK(b.send_packet(p)==Status::Ok);
+            CHECK(b.receive_packet(parent,p,2s)==Status::Ok);
+            b.close();
+            p[4] = 9; // Retired, correct identity and sequence, wrong delivery
+            p.back() ^= 1;
+            CHECK(tx.send_packet(p)==Status::Ok);
+            _exit(0);
+        }
+        Device device(mode,gate[0]);
+        device.command = b.fd();
+        auto status = serve_gpu(std::move(b),parent,peer,plan,{t.grant},device,std::move(tx));
+        CHECK(status==Status::Lost);
+        CHECK(device.opened==(mode==Case::Unknown || mode==Case::UnmapFailure));
+        _exit(0);
+    }
+    b.close();
+    tx.close();
+    ::close(gate[0]);
+    Memory memory;
+    auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx));
+    auto& remote = *std::get<std::unique_ptr<RemoteGpu>>(linked);
+    auto& pool = memory.ledger();
+    GpuExec gpu(*global,worker,"gpu",remote,&pool);
+    auto stale = run;
+    ++stale.epoch;
+    auto other = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        stale,graph,plan,{{"remote",{worker,3000000}}},[&]{return now()-origin;}));
+    GpuExec wrong(*other,worker,"gpu",remote,&pool);
+    CHECK(remote.reconcile(wrong,0ms)==Status::Stale);
+    CHECK(!other->lane("gpu")->isolated && !pool.sealed());
+    const auto out = pool.acquire(worker,layout).value();
+    t.buffers = {out};
+    CHECK(gpu.accept(t,{})==S::Accepted);
+    if (mode!=Case::Idle) {
+        const bool ack_lost = mode==Case::LostAck || mode==Case::BadProof;
+        CHECK(gpu.submit(t)==(ack_lost ? S::Unknown : S::Submitted));
+        if (mode!=Case::BadProof) {
+            if (mode!=Case::LostDone) {
+                CHECK(remote.reconcile(gpu,0ms)==Status::Timeout);
+                CHECK(gpu.poll(t)==S::Unknown && !global->lane("gpu")->released);
+                CHECK(memory.exposed && pool.sealed() && !pool.release(out));
+                CHECK(pool.inventory().at(0).lost && pool.stats().device_uses==1);
+            }
+            CHECK(::write(gate[1],"g",1)==1);
+            if (mode==Case::LostDone) {
+                while (gpu.poll(t)==S::Submitted) std::this_thread::sleep_for(100us);
+                CHECK(gpu.poll(t)==S::Unknown && pool.sealed());
+            }
+        }
+    }
+    const auto result = remote.reconcile(gpu,2s);
+    CHECK(pool.sealed() && global->lane("gpu")->isolated && !pool.publish(out,{{worker,1}}));
+    if (mode==Case::Crash || mode==Case::Unknown || mode==Case::UnmapFailure ||
+        mode==Case::BadProof) {
+        CHECK(result==(mode==Case::BadProof ? Status::Conflict : Status::Lost));
+        CHECK(memory.exposed && !pool.release(out) && pool.stats().device_uses==1);
+        CHECK(!global->lane("gpu")->released && gpu.poll(t)==S::Unknown);
+    } else {
+        CHECK(result==Status::Ok && !memory.exposed && global->lane("gpu")->released==1);
+        CHECK(remote.reconcile(gpu,0ms)==Status::Invalid);
+        if (mode==Case::Idle) {
+            CHECK(gpu.submit(t)==S::Cancelled && pool.stats().device_uses==0);
+            CHECK(pool.recover(out,true,true)); // cancelled business hold, never on device
+        } else {
+            CHECK(gpu.submit(t)==S::Drained && !gpu.receipt(t)->completed);
+            CHECK(global->lookup("remote")->stage==Stage::Drained);
+            CHECK(!global->complete(t.grant) && !pool.release(out));
+        }
+        CHECK(pool.inventory().empty() && !pool.acquire(worker,layout));
+    }
+    ::close(gate[1]);
+    int status;
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
+}
 }  // namespace
 int main() {
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);
+    for (auto mode : {Case::Seal,Case::LostAck,Case::LostDone,Case::Crash,
+                      Case::Unknown,Case::UnmapFailure,Case::BadProof,Case::Idle}) recovery(mode);
 }
