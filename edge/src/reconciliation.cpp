@@ -78,7 +78,7 @@ std::unique_ptr<RuntimeReconciler> RuntimeReconciler::create(
         Slice expected,const Graph& graph,Plan plan,Time activation,std::size_t pending_limit) {
     if (!pending_limit || pending_limit>64 || activation<=0 || !expected.run.valid() ||
         !expected.local.valid() || expected.digest!=fingerprint(plan) || validate(graph,plan)) return {};
-    for (const auto& slot : plan.slots()) if (!detail::fits(expected,slot)) return {};
+    for (const auto& slot : plan.slots()) if (!detail::receipt_size(expected,slot)) return {};
     return std::unique_ptr<RuntimeReconciler>(new RuntimeReconciler(
         std::make_unique<Impl>(std::move(plan),expected,activation,pending_limit)));
 }

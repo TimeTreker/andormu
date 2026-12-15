@@ -11,6 +11,20 @@ struct ReceiptSnapshot {
     std::vector<ipc::Packet> packets;
 };
 
+struct RecoveryDomain {
+    Owner owner;
+    Graph graph;
+    Plan plan;
+    std::string receipt_directory;
+    std::uint64_t min_confirmed = 2;
+};
+
+// Open after the original writers exit. A recovered report never activates
+// workers. Ok requires every expected domain to have recorded Stopped.
+std::optional<ReceiptSnapshot> read_receipts(const std::string& directory);
+RuntimeReport recover_runtime(const std::string& activation_directory,RunId run,
+                              const std::vector<RecoveryDomain>& domains);
+
 // Single writer. Rebuild CPU retirement evidence without issuing commands.
 class RuntimeReconciler {
 public:

@@ -6,8 +6,8 @@ add_library(andormu_edge
   src/global.cpp src/gpu.cpp src/pool.cpp src/modes.cpp src/state.cpp src/transition.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp
-    src/durable.cpp src/checkpoint.cpp src/receipts.cpp src/reconciliation.cpp)
-  set(linux_tests ipc runtime gpu_ipc arbiter durable checkpoint reconciliation)
+    src/durable.cpp src/checkpoint.cpp src/receipts.cpp src/reconciliation.cpp src/journal.cpp)
+  set(linux_tests ipc runtime gpu_ipc arbiter durable checkpoint reconciliation recovery)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(andormu_edge PUBLIC Threads::Threads)

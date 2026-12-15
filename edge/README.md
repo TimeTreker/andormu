@@ -32,6 +32,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [LocalScheduler](include/andormu/edge/cpu.hpp) | Plan admission, CPU callbacks, immutable input values, cancellation and completion receipts |
 | [RuntimeMaster](include/andormu/edge/runtime.hpp) | Linux process registration, synchronized activation, validated CPU progress and ordered shutdown |
 | [RuntimeReconciler](include/andormu/edge/reconciliation.hpp) | Verified CPU receipt replay, bounded gap handling and contiguous per-lane release across snapshots |
+| [recover_runtime](include/andormu/edge/reconciliation.hpp) | [Durable Linux CPU evidence](docs/RECOVERY.zh-CN.md) after Master loss, worker exit or an interrupted shutdown |
 | [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
 | [BufferPool](include/andormu/edge/pool.hpp) | Bounded, generation-checked storage, device access and per-reader reclamation |
 | [GpuExec](include/andormu/edge/gpu.hpp) | Checked submission and generation-matched asynchronous completion |
@@ -44,6 +45,12 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
 The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. On Linux, run `ctest --test-dir build -V -R runtime` to see [process execution](docs/RUNTIME.zh-CN.md) and separate worker wake and receipt delays.
+
+### Linux process recovery
+
+Recovery is opt-in. Use separate, pre-created private directories for the Master activation record, each worker receipt log, the arbiter and each retired GPU lane. The [process tests](tests/recovery.cpp) show the complete CPU setup. Supply the original run identity, complete set of domain plans and trusted minimum sequence numbers when reopening. Only an intact report with every worker stopped returns Ok. A report never grants permission to reissue work.
+
+These reference paths perform synchronous file and directory flushes. They target process replacement within a Linux boot. Device exclusion, power-loss behavior and worst-case storage latency require platform evidence.
 
 ## Optional CUDA hardware tests
 

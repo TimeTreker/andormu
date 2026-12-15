@@ -1,6 +1,7 @@
 #include "andormu/edge/runtime.hpp"
 #include "andormu/edge/validator.hpp"
 #include "receipts.hpp"
+#include "journal.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -74,7 +75,7 @@ struct Peer {
 };
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
-                 milliseconds lead) {
+                 milliseconds lead,detail::DurableFile* manifest) {
     std::vector<pollfd> wait;
     for (const auto& p : peers) wait.push_back({p.link.channel.fd(),POLLIN,0});
     auto deadline = Clock::now()+timeout;
@@ -102,6 +103,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             deadline = Clock::now()+timeout;
             if (m.kind == Kind::Ready && ++ready == peers.size()) {
                 result.activation = now()+duration_cast<microseconds>(lead).count();
+                if (manifest && !manifest->save(detail::deployment(result))) return Status::Lost;
+                if (now()>=result.activation) return Status::Timeout;
                 for (auto& target : peers) {
                     status = target.link.send(Kind::Activate,result.activation);
                     if (status != Status::Ok) return status;
@@ -115,7 +118,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 }  // namespace
 
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
-                                 milliseconds lead) {
+                                 milliseconds lead,const std::string& activation_directory) {
     RuntimeReport result;
     if (used_ || !run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
         lead.count() <= 0 || timeout <= lead) return result;
@@ -132,23 +135,34 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         report.slice = {run_,d.owner,fingerprint(d.plan)};
         std::set<std::string> local;
         for (const auto& slot : d.plan.slots()) {
-            if (!detail::fits(report.slice,slot)) return result;
+            if (!detail::receipt_size(report.slice,slot)) return result;
             if (!tasks.insert(slot.task.id).second || lanes.count(slot.task.lane)) return result;
             local.insert(slot.task.lane);
         }
         lanes.insert(local.begin(),local.end());
         peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan)});
     }
-    result.status = supervise(peers,result,timeout,lead);
+    std::unique_ptr<detail::DurableFile> manifest;
+    if (!activation_directory.empty()) {
+        manifest = detail::DurableFile::open(activation_directory,true);
+        if (!manifest) { result.status = Status::Lost; return result; }
+    }
+    result.status = supervise(peers,result,timeout,lead,manifest.get());
     return result;
 }
 
 LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
-                      Plan plan,CpuProgram program,milliseconds timeout) {
+                      Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory) {
     if (timeout.count() <= 0 || timeout.count() > INT_MAX) return {Status::Invalid,{}};
     Link link(channel,master,{run,owner,fingerprint(plan)});
-    for (const auto& slot : plan.slots())
-        if (!detail::fits(link.slice,slot)) return {Status::Invalid,{}};
+    std::optional<detail::ReceiptJournal> journal;
+    if (!receipt_directory.empty()) {
+        auto provisioned = journal.emplace().provision(receipt_directory,link.slice,plan);
+        if (provisioned!=Status::Ok) return {provisioned,{}};
+    } else {
+        for (const auto& slot : plan.slots())
+            if (!detail::receipt_size(link.slice,slot)) return {Status::Invalid,{}};
+    }
     Message m{};
     auto status = link.send(Kind::Register);
     if (status == Status::Ok) status = link.expect(Kind::Load,m,timeout);
@@ -164,18 +178,44 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             status = Status::Invalid;
             return {};
         }
+        if (journal && !journal->activate(link.slice,m.activate_at)) {
+            status = Status::Lost;
+            return {};
+        }
+        if (now()>=m.activate_at) {
+            status = Status::Timeout;
+            return {};
+        }
         return Clock::time_point(microseconds(m.activate_at));
     };
+    // Continue journaling completions and cancellations after channel loss.
+    // Failed storage stops the stream permanently at its last intact prefix.
+    bool failed = false;
+    auto notify = [&](Kind kind,std::optional<Progress> p = {}) {
+        if (!journal) {
+            if (status==Status::Ok) status = link.send(kind,0,std::move(p));
+            return;
+        }
+        if (failed) return;
+        auto packet = encode({link.slice,kind,link.seq+1,now(),0,std::move(p)});
+        if (!journal->append(packet)) {
+            failed = true;
+            status = Status::Lost;
+            return;
+        }
+        ++link.seq;
+        if (status==Status::Ok) status = channel.send_packet(packet);
+    };
     hooks.terminal = [&](const CpuRecord& r) {
-        if (status == Status::Ok) status = link.send(Kind::Progress,0,progress(r));
+        notify(Kind::Progress,progress(r));
         return status == Status::Ok;
     };
     auto execution = local.run(hooks);
-    if (status == Status::Ok && std::holds_alternative<Diagnostic>(execution))
-        status = Status::Invalid;
-    if (status == Status::Ok) status = link.send(Kind::Drained);
+    if (std::holds_alternative<Diagnostic>(execution)) {
+        if (status==Status::Ok) status = Status::Invalid;
+    } else notify(Kind::Drained);
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);
-    if (status == Status::Ok) status = link.send(Kind::Stopped);
+    if (status == Status::Ok) notify(Kind::Stopped);
     return {status,std::move(execution)};
 }
 }  // namespace andormu::edge

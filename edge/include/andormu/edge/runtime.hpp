@@ -30,7 +30,8 @@ class RuntimeMaster {
 public:
     explicit RuntimeMaster(RunId run) : run_(run) {}
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
-                      std::chrono::milliseconds lead = std::chrono::milliseconds(20));
+                      std::chrono::milliseconds lead = std::chrono::milliseconds(20),
+                      const std::string& activation_directory = {});
 private:
     RunId run_;
     bool used_ = false;
@@ -44,5 +45,5 @@ struct LocalReport {
 // Runs in the child with an independently provisioned slice and local payloads.
 LocalReport serve_cpu(ipc::Channel channel, pid_t master, RunId run, Owner owner,
                       Graph graph, Plan plan, CpuProgram program,
-                      std::chrono::milliseconds timeout);
+                      std::chrono::milliseconds timeout,const std::string& receipt_directory = {});
 }  // namespace andormu::edge

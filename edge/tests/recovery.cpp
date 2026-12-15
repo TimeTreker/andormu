@@ -1,0 +1,167 @@
+#include "andormu/edge/reconciliation.hpp"
+#include "recovery_fixture.hpp"
+#include "fixtures.hpp"
+
+#include <csignal>
+
+using namespace andormu::edge;
+using namespace andormu::edge::ipc;
+using namespace std::chrono_literals;
+
+namespace {
+constexpr RunId run{10,3,7,41};
+constexpr Owner owner{2,8};
+const Graph graph{"cpu",{fixtures::source("a","lane",0,80000,160000),
+                         fixtures::after("b","a","lane",1,80000,240000)}};
+const auto plan = std::get<Plan>(compile(graph));
+enum class Fault { None, WorkerExit, Storage };
+
+CpuProgram program() {
+    CpuProgram p;
+    p.cpu_lanes = {"lane"};
+    p.callbacks["a"] = [](const CpuCall&){return 5;};
+    p.callbacks["b"] = [](const CpuCall& c){return 2*std::any_cast<int>(*c.inputs.at("in"));};
+    return p;
+}
+
+void exercise(Fault fault) {
+    Directory activation,receipts;
+    auto [a,b] = Channel::pair();
+    auto parent = getpid();
+    auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        a.close();
+        auto p = program();
+        if (fault==Fault::Storage) {
+            p.callbacks["a"] = [&](const CpuCall&) {
+                CHECK(std::filesystem::create_directory(receipts.path+"/pending"));
+                return 5;
+            };
+        }
+        if (fault==Fault::WorkerExit) p.callbacks["b"] = [](const CpuCall&) -> int { _exit(0); };
+        auto result = serve_cpu(std::move(b),parent,run,owner,graph,plan,std::move(p),3s,receipts.path);
+        CHECK(result.status==(fault==Fault::Storage ? Status::Lost : Status::Ok));
+        _exit(0);
+    }
+    b.close();
+    std::vector<CpuDomain> domains;
+    domains.push_back({owner,child,std::move(a),graph,plan});
+    auto live = RuntimeMaster(run).run(std::move(domains),3s,100ms,activation.path);
+    joined(child);
+    if (fault==Fault::Storage) CHECK(std::filesystem::remove(receipts.path+"/pending"));
+    const RecoveryDomain d{owner,graph,plan,receipts.path};
+    auto restored = recover_runtime(activation.path,run,{d});
+    CHECK(restored.activation==live.activation && live.activation>0);
+    const auto& report = restored.domains.at(owner.domain);
+    CHECK(report.ready && report.delivery_us.empty());
+    if (fault!=Fault::None) {
+        CHECK(live.status==Status::Lost && restored.status==Status::Gap);
+        CHECK(!report.stopped && !report.drained);
+        CHECK(report.confirmed==(fault==Fault::WorkerExit ? 3 : 2));
+        CHECK(report.records.size()==report.confirmed-2);
+        return;
+    }
+    CHECK(live.status==Status::Ok && restored.status==Status::Ok);
+    CHECK(report.confirmed==6 && report.stopped && report.drained);
+    CHECK(report.released.at("lane")==2 && report.records.size()==2);
+    CHECK(report.records.at("b").inputs==live.domains.at(owner.domain).records.at("b").inputs);
+    auto other = d;
+    ++other.owner.boot;
+    CHECK(recover_runtime(activation.path,run,{other}).status==Status::Stale);
+    ++other.owner.domain;
+    CHECK(recover_runtime(activation.path,run,{d,other}).status==Status::Stale);
+    other = d;
+    other.min_confirmed = 7;
+    auto stale = recover_runtime(activation.path,run,{other});
+    CHECK(stale.status==Status::Stale && !stale.domains.at(owner.domain).drained);
+    receipts.corrupt();
+    auto damaged = recover_runtime(activation.path,run,{d});
+    CHECK(damaged.status==Status::Lost && !damaged.domains.at(owner.domain).stopped);
+    activation.corrupt();
+    CHECK(recover_runtime(activation.path,run,{d}).status==Status::Lost);
+}
+
+void multiple_domains() {
+    Directory activation,left,right;
+    std::vector<CpuDomain> domains;
+    std::vector<RecoveryDomain> expected;
+    std::vector<pid_t> workers;
+    const auto master = getpid();
+    for (const auto* dir : {&left,&right}) {
+        const auto name = std::to_string(workers.size());
+        Graph g{"two",{fixtures::source(name,name,0,100000,200000)}};
+        const auto p = std::get<Plan>(compile(g));
+        const Owner local{owner.domain+workers.size(),owner.boot};
+        auto [a,b] = Channel::pair();
+        const auto worker = fork();
+        CHECK(worker>=0);
+        if (!worker) {
+            domains.clear();
+            a.close();
+            CpuProgram task;
+            task.cpu_lanes.insert(name);
+            task.callbacks[name] = [](const CpuCall&){return 1;};
+            CHECK(serve_cpu(std::move(b),master,run,local,g,p,std::move(task),3s,dir->path).status
+                  ==Status::Ok);
+            _exit(0);
+        }
+        b.close();
+        workers.push_back(worker);
+        domains.push_back({local,worker,std::move(a),g,p});
+        expected.push_back({local,g,p,dir->path});
+    }
+    auto live = RuntimeMaster(run).run(std::move(domains),3s,100ms,activation.path);
+    for (auto pid : workers) joined(pid);
+    CHECK(live.status==Status::Ok && recover_runtime(activation.path,run,expected).status==Status::Ok);
+    CHECK(recover_runtime(activation.path,run,{expected.front()}).status==Status::Stale);
+    right.corrupt();
+    auto partial = recover_runtime(activation.path,run,expected);
+    CHECK(partial.status==Status::Lost && partial.domains.at(owner.domain).stopped);
+    CHECK(!partial.domains.at(owner.domain+1).drained);
+}
+
+// Exit the real Master in the middle of a callback. The original worker
+// must still journal its result, stop further dispatch, join and record drain.
+void master_exit() {
+    Directory activation,receipts;
+    auto [a,b] = Channel::pair();
+    auto parent = getpid();
+    auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        b.close();
+        CHECK(std::signal(SIGUSR1,[](int){_exit(0);})!=SIG_ERR);
+        std::vector<CpuDomain> domains;
+        domains.push_back({owner,parent,std::move(a),graph,plan});
+        RuntimeMaster(run).run(std::move(domains),3s,100ms,activation.path);
+        _exit(1);
+    }
+    a.close();
+    auto p = program();
+    p.callbacks["a"] = [child](const CpuCall&) {
+        CHECK(kill(child,SIGUSR1)==0);
+        joined(child);
+        return 5;
+    };
+    p.callbacks["b"] = [](const CpuCall&){CHECK(false); return 0;};
+    auto local = serve_cpu(std::move(b),child,run,owner,graph,plan,std::move(p),3s,receipts.path);
+    CHECK(local.status==Status::Lost && local.execution);
+    auto result = recover_runtime(activation.path,run,{{owner,graph,plan,receipts.path}});
+    CHECK(result.status==Status::Gap);
+    const auto& d = result.domains.at(owner.domain);
+    CHECK(d.drained && !d.stopped && d.confirmed==5 && d.released.at("lane")==2);
+    CHECK(d.records.at("a").outcome==CpuOutcome::Completed);
+    CHECK(d.records.at("b").outcome==CpuOutcome::Cancelled);
+    auto cut = read_receipts(receipts.path);
+    CHECK(cut && cut->packets.size()==3 && cut->activation==result.activation);
+}
+}  // namespace
+
+int main() {
+    exercise(Fault::None);
+    exercise(Fault::WorkerExit);
+    exercise(Fault::Storage);
+    multiple_domains();
+    master_exit();
+}

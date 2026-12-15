@@ -2,11 +2,11 @@
 
 namespace andormu::edge::detail {
 using namespace ipc;
-bool fits(const Slice& slice,const Slot& slot) {
+std::size_t receipt_size(const Slice& slice,const Slot& slot) {
     Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
                slot.start,slot.finish,CpuOutcome::Failed,{},Error::CallbackFailed};
     for (const auto& b : slot.task.inputs) p.inputs.emplace_back(b.port,b.producer);
-    return !encode({slice,Kind::Progress,1,0,0,std::move(p)}).empty();
+    return encode({slice,Kind::Progress,1,0,0,std::move(p)}).size();
 }
 
 namespace {

@@ -25,3 +25,11 @@ ARB v1 保存初始身份、最大时钟观测、时钟故障标志、请求 PID
 用已核实的 Register、Ready 和激活记录创建 [RuntimeReconciler](../include/andormu/edge/reconciliation.hpp)。每个对象对应原始 Slice 和单调激活时刻。只从受信原域接收数据，调用者负责通道认证。next 给出下一条需补传的序号，初值 3。accept 遇到缺口先缓存后续包，按连续顺序重做时间、槽、因果输入和释放检查。与在线 Master 共用 [ReceiptState](../src/receipts.cpp)。同序号逐字节核对，同实例不同序号核对语义，后者只推进传输水位。DomainReport.released 给出各 lane 连续结清的槽数，缺失表示零。历史重放不测量 delivery_us。
 
 install 接受从 3 起的连续原包，按临时副本重建至水位 W，核对已确认前缀和缓存的重叠区，再应用 W 之后的连续包。身份、激活时刻、前缀、因果或顺序错误拒绝整个切面。若仍缺包则保留连续部分并返回 Gap。最多暂存 64 个乱序包，可配置更低上限。溢出返回 Full，needs_snapshot 为真，保留已确认事实，要求新切面至少覆盖最高已见序号。历史包及各自的长度字段总计最多 8 MiB。只有全部实例结清并收到 Drained 才标记排空。Stopped 单独确认。此接口不发送运行命令。
+
+## 持久化 CPU 回执与背压 R2
+
+默认路径不写文件。部署方为 RuntimeMaster::run 的最后一个参数配置激活目录，为每个 serve_cpu 的最后一个参数分别配置独立回执目录，见[进程回归](../tests/recovery.cpp)。两侧独立配置，不协商降级。未配置或未成功持久化的域不能靠其它域的记录补齐。
+
+1. Master 收齐 Ready 后，先保存 ACT v1 的绝对激活时刻和按域排序的全部 Slice，再发送 Activate。部分发送或崩溃时清单只证明已就绪及预定时刻。工作进程在 Ready 前按最大报文核算整段历史容量，超过 8 MiB 则拒绝。收到 Activate 后写 CPU v1 头，复核时刻后才启动。
+2. 每次生成 Progress、Drained、Stopped 时先保存原始报文，再尝试发送。同步失败时停止新增交接，不再增长失去连续性的历史。仅通道失效时仍记录已交接任务的终态、后续取消和本地 join 后的 Drained。缺少 Stop 不能生成 Stopped。主机版每次同步完整有限前缀，耗时随前缀增长，未提供实时上界。
+3. 原写者退出后，recover_runtime 传入激活目录、原 RunId 和完整的 RecoveryDomain 列表。每项包含原 Owner、Graph、Plan、回执目录和外部确认的最低序号。逐域重放并核实下界。全部 Stopped 才返回 Ok。完整前缀尚未停止返回 Gap。身份或下界冲突、无有效文件、规则错误分别报告 Stale、Lost 或 Invalid。单域失败保留其它已核实的域，任何不完整报告都禁止据此接管。read_receipts 也可为已有 RuntimeReconciler 提供候选切面。历史不能恢复业务载荷或证明未记录的回调没有执行。

@@ -1,0 +1,18 @@
+#pragma once
+
+#include "andormu/edge/runtime.hpp"
+#include "durable.hpp"
+
+namespace andormu::edge::detail {
+ipc::wire::Writer deployment(const RuntimeReport& report);
+
+class ReceiptJournal {
+public:
+    ipc::Status provision(const std::string& directory,ipc::Slice slice,const Plan& plan);
+    bool activate(ipc::Slice slice,Time at);
+    bool append(const ipc::Packet& packet);
+private:
+    std::unique_ptr<DurableFile> file_;
+    ipc::wire::Writer log_{DurableFile::limit};
+};
+}  // namespace andormu::edge::detail

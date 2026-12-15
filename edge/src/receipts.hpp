@@ -23,5 +23,5 @@ private:
     Outputs outputs;
     std::map<std::string,ObservedLane> lanes;
 };
-bool fits(const ipc::Slice& slice,const Slot& slot);
+std::size_t receipt_size(const ipc::Slice& slice,const Slot& slot);
 }  // namespace andormu::edge::detail

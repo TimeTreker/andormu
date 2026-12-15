@@ -32,6 +32,7 @@
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
 | [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
 | [运行时回执对账](RECOVERY.zh-CN.md) | [receipts.cpp](../src/receipts.cpp) · [reconciliation.cpp](../src/reconciliation.cpp) | [reconciliation](../tests/reconciliation.cpp) |
+| [进程退出与回执恢复](RECOVERY.zh-CN.md) | [journal.cpp](../src/journal.cpp) | [recovery](../tests/recovery.cpp) |
 | [全局授权](RESOURCE_EXECUTION.zh-CN.md) | [global.cpp](../src/global.cpp) | [global](../tests/global.cpp) |
 | [GPU 执行](GPU_EXEC.zh-CN.md) | [gpu.cpp](../src/gpu.cpp) | [gpu](../tests/gpu.cpp) |
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
@@ -49,7 +50,7 @@
 
 当前 Linux 主机基线为 Runtime Master 与独立的 CPU 执行进程。按 README 构建并运行全部测试。用 [CPU 示例](../examples/cpu.cpp)核对输入版本与实际时间，进程对照测试另行报告通信延迟。真实设备、主机与受控时钟的证据分别记录。
 
-Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端及可选 CUDA 后端。按 README 在有设备的主机另行验证跨流汇合。有界缓冲池已验证消费引用回收及设备失联时的隔离。本地 GPU 执行已绑定设备访问。Linux 跨进程 GPU 已接入受控后端和可选的 CUDA IPC，使用单卡单导入者及独占交接。已支持[旧代封锁与共同边界激活](MODES.zh-CN.md)和[独立通道终止对账](GPU_IPC.zh-CN.md)。主机实现可验证单域继承和显式重置。工作进程崩溃后的强制隔离与持久化恢复仍需平台证据。
+Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端及可选 CUDA 后端。按 README 在有设备的主机另行验证跨流汇合。有界缓冲池已验证消费引用回收及设备失联时的隔离。本地 GPU 执行已绑定设备访问。Linux 跨进程 GPU 已接入受控后端和可选的 CUDA IPC，使用单卡单导入者及独占交接。已支持[旧代封锁与共同边界激活](MODES.zh-CN.md)和[独立通道终止对账](GPU_IPC.zh-CN.md)。主机实现可验证单域继承和显式重置。[同一内核启动期的恢复](RECOVERY.zh-CN.md)覆盖仲裁决定、已排空的 GPU 终态和 CPU 回执。未决设备工作的强制隔离、掉电一致性和存储延迟上界仍需平台证据。
 
 ## 依赖方向
 
