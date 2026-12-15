@@ -57,6 +57,33 @@ struct Fixture {
 }  // namespace
 
 int main() {
+    // Teardown can close an unused grant, including a concurrent cancellation.
+    // An unobserved device completion must instead leave the lane isolated.
+    for (int mode=0; mode<3; ++mode) {
+        Fixture f;
+        auto pool = std::get<std::unique_ptr<BufferPool>>(
+            BufferPool::create({{{11,12,7,41},1,1},1,64,1},Storage::External));
+        auto writer = pool->acquire(owner,{Element::I32,1,1,4}).value();
+        f.a.buffers = {writer};
+        {
+            GpuExec gpu(*f.scheduler,owner,"gpu",f.device,pool.get());
+            CHECK(gpu.accept(f.a,{})==S::Accepted);
+            if (mode==1) CHECK(f.scheduler->cancel(f.a.grant));
+            if (mode==2) {
+                f.now = 8;
+                CHECK(gpu.submit(f.a)==S::Submitted);
+            }
+        }
+        if (mode==2) {
+            CHECK(f.scheduler->lookup("A")->stage==Stage::Unknown);
+            CHECK(f.scheduler->lane("gpu")->isolated && !pool->release(writer));
+            CHECK(pool->stats().quarantined==1 && pool->stats().device_uses==1);
+        } else {
+            CHECK(f.scheduler->cancelled(f.a.grant));
+            CHECK(!pool->stats().device_uses && !pool->publish(writer,{{owner,1}}));
+            CHECK(pool->release(writer));
+        }
+    }
     for (int mode=0; mode<5; ++mode) {
         auto pool = std::get<std::unique_ptr<BufferPool>>(
             BufferPool::create({{{11,12,7,41},1,1},2,64,1}));

@@ -48,7 +48,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | cpu_parallel | Two real workers meet at a barrier, then merge immutable values and compare input identities against simulation | No hardware affinity or jitter bound |
 | runtime | Linux process barrier, CPU progress against replay, duplicate receipts, failed input lineage, socket backpressure, stall, disconnect and ordered stop | Preinstalled slices, no cross-process data, recovery or shared accelerator |
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel | Injected clock and trusted submission path, no driver or takeover |
-| gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording and unknown occupancy | Scripted backend and controlled clock |
+| gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording, early teardown and unknown occupancy | Scripted backend and controlled clock |
 | gpu_ipc | Real Linux peer credentials and ordered GPU handoff, worker-side expiry, wrong receipt, crash, drain and unmap | Scripted backend, trusted processes |
 | pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |
 | cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output, bounded device buffers and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |

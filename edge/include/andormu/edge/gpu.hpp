@@ -51,12 +51,13 @@ struct GpuReceipt {
     bool overrun = false;
 };
 
-// One local writer on the backend's owning thread. Scheduler and backend must
-// outlive the Exec. They retain ownership of the calendar and workspace.
+// One local writer on the backend's owning thread. The scheduler, pool and
+// backends must outlive the Exec. Drain before teardown to avoid isolation.
 class GpuExec {
 public:
     GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend& backend,
             BufferPool* pool=nullptr);
+    ~GpuExec();
     GpuExec(const GpuExec&) = delete;
     GpuExec& operator=(const GpuExec&) = delete;
     // Additional controlled submission endpoints share this lane and authority.

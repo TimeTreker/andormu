@@ -121,6 +121,12 @@ bool GlobalScheduler::cancel(const Grant& g) {
     r->stage = Stage::Cancelled;
     return true;
 }
+bool GlobalScheduler::cancelled(const Grant& g) const {
+    std::lock_guard lock(mutex_);
+    auto it = reservations_.find(g.task);
+    return it != reservations_.end() && it->second.grant == g &&
+           it->second.stage == Stage::Cancelled;
+}
 bool GlobalScheduler::submitted(const Grant& g) {
     std::lock_guard lock(mutex_);
     auto* r = match(g);

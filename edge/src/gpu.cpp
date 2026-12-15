@@ -24,6 +24,15 @@ GpuExec::GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend
     for (const auto& slot : global.plan().slots())
         if (slot.task.lane == lane) slots_.emplace(slot.task.id,&slot);
 }
+GpuExec::~GpuExec() {
+    // Once the receipt table is gone no future query can prove completion.
+    for (auto& item : entries_) {
+        auto& e = item.second;
+        if (e.receipt.status == GpuStatus::Accepted &&
+            cancel(e.receipt.ticket) != GpuStatus::Cancelled) quarantine(e);
+        if (e.receipt.status == GpuStatus::Submitted) quarantine(e);
+    }
+}
 
 bool GpuExec::bind_peer(Owner peer,GpuBackend& backend) {
     return entries_.empty() && peer.valid() &&
@@ -97,7 +106,13 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     Entry entry{{ticket,GpuStatus::Accepted},std::move(*snapshot),{},&backend};
     entry.pins.reserve(ticket.buffers.size());
     auto& stored = entries_.emplace(g.task,std::move(entry)).first->second;
-    dispatches_.emplace(ticket.dispatch,g.task);
+    try {
+        dispatches_.emplace(ticket.dispatch,g.task);
+    } catch (...) {
+        // A retry must never observe an Accepted command without its pins.
+        entries_.erase(g.task);
+        throw;
+    }
     for (const auto& use : ticket.buffers) {
         auto pin = pool_->begin(use);
         if (!pin) {
@@ -137,7 +152,8 @@ GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
     auto* e = match(ticket);
     if (!e) return GpuStatus::Invalid;
     auto& state = e->receipt.status;
-    if (state == GpuStatus::Accepted && global_.cancel(ticket.grant))
+    if (state == GpuStatus::Accepted &&
+        (global_.cancel(ticket.grant) || global_.cancelled(ticket.grant)))
         return finish(*e,GpuStatus::Cancelled);
     return state;
 }
@@ -161,7 +177,7 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     case Decision::Expired: return finish(*e,GpuStatus::Expired);
     case Decision::Stale: return GpuStatus::Invalid;
     case Decision::Closed:
-        if (global_.lookup(g.task)->stage == Stage::Cancelled)
+        if (global_.cancelled(g))
             return finish(*e,GpuStatus::Cancelled);
         return GpuStatus::Conflict;
     case Decision::Started: break;

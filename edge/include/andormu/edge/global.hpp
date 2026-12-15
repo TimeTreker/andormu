@@ -47,6 +47,7 @@ public:
     std::optional<LaneState> lane(const std::string& name) const;
     Decision consume(const Grant& grant);
     bool cancel(const Grant& grant);
+    bool cancelled(const Grant& grant) const;
     bool submitted(const Grant& grant);
     bool complete(const Grant& grant);
     bool unknown(const Grant& grant);
