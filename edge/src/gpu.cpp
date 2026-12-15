@@ -19,15 +19,21 @@ bool same(const Snapshot& a,const Snapshot& b) {
 
 GpuExec::GpuExec(GlobalScheduler& global,Owner owner,std::string lane,GpuBackend& backend,
                  BufferPool* pool)
-    : global_(global),owner_(owner),backend_(backend),pool_(pool) {
+    : global_(global),pool_(pool) {
+    bind_peer(owner,backend);
     for (const auto& slot : global.plan().slots())
         if (slot.task.lane == lane) slots_.emplace(slot.task.id,&slot);
 }
 
-bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot) const {
+bool GpuExec::bind_peer(Owner peer,GpuBackend& backend) {
+    return entries_.empty() && peer.valid() &&
+        backends_.emplace(peer.domain,std::make_pair(peer,&backend)).second;
+}
+bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot,
+                             const GpuBackend& backend) const {
     const auto inputs = snapshot.inputs.size();
     if (!t.buffers.empty()) {
-        if (!pool_ || !(pool_->spec().id.run == t.grant.run) || !backend_.supports_pool(*pool_) ||
+        if (!pool_ || !(pool_->spec().id.run == t.grant.run) || !backend.supports_pool(*pool_) ||
             t.buffers.size() < inputs || t.buffers.size() > inputs+1) return false;
         for (std::size_t i=0; i<t.buffers.size(); ++i) {
             const auto& use = t.buffers[i];
@@ -41,7 +47,8 @@ bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot) const 
         if (prior == entries_.end()) continue;
         const auto& buffers = prior->second.receipt.ticket.buffers;
         const bool produced = !buffers.empty() && !buffers.back().holder.delivery;
-        if (produced != !t.buffers.empty()) return false;
+        if (produced && t.buffers.empty()) return false;
+        if (!produced && !t.buffers.empty()) return false;
         if (produced && !(buffers.back().ref == t.buffers[i].ref)) return false;
     }
     return true;
@@ -50,8 +57,11 @@ bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot) const 
 GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     const auto& g = ticket.grant;
     const auto slot = slots_.find(g.task);
-    if (slot == slots_.end() || !(g.owner == owner_) || !ticket.attempt || !ticket.dispatch)
+    const auto target = backends_.find(g.owner.domain);
+    if (slot == slots_.end() || target == backends_.end() || !(target->second.first == g.owner) ||
+        !ticket.attempt || !ticket.dispatch)
         return GpuStatus::Invalid;
+    auto& backend = *target->second.second;
     auto frozen = resolve(slot->second->task,slot->second->start,std::move(inputs));
     auto* snapshot = std::get_if<Snapshot>(&frozen);
     auto prior = entries_.find(g.task);
@@ -64,7 +74,8 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
     auto r = global_.lookup(g.task);
     if (!snapshot || !r || !(r->grant == g) || r->stage != Stage::Granted ||
-        !backend_.supports(g.task) || !valid_bindings(ticket,*snapshot)) return GpuStatus::Invalid;
+        !backend.supports(g.task) || !valid_bindings(ticket,*snapshot,backend) ||
+        !backend.accepts(ticket,*snapshot)) return GpuStatus::Invalid;
     // For producers in this submission domain, validate the actual completion
     // and lineage as well as the planned binding. Registration cannot be backdated.
     for (std::size_t i=0; i<snapshot->inputs.size(); ++i) {
@@ -83,7 +94,7 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     }
     if (global_.lane(g.lane)->isolated) return GpuStatus::Isolated;
     // Allocate before pinning. No reference can be returned while queued.
-    Entry entry{{ticket,GpuStatus::Accepted},std::move(*snapshot),{}};
+    Entry entry{{ticket,GpuStatus::Accepted},std::move(*snapshot),{},&backend};
     entry.pins.reserve(ticket.buffers.size());
     auto& stored = entries_.emplace(g.task,std::move(entry)).first->second;
     dispatches_.emplace(ticket.dispatch,g.task);
@@ -158,7 +169,7 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     // From this point even an exception may have left work on the device.
     try {
         r.consumed = global_.lookup(g.task)->consumed;
-        if (!backend_.enqueue(r.ticket,e->snapshot) || !global_.submitted(g))
+        if (!e->backend->enqueue(r.ticket,e->snapshot) || !global_.submitted(g))
             return quarantine(*e);
     } catch (...) {
         return quarantine(*e);
@@ -173,7 +184,7 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     const auto& g = r.ticket.grant;
     DeviceSignal signal;
     try {
-        signal = backend_.query(r.ticket);
+        signal = e->backend->query(r.ticket);
     } catch (...) {
         return quarantine(*e);
     }

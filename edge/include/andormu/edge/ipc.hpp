@@ -61,6 +61,9 @@ public:
     ~Channel();
     void close();
     int fd() const { return fd_; }
+    // Dedicated subprotocols share the same packet limit and peer checks.
+    Status send_packet(const Packet& packet) const;
+    Status receive_packet(pid_t peer,Packet& packet,std::chrono::milliseconds timeout) const;
     Status send(const Message& m) const;
     Status receive(pid_t peer, Message& m, std::chrono::milliseconds timeout) const;
 private:

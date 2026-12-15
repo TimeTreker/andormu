@@ -34,6 +34,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
 | [BufferPool](include/andormu/edge/pool.hpp) | Bounded, generation-checked storage, device access and per-reader reclamation |
 | [GpuExec](include/andormu/edge/gpu.hpp) | Checked single-domain submission and generation-matched asynchronous completion |
+| [RemoteGpu](include/andormu/edge/gpu_ipc.hpp) | Linux grant handoff, mapped pool references and completion from a separate process |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
 The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. On Linux, run `ctest --test-dir build -V -R runtime` to see [process execution](docs/RUNTIME.zh-CN.md) and separate worker wake and receipt delays.
@@ -48,7 +49,7 @@ cmake --build build-cuda --parallel
 (cd build-cuda && ctest --output-on-failure)
 ```
 
-Set `EDGE_CUDA_INCLUDE_DIR` to the directory containing `cuda.h` and `EDGE_CUDA_DRIVER` to the driver library if discovery fails. The [hardware test](tests/cuda.cpp) holds one stream open, verifies that the other cannot retire the grant, then checks both kernel results before reusing the workspace. GPU grants and the device backend share a process. The Linux IPC path currently carries CPU control and status only.
+Set `EDGE_CUDA_INCLUDE_DIR` to the directory containing `cuda.h` and `EDGE_CUDA_DRIVER` to the driver library if discovery fails. The [hardware test](tests/cuda.cpp) holds one stream open, verifies that the other cannot retire the grant, then checks both kernel results before reusing the workspace. [Linux GPU IPC](docs/GPU_IPC.zh-CN.md) uses a dedicated channel for a trusted worker with its own submission context.
 
 ## Review status
 

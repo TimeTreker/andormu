@@ -1,4 +1,5 @@
 #include "andormu/edge/ipc.hpp"
+#include "wire.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -22,47 +23,8 @@ constexpr Error failures[] = {Error::Blocked,Error::MissingInput,Error::Overflow
     Error::ClockEpoch,Error::Skew,Error::Cutoff,Error::MissedSlot,Error::CallbackFailed,
     Error::Deadline};
 
-struct Writer {
-    Packet bytes;
-    bool valid = true;
-    void put(std::uint64_t n, int width = 8) {
-        if (bytes.size()+width > max_packet) { valid = false; return; }
-        for (int i=width-1; i>=0; --i) bytes.push_back(static_cast<std::uint8_t>(n >> (8*i)));
-    }
-    void string(const std::string& s) {
-        if (s.empty() || s.size() > max_packet-bytes.size()) { valid = false; return; }
-        put(s.size(),2);
-        if (s.size() > max_packet-bytes.size()) { valid = false; return; }
-        bytes.insert(bytes.end(),s.begin(),s.end());
-    }
-    void time(Time at) {
-        if (at < 0) valid = false;
-        put(at);
-    }
-};
-struct Reader {
-    const Packet& bytes;
-    std::size_t pos = 0;
-    bool valid = true;
-    std::uint64_t get(std::size_t width = 8) {
-        if (width > bytes.size()-pos) { valid = false; return 0; }
-        std::uint64_t n = 0;
-        while (width--) n = (n << 8) | bytes[pos++];
-        return n;
-    }
-    std::string string() {
-        const auto n = get(2);
-        if (!n || n > bytes.size()-pos) { valid = false; return {}; }
-        std::string value(bytes.begin()+pos,bytes.begin()+pos+n);
-        pos += n;
-        return value;
-    }
-    Time time() {
-        const auto n = get();
-        if (n > INT64_MAX) { valid = false; return 0; }
-        return static_cast<Time>(n);
-    }
-};
+using wire::Writer;
+using wire::Reader;
 bool valid_header(const Message& m) {
     return m.slice.run.valid() && m.slice.local.valid() && m.seq &&
            m.kind >= Kind::Register && m.kind <= Kind::Stopped &&
@@ -165,8 +127,10 @@ void Channel::close() {
     if (fd_ >= 0) ::close(std::exchange(fd_,-1));
 }
 Status Channel::send(const Message& m) const {
-    auto bytes = encode(m);
-    if (bytes.empty()) return Status::Invalid;
+    return send_packet(encode(m));
+}
+Status Channel::send_packet(const Packet& bytes) const {
+    if (bytes.empty() || bytes.size()>max_packet) return Status::Invalid;
     ssize_t n;
     do {
         n = ::send(fd_,bytes.data(),bytes.size(),MSG_DONTWAIT|MSG_NOSIGNAL);
@@ -175,6 +139,15 @@ Status Channel::send(const Message& m) const {
     return n == static_cast<ssize_t>(bytes.size()) ? Status::Ok : Status::Lost;
 }
 Status Channel::receive(pid_t peer,Message& m,std::chrono::milliseconds timeout) const {
+    Packet bytes;
+    auto status = receive_packet(peer,bytes,timeout);
+    if (status != Status::Ok) return status;
+    auto decoded = decode(bytes);
+    if (!decoded) return Status::Invalid;
+    m = std::move(*decoded);
+    return Status::Ok;
+}
+Status Channel::receive_packet(pid_t peer,Packet& packet,std::chrono::milliseconds timeout) const {
     using namespace std::chrono;
     if (fd_ < 0) return Status::Lost;
     if (timeout.count() < 0 || timeout.count() > INT_MAX || peer <= 0) return Status::Invalid;
@@ -204,9 +177,7 @@ Status Channel::receive(pid_t peer,Message& m,std::chrono::milliseconds timeout)
     std::memcpy(&cred,CMSG_DATA(header),sizeof(cred));
     if (cred.pid != peer || cred.uid != ::getuid()) return Status::Stale;
     bytes.resize(static_cast<std::size_t>(n));
-    auto decoded = decode(bytes);
-    if (!decoded) return Status::Invalid;
-    m = std::move(*decoded);
+    packet = std::move(bytes);
     return Status::Ok;
 }
 }  // namespace andormu::edge::ipc
