@@ -24,6 +24,7 @@ struct Progress {
     std::optional<Time> started, finished;
     CpuOutcome outcome;
     std::vector<std::pair<std::string,std::string>> inputs; // port and producer
+    std::optional<Error> issue{};
 };
 struct Message {
     Slice slice;

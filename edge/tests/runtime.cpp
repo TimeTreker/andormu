@@ -2,6 +2,7 @@
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -87,7 +88,44 @@ void normal(int count) {
     }
 }
 
-enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot };
+// A live child with a non-reading parent must retain a complete local report.
+void backpressure() {
+    auto [a,b] = Channel::pair();
+    const int bytes = 4096;
+    CHECK(setsockopt(b.fd(),SOL_SOCKET,SO_SNDBUF,&bytes,sizeof(bytes))==0);
+    Graph graph{"pressure",{}};
+    CpuProgram p;
+    p.cpu_lanes = {"cpu"};
+    for (unsigned i=0; i<128; ++i) {
+        const auto id = std::to_string(i);
+        graph.tasks.push_back(fixtures::source(id,"cpu",i,5000,1000000));
+        p.callbacks[id] = [](const CpuCall&) { return 1; };
+    }
+    const auto plan = std::get<Plan>(compile(graph));
+    const auto parent = getpid();
+    auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        a.close();
+        auto result = serve_cpu(std::move(b),parent,run,owner,graph,plan,std::move(p),2s);
+        CHECK(result.status==Status::Full && result.execution);
+        const auto& records = std::get<CpuReport>(*result.execution).records;
+        CHECK(records.size()==128 && records.back().outcome==CpuOutcome::Cancelled);
+        CHECK(records.back().released==128);
+        _exit(0);
+    }
+    b.close();
+    Message m{};
+    CHECK(a.receive(pid,m,2s)==Status::Ok && m.kind==Kind::Register);
+    CHECK(a.send({m.slice,Kind::Load,1,0})==Status::Ok);
+    CHECK(a.receive(pid,m,2s)==Status::Ok && m.kind==Kind::Ready);
+    const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    CHECK(a.send({m.slice,Kind::Activate,2,now,now+50000})==Status::Ok);
+    join(pid);
+}
+
+enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput };
 void inject(Fault fault,Status expected) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
@@ -119,6 +157,10 @@ void inject(Fault fault,Status expected) {
         for (const auto& slot : plan.slots()) {
             Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
                        slot.start,slot.finish,CpuOutcome::Completed,{}};
+            if (slot.task.source && fault==Fault::NoOutput) {
+                p.outcome = CpuOutcome::Failed;
+                p.issue = Error::CallbackFailed;
+            }
             if (!slot.task.source)
                 p.inputs.emplace_back("in",fault==Fault::WrongInput ? "stale" : "read");
             const auto sent = m.activate_at+slot.finish;
@@ -133,7 +175,7 @@ void inject(Fault fault,Status expected) {
                 CHECK(b.send(event)==Status::Ok);
             }
         }
-        if (fault==Fault::WrongInput) _exit(0);
+        if (fault==Fault::WrongInput || fault==Fault::NoOutput) _exit(0);
         CHECK(b.send({s,Kind::Drained,seq++,m.activate_at})==Status::Ok);
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Stop);
         CHECK(b.send({s,Kind::Stopped,seq,m.sent_at})==Status::Ok);
@@ -151,6 +193,8 @@ void inject(Fault fault,Status expected) {
         CHECK(!d.drained && d.records.empty() && d.confirmed==2);
     if (fault==Fault::Duplicate) CHECK(d.records.size()==2 && d.confirmed==8);
     if (fault==Fault::WrongInput) CHECK(d.records.size()==1);
+    if (fault==Fault::NoOutput)
+        CHECK(d.records.size()==1 && d.records.at("read").issue==Error::CallbackFailed);
     if (!d.ready) CHECK(!result.activation);
 }
 }  // namespace
@@ -168,6 +212,7 @@ int main() {
     CHECK(report.records.back().outcome==CpuOutcome::Cancelled);
     normal(1);
     normal(2);
+    backpressure();
     inject(Fault::WrongPlan,Status::Stale);
     inject(Fault::OldBoot,Status::Stale);
     inject(Fault::Stall,Status::Timeout);
@@ -175,4 +220,5 @@ int main() {
     inject(Fault::Gap,Status::Gap);
     inject(Fault::Disconnect,Status::Lost);
     inject(Fault::WrongInput,Status::Invalid);
+    inject(Fault::NoOutput,Status::Invalid);
 }

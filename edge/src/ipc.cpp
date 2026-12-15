@@ -16,6 +16,11 @@ constexpr std::size_t max_inputs = 256;
 constexpr std::size_t replay_window = 64;
 constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
     CpuOutcome::Expired,CpuOutcome::Cancelled,CpuOutcome::Rejected};
+// Wire codes are independent of the C++ enum values.
+constexpr Error failures[] = {Error::Blocked,Error::MissingInput,Error::Overflow,
+    Error::InvalidPort,Error::InvalidTime,Error::Calibration,Error::NotVisible,Error::Age,
+    Error::ClockEpoch,Error::Skew,Error::Cutoff,Error::MissedSlot,Error::CallbackFailed,
+    Error::Deadline};
 
 struct Writer {
     Packet bytes;
@@ -79,9 +84,14 @@ Packet encode(const Message& m) {
         const auto& p = *m.progress;
         if (!p.slot || p.inputs.size() > max_inputs) return {};
         w.string(p.task); w.string(p.lane); w.put(p.slot); w.time(p.planned);
-        w.put((p.started ? 1 : 0) | (p.finished ? 2 : 0),1);
+        w.put((p.started ? 1 : 0) | (p.finished ? 2 : 0) | (p.issue ? 4 : 0),1);
         if (p.started) w.time(*p.started);
         if (p.finished) w.time(*p.finished);
+        if (p.issue) {
+            auto it = std::find(std::begin(failures),std::end(failures),*p.issue);
+            if (it == std::end(failures)) return {};
+            w.put(static_cast<std::size_t>(it-failures),1);
+        }
         std::size_t code = 0;
         while (code < std::size(outcomes) && outcomes[code] != p.outcome) ++code;
         if (code == std::size(outcomes)) return {};
@@ -104,9 +114,14 @@ std::optional<Message> decode(const Packet& packet) {
         auto& p = m.progress.emplace();
         p.task = r.string(); p.lane = r.string(); p.slot = r.get(); p.planned = r.time();
         const auto flags = r.get(1);
-        if (flags > 3 || !p.slot) return {};
+        if (flags > 7 || !p.slot) return {};
         if (flags & 1) p.started = r.time();
         if (flags & 2) p.finished = r.time();
+        if (flags & 4) {
+            const auto code = r.get(1);
+            if (code >= std::size(failures)) return {};
+            p.issue = failures[code];
+        }
         const auto code = r.get(1), count = r.get(2);
         if (code >= std::size(outcomes) || count > max_inputs) return {};
         p.outcome = outcomes[code];

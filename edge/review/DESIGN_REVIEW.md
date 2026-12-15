@@ -46,7 +46,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | validator | Corrupted plan candidates and 100 generated DAGs with 30 tasks each | A finite graph and its declared input versions only |
 | cpu | Real callbacks under manual time, missing imports, stale input, exceptions, lane overrun, cancellation and stop with work in flight | Cooperative shutdown, no recovery from hung code |
 | cpu_parallel | Two real workers meet at a barrier, then merge immutable values and compare input identities against simulation | No hardware affinity or jitter bound |
-| runtime | Linux process barrier, CPU progress against replay, duplicate and invalid receipts, stall, disconnect and ordered stop | Preinstalled slices, no cross-process data, recovery or shared accelerator |
+| runtime | Linux process barrier, CPU progress against replay, duplicate receipts, failed input lineage, socket backpressure, stall, disconnect and ordered stop | Preinstalled slices, no cross-process data, recovery or shared accelerator |
 | global | Static grant tails, G1–G3, stale and conflicting grants, clock rollback, concurrent submit versus cancel | Injected clock and trusted submission path, no driver or takeover |
 | gpu | Immutable commands, local dependency evidence, event generations, late completion, failed recording and unknown occupancy | Scripted backend and controlled clock |
 | cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
