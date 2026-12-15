@@ -32,12 +32,13 @@
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
 | [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
 | [全局授权](RESOURCE_EXECUTION.zh-CN.md) | [global.cpp](../src/global.cpp) | [global](../tests/global.cpp) |
+| [GPU 执行](GPU_EXEC.zh-CN.md) | [gpu.cpp](../src/gpu.cpp) | [gpu](../tests/gpu.cpp) |
 
 ## 下一开发单元的接口
 
 当前 Linux 主机基线为 Runtime Master 与独立的 CPU 执行进程。按 README 构建并运行全部测试。用 [CPU 示例](../examples/cpu.cpp)核对输入版本与实际时间，进程对照测试另行报告通信延迟。真实设备、主机与受控时钟的证据分别记录。
 
-Global Scheduler 已覆盖静态预约、连续释放和撤销。下一步用单一提交域的 GPU Exec 验证设备事件、跨流汇合和错误隔离。共享数据池、跨进程 GPU 和动态修补后续单独实现。
+Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端。下一步验证真实设备事件与跨流汇合。共享数据池、跨进程 GPU 和动态修补后续单独实现。
 
 ## 依赖方向
 

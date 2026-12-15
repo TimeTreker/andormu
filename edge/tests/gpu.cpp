@@ -1,0 +1,135 @@
+#include "andormu/edge/gpu.hpp"
+#include "check.hpp"
+#include "fixtures.hpp"
+
+using namespace andormu::edge;
+using namespace fixtures;
+using S = GpuStatus;
+
+namespace {
+constexpr Owner owner{5,6};
+struct Device : GpuBackend {
+    int calls = 0, queries = 0;
+    bool recorded = true, throws = false;
+    DeviceSignal signal = DeviceSignal::Pending;
+    std::optional<GpuTicket> active;
+    bool supports(const std::string& id) const override { return id!="missing"; }
+    bool enqueue(const GpuTicket& ticket,const Snapshot&) override {
+        CHECK(!active);
+        ++calls;
+        active = ticket;
+        if (throws) throw 1;
+        return recorded;
+    }
+    DeviceSignal query(const GpuTicket& ticket) override {
+        CHECK(recorded && active && *active==ticket);
+        ++queries;
+        if (signal==DeviceSignal::Complete || signal==DeviceSignal::FailedAndDrained)
+            active.reset();
+        return signal;
+    }
+};
+using Authority = std::unique_ptr<GlobalScheduler>;
+struct Fixture {
+    Time now = 0;
+    Device device;
+    Authority scheduler;
+    GpuExec gpu;
+    GpuTicket a,b;
+    Fixture() : scheduler(admit()), gpu(*scheduler,owner,"gpu",device),
+                a{scheduler->lookup("A")->grant,1,17}, b{scheduler->lookup("B")->grant,1,18} {}
+    Authority admit() {
+        auto first = source("A","gpu",0,8,17);
+        first.release = 3;
+        auto second = after("B","A","gpu",1,5,40);
+        second.release = 20;
+        Graph g{"v1",{first,second}};
+        return std::get<Authority>(GlobalScheduler::create({11,12,7,41},g,
+            std::get<Plan>(compile(g)),{{"A",{owner,10}},{"B",{owner,40}}},[this]{return now;}));
+    }
+    void accept() {
+        now = 8;
+        CHECK(gpu.accept(a,{})==S::Accepted);
+        CHECK(gpu.poll(a)==S::Accepted && device.queries==0);
+    }
+};
+}  // namespace
+
+int main() {
+    {
+        Fixture f;
+        auto stale = f.a;
+        ++stale.grant.owner.boot;
+        CHECK(f.gpu.accept(stale,{})==S::Invalid);
+        CHECK(f.gpu.accept(f.a,{})==S::Accepted);
+        CHECK(f.gpu.submit(f.a)==S::Early);
+        f.accept();
+        auto conflict = f.a;
+        ++conflict.dispatch;
+        CHECK(f.gpu.accept(conflict,{})==S::Conflict);
+        f.now = 9;
+        CHECK(f.gpu.submit(f.a)==S::Submitted && f.gpu.submit(f.a)==S::Submitted);
+        CHECK(f.gpu.cancel(f.a)==S::Submitted);
+        f.now = 10;
+        CHECK(f.gpu.poll(stale)==S::Invalid && f.device.queries==0);
+        CHECK(f.gpu.poll(f.a)==S::Submitted && f.scheduler->lane("gpu")->released==0);
+        f.device.signal = DeviceSignal::Complete;
+        f.now = 17;
+        CHECK(f.gpu.poll(f.a)==S::Completed && f.gpu.poll(f.a)==S::Completed);
+        CHECK(f.device.queries==2 && f.device.calls==1);
+        const auto r = f.gpu.receipt(f.a);
+        CHECK(r && r->consumed==9 && r->completed==17 && !r->overrun);
+        CHECK(f.gpu.accept(f.b,{})==S::Invalid);
+        CHECK(f.gpu.accept(f.b,{{"in","A",16,{0,1,1}}})==S::Invalid);
+        CHECK(f.gpu.accept(f.b,{{"in","A",17,{0,2,1}}})==S::Invalid);
+        Arrival in{"in","A",17,{0,1,1}};
+        conflict = f.b;
+        conflict.dispatch = f.a.dispatch;
+        CHECK(f.gpu.accept(conflict,{in})==S::Conflict);
+        CHECK(f.gpu.accept(f.b,{in})==S::Accepted);
+        ++in.registered;
+        CHECK(f.gpu.accept(f.b,{in})==S::Conflict);
+        f.now = 20;
+        CHECK(f.gpu.submit(f.b)==S::Submitted);
+        CHECK(f.gpu.poll(f.a)==S::Completed && f.scheduler->lane("gpu")->released==1);
+        f.device.signal = DeviceSignal::FailedAndDrained;
+        CHECK(f.gpu.poll(f.b)==S::Failed && f.scheduler->lane("gpu")->released==2);
+    }
+    {
+        Fixture f;
+        f.accept();
+        f.now = 10;
+        CHECK(f.gpu.submit(f.a)==S::Expired && f.device.calls==0);
+        CHECK(f.scheduler->lane("gpu")->released==1);
+    }
+    {
+        Fixture f;
+        f.accept();
+        CHECK(f.gpu.cancel(f.a)==S::Cancelled && f.gpu.submit(f.a)==S::Cancelled);
+        CHECK(f.device.calls==0);
+    }
+    for (int fault=0; fault<3; ++fault) {
+        Fixture f;
+        f.accept();
+        f.device.recorded = fault!=0;
+        f.device.throws = fault==1;
+        f.device.signal = DeviceSignal::Unknown;
+        if (fault==2) CHECK(f.gpu.submit(f.a)==S::Submitted);
+        else CHECK(f.gpu.submit(f.a)==S::Unknown);
+        CHECK(f.gpu.poll(f.a)==S::Unknown && f.gpu.submit(f.a)==S::Unknown);
+        CHECK(f.device.calls==1 && f.device.queries==(fault==2 ? 1 : 0));
+        CHECK(f.scheduler->lane("gpu")->isolated && !f.scheduler->lane("gpu")->released);
+        CHECK(f.scheduler->lookup("A")->stage==Stage::Unknown);
+        CHECK(f.scheduler->consume(f.b.grant)==Decision::Isolated);
+    }
+    for (bool isolate : {false,true}) {
+        Fixture f;
+        f.accept();
+        CHECK(f.gpu.submit(f.a)==S::Submitted);
+        if (isolate) CHECK(f.scheduler->isolate("gpu"));
+        f.device.signal = DeviceSignal::Complete;
+        f.now = 23;
+        CHECK(f.gpu.poll(f.a)==(isolate ? S::Isolated : S::Late));
+        CHECK(f.gpu.receipt(f.a)->overrun && f.scheduler->lane("gpu")->released==1);
+    }
+}
