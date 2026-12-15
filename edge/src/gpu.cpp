@@ -93,6 +93,11 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     }
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
     if (pool_ && pool_->sealed()) return GpuStatus::Isolated;
+    const auto state = state_tasks_.find(g.task);
+    if (state!=state_tasks_.end()) {
+        if (!state->second) return GpuStatus::Blocked;
+        if (ticket.buffers.empty() || ticket.buffers.back().holder.delivery) return GpuStatus::Invalid;
+    }
     auto r = global_.lookup(g.task);
     if (!snapshot || !r || !(r->grant == g) || r->stage != Stage::Granted ||
         !backend.supports(g.task) || !valid_bindings(ticket,*snapshot,backend) ||
@@ -135,6 +140,8 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
         }
         stored.pins.push_back(*pin);
     }
+    // An output bound to a state update can only be published by its store.
+    if (state!=state_tasks_.end()) pool_->slots_[ticket.buffers.back().ref.slot].linked = true;
     return GpuStatus::Accepted;
 }
 

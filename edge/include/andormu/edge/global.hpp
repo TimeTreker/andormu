@@ -62,6 +62,7 @@ public:
 
 private:
     friend class GpuExec;
+    friend class StateStore;
     bool retire_unknown(const Grant& grant); // verified terminal drain, no successful output
     struct Lane {
         explicit Lane(std::size_t count) : timeline(count) {}

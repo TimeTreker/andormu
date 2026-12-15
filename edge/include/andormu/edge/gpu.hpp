@@ -74,6 +74,7 @@ public:
 
 private:
     friend class RemoteGpu;
+    friend class StateStore;
     struct Entry {
         GpuReceipt receipt;
         Snapshot snapshot;
@@ -93,5 +94,7 @@ private:
     std::map<std::string,const Slot*> slots_;
     std::map<std::string,Entry> entries_;
     std::map<std::uint64_t,std::string> dispatches_;
+    bool state_bound_ = false;
+    std::map<std::string,bool> state_tasks_; // true after the parent state is committed
 };
 }  // namespace andormu::edge

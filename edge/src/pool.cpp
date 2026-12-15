@@ -67,7 +67,7 @@ std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
         if (s.producer.live || s.readers || s.ref.generation == UINT64_MAX) continue;
         s.ref = {spec_.id,i,s.ref.generation+1,i*spec_.slot_bytes,bytes,layout};
         s.producer = {{producer,0},0,true,false};
-        s.published = s.failed = false;
+        s.published = s.failed = s.linked = false;
         if (arena_) std::memset(arena_+s.ref.offset,0,spec_.slot_bytes);
         return BufferUse{s.ref,s.producer.reader};
     }
@@ -91,11 +91,14 @@ BufferPool::Hold* BufferPool::find(const BufferUse& u) {
 }
 
 bool BufferPool::publish(const BufferUse& u,const std::vector<Reader>& recipients) {
+    return publish_impl(u,recipients,false);
+}
+bool BufferPool::publish_impl(const BufferUse& u,const std::vector<Reader>& recipients,bool linked) {
     auto* writer = find(u);
     if (sealed_ || !writer || u.holder.delivery || writer->lost || writer->active ||
         recipients.empty() || recipients.size() > spec_.readers_per_slot) return false;
     auto& s = slots_[u.ref.slot];
-    if (s.published || s.failed) return false;
+    if (s.published || s.failed || s.linked!=linked) return false;
     // Validate the whole manifest before making even one reference readable.
     for (std::size_t j=0; j<recipients.size(); ++j) {
         const auto& r = recipients[j];
@@ -118,7 +121,7 @@ bool BufferPool::accessible(const BufferUse& u) const {
     auto* h = find(u);
     if (sealed_ || !h || h->active || quarantined(u.ref.slot)) return false;
     const auto& s = slots_[u.ref.slot];
-    return !s.failed && s.published == (u.holder.delivery != 0);
+    return !s.failed && (u.holder.delivery ? s.published : !s.published && !s.linked);
 }
 std::byte* BufferPool::write(const BufferUse& u) {
     return arena_ && !u.holder.delivery && accessible(u) ? arena_+u.ref.offset : nullptr;

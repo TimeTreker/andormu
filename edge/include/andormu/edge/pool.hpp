@@ -90,6 +90,9 @@ public:
     // Supervisor only. Requires external exclusion AND confirmed device drain.
     bool recover(const BufferUse& lost,bool excluded,bool drained);
 private:
+    friend class StateStore;
+    friend class GpuExec;
+    bool publish_impl(const BufferUse& producer,const std::vector<Reader>& recipients,bool linked);
     struct Hold {
         Reader reader{};
         std::uint64_t active = 0;
@@ -99,7 +102,7 @@ private:
         BufferRef ref{};
         Hold producer{};
         std::size_t readers = 0;
-        bool published = false, failed = false;
+        bool published = false, failed = false, linked = false;
     };
     explicit BufferPool(PoolSpec spec) : spec_(spec) {}
     Hold* find(const BufferUse& use);

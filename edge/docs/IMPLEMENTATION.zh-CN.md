@@ -38,6 +38,7 @@
 | [跨进程 GPU](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_ipc](../tests/gpu_ipc.cpp) |
 | [可选 CUDA IPC](GPU_IPC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda_ipc](../tests/cuda_ipc.cpp) |
 | [故障与切换预算](MODES.zh-CN.md) | [modes.cpp](../src/modes.cpp) | [modes](../tests/modes.cpp) |
+| [分区状态与联动提交](MODES.zh-CN.md) | [state.cpp](../src/state.cpp) | [state](../tests/state.cpp) |
 
 ## 下一开发单元的接口
 
