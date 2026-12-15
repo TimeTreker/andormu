@@ -30,7 +30,7 @@ Attach platform and software revisions, graph and plan digests, clock source and
 
 ## Second review and implementation scope
 
-See [implementation sequence](../docs/IMPLEMENTATION.zh-CN.md) and [additional traces](../docs/TRACES.zh-CN.md). The host can exercise G3, T4, T5 and I1. L1, F3 and M3 require the dispatcher, capacity model and mode manager respectively. Measure interference under the same clock, shape and thermal profile used for admission. A finite trace cannot establish cyclic schedulability.
+See [implementation sequence](../docs/IMPLEMENTATION.zh-CN.md) and [additional traces](../docs/TRACES.zh-CN.md). The host can exercise G3, T4, T5 and I1. The offline budget check covers F1, F3 and M3. L1 still requires the dispatcher. Measure interference under the same clock, shape and thermal profile used for admission. A finite trace cannot establish cyclic schedulability.
 
 ## Host regression inventory
 
@@ -39,6 +39,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | CTest name | Evidence | Exclusions |
 |---|---|---|
 | contracts | Group rejection and timing boundaries. All 24 orders of two cancellations, an earlier completion and a later start attempt | Single writer, no actual driver race |
+| modes | F1 service gap and response bounds, F3 retained receipts, M3 coexistence peaks and 200 comparisons with direct counting | Supplied demand and timing evidence, no automatic activation |
 | compiler | Fixed GPU ordering, combined cycles, invalid IDs, ports, clocks, negative slack, overflow and age | No order search, arbitrary period proof or device profile validation |
 | simulator | Tie ordering, failed dependencies, cancellation, overrun, late completion and invalid injections | Virtual times and unconditional simulated completion |
 | multirate | 48 manual and generated instances, 30 control ticks and 100 seeded declaration and cost perturbations. One missed trajectory invalidates exactly ten ticks | Fixed data bindings and one finite horizon. No implicit fallback |

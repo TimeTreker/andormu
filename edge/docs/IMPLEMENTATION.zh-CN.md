@@ -37,6 +37,7 @@
 | [缓冲池](BUFFER_POOL.zh-CN.md) | [pool.cpp](../src/pool.cpp) | [pool](../tests/pool.cpp) |
 | [跨进程 GPU](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_ipc](../tests/gpu_ipc.cpp) |
 | [可选 CUDA IPC](GPU_IPC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda_ipc](../tests/cuda_ipc.cpp) |
+| [故障与切换预算](MODES.zh-CN.md) | [modes.cpp](../src/modes.cpp) | [modes](../tests/modes.cpp) |
 
 ## 下一开发单元的接口
 

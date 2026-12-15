@@ -3,7 +3,7 @@ project(andormu_edge LANGUAGES CXX)
 add_library(andormu_edge
   src/inputs.cpp src/timeline.cpp src/compiler.cpp src/simulator.cpp
   src/periodic.cpp src/validator.cpp src/cpu.cpp src/identity.cpp
-  src/global.cpp src/gpu.cpp src/pool.cpp)
+  src/global.cpp src/gpu.cpp src/pool.cpp src/modes.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp)
   set(linux_tests ipc runtime gpu_ipc)
@@ -18,7 +18,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  foreach(name IN ITEMS pool gpu global contracts compiler simulator multirate periodic validator cpu cpu_parallel ${linux_tests})
+  foreach(name IN ITEMS modes pool gpu global contracts compiler simulator multirate periodic validator cpu cpu_parallel ${linux_tests})
     add_executable(test_${name} tests/${name}.cpp)
     target_link_libraries(test_${name} PRIVATE andormu_edge)
     add_test(NAME ${name} COMMAND test_${name})
