@@ -31,6 +31,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [Timeline](include/andormu/edge/timeline.hpp) | Exclusive starts and contiguous retirement through cancellations |
 | [LocalScheduler](include/andormu/edge/cpu.hpp) | Plan admission, CPU callbacks, immutable input values, cancellation and completion receipts |
 | [RuntimeMaster](include/andormu/edge/runtime.hpp) | Linux process registration, synchronized activation, validated CPU progress and ordered shutdown |
+| [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |
 
 The [periodic example](examples/periodic.cpp) expands two trajectory producers and 20 control ticks, validates the plan and prints the exact input at each tick. The [multi-rate regression](tests/multirate.cpp) compares a hand-built 20/10/100 Hz graph to its generated plan and resumes at a window boundary. See [periodic scheduling](docs/PERIODIC.zh-CN.md) for the assumptions behind finite-window validation. On Linux, run `ctest --test-dir build -V -R runtime` to see [process execution](docs/RUNTIME.zh-CN.md) and separate worker wake and receipt delays.

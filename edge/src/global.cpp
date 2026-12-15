@@ -1,0 +1,156 @@
+#include "andormu/edge/global.hpp"
+#include "andormu/edge/validator.hpp"
+
+#include <algorithm>
+
+namespace andormu::edge {
+bool Grant::operator==(const Grant& g) const {
+    return run == g.run && owner == g.owner &&
+        std::tie(digest,task,lane,generation,earliest,latest,expires,tail) ==
+        std::tie(g.digest,g.task,g.lane,g.generation,g.earliest,g.latest,g.expires,g.tail);
+}
+
+Result<std::unique_ptr<GlobalScheduler>> GlobalScheduler::create(
+        RunId run,const Graph& graph,Plan plan,const std::map<std::string,Lease>& leases,
+        Clock clock) {
+    if (!run.valid() || leases.empty() || !clock)
+        return Diagnostic{Error::InvalidProgram,{},"run, leases or clock"};
+    if (auto error = validate(graph,plan)) return *error;
+    const auto digest = fingerprint(plan);
+    auto scheduler = std::unique_ptr<GlobalScheduler>(
+        new GlobalScheduler(std::move(plan),std::move(clock)));
+    const auto& slots = scheduler->plan_.slots();
+    std::map<std::string,std::size_t> counts;
+    std::map<std::string,Time> next,finish_by;
+    std::map<std::uint64_t,std::uint64_t> boots;
+
+    // Keep the original freeze points. Local latest starts cannot all use
+    // the same slack. A lease covers the whole tail of its last legal start.
+    for (const auto& slot : slots) {
+        if (leases.count(slot.task.id)) ++counts[slot.task.lane];
+        for (const auto& b : slot.task.inputs) {
+            const auto bound = (b.timing ? b.timing->cutoff-b.timing->guard : slot.start)
+                               - b.transfer;
+            auto [it,inserted] = finish_by.emplace(b.producer,bound);
+            if (!inserted) it->second = std::min(it->second,bound);
+        }
+    }
+    for (auto it=slots.rbegin(); it!=slots.rend(); ++it) {
+        const auto& t = it->task;
+        if (!counts.count(t.lane)) continue;
+        const auto entry = leases.find(t.id);
+        if (entry == leases.end())
+            return Diagnostic{Error::ResourceConflict,t.id,"partially managed lane"};
+        const auto& lease = entry->second;
+        auto [boot,inserted] = boots.emplace(lease.owner.domain,lease.owner.boot);
+        if (!lease.owner.valid() || (!inserted && boot->second != lease.owner.boot))
+            return Diagnostic{Error::InvalidProgram,t.id,"invalid or inconsistent owner"};
+        if (lease.expires <= it->start)
+            return Diagnostic{Error::InvalidTime,t.id,"no legal submission time"};
+        Time latest = it->latest_start;
+        if (next.count(t.lane)) latest = std::min(latest,next.at(t.lane)-t.budget);
+        if (finish_by.count(t.id)) latest = std::min(latest,finish_by.at(t.id)-t.budget);
+        if (latest < it->start)
+            return Diagnostic{Error::ResourceConflict,t.id,"empty grant window"};
+        // latest_start <= deadline - budget, independently checked by validate.
+        const Time tail = std::min(latest,lease.expires-1)+t.budget;
+        Grant grant{run,digest,lease.owner,t.id,t.lane,it->sequence,it->start,latest,
+                    lease.expires,tail};
+        scheduler->reservations_.emplace(t.id,Reservation{std::move(grant)});
+        next[t.lane] = it->start;
+    }
+    if (scheduler->reservations_.size() != leases.size())
+        return Diagnostic{Error::InvalidProgram,{},"lease for unknown task"};
+    for (const auto& [name,n] : counts) scheduler->lanes_.try_emplace(name,n);
+    return scheduler;
+}
+
+std::optional<Reservation> GlobalScheduler::lookup(const std::string& task) const {
+    std::lock_guard lock(mutex_);
+    const auto it = reservations_.find(task);
+    if (it == reservations_.end()) return {};
+    return it->second;
+}
+std::optional<LaneState> GlobalScheduler::lane(const std::string& name) const {
+    std::lock_guard lock(mutex_);
+    auto it = lanes_.find(name);
+    if (it == lanes_.end()) return {};
+    return LaneState{it->second.timeline.released(),it->second.isolated};
+}
+Reservation* GlobalScheduler::match(const Grant& g) {
+    auto it = reservations_.find(g.task);
+    if (it == reservations_.end() || !(it->second.grant == g)) return nullptr;
+    return &it->second;
+}
+std::optional<Time> GlobalScheduler::sample() {
+    try {
+        const auto at = clock_();
+        if (at >= last_) return last_ = at;
+    } catch (...) {
+        // A failed clock cannot support any new grants.
+    }
+    for (auto& item : lanes_) item.second.isolated = true;
+    return {};
+}
+
+Decision GlobalScheduler::consume(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r) return Decision::Stale;
+    if (r->stage != Stage::Granted) return Decision::Closed;
+    auto& lane = lanes_.at(g.lane);
+    if (lane.isolated) return Decision::Isolated;
+    auto at = sample();
+    if (!at) return Decision::Isolated;
+    if (*at < g.earliest) return Decision::Early;
+    if (*at > g.latest || *at >= g.expires) {
+        lane.timeline.cancel(g.generation);
+        r->stage = Stage::Cancelled;
+        return Decision::Expired;
+    }
+    if (!lane.timeline.start(g.generation)) return Decision::Blocked;
+    r->stage = Stage::Submitting;
+    r->consumed = *at;
+    return Decision::Started;
+}
+bool GlobalScheduler::cancel(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || r->stage != Stage::Granted ||
+        !lanes_.at(g.lane).timeline.cancel(g.generation)) return false;
+    r->stage = Stage::Cancelled;
+    return true;
+}
+bool GlobalScheduler::submitted(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || r->stage != Stage::Submitting) return false;
+    r->stage = Stage::Submitted;
+    return true;
+}
+bool GlobalScheduler::complete(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || r->stage != Stage::Submitted) return false;
+    const auto at = sample();
+    if (!at || !lanes_.at(g.lane).timeline.complete(g.generation)) return false;
+    r->stage = Stage::Completed;
+    r->completed = *at;
+    return true;
+}
+bool GlobalScheduler::unknown(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || (r->stage != Stage::Submitting && r->stage != Stage::Submitted)) return false;
+    r->stage = Stage::Unknown;
+    lanes_.at(g.lane).isolated = true;
+    return true;
+}
+bool GlobalScheduler::isolate(const std::string& name) {
+    std::lock_guard lock(mutex_);
+    auto it = lanes_.find(name);
+    if (it == lanes_.end()) return false;
+    it->second.isolated = true;
+    return true;
+}
+}  // namespace andormu::edge

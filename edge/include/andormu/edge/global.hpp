@@ -1,0 +1,72 @@
+#pragma once
+
+#include "identity.hpp"
+#include "timeline.hpp"
+#include <functional>
+#include <memory>
+#include <mutex>
+
+namespace andormu::edge {
+// Supply an explicit lease per occurrence on each managed lane.
+struct Lease {
+    Owner owner;
+    Time expires; // exclusive
+};
+struct Grant {
+    RunId run;
+    std::uint64_t digest;
+    Owner owner;
+    std::string task, lane;
+    std::size_t generation; // unique in this run, plan and lane, predecessor = generation-1
+    Time earliest, latest, expires, tail;
+    bool operator==(const Grant& g) const;
+};
+enum class Stage { Granted, Submitting, Submitted, Completed, Cancelled, Unknown };
+struct Reservation {
+    Grant grant;
+    Stage stage = Stage::Granted;
+    std::optional<Time> consumed{}, completed{};
+};
+enum class Decision { Started, Early, Blocked, Expired, Closed, Stale, Isolated };
+struct LaneState {
+    std::size_t released;
+    bool isolated;
+};
+
+// One non-copyable authority per deployment. Only the controlled Exec may
+// report submission or completion. All transitions serialize with cancellation.
+class GlobalScheduler {
+public:
+    using Clock = std::function<Time()>; // monotonic session us, synchronous, no reentry
+    static Result<std::unique_ptr<GlobalScheduler>> create(
+        RunId run, const Graph& graph, Plan plan, const std::map<std::string,Lease>& leases,
+        Clock clock);
+
+    const Plan& plan() const { return plan_; }
+    std::optional<Reservation> lookup(const std::string& task) const;
+    std::optional<LaneState> lane(const std::string& name) const;
+    Decision consume(const Grant& grant);
+    bool cancel(const Grant& grant);
+    bool submitted(const Grant& grant);
+    bool complete(const Grant& grant);
+    bool unknown(const Grant& grant);
+    bool isolate(const std::string& lane);
+
+private:
+    struct Lane {
+        explicit Lane(std::size_t count) : timeline(count) {}
+        Timeline timeline;
+        bool isolated = false;
+    };
+    GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
+    Reservation* match(const Grant& grant);
+    std::optional<Time> sample();
+
+    Plan plan_;
+    Clock clock_;
+    mutable std::mutex mutex_;
+    std::map<std::string,Reservation> reservations_;
+    std::map<std::string,Lane> lanes_;
+    Time last_ = 0;
+};
+}  // namespace andormu::edge
