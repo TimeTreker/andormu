@@ -47,7 +47,9 @@ Result<std::unique_ptr<ModeManager>> ModeManager::prepare_impl(
     if (!std::get<TransitionReport>(budget).fits)
         return Diagnostic{Error::Capacity,{},"transition budget exceeded or unbounded"};
 
-    const auto count = live ? live->partitions_.size() : retired->values_.size();
+    const bool reset = retired && retired->reset_only_;
+    const auto count = live ? live->partitions_.size() :
+        (reset ? target.partitions_.size() : retired->values_.size());
     if (change.rules.size()!=count || count!=target.partitions_.size())
         return Diagnostic{Error::InvalidBoundary,{},"incomplete migration table"};
     detail::Hash hash;
@@ -55,7 +57,8 @@ Result<std::unique_ptr<ModeManager>> ModeManager::prepare_impl(
     add_budget(hash,change.budget);
     hash.add(change.rules.size());
     for (const auto& [name,rule] : change.rules) {
-        const auto found = live ? live->partitions_.count(name) : retired->values_.count(name);
+        const bool found = live ? live->partitions_.count(name) :
+            (reset ? rule==Migration::Reset : retired->values_.count(name)!=0);
         if (!found || !target.partitions_.count(name) ||
             (rule!=Migration::Inherit && rule!=Migration::Reset))
             return Diagnostic{Error::InvalidBoundary,name,"unknown migration rule or partition"};
@@ -76,7 +79,7 @@ Result<std::unique_ptr<ModeManager>> ModeManager::prepare_impl(
         std::lock(source_lock,target_lock);
     } else {
         target_lock.lock();
-        hash.add("retired-v1"); hash.add(retired->digest_);
+        hash.add(reset ? "reset-v1" : "retired-v1"); hash.add(retired->digest_);
     }
     auto* before = old ? &old->global_.lanes_.at(lane) : nullptr;
     auto& after = next.global_.lanes_.at(next.lane_);

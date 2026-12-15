@@ -4,6 +4,8 @@
 
 namespace {
 constexpr PoolId pool{{1,10,7,41},1,7};
+constexpr Actors current{11,writer,other,2};
+const ColdStart restart{prior_boot,pool.run,{2,11,8,42},14};
 void capture(const Directory& dir) {
     const auto child = fork();
     CHECK(child>=0);
@@ -26,11 +28,66 @@ void capture(const Directory& dir) {
     }
     joined(child);
 }
+void cold_start(const Plan& plan) {
+    Directory state,intent;
+    capture(state);
+    CHECK(!RetiredLane::restore(state.path,pool,"gpu",plan,restart));
+    state.previous();
+    CHECK(!RetiredLane::restore(state.path,pool,"gpu",plan));
+    Time now = 1;
+    int calls = 0;
+    auto approve = [&](const TransitionKey& key) {
+        CHECK(key.target==restart.target);
+        ++calls;
+        return Ruling{key,Verdict::Commit};
+    };
+    {
+        auto prior = RetiredLane::restore(state.path,pool,"gpu",plan,restart);
+        CHECK(prior && prior->checkpoint().at("p")==updated);
+        Mode same(now,StartMode::Standby,updated);
+        CHECK(failed(prior->prepare(*same.state,change(),approve),Error::ResourceConflict));
+        Mode next(now,StartMode::Standby,updated,8,current);
+        auto stale = change();
+        stale.id = restart.min_transition;
+        CHECK(failed(prior->prepare(*next.state,stale,approve),Error::ResourceConflict));
+        auto manager = std::get<Manager>(prior->prepare(*next.state,change(),approve));
+        install(*manager);
+        CHECK(manager->decide()==Phase::Committed && calls==1);
+        now = 20;
+        CHECK(manager->activate()==Phase::Active && next.state->checkpoint().at("p")==updated);
+    }
+    CHECK(!RetiredLane::restore(state.path,pool,"gpu",plan,restart));
+    auto audit = RetiredLane::restore(state.path,pool,"gpu",plan);
+    CHECK(audit && audit->attempted() && audit->attempted()->target==restart.target);
+
+    // Independent fault scenario: no final image, explicit reset seeds only.
+    now = 1;
+    Mode reset(now,StartMode::Standby,seed,8,current);
+    CHECK(failed(RetiredLane::prepare_reset(intent.path,restart,pool,"gpu",*reset.state,
+                                            change(),approve),Error::InvalidBoundary));
+    auto policy = change();
+    policy.rules.at("p") = Migration::Reset;
+    auto manager = std::get<Manager>(RetiredLane::prepare_reset(intent.path,restart,pool,"gpu",
+        *reset.state,policy,approve));
+    CHECK(manager->decide()==Phase::Installing && calls==1);
+    install(*manager);
+    CHECK(manager->decide()==Phase::Committed && calls==2);
+    now = 20;
+    CHECK(manager->activate()==Phase::Active && reset.state->checkpoint().at("p")==seed);
+    CHECK(!RetiredLane::restore(intent.path,pool,"gpu",plan));
+    now = 1;
+    Mode duplicate(now,StartMode::Standby,seed,8,current);
+    auto second = std::get<Manager>(RetiredLane::prepare_reset(intent.path,restart,pool,"gpu",
+        *duplicate.state,policy,approve));
+    install(*second);
+    CHECK(second->decide()==Phase::Isolated && calls==2 && duplicate.pool->sealed());
+}
 }  // namespace
 
 int main() {
     Time now = 0;
     const auto plan = calendar(now,StartMode::Active)->plan();
+    cold_start(plan);
     for (const auto fault : {0,1,2}) {
         Directory dir;
         capture(dir);

@@ -27,11 +27,12 @@ struct Device final : GpuBackend {
 struct Actors {
     std::uint64_t master = 10;
     Owner submitter = writer, peer = other;
+    std::uint64_t session = 1;
 };
 std::unique_ptr<GlobalScheduler> calendar(Time& now,StartMode start,std::uint64_t epoch=8,
                                            Actors actors={}) {
     const bool standby = start==StartMode::Standby;
-    const RunId run{1,actors.master,standby ? epoch : 7,standby ? 42u : 41u};
+    const RunId run{actors.session,actors.master,standby ? epoch : 7,standby ? 42u : 41u};
     Graph g{standby ? "new" : "old",{fixtures::source("write","gpu",0,2,40),
                                     fixtures::source("other","gpu",1,2,50)}};
     if (standby) g.tasks[0].release = 20;
@@ -46,19 +47,20 @@ struct Mode {
     std::unique_ptr<BufferPool> pool;
     std::unique_ptr<GpuExec> gpu;
     std::unique_ptr<StateStore> state;
-    Mode(Time& now,StartMode start,StateValue initial=seed,std::uint64_t epoch=8) {
-        global = calendar(now,start,epoch);
+    Mode(Time& now,StartMode start,StateValue initial=seed,std::uint64_t epoch=8,Actors actors={}) {
+        global = calendar(now,start,epoch,actors);
         const auto run = global->lookup("write")->grant.run;
         pool = std::get<std::unique_ptr<BufferPool>>(
             BufferPool::create({{run,1,run.epoch},1,64,1},Storage::Host,start));
-        gpu = std::make_unique<GpuExec>(*global,writer,"gpu",device,pool.get());
-        CHECK(gpu->bind_peer(other,device));
+        gpu = std::make_unique<GpuExec>(*global,actors.submitter,"gpu",device,pool.get());
+        CHECK(gpu->bind_peer(actors.peer,device));
         state = std::get<std::unique_ptr<StateStore>>(
             StateStore::create(*gpu,{{"p",{std::move(initial),8,{"write"}}}}));
     }
     GpuTicket start() {
-        auto out = pool->acquire(writer,layout).value();
-        GpuTicket t{global->lookup("write")->grant,1,1,{out}};
+        auto grant = global->lookup("write")->grant;
+        auto out = pool->acquire(grant.owner,layout).value();
+        GpuTicket t{grant,1,1,{out}};
         CHECK(gpu->accept(t,{})==GpuStatus::Accepted && gpu->submit(t)==GpuStatus::Submitted);
         return t;
     }

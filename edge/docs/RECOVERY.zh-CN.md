@@ -27,6 +27,13 @@ ARB v1 保存初始身份、最大时钟观测、时钟故障标志、请求 PID
 2. CUT v1 包含 PoolId、lane、计划指纹、已释放的总槽数、分区名、格式、版本、下一个 tick、值和旧转换号下界。恢复方传入独立核准的原 PoolId、lane 和计划。restore 返回的 checkpoint 可用于构造新 standby 的 Partitions。只保留最终状态，不能重建旧设备地址、授权、缓冲引用或历史输出。生成终态之前崩溃须保留未决占用。
 3. prepare 复用 ModeManager 的预算、目标配置和时钟检查。Inherit 逐字节核对分区，Reset 要显式批准。转换摘要覆盖检查点和新部署。进入 Installing 后仍须收齐新的提交者与发布者确认。发起仲裁前将完整请求追加到同一原子镜像。写入失败则隔离且不发送。重启看到 attempted 时仅供审计与查询，无论应答是否到达均不能再次激活。决策和共同边界遵守现有规则。存储同步耗时也须计入部署预算。
 
+### 跨启动加载或显式重置
+
+掉电后用同一份 ColdStart 配置监督端和新执行端。监督端独立核验设备状态并预置完整转换键。所有提交与发布者须重新安装，传入的 Arbiter 必须连接该监督端。旧授权不能复用。
+
+- 有匹配的封存终态时，向 RetiredLane::restore 追加 ColdStart。仅接受指定旧启动的镜像和完全匹配的旧 PoolId、lane 和计划。prepare 核对唯一目标与外部转换号下界。决定请求同步时将带 attempted 的镜像写入本次启动，任何后续加载仅可审计。
+- 未封存就掉电时，原在途工作没有完成证明。只有平台核实旧域已被隔离并排空或复位、部署策略允许全部状态重置时，才能单独选择 prepare_reset。配置原池身份及 lane、预装新种子的 standby、逐分区 Reset 和独立审批。禁止 Inherit 或缺省规则。为该部署指定唯一、持久的请求目录。提交前独占创建 RST v1 记录，写入旧身份、池、lane、目标和完整请求，不生成旧水位或输出。目录用过即不可重新预置。没有独立核准的新种子就保持关闭。
+
 ## CPU 回执对账 R1
 
 用已核实的 Register、Ready 和激活记录创建 [RuntimeReconciler](../include/andormu/edge/reconciliation.hpp)。每个对象对应原始 Slice 和单调激活时刻。只从受信原域接收数据，调用者负责通道认证。next 给出下一条需补传的序号，初值 3。accept 遇到缺口先缓存后续包，按连续顺序重做时间、槽、因果输入和释放检查。与在线 Master 共用 [ReceiptState](../src/receipts.cpp)。同序号逐字节核对，同实例不同序号核对语义，后者只推进传输水位。DomainReport.released 给出各 lane 连续结清的槽数，缺失表示零。历史重放不测量 delivery_us。

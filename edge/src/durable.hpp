@@ -11,6 +11,7 @@ public:
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
     bool owned() const;
+    const std::string& boot() const { return boot_; }
     bool save(const ipc::wire::Writer& record);
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.

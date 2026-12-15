@@ -108,10 +108,12 @@ void with_context(Test test) {
     CHECK(cuCtxSetCurrent(nullptr)==CUDA_SUCCESS && cuDevicePrimaryCtxRelease(device)==CUDA_SUCCESS);
 }
 
-void recover() {
+void recover(bool cold) {
     Directory state,authority;
     constexpr Actors previous{9,{1,3},{3,5}};
     constexpr PoolId source{{1,9,7,41},1,7};
+    const Actors current{10,writer,other,cold ? 2u : 1u};
+    std::optional<ColdStart> restart;
     Time now = 0;
     const auto plan = calendar(now,StartMode::Active,8,previous)->plan();
     CHECK(EpochArbiter::provision(authority.path,source.run,[&]{return now;}));
@@ -126,13 +128,19 @@ void recover() {
         _exit(0);
     }
     joined(first);
+    if (cold) {
+        authority.previous();
+        state.previous();
+        restart = ColdStart{prior_boot,source.run,{2,10,8,42},0};
+        CHECK(!RetiredLane::restore(state.path,source,"gpu",plan));
+    }
     // Compute policy independently using the expected value and host deployment,
     // before creating the request channel or initializing the new CUDA context.
     TransitionKey approved{};
     {
-        auto cut = RetiredLane::restore(state.path,source,"gpu",plan);
+        auto cut = RetiredLane::restore(state.path,source,"gpu",plan,restart);
         CHECK(cut && cut->checkpoint().at("p")==updated && !cut->attempted());
-        Mode standby(now,StartMode::Standby,updated);
+        Mode standby(now,StartMode::Standby,updated,8,current);
         auto config = std::get<Manager>(cut->prepare(*standby.state,policy(),
             [](const TransitionKey&){return std::nullopt;}));
         approved = config->key();
@@ -143,15 +151,17 @@ void recover() {
     CHECK(supervisor>=0);
     if (!supervisor) {
         client.close();
-        auto arbiter = EpochArbiter::recover(authority.path,source.run,7,0,[&]{return now;});
+        auto arbiter = cold ? EpochArbiter::recover_after_power_loss(authority.path,source.run,
+            *restart,[&](const ColdStart& s){return s.source==source.run && s.target==approved.target;},
+            [&]{return now;}) : EpochArbiter::recover(authority.path,source.run,7,0,[&]{return now;});
         CHECK(arbiter && arbiter->serve(server,parent,{approved,Verdict::Commit},15s)==ipc::Status::Ok);
         _exit(0);
     }
     server.close();
     with_context([&](CUfunction fn,unsigned* result) {
-        auto cut = RetiredLane::restore(state.path,source,"gpu",plan);
+        auto cut = RetiredLane::restore(state.path,source,"gpu",plan,restart);
         CHECK(cut);
-        CudaMode next(now,StartMode::Standby,cut->checkpoint().at("p"),fn,result);
+        CudaMode next(now,StartMode::Standby,cut->checkpoint().at("p"),fn,result,current);
         auto m = std::get<Manager>(cut->prepare(*next.state,policy(),
             [&](const TransitionKey& key){return request_ruling(client,supervisor,key,2s);}));
         CHECK(m->key()==approved && m->phase()==Phase::Installing);
@@ -171,8 +181,8 @@ void recover() {
 }  // namespace
 
 int main(int argc,char** argv) {
-    if (argc==2 && std::string(argv[1])=="--recover") {
-        recover();
+    if (argc==2 && (std::string(argv[1])=="--recover" || std::string(argv[1])=="--power")) {
+        recover(std::string(argv[1])=="--power");
         return 0;
     }
     auto [client,server] = ipc::Channel::pair();

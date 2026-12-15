@@ -9,6 +9,11 @@ using ipc::wire::Writer;
 constexpr unsigned magic = 0x43555401; // CUT v1
 constexpr std::size_t request_size = 8*8; // id, digest, target, deadline, boundary
 
+void append_request(Writer& w,const TransitionKey& key) {
+    w.put(key.id); w.put(key.digest); detail::put_run(w,key.target);
+    w.time(key.decide_before); w.time(key.boundary);
+}
+
 std::uint64_t digest(const ipc::Packet& bytes,std::size_t count) {
     detail::Hash h;
     for (std::size_t i=0; i<count; ++i) h.byte(bytes[i]);
@@ -44,11 +49,13 @@ bool RetiredLane::archive(const std::string& directory,StateStore& source) {
 }
 
 std::unique_ptr<RetiredLane> RetiredLane::restore(const std::string& directory,PoolId source,
-                                                  const std::string& lane,const Plan& plan) {
+        const std::string& lane,const Plan& plan,std::optional<ColdStart> restart) {
+    if (restart && (!restart->valid() || !(restart->source==source.run))) return {};
     auto cut = std::unique_ptr<RetiredLane>(new RetiredLane);
     cut->file_ = DurableFile::open(directory,false);
     if (!cut->file_) return {};
-    const auto bytes = cut->file_->load();
+    const auto bytes = cut->file_->load(DurableFile::limit,restart ? restart->previous_boot : "");
+    cut->restart_ = std::move(restart);
     ipc::wire::Reader r{bytes};
     if (r.get(4)!=magic) return {};
     cut->pool_ = {detail::get_run(r),r.get(),r.get()};
@@ -77,17 +84,19 @@ std::unique_ptr<RetiredLane> RetiredLane::restore(const std::string& directory,P
 
 Result<std::unique_ptr<ModeManager>> RetiredLane::prepare(StateStore& target,ModeChange change,
                                                           Arbiter arbiter) {
-    if (!file_ || !file_->owned() || attempted() || !arbiter)
+    if (!file_ || !file_->owned() || attempted() || !arbiter ||
+        (restart_ && (!(target.exec_.pool_->spec().id.run==restart_->target) ||
+                      change.id<=restart_->min_transition)))
         return Diagnostic{Error::ResourceConflict,lane_,"retired source unavailable"};
     // Keep the lock even if the caller discards this object. A crash after
     // sending must never permit a second activation from the same checkpoint.
-    auto request = [file=file_,attempt=attempted_,expected=digest_,decide=std::move(arbiter)]
+    auto request = [file=file_,attempt=attempted_,expected=digest_,decide=std::move(arbiter),
+                    boot=restart_ ? restart_->previous_boot : std::string{}]
             (const TransitionKey& key) -> std::optional<Ruling> {
         Writer w(DurableFile::limit);
-        w.bytes = file->load();
+        w.bytes = file->load(DurableFile::limit,boot);
         if (w.bytes.empty() || digest(w.bytes,w.bytes.size())!=expected) return {};
-        w.put(key.id); w.put(key.digest); detail::put_run(w,key.target);
-        w.time(key.decide_before); w.time(key.boundary);
+        append_request(w,key);
         if (!file->save(w)) return {};
         *attempt = key;
         return decide(key);
@@ -95,5 +104,36 @@ Result<std::unique_ptr<ModeManager>> RetiredLane::prepare(StateStore& target,Mod
     auto result = ModeManager::prepare_impl(nullptr,this,target,std::move(change),std::move(request));
     if (std::holds_alternative<std::unique_ptr<ModeManager>>(result)) file_.reset();
     return result;
+}
+
+Result<std::unique_ptr<ModeManager>> RetiredLane::prepare_reset(const std::string& directory,
+        const ColdStart& restart,PoolId source,const std::string& lane,StateStore& target,
+        ModeChange change,Arbiter arbiter) {
+    if (!restart.valid() || !(restart.source==source.run) || !source.allocation ||
+        !source.generation || !(target.exec_.pool_->spec().id.run==restart.target) ||
+        !arbiter || directory.empty())
+        return Diagnostic{Error::InvalidBoundary,lane,"cold reset identity"};
+    // RST v1 deliberately has no release watermark, output, or inherited state.
+    Writer intent;
+    intent.put(0x52535401,4); intent.string(restart.previous_boot);
+    detail::put_run(intent,source.run);
+    intent.put(source.allocation); intent.put(source.generation); intent.string(lane);
+    if (!intent.valid || intent.bytes.size()+request_size>intent.capacity)
+        return Diagnostic{Error::Capacity,lane,"reset record too large"};
+    RetiredLane prior;
+    prior.reset_only_ = true;
+    prior.pool_ = source;
+    prior.lane_ = lane;
+    prior.last_transition_ = restart.min_transition;
+    prior.digest_ = digest(intent.bytes,intent.bytes.size());
+    auto request = [directory,boot=restart.previous_boot,intent=std::move(intent),
+                    decide=std::move(arbiter)](const TransitionKey& key) mutable -> std::optional<Ruling> {
+        auto file = DurableFile::open(directory,true);
+        if (!file || file->boot()==boot) return {};
+        append_request(intent,key);
+        if (!file->save(intent)) return {};
+        return decide(key);
+    };
+    return ModeManager::prepare_impl(nullptr,&prior,target,std::move(change),std::move(request));
 }
 }  // namespace andormu::edge
