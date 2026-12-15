@@ -1,0 +1,77 @@
+#pragma once
+
+#include "compiler.hpp"
+#include "inputs.hpp"
+#include <any>
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <set>
+
+namespace andormu::edge {
+
+// Payloads are immutable by contract. The references in a call expire on return.
+using CpuValue = std::shared_ptr<const std::any>;
+using CpuValues = std::map<std::string,CpuValue>;
+struct CpuCall {
+    const Slot& slot;
+    const Snapshot& snapshot;
+    const CpuValues& inputs;  // keyed by consumer port
+};
+using CpuCallback = std::function<std::any(const CpuCall&)>;
+
+struct CpuProgram {
+    std::set<std::string> cpu_lanes;  // explicit allowlist, one worker per active lane
+    std::map<std::string,CpuCallback> callbacks;  // exact occurrence IDs
+    CpuValues imports{};  // keyed by prior producer ID
+    std::size_t max_workers = 16;
+    std::size_t max_tasks = 100000;
+};
+
+enum class CpuClock { Steady, Manual };
+enum class CpuOutcome { Completed, Failed, Expired, Cancelled, Rejected };
+
+// One terminal receipt per occurrence, in planned dispatch order. Times in us.
+struct CpuRecord {
+    std::string task;
+    std::string lane;
+    std::size_t sequence = 0;
+    Time planned = 0;
+    Time decision = 0;
+    std::optional<Time> dispatched;
+    std::optional<Time> started;
+    std::optional<Time> finished;  // worker completion published to its mailbox
+    Time retired = 0;             // scheduler observed and closed the slot
+    std::size_t released = 0;
+    bool overrun = false;
+    CpuOutcome outcome = CpuOutcome::Rejected;
+    std::optional<Diagnostic> issue;
+    std::optional<Snapshot> snapshot;
+    CpuValue output;
+};
+struct CpuReport {
+    std::string revision;
+    std::vector<CpuRecord> records;
+};
+
+class LocalScheduler {
+public:
+    LocalScheduler(Graph graph, Plan plan, CpuProgram program, CpuClock clock = CpuClock::Steady);
+    ~LocalScheduler();
+    LocalScheduler(const LocalScheduler&) = delete;
+    LocalScheduler& operator=(const LocalScheduler&) = delete;
+
+    // Single use. The calling thread dispatches and joins all workers before returning.
+    Result<CpuReport> run();
+    // Thread-safe controls. A successful handoff is irrevocable, including during stop.
+    bool cancel(const std::string& task);
+    void request_stop();
+    // Manual clock starts at the plan boundary. No automatic clock advancement.
+    bool advance_to(Time at);
+    bool wait_terminal(const std::string& task, std::chrono::milliseconds timeout);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+}  // namespace andormu::edge

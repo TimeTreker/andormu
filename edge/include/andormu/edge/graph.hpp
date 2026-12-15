@@ -75,7 +75,7 @@ enum class Error {
     TypeMismatch, Cycle, InvalidTime, Overflow, Deadline, Cutoff, NotVisible,
     MissingInput, Age, Skew, ClockEpoch, Calibration, InvalidInjection,
     Blocked, Invariant, Capacity, InvalidBoundary, PlanMismatch, ResourceConflict,
-    InvalidSlack
+    InvalidSlack, InvalidProgram, WorkerUnavailable, CallbackFailed, MissedSlot
 };
 
 struct Diagnostic {

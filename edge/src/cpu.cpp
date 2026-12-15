@@ -1,0 +1,328 @@
+#include "andormu/edge/cpu.hpp"
+#include "andormu/edge/timeline.hpp"
+#include "andormu/edge/validator.hpp"
+#include "freeze.hpp"
+
+#include <algorithm>
+#include <condition_variable>
+#include <limits>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <tuple>
+
+namespace andormu::edge {
+namespace {
+using Steady = std::chrono::steady_clock;
+using Micros = std::chrono::microseconds;
+using Lock = std::unique_lock<std::mutex>;
+enum class State { Pending, Cancelled, HandedOff, Terminal };
+
+struct Command {
+    const Slot* slot;
+    CpuRecord* record;
+    const CpuCallback* callback;
+    CpuValues inputs;
+};
+struct Receipt {
+    const Command* command;
+    std::optional<Time> started;
+    Time finished;
+    CpuValue output;
+};
+struct Lane {
+    explicit Lane(std::size_t count) : timeline(count) {}
+    Timeline timeline;
+    Time free_at = 0;
+    std::condition_variable ready;
+    std::thread worker;
+    // Each lane owns exactly one handoff and one preallocated receipt slot.
+    const Command* active = nullptr;
+    std::optional<Receipt> receipt;
+};
+}  // namespace
+
+struct LocalScheduler::Impl {
+    Graph graph;
+    Plan plan;
+    CpuProgram program;
+    const CpuClock clock;
+    Time manual;
+    Steady::time_point epoch{};
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool used = false, stopping = false, shutdown = false;
+    std::map<std::string,State> states;
+    std::map<std::string,Lane> lanes;
+    std::vector<Command> commands;
+    CpuReport report;
+    detail::Outputs outputs;
+    CpuValues values;
+    std::vector<CpuValue> discarded;
+    std::size_t in_flight = 0;
+
+    Impl(Graph g, Plan p, CpuProgram registry, CpuClock mode)
+        : graph(std::move(g)), plan(std::move(p)), program(std::move(registry)),
+          clock(mode), manual(plan.boundary().at) {
+        for (const auto& s : plan.slots()) states.emplace(s.task.id,State::Pending);
+    }
+
+    Time now() const {
+        if (clock == CpuClock::Manual) return manual;
+        const auto delta = std::chrono::duration_cast<Micros>(Steady::now()-epoch).count();
+        const Time start = plan.boundary().at;
+        constexpr auto limit = std::numeric_limits<Time>::max();
+        return delta > limit-start ? limit : start+delta;
+    }
+
+    std::optional<Diagnostic> prepare() {
+        if (plan.slots().size() > program.max_tasks)
+            return Diagnostic{Error::Capacity,{},"task capacity"};
+        if (auto error = validate(graph,plan)) return error;
+        std::map<std::string,std::size_t> counts;
+        std::vector<const Slot*> ordered;
+        for (const auto& s : plan.slots()) {
+            const auto& t = s.task;
+            const auto callback = program.callbacks.find(t.id);
+            if (!program.cpu_lanes.count(t.lane))
+                return Diagnostic{Error::InvalidProgram,t.id,"undeclared CPU lane"};
+            if (callback == program.callbacks.end() || !callback->second)
+                return Diagnostic{Error::InvalidProgram,t.id,"missing callback"};
+            ++counts[t.lane];
+            ordered.push_back(&s);
+        }
+        if (counts.size() > program.max_workers)
+            return Diagnostic{Error::Capacity,{},"worker capacity"};
+        if (program.callbacks.size() != ordered.size())
+            return Diagnostic{Error::InvalidProgram,{},"unused callback"};
+        outputs = plan.boundary().outputs;
+        values = program.imports;
+        for (const auto& [id,prior] : outputs) {
+            const auto it = values.find(id);
+            if (it == values.end() || !it->second || !it->second->has_value())
+                return Diagnostic{Error::InvalidProgram,id,"missing imported value"};
+        }
+        if (values.size() != outputs.size())
+            return Diagnostic{Error::InvalidProgram,{},"unused import"};
+        for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
+        std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
+            return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
+        });
+        report.revision = plan.revision();
+        report.records.resize(ordered.size());
+        commands.reserve(ordered.size());
+        discarded.reserve(ordered.size());
+        for (const Slot* slot : ordered) {
+            auto& r = report.records[commands.size()];
+            r.task = slot->task.id;
+            r.lane = slot->task.lane;
+            r.sequence = slot->sequence;
+            r.planned = slot->start;
+            commands.push_back({slot,&r,&program.callbacks.at(r.task),{}});
+        }
+        return {};
+    }
+
+    // The only code that runs outside the shared lock is the user callback
+    // and construction of its immutable result. Workers never mutate a timeline.
+    void execute(Lane& lane) {
+        Lock lock(mutex);
+        for (;;) {
+            lane.ready.wait(lock,[&] { return shutdown || (lane.active && !lane.receipt); });
+            if (!lane.active || lane.receipt) return;
+            const Command* cmd = lane.active;
+            const Time start = now();
+            Receipt receipt{cmd,{},start,{}};
+            if (start < cmd->slot->finish) {
+                receipt.started = start;
+                lock.unlock();
+                try {
+                    auto value = (*cmd->callback)({*cmd->slot,*cmd->record->snapshot,cmd->inputs});
+                    if (value.has_value())
+                        receipt.output = std::make_shared<const std::any>(std::move(value));
+                } catch (...) {
+                    // Exceptions and empty outputs both close the slot without publication.
+                }
+                lock.lock();
+                receipt.finished = now();
+            }
+            lane.receipt.emplace(std::move(receipt));
+            changed.notify_all();
+        }
+    }
+
+    void terminal(CpuRecord& r, Lane& lane) {
+        r.retired = now();
+        r.released = lane.timeline.released();
+        states.at(r.task) = State::Terminal;
+        changed.notify_all();
+    }
+
+    bool collect(Lane& lane) {
+        const auto& ack = *lane.receipt;
+        // Commands are stable and never reused within this single-use plan.
+        if (!lane.active || ack.command != lane.active) return false;
+        auto& r = *lane.active->record;
+        const Slot& s = *lane.active->slot;
+        if (states.at(r.task) != State::HandedOff || !lane.timeline.complete(s.sequence))
+            return false;
+        r.started = ack.started;
+        r.finished = ack.finished;
+        r.overrun = ack.finished > s.finish;
+        if (!ack.started) {
+            r.outcome = CpuOutcome::Rejected;
+            r.issue = Diagnostic{Error::MissedSlot,r.task,"worker missed reservation"};
+        } else if (!ack.output) {
+            r.outcome = CpuOutcome::Failed;
+            r.issue = Diagnostic{Error::CallbackFailed,r.task,"exception or empty output"};
+        } else if (ack.finished > s.task.deadline) {
+            // Never destroy a user payload under the scheduler mutex.
+            discarded.push_back(ack.output);
+            r.outcome = CpuOutcome::Expired;
+            r.issue = Diagnostic{Error::Deadline,r.task,"late output"};
+        } else {
+            r.outcome = CpuOutcome::Completed;
+            r.output = ack.output;
+            outputs.emplace(r.task,PriorOutput{s.task.output_type,ack.finished,r.snapshot->origin});
+            values.emplace(r.task,r.output);
+        }
+        lane.free_at = ack.finished;
+        lane.active = nullptr;
+        lane.receipt.reset();
+        --in_flight;
+        terminal(r,lane);
+        return true;
+    }
+
+    bool dispatch(Command& cmd) {
+        const Slot& s = *cmd.slot;
+        auto& r = *cmd.record;
+        auto& state = states.at(r.task);
+        Lane& lane = lanes.at(r.lane);
+        r.decision = now();
+        if (stopping || state == State::Cancelled) {
+            r.outcome = CpuOutcome::Cancelled;
+        } else if (r.decision >= s.finish) {
+            r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
+        } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
+            r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
+        } else {
+            auto frozen = detail::freeze(s,outputs);
+            if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
+            else {
+                r.snapshot = std::get<Snapshot>(std::move(frozen));
+                for (const auto& input : r.snapshot->inputs)
+                    cmd.inputs.emplace(input.port,values.at(input.producer));
+                if (lane.active || lane.receipt || !lane.timeline.start(s.sequence)) return false;
+                state = State::HandedOff;
+                ++in_flight;
+                r.dispatched = now();
+                lane.active = &cmd;
+                lane.ready.notify_one();
+                return true;
+            }
+        }
+        if (!lane.timeline.cancel(s.sequence)) return false;
+        terminal(r,lane);
+        return true;
+    }
+
+    std::optional<Diagnostic> schedule(Lock& lock) {
+        std::size_t next = 0;
+        while (next < commands.size() || in_flight) {
+            for (auto& [name,lane] : lanes)
+                if (lane.receipt && !collect(lane))
+                    return Diagnostic{Error::Invariant,name,"unmatched CPU receipt"};
+            if (next == commands.size()) {
+                if (in_flight) changed.wait(lock);
+                continue;
+            }
+            auto& cmd = commands[next];
+            const Time at = now();
+            if (!stopping && cmd.slot->start > at) {
+                if (clock == CpuClock::Manual) changed.wait(lock);
+                else changed.wait_for(lock,Micros(std::min<Time>(cmd.slot->start-at,60000000)));
+                continue;
+            }
+            if (!dispatch(cmd))
+                return Diagnostic{Error::Invariant,cmd.slot->task.id,"invalid CPU handoff"};
+            ++next;
+            // Allow workers, stop and cancellation to linearize between decisions.
+            lock.unlock();
+            lock.lock();
+        }
+        return {};
+    }
+
+    void finish(Lock& lock) {
+        shutdown = true;
+        changed.notify_all();
+        for (auto& item : lanes) item.second.ready.notify_one();
+        lock.unlock();
+        for (auto& item : lanes)
+            if (item.second.worker.joinable()) item.second.worker.join();
+    }
+
+    Result<CpuReport> run() {
+        Lock lock(mutex);
+        if (used) return Diagnostic{Error::InvalidProgram,{},"scheduler already used"};
+        used = true;
+        std::optional<Diagnostic> issue;
+        try {
+            issue = prepare();
+            if (!issue) {
+                for (auto& item : lanes) {
+                    Lane& lane = item.second;
+                    lane.worker = std::thread([this,&lane]{ execute(lane); });
+                }
+                epoch = Steady::now();
+                issue = schedule(lock);
+            }
+        } catch (const std::system_error&) {
+            issue = Diagnostic{Error::WorkerUnavailable,{},"CPU worker or wait unavailable"};
+        } catch (...) {
+            finish(lock);
+            throw;
+        }
+        finish(lock);
+        discarded.clear();
+        if (issue) return *issue;
+        return std::move(report);
+    }
+};
+
+LocalScheduler::LocalScheduler(Graph g,Plan p,CpuProgram program,CpuClock clock)
+    : impl_(std::make_unique<Impl>(std::move(g),std::move(p),std::move(program),clock)) {}
+LocalScheduler::~LocalScheduler() = default;
+Result<CpuReport> LocalScheduler::run() { return impl_->run(); }
+
+bool LocalScheduler::cancel(const std::string& task) {
+    Lock lock(impl_->mutex);
+    auto it = impl_->states.find(task);
+    if (impl_->shutdown || impl_->stopping || it == impl_->states.end() ||
+        it->second != State::Pending) return false;
+    it->second = State::Cancelled;
+    return true;
+}
+void LocalScheduler::request_stop() {
+    Lock lock(impl_->mutex);
+    impl_->stopping = true;
+    impl_->changed.notify_all();
+}
+bool LocalScheduler::advance_to(Time at) {
+    Lock lock(impl_->mutex);
+    if (impl_->clock != CpuClock::Manual || impl_->shutdown || at < impl_->manual) return false;
+    impl_->manual = at;
+    impl_->changed.notify_all();
+    return true;
+}
+bool LocalScheduler::wait_terminal(const std::string& task,std::chrono::milliseconds timeout) {
+    Lock lock(impl_->mutex);
+    auto it = impl_->states.find(task);
+    if (it == impl_->states.end()) return false;
+    impl_->changed.wait_for(lock,timeout,[&] {
+        return impl_->shutdown || it->second == State::Terminal;
+    });
+    return it->second == State::Terminal;
+}
+}  // namespace andormu::edge

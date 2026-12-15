@@ -1,6 +1,8 @@
 #include "andormu/edge/simulator.hpp"
 #include "andormu/edge/timeline.hpp"
 
+#include "freeze.hpp"
+
 #include <functional>
 #include <limits>
 #include <map>
@@ -20,28 +22,7 @@ struct Event {
     }
 };
 
-struct Output {
-    Time finish;
-    Stamp stamp;
-};
-
-using Outputs = std::map<std::string, Output>;
 constexpr auto limit = std::numeric_limits<Time>::max();
-
-Result<Snapshot> freeze(const Slot& slot, const Outputs& outputs) {
-    std::vector<Arrival> candidates;
-    for (const auto& binding : slot.task.inputs) {
-        auto it = outputs.find(binding.producer);
-        if (it == outputs.end())
-            return Diagnostic{Error::MissingInput, slot.task.id, binding.port};
-        const auto& out = it->second;
-        if (out.finish > limit - binding.transfer)
-            return Diagnostic{Error::Overflow, slot.task.id, binding.port};
-        candidates.push_back({binding.port, binding.producer,
-                              out.finish + binding.transfer, out.stamp});
-    }
-    return resolve(slot.task,slot.start,std::move(candidates));
-}
 }  // namespace
 
 Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injections) {
@@ -63,9 +44,7 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
 
     std::map<std::string, Timeline> lanes;
     for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
-    Outputs outputs;
-    for (const auto& [id, prior] : plan.boundary().outputs)
-        outputs.emplace(id, Output{prior.finish, prior.stamp});
+    auto outputs = plan.boundary().outputs;
     std::map<std::string,Stamp> running;
     Trace trace;
     while (!queue.empty()) {
@@ -82,7 +61,7 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
             Record record{e.at,t.id,expired ? Phase::Expired : Phase::Completed,
                           lane.released(),e.at > slot.finish,{},{}};
             if (expired) record.issue = Diagnostic{Error::Deadline,t.id,"late output"};
-            else outputs.emplace(t.id,Output{e.at,active->second});
+            else outputs.emplace(t.id,PriorOutput{t.output_type,e.at,active->second});
             running.erase(active);
             trace.push_back(std::move(record));
             continue;
@@ -96,7 +75,7 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
             if (lane.released() != slot.sequence - 1) {
                 reason = Diagnostic{Error::Blocked,t.id,t.lane};
             } else {
-                auto result = freeze(slot,outputs);
+                auto result = detail::freeze(slot,outputs);
                 if (auto* error = std::get_if<Diagnostic>(&result)) reason = *error;
                 else snapshot = std::get<Snapshot>(std::move(result));
             }
