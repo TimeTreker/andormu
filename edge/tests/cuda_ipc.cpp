@@ -14,7 +14,7 @@ using S = GpuStatus;
 namespace {
 constexpr RunId run{71,12,9,45};
 constexpr Owner local{1,8}, remote{2,15};
-constexpr PoolSpec spec{{run,1,1},2,1024*1024,1};
+constexpr PoolSpec spec{{run,1,1},2,1024*1024,2};
 constexpr Layout layout{Element::I32,1,1,sizeof(int)};
 constexpr char kernel[] = R"ptx(
 .version 7.0
@@ -62,16 +62,28 @@ struct Context {
     }
 };
 
-void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& plan,
-            const std::vector<Grant>& grants) {
-    Context ctx;
-    auto pass = ctx.pass(2,0);
-    auto backend = std::get<std::unique_ptr<CudaBackend>>(
-        CudaBackend::create({{"double1",pass},{"double2",pass}},2,64));
-    CHECK(serve_gpu(std::move(channel),parent,peer,plan,grants,*backend)==ipc::Status::Ok);
+void CUDA_CB hold_stream(void* ptr) {
+    char signal;
+    CHECK(::read(*static_cast<int*>(ptr),&signal,1)==1 && signal=='g');
 }
 
-void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global) {
+void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& plan,
+            const std::vector<Grant>& grants,ipc::Channel recovery,int gate) {
+    Context ctx;
+    auto twice = ctx.pass(2,0);
+    auto pass = [&](const CudaCall& call) {
+        auto result = twice(call);
+        if (gate<0 || result!=CUDA_SUCCESS) return result;
+        return cuLaunchHostFunc(call.streams[1],hold_stream,&gate);
+    };
+    auto backend = std::get<std::unique_ptr<CudaBackend>>(
+        CudaBackend::create({{"double1",pass},{"double2",pass}},2,64));
+    auto status = serve_gpu(std::move(channel),parent,peer,plan,grants,*backend,std::move(recovery));
+    CHECK(status==(gate<0 ? ipc::Status::Ok : ipc::Status::Lost));
+}
+
+void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
+            ipc::Channel recovery,int gate) {
     Context ctx;
     auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(spec));
     auto& pool = arena->ledger();
@@ -85,7 +97,7 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     };
     auto backend = std::get<std::unique_ptr<CudaBackend>>(CudaBackend::create(
         {{"seed",producer},{"increment",ctx.pass(1,1)},{"read",read}},2,64,arena.get()));
-    auto linked = RemoteGpu::connect(std::move(channel),child,peer,*arena);
+    auto linked = RemoteGpu::connect(std::move(channel),child,peer,*arena,std::move(recovery));
     CHECK(std::holds_alternative<std::unique_ptr<RemoteGpu>>(linked));
     auto& other = *std::get<std::unique_ptr<RemoteGpu>>(linked);
     GpuExec gpu(global,local,"gpu",*backend,&pool);
@@ -94,6 +106,7 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     std::optional<BufferUse> input;
     std::optional<Time> finished;
     std::optional<BufferUse> stale;
+    const Reader diagnostic{local,2};
     const auto& slots = global.plan().slots();
     CHECK(slots.size()==5);
     for (std::size_t i=0; i<slots.size(); ++i) {
@@ -118,6 +131,23 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
         if (input) CHECK(!pool.release(*input));
         if (stale) CHECK(!pool.release(*stale));
         CHECK(global.lane("gpu")->released==i);
+        if (gate>=0 && i==1) {
+            // The child stream cannot drain until the exporter opens the gate.
+            CHECK(other.reconcile(gpu,10ms)==ipc::Status::Timeout);
+            CHECK(arena->exported() && pool.sealed() && pool.stats().device_uses==2);
+            CHECK(gpu.poll(t)==S::Unknown && !pool.release(*out));
+            CHECK(global.lane("gpu")->isolated && global.lane("gpu")->released==1);
+            CHECK(::write(gate,"g",1)==1);
+            CHECK(other.reconcile(gpu,5s)==ipc::Status::Ok);
+            CHECK(!arena->exported() && gpu.poll(t)==S::Drained && !gpu.receipt(t)->completed);
+            CHECK(global.lane("gpu")->released==5 && !pool.stats().device_uses);
+            CHECK(!pool.publish(*out,{{local,3}}) && !pool.release(*input));
+            CHECK(pool.stats().holders==1 && pool.release({input->ref,diagnostic}));
+            CHECK(pool.inventory().empty() && !pool.acquire(local,layout));
+            CHECK(cuMemFreeHost(result)==CUDA_SUCCESS);
+            std::cout << "CUDA IPC: closed during child stream, drained and unmapped, snapshot retained\n";
+            return;
+        }
         GpuStatus status;
         do {
             std::this_thread::sleep_for(100us);
@@ -132,7 +162,9 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
         if (out) {
             const auto owner = global.lookup(slots[i+1].task.id)->grant.owner;
             Reader recipient{owner,1}; // deliberately reuse delivery ID across generations
-            CHECK(pool.publish(*out,{recipient}) && pool.release(*out));
+            std::vector<Reader> readers{recipient};
+            if (gate>=0) readers.push_back(diagnostic);
+            CHECK(pool.publish(*out,readers) && pool.release(*out));
             input = BufferUse{out->ref,recipient};
         }
     }
@@ -144,7 +176,8 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
 }
 }  // namespace
 
-int main() {
+int main(int argc,char** argv) {
+    CHECK(argc==1 || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
     for (const auto* id : {"double1","increment","double2","read"}) {
@@ -164,17 +197,26 @@ int main() {
     std::vector<Grant> grants{global->lookup("double1")->grant,global->lookup("double2")->grant};
     // Fork before the first driver call. The child uses only its manifest.
     auto [a,b] = ipc::Channel::pair();
+    auto [rx,tx] = ipc::Channel::pair();
+    int gate[2]{-1,-1};
+    if (argc==2) CHECK(pipe(gate)==0);
     const auto parent = getpid();
     auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
         global.reset();
         a.close();
-        worker(std::move(b),parent,peer,plan,grants);
+        rx.close();
+        if (gate[1]>=0) ::close(gate[1]);
+        worker(std::move(b),parent,peer,plan,grants,std::move(tx),gate[0]);
+        if (gate[0]>=0) ::close(gate[0]);
         _exit(0);
     }
     b.close();
-    broker(std::move(a),pid,peer,*global);
+    tx.close();
+    if (gate[0]>=0) ::close(gate[0]);
+    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1]);
+    if (gate[1]>=0) ::close(gate[1]);
     int status;
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
 }

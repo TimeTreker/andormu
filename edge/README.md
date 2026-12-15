@@ -53,6 +53,8 @@ Set `EDGE_CUDA_INCLUDE_DIR` to the directory containing `cuda.h` and `EDGE_CUDA_
 
 On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedicated 2 MiB allocation on one GPU. It verifies the result of five alternating grants and confirms that the importer closes its mapping before the exporter frees the allocation. This path requires CUDA IPC support and a trusted peer. The driver maps the entire allocation. See [buffer ownership](docs/BUFFER_POOL.zh-CN.md) and [GPU sharing](docs/GPU_IPC.zh-CN.md) for the lifetime and isolation rules.
 
+The `cuda_retire` test closes the command socket with a CUDA stream still pending. A second socket carries the worker's final drain and unmap record. The exporter retires the old command, preserves an unrelated diagnostic reference and keeps the old pool sealed. A crashed worker cannot supply this evidence.
+
 ## Review status
 
 The [design audit](review/AUDIT.zh-CN.md) found gaps in grant expiry, timed delivery, buffer reuse and takeover. The revised [execution protocol](adr/0002-execution-evidence.md) is proposed for review. Same-device takeover remains conditional on proving that all old submission and publication paths can be closed and outstanding work can be retired.

@@ -54,6 +54,7 @@ Run the commands in the [project README](../README.md). The tests use explicit c
 | pool | M2, 24 release orders, layout overflow, duplicate deliveries, stale device reads, disconnect and quarantine | Single writer, external exclusion and drain evidence |
 | cuda (opt-in) | PTX launches on two nonblocking streams, delayed child, checked output, bounded device buffers and private workspace reuse across generations | One active context and one submitter, no shared pool, takeover or timing bound |
 | cuda_ipc (Linux, opt-in) | Two CUDA contexts in separate processes, a single mapped device pool, five grant handoffs and two slot generations | One trusted importer on the same GPU, no forced revocation or takeover |
+| cuda_retire (Linux, opt-in) | F2 command channel loss during a stalled CUDA stream, independent drain and unmap receipt, retained diagnostic reader | Cooperative shutdown only, no driver failure or hard latency bound |
 | ipc | Linux credentials, malformed and truncated packets, duplicates, conflicts, gaps, stale boots, full sockets and disconnects | Trusted peers, bounded in-memory sequence history |
 
 The multi-rate fixture models a 3 ms input pass and a 33 ms serialized processing pass. This combines inference and postprocessing in a single reservation for the test. It does not measure their physical resource use.
