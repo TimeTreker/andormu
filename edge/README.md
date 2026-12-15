@@ -37,6 +37,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [RemoteGpu](include/andormu/edge/gpu_ipc.hpp) | Linux grant handoff, mapped pool references and completion from a separate process |
 | [assess_transition](include/andormu/edge/modes.hpp) | Offline service gap, recovery deadline, receipt capacity and simultaneous memory demand for one [fault scenario](docs/MODES.zh-CN.md) |
 | [StateStore](include/andormu/edge/state.hpp) | Sequential state versions and publication of an output and its state as one operation |
+| [RetiredLane](include/andormu/edge/checkpoint.hpp) | Linux checkpoint of a sealed and drained GPU lane, with fresh standby installation and a single recorded transition request |
 | [ModeManager](include/andormu/edge/transition.hpp) | Single-lane change of authority, checkpoint verification, installation acknowledgements and activation at a common logical tick |
 | [EpochArbiter](include/andormu/edge/arbiter.hpp) | Linux supervisor with a preinstalled policy, peer credentials and optional [durable decisions](docs/RECOVERY.zh-CN.md) across process restarts |
 | [simulate](include/andormu/edge/simulator.hpp) | Fixed starts, injected durations, cancellations, missed outputs and trace ordering |

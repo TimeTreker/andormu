@@ -34,6 +34,14 @@ Result<std::unique_ptr<StateStore>> StateStore::create(GpuExec& exec,Partitions 
     return store;
 }
 
+bool StateStore::drained() const {
+    const auto report = exec_.global_.inventory(exec_.lane_);
+    const auto stats = exec_.pool_->stats();
+    return report && report->state.isolated && !report->state.standby &&
+        report->state.released==report->reservations.size() && exec_.pool_->sealed() &&
+        !exec_.pool_->exported() && !stats.holders && !stats.device_uses;
+}
+
 Checkpoint StateStore::checkpoint() const {
     Checkpoint result;
     for (const auto& [name,h] : partitions_) result.emplace(name,h.current());

@@ -78,6 +78,7 @@ private:
     friend class RemoteGpu;
     friend class StateStore;
     friend class ModeManager;
+    friend class RetiredLane;
     struct Entry {
         GpuReceipt receipt;
         Snapshot snapshot;

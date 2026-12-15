@@ -42,6 +42,7 @@
 | [模式切换与授权代次](MODES.zh-CN.md) | [transition.cpp](../src/transition.cpp) | [transition](../tests/transition.cpp) |
 | [Linux 仲裁进程](MODES.zh-CN.md) | [arbiter.cpp](../src/arbiter.cpp) | [arbiter](../tests/arbiter.cpp) |
 | [持久化与恢复](RECOVERY.zh-CN.md) | [durable.cpp](../src/durable.cpp) | [durable](../tests/durable.cpp) |
+| [终态检查点](RECOVERY.zh-CN.md) | [checkpoint.cpp](../src/checkpoint.cpp) | [checkpoint](../tests/checkpoint.cpp) |
 
 ## 下一开发单元的接口
 

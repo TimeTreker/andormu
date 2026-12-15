@@ -1,4 +1,4 @@
-#include "andormu/edge/transition.hpp"
+#include "andormu/edge/checkpoint.hpp"
 #include "hash.hpp"
 
 namespace andormu::edge {
@@ -22,18 +22,24 @@ void add_budget(detail::Hash& h,const TransitionBudget& b) {
 }
 }  // namespace
 
-ModeManager::ModeManager(StateStore& source,StateStore& target,ModeChange change,Arbiter arbiter)
+ModeManager::ModeManager(StateStore* source,StateStore& target,ModeChange change,Arbiter arbiter)
     : source_(source),target_(target),change_(std::move(change)),arbiter_(std::move(arbiter)) {}
 
 Result<std::unique_ptr<ModeManager>> ModeManager::prepare(
         StateStore& source,StateStore& target,ModeChange change,Arbiter arbiter) {
-    auto& old = source.exec_;
+    return prepare_impl(&source,nullptr,target,std::move(change),std::move(arbiter));
+}
+
+Result<std::unique_ptr<ModeManager>> ModeManager::prepare_impl(
+        StateStore* live,const RetiredLane* retired,StateStore& target,ModeChange change,Arbiter arbiter) {
+    auto* old = live ? &live->exec_ : nullptr;
     auto& next = target.exec_;
-    const auto from = old.pool_->spec().id;
+    const auto from = old ? old->pool_->spec().id : retired->pool_;
+    const auto& lane = old ? old->lane_ : retired->lane_;
     const auto to = next.pool_->spec().id;
     if (!change.id || !arbiter || !change.publisher.valid() || change.decide_before<=0 ||
-        change.decide_before>change.boundary || old.lane_!=next.lane_ ||
-        &old.global_==&next.global_ || from.run.epoch>=to.run.epoch ||
+        change.decide_before>change.boundary || lane!=next.lane_ ||
+        (old && &old->global_==&next.global_) || from.run.epoch>=to.run.epoch ||
         (from.allocation==to.allocation && from.generation>=to.generation))
         return Diagnostic{Error::InvalidBoundary,{},"transition identity, generation or deadline"};
     auto budget = assess_transition(change.budget);
@@ -41,30 +47,45 @@ Result<std::unique_ptr<ModeManager>> ModeManager::prepare(
     if (!std::get<TransitionReport>(budget).fits)
         return Diagnostic{Error::Capacity,{},"transition budget exceeded or unbounded"};
 
-    if (change.rules.size()!=source.partitions_.size() || change.rules.size()!=target.partitions_.size())
+    const auto count = live ? live->partitions_.size() : retired->values_.size();
+    if (change.rules.size()!=count || count!=target.partitions_.size())
         return Diagnostic{Error::InvalidBoundary,{},"incomplete migration table"};
     detail::Hash hash;
-    hash.add(old.lane_); hash.add(change.publisher.domain); hash.add(change.publisher.boot);
+    hash.add(lane); hash.add(change.publisher.domain); hash.add(change.publisher.boot);
     add_budget(hash,change.budget);
     hash.add(change.rules.size());
     for (const auto& [name,rule] : change.rules) {
-        if (!source.partitions_.count(name) || !target.partitions_.count(name) ||
+        const auto found = live ? live->partitions_.count(name) : retired->values_.count(name);
+        if (!found || !target.partitions_.count(name) ||
             (rule!=Migration::Inherit && rule!=Migration::Reset))
             return Diagnostic{Error::InvalidBoundary,name,"unknown migration rule or partition"};
+        if (retired && rule==Migration::Inherit &&
+            !(retired->values_.at(name)==target.partitions_.at(name).spec.initial))
+            return Diagnostic{Error::InvalidBoundary,name,"retired state mismatch"};
         hash.add(name); hash.add(static_cast<std::uint64_t>(rule));
     }
     auto manager = std::unique_ptr<ModeManager>(
-        new ModeManager(source,target,std::move(change),std::move(arbiter)));
+        new ModeManager(live,target,std::move(change),std::move(arbiter)));
     const auto& spec = manager->change_;
     if (!manager->loaded())
         return Diagnostic{Error::WorkerUnavailable,next.lane_,"standby backend or program unavailable"};
-    std::scoped_lock lock(old.global_.mutex_,next.global_.mutex_);
-    auto& before = old.global_.lanes_.at(old.lane_);
+    std::unique_lock<std::mutex> source_lock;
+    std::unique_lock target_lock(next.global_.mutex_,std::defer_lock);
+    if (old) {
+        source_lock = std::unique_lock(old->global_.mutex_,std::defer_lock);
+        std::lock(source_lock,target_lock);
+    } else {
+        target_lock.lock();
+        hash.add("retired-v1"); hash.add(retired->digest_);
+    }
+    auto* before = old ? &old->global_.lanes_.at(lane) : nullptr;
     auto& after = next.global_.lanes_.at(next.lane_);
-    if (before.standby || before.transitioning || after.transitioning ||
-        spec.id<=before.last_transition || !manager->target_ready())
-        return Diagnostic{Error::ResourceConflict,old.lane_,"stale, busy or invalid standby"};
-    for (const auto* store : {&source,&target}) {
+    const auto last = before ? before->last_transition : retired->last_transition_;
+    if ((before && (before->standby || before->transitioning)) || after.transitioning ||
+        spec.id<=last || !manager->target_ready())
+        return Diagnostic{Error::ResourceConflict,lane,"stale, busy or invalid standby"};
+    for (const auto* store : {live,&target}) {
+        if (!store) continue;
         const auto& exec = store->exec_;
         const auto& pool = exec.pool_->spec();
         hash.add(pool.id.allocation); hash.add(pool.id.generation);
@@ -94,8 +115,13 @@ Result<std::unique_ptr<ModeManager>> ModeManager::prepare(
     if (!at || *at>=spec.decide_before)
         return Diagnostic{Error::InvalidTime,{},"missed decision window"};
     manager->key_ = {spec.id,hash.value,from.run,to.run,spec.decide_before,spec.boundary};
-    before.last_transition = spec.id;
-    before.transitioning = after.transitioning = true;
+    if (before) {
+        before->last_transition = spec.id;
+        before->transitioning = true;
+    } else {
+        manager->phase_ = Phase::Installing;
+    }
+    after.transitioning = true;
     return manager;
 }
 
@@ -140,7 +166,7 @@ bool ModeManager::abort() {
     if (phase_==Phase::Aborted) return true;
     if (phase_!=Phase::Prepared && phase_!=Phase::Draining && phase_!=Phase::Installing) return false;
     if (phase_==Phase::Prepared) {
-        auto& old = source_.exec_;
+        auto& old = source_->exec_;
         std::lock_guard lock(old.global_.mutex_);
         old.global_.lanes_.at(old.lane_).transitioning = false;
     }
@@ -153,21 +179,17 @@ bool ModeManager::drain() {
     if (phase_!=Phase::Prepared) return false;
     if (!in_time()) { abort(); return false; }
     phase_ = Phase::Draining;
-    if (!source_.exec_.seal()) { close(Phase::Isolated); return false; }
+    if (!source_->exec_.seal()) { close(Phase::Isolated); return false; }
     return true;
 }
 bool ModeManager::reconcile() {
     if (phase_==Phase::Installing) return true;
     if (phase_!=Phase::Draining) return false;
     if (!in_time()) { abort(); return false; }
-    const auto& e = source_.exec_;
-    const auto report = e.global_.inventory(e.lane_);
-    const auto stats = e.pool_->stats();
-    if (!report || !report->state.isolated || report->state.released!=report->reservations.size() ||
-        !e.pool_->sealed() || e.pool_->exported() || stats.holders || stats.device_uses) return false;
+    if (!source_->drained()) return false;
     for (const auto& [name,rule] : change_.rules) {
         if (rule==Migration::Inherit &&
-            !(source_.partitions_.at(name).current()==target_.partitions_.at(name).spec.initial)) {
+            !(source_->partitions_.at(name).current()==target_.partitions_.at(name).spec.initial)) {
             close(Phase::Isolated);
             return false;
         }

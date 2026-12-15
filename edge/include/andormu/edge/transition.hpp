@@ -4,6 +4,7 @@
 #include "state.hpp"
 
 namespace andormu::edge {
+class RetiredLane;
 enum class Migration { Inherit, Reset };
 struct ModeChange {
     std::uint64_t id;
@@ -48,12 +49,15 @@ public:
     ModePhase decide();
     ModePhase activate();
 private:
-    ModeManager(StateStore& source,StateStore& target,ModeChange change,Arbiter arbiter);
+    friend class RetiredLane;
+    static Result<std::unique_ptr<ModeManager>> prepare_impl(StateStore* live,const RetiredLane* retired,
+        StateStore& target,ModeChange change,Arbiter arbiter);
+    ModeManager(StateStore* source,StateStore& target,ModeChange change,Arbiter arbiter);
     bool loaded() const;
     bool target_ready() const;
     bool in_time();
     ModePhase close(ModePhase phase);
-    StateStore& source_;
+    StateStore* source_; // live only in Prepared and Draining, absent on recovery
     StateStore& target_;
     ModeChange change_;
     Arbiter arbiter_;

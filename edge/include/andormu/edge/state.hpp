@@ -40,6 +40,8 @@ public:
                    const GpuTicket& ticket,StateBytes next,std::vector<Reader> readers);
 private:
     friend class ModeManager;
+    friend class RetiredLane;
+    bool drained() const;
     explicit StateStore(GpuExec& exec) : exec_(exec) {}
     struct History {
         Partition spec;
