@@ -11,11 +11,12 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  foreach(name IN ITEMS contracts compiler simulator multirate periodic validator)
+  foreach(name IN ITEMS contracts compiler simulator multirate periodic validator cpu cpu_parallel)
     add_executable(test_${name} tests/${name}.cpp)
     target_link_libraries(test_${name} PRIVATE andormu_edge)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
+  set_tests_properties(cpu cpu_parallel PROPERTIES TIMEOUT 15)
 endif()
 
 add_executable(edge_replay examples/replay.cpp)
@@ -23,3 +24,6 @@ target_link_libraries(edge_replay PRIVATE andormu_edge)
 
 add_executable(edge_periodic examples/periodic.cpp)
 target_link_libraries(edge_periodic PRIVATE andormu_edge)
+
+add_executable(edge_cpu examples/cpu.cpp)
+target_link_libraries(edge_cpu PRIVATE andormu_edge)
