@@ -101,6 +101,7 @@ private:
     friend class RemoteGpu;
     bool publish_impl(const BufferUse& producer,const std::vector<Reader>& recipients,bool linked);
     bool save();
+    template<class Undo> bool save_handoff(Undo undo);
     std::optional<DeviceUse> begin_impl(const BufferUse& use);
     bool end_impl(const DeviceUse& token,AccessEnd outcome);
     bool recover_impl(const BufferUse& lost,bool excluded,bool drained);

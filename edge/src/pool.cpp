@@ -76,6 +76,18 @@ bool BufferPool::save() {
     return true;
 }
 
+template<class Undo>
+bool BufferPool::save_handoff(Undo undo) {
+    const bool saved = save();
+    // A synchronous journal or witness call can outlast the run permit.
+    // Only undo rights the single writer has not handed out yet. Never
+    // rewind a generation, pin serial or acknowledged journal revision.
+    if (saved && open()) return true;
+    undo();
+    if (saved) save(); // a failed correction seals the writer for recovery
+    return false;
+}
+
 std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
     const auto bytes = extent(layout,spec_.slot_bytes);
     if (!open() || !bytes || !producer.valid()) return {};
@@ -86,7 +98,7 @@ std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
         s.producer = {{producer,0},0,true,false};
         s.published = s.failed = s.linked = false;
         if (arena_) std::memset(arena_+s.ref.offset,0,spec_.slot_bytes);
-        if (!save()) return {};
+        if (!save_handoff([&] { retire(i,s.producer); })) return {};
         return BufferUse{s.ref,s.producer.reader};
     }
     return {};
@@ -128,7 +140,11 @@ bool BufferPool::publish_impl(const BufferUse& u,const std::vector<Reader>& reci
         readers_[u.ref.slot*spec_.readers_per_slot+j] = {recipients[j],0,true,false};
     s.readers = recipients.size();
     s.published = true;
-    return save();
+    return save_handoff([&] {
+        for (std::size_t j=0; j<recipients.size(); ++j)
+            retire(u.ref.slot,readers_[u.ref.slot*spec_.readers_per_slot+j]);
+        s.published = false;
+    });
 }
 bool BufferPool::quarantined(std::size_t i) const {
     if (slots_[i].producer.lost) return true;
@@ -161,7 +177,7 @@ bool BufferPool::release(const BufferUse& u) {
 
 std::optional<DeviceUse> BufferPool::begin(const BufferUse& u) {
     auto pin = begin_impl(u);
-    if (pin && !save()) return {};
+    if (pin && !save_handoff([&] { end_impl(*pin,AccessEnd::Failed); })) return {};
     return pin;
 }
 std::optional<DeviceUse> BufferPool::begin_impl(const BufferUse& u) {

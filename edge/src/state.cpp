@@ -84,7 +84,7 @@ Publish StateStore::commit(const std::string& name,std::uint64_t tick,std::uint6
     if (*at>deadline) return Publish::Expired;
     staged->published = *at;
     if (!exec_.pool_->publish_impl(ticket.buffers.back(),staged->readers,true))
-        return Publish::Invalid;
+        return exec_.pool_->sealed() ? Publish::Closed : Publish::Invalid;
     h.records[h.count++] = std::move(staged);
     if (successor!=exec_.state_tasks_.end()) successor->second = true;
     return Publish::Committed;
