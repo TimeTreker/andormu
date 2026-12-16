@@ -24,6 +24,9 @@ class GpuExport {
 public:
     virtual ~GpuExport() = default;
     virtual BufferPool& ledger() = 0;
+    // Canonical Linux PCI domain:bus:device.function, if known. Capture at
+    // allocation time, while the original device is still available.
+    virtual std::string pci_address() const { return {}; }
 private:
     friend class RemoteGpu;
     virtual bool expose(Owner peer,GpuHandle& handle) = 0;

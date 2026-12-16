@@ -97,7 +97,15 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     };
     auto backend = std::get<std::unique_ptr<CudaBackend>>(CudaBackend::create(
         {{"seed",producer},{"increment",ctx.pass(1,1)},{"read",read}},2,64,arena.get()));
-    auto linked = RemoteGpu::connect(std::move(channel),child,peer,*arena,std::move(recovery),
+    auto bound = peer;
+    bound.reset_pci = arena->pci_address();
+    CHECK(bound.reset_pci.size()==12);
+    auto wrong = bound;
+    wrong.reset_pci[5] = wrong.reset_pci[5]=='0' ? '1' : '0';
+    auto unused = ipc::Channel::pair();
+    CHECK(failed(RemoteGpu::connect(std::move(unused.first),child,wrong,*arena),Error::InvalidProgram));
+    CHECK(!arena->exported());
+    auto linked = RemoteGpu::connect(std::move(channel),child,bound,*arena,std::move(recovery),
         force ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     CHECK(std::holds_alternative<std::unique_ptr<RemoteGpu>>(linked));
     auto& other = *std::get<std::unique_ptr<RemoteGpu>>(linked);

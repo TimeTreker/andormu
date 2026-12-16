@@ -12,6 +12,7 @@ public:
     CudaPool(const CudaPool&) = delete;
     CudaPool& operator=(const CudaPool&) = delete;
     BufferPool& ledger() override { return *ledger_; }
+    std::string pci_address() const override { return pci_address_; }
     bool exported() const { return importer_.has_value(); }
 private:
     friend class CudaBackend;
@@ -20,6 +21,7 @@ private:
     bool unmapped(Owner peer) override;
     bool discard_after_reset(Owner peer) override;
     std::optional<Owner> importer_;
+    std::string pci_address_;
     std::unique_ptr<BufferPool> ledger_;
     CUcontext context_ = nullptr;
     CUdeviceptr base_ = 0;

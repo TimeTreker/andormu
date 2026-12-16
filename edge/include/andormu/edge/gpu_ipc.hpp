@@ -10,6 +10,7 @@ struct GpuPeer {
     PoolSpec pool;
     Time origin; // steady-clock us at session time zero, shared by both processes
     std::chrono::milliseconds timeout;
+    std::string reset_pci{}; // optional independently provisioned physical reset scope
 };
 enum class WorkerControl { Cooperative, ManagedChild };
 

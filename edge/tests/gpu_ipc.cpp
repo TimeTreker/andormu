@@ -24,6 +24,7 @@ struct Memory final : GpuExport {
         BufferPool::create(spec,Storage::External));
     bool exposed = false;
     BufferPool& ledger() override { return *pool; }
+    std::string pci_address() const override { return "0000:01:00.0"; }
     bool expose(Owner peer,GpuHandle& h) override {
         CHECK(peer==worker && !exposed);
         h[0] = 53;
@@ -43,7 +44,7 @@ struct Memory final : GpuExport {
 
 enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
                   Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle,
-                  Forced, ResetDenied, ResetStale, ResetCorrupt };
+                  Forced, ResetDenied, ResetStale, ResetCorrupt, WrongDevice, Unbound };
 struct Device final : GpuBackend {
     Case mode;
     int gate, calls = 0, command = -1;
@@ -173,7 +174,8 @@ void recovery(Case mode) {
     Graph graph{"retire",{fixtures::source("remote","gpu",0,100000,3000000)}};
     const auto plan = std::get<Plan>(compile(graph));
     const auto origin = now();
-    const GpuPeer peer{{run,worker,fingerprint(plan)},"gpu",spec,origin,2s};
+    const GpuPeer peer{{run,worker,fingerprint(plan)},"gpu",spec,origin,2s,
+                       mode==Case::Unbound ? "" : "0000:01:00.0"};
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
         run,graph,plan,{{"remote",{worker,3000000}}},[&]{return now()-origin;}));
     GpuTicket t{global->lookup("remote")->grant,1,17};
@@ -213,7 +215,8 @@ void recovery(Case mode) {
     ::close(gate[0]);
     Memory memory;
     const bool managed = mode==Case::Forced || mode==Case::ResetDenied ||
-                         mode==Case::ResetStale || mode==Case::ResetCorrupt;
+                         mode==Case::ResetStale || mode==Case::ResetCorrupt ||
+                         mode==Case::WrongDevice || mode==Case::Unbound;
     auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx),
         managed ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     auto& remote = *std::get<std::unique_ptr<RemoteGpu>>(linked);
@@ -250,6 +253,12 @@ void recovery(Case mode) {
             CHECK(gpu.poll(t)==S::Unknown && gpu.submit(t)==S::Unknown);
             CHECK(pool.sealed() && pool.exported() && pool.stats().device_uses==1);
             CHECK(!pool.release(out) && !pool.publish(out,{{worker,1}}) && !remote.close());
+            if (mode==Case::Unbound) {
+                CHECK(remote.confirm_reset(gpu,control,pid+1,0ms)==Status::Invalid);
+                CHECK(memory.exposed && pool.stats().device_uses==1);
+                ::close(gate[1]);
+                return;
+            }
             const auto supervisor = fork();
             CHECK(supervisor>=0);
             if (!supervisor) {
@@ -264,12 +273,13 @@ void recovery(Case mode) {
                 }
                 auto expected = peer;
                 if (mode==Case::ResetStale) ++expected.pool.id.generation;
+                if (mode==Case::WrongDevice) expected.reset_pci = "0000:02:00.0";
                 const auto checked = attest_gpu_reset(service,parent,expected,pid,[&]{
-                    CHECK(mode!=Case::ResetStale);
+                    CHECK(mode!=Case::ResetStale && mode!=Case::WrongDevice);
                     std::this_thread::sleep_for(10ms);
                     return mode==Case::Forced;
                 },2s);
-                CHECK(checked==(mode==Case::ResetStale ? Status::Conflict :
+                CHECK(checked==((mode==Case::ResetStale || mode==Case::WrongDevice) ? Status::Conflict :
                                mode==Case::Forced ? Status::Ok : Status::Lost));
                 _exit(0);
             }
@@ -335,7 +345,8 @@ void recovery(Case mode) {
 }
 }  // namespace
 int main() {
-    for (auto mode : {Case::Forced,Case::ResetDenied,Case::ResetStale,Case::ResetCorrupt})
+    for (auto mode : {Case::Forced,Case::ResetDenied,Case::ResetStale,Case::ResetCorrupt,
+                      Case::WrongDevice,Case::Unbound})
         recovery(mode);
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);

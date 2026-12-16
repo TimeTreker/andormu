@@ -1,4 +1,5 @@
 #include "andormu/edge/gpu_ipc.hpp"
+#include "pci_address.hpp"
 #include "wire.hpp"
 
 #include <algorithm>
@@ -28,7 +29,8 @@ constexpr std::size_t max_inputs = 64;
 bool valid(const GpuPeer& peer) {
     const auto& p = peer.pool;
     return peer.slice.run.valid() && peer.slice.local.valid() && !peer.lane.empty() &&
-        peer.lane.size() <= 1024 && peer.origin>=0 && peer.timeout.count()>0 &&
+        peer.lane.size() <= 1024 && (peer.reset_pci.empty() || detail::valid_bdf(peer.reset_pci)) &&
+        peer.origin>=0 && peer.timeout.count()>0 &&
         peer.timeout.count()<=INT_MAX && peer.slice.run==p.id.run &&
         valid_buffer(p,{p.id,0,1,0,1,{Element::U8,1,1,1}});
 }
@@ -159,6 +161,7 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
                                                       WorkerControl control) {
     const auto& actual = memory.ledger().spec();
     if (!valid(peer) || worker<=0 || worker==getpid() ||
+        (!peer.reset_pci.empty() && peer.reset_pci!=memory.pci_address()) ||
         (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
         memory.ledger().sealed() || memory.ledger().exported() ||
         !(actual.id==peer.pool.id) ||
@@ -329,13 +332,15 @@ constexpr std::size_t nonce_size = 16;
 Packet reset_scope(const GpuPeer& peer,pid_t worker) {
     auto w = header(peer,Op::CheckReset,1);
     w.put(static_cast<std::uint64_t>(worker));
+    w.string(peer.reset_pci);
     return std::move(w.bytes);
 }
 }  // namespace
 
 Status RemoteGpu::confirm_reset(GpuExec& exec,const ipc::Channel& channel,pid_t supervisor,
                                 milliseconds wait) {
-    if (!excluded_ || getpid()!=controller_ || supervisor<=0 || supervisor==worker_ ||
+    if (!excluded_ || peer_.reset_pci.empty() || peer_.reset_pci!=memory_.pci_address() ||
+        getpid()!=controller_ || supervisor<=0 || supervisor==worker_ ||
         supervisor==controller_ || wait.count()<0 || wait.count()>INT_MAX ||
         (verifier_ && verifier_!=supervisor)) return Status::Invalid;
     const auto sealed = seal(exec);
@@ -369,7 +374,7 @@ Status RemoteGpu::confirm_reset(GpuExec& exec,const ipc::Channel& channel,pid_t 
 
 Status attest_gpu_reset(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
                         pid_t worker,const std::function<bool()>& verify,milliseconds wait) {
-    if (!valid(peer) || !verify || worker<=0 || broker<=0 || broker==worker ||
+    if (!valid(peer) || peer.reset_pci.empty() || !verify || worker<=0 || broker<=0 || broker==worker ||
         getpid()==worker || getpid()==broker) return Status::Invalid;
     Packet packet;
     const auto status = channel.receive_packet(broker,packet,wait);

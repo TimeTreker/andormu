@@ -1,4 +1,5 @@
 #include "andormu/edge/cuda.hpp"
+#include <cctype>
 #include <cstring>
 
 namespace andormu::edge {
@@ -9,6 +10,16 @@ Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec,StartMode start
     pool->ledger_ = std::get<std::unique_ptr<BufferPool>>(std::move(ledger));
     if (cuCtxGetCurrent(&pool->context_) != CUDA_SUCCESS || !pool->context_)
         return Diagnostic{Error::WorkerUnavailable,{},"no current CUDA context"};
+#ifdef __linux__
+    CUdevice device{};
+    char bdf[32]{};
+    if (cuCtxGetDevice(&device)==CUDA_SUCCESS &&
+        cuDeviceGetPCIBusId(bdf,sizeof(bdf),device)==CUDA_SUCCESS) {
+        pool->pci_address_ = bdf;
+        for (auto& c : pool->pci_address_)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+#endif
     const auto bytes = spec.slots*spec.slot_bytes;
     if (cuMemAlloc(&pool->base_,bytes) != CUDA_SUCCESS ||
         cuMemsetD8(pool->base_,0,bytes) != CUDA_SUCCESS || cuStreamSynchronize(nullptr) != CUDA_SUCCESS)
