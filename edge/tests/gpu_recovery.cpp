@@ -14,12 +14,14 @@ enum class Cut { Accepted, InBackend, Submitted, Unknown, Completed, Released, S
 
 struct Device final : GpuBackend {
     Cut cut;
+    GlobalScheduler& scheduler;
     int calls = 0;
-    explicit Device(Cut mode) : cut(mode) {}
+    Device(Cut mode,GlobalScheduler& global) : cut(mode),scheduler(global) {}
     bool supports(const std::string&) const override { return true; }
     bool supports_pool(const BufferPool&) const override { return true; }
-    bool enqueue(const GpuTicket&,const Snapshot&) override {
+    bool enqueue(const GpuTicket& ticket,const Snapshot&) override {
         CHECK(++calls==1);
+        CHECK(!scheduler.submitted(ticket.grant) && !scheduler.complete(ticket.grant));
         if (cut==Cut::InBackend) _exit(0);
         return cut!=Cut::Unknown;
     }
@@ -43,12 +45,15 @@ std::vector<Grant> manifest() {
 void writer(const Directory& dir,Cut cut,const std::vector<Grant>& grants) {
     int samples = 0;
     auto global = scheduler([&] { return cut==Cut::Late && ++samples>1 ? 60 : 0; });
+    auto used = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
+    CHECK(used->release(used->acquire(owner,layout).value()));
+    CHECK(!GpuRecovery::provision(dir.path,*global,"gpu",*used));
     auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
     CHECK(GpuRecovery::provision(dir.path,*global,"gpu",*pool));
     CHECK(GpuRecovery::revision(*pool)==1);
     CHECK(!GpuRecovery::recover(dir.path,spec,grants,1));
     CHECK(global->consume(grants[0])==Decision::Isolated);
-    Device backend(cut);
+    Device backend(cut,*global);
     GpuExec wrong(*global,owner,"gpu",backend);
     CHECK(wrong.accept({grants[0],1,1},{})==S::Invalid);
     GpuExec gpu(*global,owner,"gpu",backend,pool.get());
@@ -71,6 +76,7 @@ void writer(const Directory& dir,Cut cut,const std::vector<Grant>& grants) {
         _exit(0);
     }
     CHECK(status==(cut==Cut::Unknown ? S::Unknown : S::Submitted));
+    CHECK(!global->complete(grants[0]) && !global->lane("gpu")->released);
     if (cut==Cut::Completed || cut==Cut::Released) {
         CHECK(gpu.poll(a)==S::Completed);
         if (cut==Cut::Released) {

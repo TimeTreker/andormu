@@ -284,7 +284,8 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
         if (!record(*e) || (pool_ && pool_->journal_ && !global_.still_current(g)))
             return quarantine(*e);
         if (global_.permit_ && global_.permit_->state()!=PermitState::Active) return quarantine(*e);
-        if (!e->backend->enqueue(r.ticket,e->snapshot) || !global_.submitted(g))
+        if (!e->backend->enqueue(r.ticket,e->snapshot) ||
+            !global_.submitted_bound(g,pool_ ? pool_->journal_.get() : nullptr))
             return quarantine(*e);
     } catch (...) {
         return quarantine(*e);
@@ -311,7 +312,7 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     }
     if (signal != DeviceSignal::Complete && signal != DeviceSignal::FailedAndDrained)
         return quarantine(*e);
-    if (!global_.complete(g)) return quarantine(*e);
+    if (!global_.complete_bound(g,pool_ ? pool_->journal_.get() : nullptr)) return quarantine(*e);
     r.completed = global_.lookup(g.task)->completed;
     const auto& t = slots_.at(g.task)->task;
     r.overrun = *r.completed-*r.consumed > t.budget;

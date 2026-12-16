@@ -51,6 +51,8 @@ public:
     const Plan& plan() const { return plan_; }
     std::optional<Reservation> lookup(const std::string& task) const;
     std::optional<LaneState> lane(const std::string& name) const;
+    // A journaled lane accepts handoff and completion only through its
+    // bound GpuExec. Cancellation and isolation remain available here.
     Decision consume(const Grant& grant);
     bool cancel(const Grant& grant);
     bool cancelled(const Grant& grant) const;
@@ -81,6 +83,8 @@ private:
     GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
     Reservation* match(const Grant& grant);
     Decision consume_bound(const Grant& grant,const detail::GpuLog* journal);
+    bool submitted_bound(const Grant& grant,const detail::GpuLog* journal);
+    bool complete_bound(const Grant& grant,const detail::GpuLog* journal);
     bool bound(const std::string& lane,const detail::GpuLog* journal) const;
     bool still_current(const Grant& grant);
     PermitState refresh_locked() const;

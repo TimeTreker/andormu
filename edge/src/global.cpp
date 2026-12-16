@@ -193,16 +193,22 @@ bool GlobalScheduler::cancelled(const Grant& g) const {
            it->second.stage == Stage::Cancelled;
 }
 bool GlobalScheduler::submitted(const Grant& g) {
+    return submitted_bound(g,nullptr);
+}
+bool GlobalScheduler::submitted_bound(const Grant& g,const detail::GpuLog* journal) {
     std::lock_guard lock(mutex_);
     auto* r = match(g);
-    if (!r || r->stage != Stage::Submitting) return false;
+    if (!r || r->stage != Stage::Submitting || lanes_.at(g.lane).journal.get()!=journal) return false;
     r->stage = Stage::Submitted;
     return true;
 }
 bool GlobalScheduler::complete(const Grant& g) {
+    return complete_bound(g,nullptr);
+}
+bool GlobalScheduler::complete_bound(const Grant& g,const detail::GpuLog* journal) {
     std::lock_guard lock(mutex_);
     auto* r = match(g);
-    if (!r || r->stage != Stage::Submitted) return false;
+    if (!r || r->stage != Stage::Submitted || lanes_.at(g.lane).journal.get()!=journal) return false;
     const auto at = sample();
     if (!at || refresh_locked()!=PermitState::Active ||
         !lanes_.at(g.lane).timeline.complete(g.generation)) return false;

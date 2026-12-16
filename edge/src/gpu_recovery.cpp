@@ -248,6 +248,10 @@ bool detail::GpuLog::record(const GpuReceipt& receipt,const std::vector<DeviceUs
         cmd.attempt = t.attempt; cmd.dispatch = t.dispatch;
         cmd.consumed = receipt.consumed; cmd.completed = receipt.completed;
         if (cmd.pins.empty()) cmd.pins = pins;
+        if (!valid(cmd)) {
+            failed = true;
+            return false;
+        }
         return save(pool);
     } catch (...) {
         failed = true;
@@ -266,7 +270,9 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
     auto lane = scheduler.lanes_.find(name);
     if (lane==scheduler.lanes_.end() || lane->second.journal || lane->second.isolated ||
         pool.journal_ || pool.exported() || pool.sealed() || pool.serial_ || pool.stats().holders ||
-        pool.permit_!=scheduler.permit_) return false;
+        pool.permit_!=scheduler.permit_ || lane->second.standby!=pool.standby() ||
+        std::any_of(pool.slots_.begin(),pool.slots_.end(),
+            [](const auto& slot){ return slot.ref.generation!=0; })) return false;
     auto log = std::make_shared<detail::GpuLog>();
     auto& report = log->report;
     report.pool = pool.spec();
@@ -294,8 +300,8 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
 
 std::unique_ptr<GpuRecovery> GpuRecovery::recover(const std::string& directory,PoolSpec pool,
         const std::vector<Grant>& grants,std::uint64_t minimum_revision) {
-    if (grants.empty() || !pool.id.run.valid() || !pool.slots || !pool.slot_bytes ||
-        !pool.readers_per_slot || grants.size()>DurableFile::limit/81) return {};
+    if (grants.empty() || grants.size()>DurableFile::limit/81 ||
+        !valid_buffer(pool,{pool.id,0,1,0,1,{Element::U8,1,1,1}})) return {};
     auto log = std::make_shared<detail::GpuLog>();
     auto& report = log->report;
     report.pool = pool;

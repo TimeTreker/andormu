@@ -173,10 +173,20 @@ void exercise(Cut cut) {
         evidence.corrupt();
         CHECK(!log->reconcile(evidence.path));
         evidence.corrupt();
+        if (launched) {
+            // Receipt verification alone cannot release pins when the
+            // replacement writer fails to persist the resulting inventory.
+            std::ofstream(dir.path+"/pending")<<"blocked";
+            CHECK(!log->reconcile(evidence.path));
+            CHECK(report.revision==before && !report.mapping->unmapped && report.holds.size()==2);
+            log.reset();
+            log = GpuRecovery::recover(dir.path,spec,{grant},before);
+            CHECK(log && !log->report().mapping->unmapped && log->report().holds.size()==2);
+        }
         CHECK(log->reconcile(evidence.path));
     }
-    CHECK(report.mapping->unmapped && !log->reconcile(evidence.path));
-    const auto floor = report.revision;
+    CHECK(log->report().mapping->unmapped && !log->reconcile(evidence.path));
+    const auto floor = log->report().revision;
     log.reset();
     log = GpuRecovery::recover(dir.path,spec,{grant},floor);
     CHECK(log && log->report().mapping->unmapped && log->report().released()==1);
