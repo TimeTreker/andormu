@@ -39,6 +39,18 @@ Only queries and receipt submissions travel over TLS. The service serializes req
 
 Every save is read back. The service also checks the current file against the last committed bytes before granting an update, retry, query or boot approval. A missing or changed image stops that instance. Preserve the evidence, fence the writer and investigate before recovering against the independent floor. Readback can hit the page cache. Use a separate physical power-cut trial to check durability.
 
+## Check the remote floor
+
+From the authorized client host, run a read-only request with the same scope and credentials used by the Master.
+
+```text
+edge_gpu_witness query MANIFEST IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT
+```
+
+On success the command prints `authorized_boot`, `revision`, `image_digest` and `boot` as a single line of key-value pairs. A nonzero exit means no usable response. A successful revision of zero means the witness has yet to accept its first receipt. During a boot transition, `boot` identifies the last writer and `authorized_boot` identifies its approved successor. This query authenticates the peer and binds the journal scope. Check the service host's local volume configuration and boot ID separately.
+
+Retain each checkpoint with its original manifest and independently obtained witness-host boot ID. A query only observes one instant. Freeze writers for planned handoff and refresh the checkpoint after a boot approval or revision change. For crash recovery require the retained evidence to agree with the exact surviving state.
+
 ## Master and recovery authority
 
 Link andormu_edge_witness. Construct the [client](../include/andormu/edge/gpu_witness_client.hpp) in the journal-owning process after forking. Use an independently pinned scope and endpoint. Fail closed if construction, query or provisioning fails. For a fresh scope check that the authorized boot equals the local kernel boot ID and the revision is zero. Retain the trusted grant manifest separately.

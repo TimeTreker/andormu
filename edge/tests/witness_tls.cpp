@@ -12,6 +12,14 @@ const GpuJournalReceipt first{scope.pool,"gpu",prior_boot,99,1,888};
 int main(int argc,char** argv) {
     CHECK(argc==3);
     const std::string mode = argv[1];
+    if (mode=="reboot") {
+        // Only the stopped service's private fixture changes kernel boot ID.
+        Directory dir(".");
+        std::filesystem::rename("ledger/image",dir.path+"/image");
+        dir.previous(argv[2]);
+        std::filesystem::rename(dir.path+"/image","ledger/image");
+        return 0;
+    }
     GpuWitnessEndpoint ep{"127.0.0.1",static_cast<std::uint16_t>(std::stoul(argv[2])),2s,
                           "ca.crt","client.crt","client.key","server.crt"};
     if (mode=="timeout") {

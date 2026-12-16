@@ -13,6 +13,7 @@ SERVICE, CLIENT, OPENSSL = sys.argv[1:4]
 HOST = "127.0.0.1"
 OLD = "12123123-4567-489a-bcde-f0123456789a"
 NEW = "93a73265-d491-43ea-af6b-335c61f33fe1"
+WITNESS_BOOT = "cfd3a411-3545-43cf-a6d4-51d977bad436"
 
 
 def run(*args, refuse=False):
@@ -21,6 +22,7 @@ def run(*args, refuse=False):
         raise RuntimeError((args, result.returncode, result.stdout, result.stderr))
     if result.stdout:
         print(result.stdout.decode().strip())
+    return result.stdout.decode().strip()
 
 
 def certificates():
@@ -74,11 +76,21 @@ def send(port, payload, authenticated=True):
             # Drop the response. An acknowledged revision must still survive.
 
 
+def query(port, authorized, revision, digest, last):
+    args = (SERVICE, "query", "scope", HOST, port, "2000", "ca.crt", "client.crt", "client.key")
+    run(*args, "other.crt", refuse=True)
+    result = run(*args, "server.crt")
+    expected = f"authorized_boot={authorized} revision={revision} image_digest={digest} boot={last}"
+    if result != expected:
+        raise RuntimeError((result, expected))
+
+
 def exercise():
     (root/"scope").write_text("1 11 5 3 1 2 99 0 gpu\n")
     run(SERVICE, "provision", "ledger", "scope", OLD)
     run(SERVICE, "provision", "ledger", "scope", OLD, refuse=True)
     with serve(OLD, 0) as port:
+        query(port, OLD, 0, 0, OLD)
         run(CLIENT, "first", port)
         run(SERVICE, "authorize", "ledger", "scope", OLD, "1", "888", NEW, refuse=True)
         # GWP v1. Independently encode a receipt, including 16 nonce bytes.
@@ -102,7 +114,17 @@ def exercise():
     run(SERVICE, "authorize", "ledger", "scope", OLD, "2", "888", NEW, refuse=True)
     run(SERVICE, "authorize", "ledger", "scope", OLD, "2", "889", NEW)
     with serve(NEW, 2) as port:
+        query(port, NEW, 2, 889, OLD)
+    run(CLIENT, "reboot", WITNESS_BOOT)
+    rebind = (SERVICE, "rebind", "ledger", "scope", NEW, "2")
+    run(*rebind, "889", OLD, OLD, refuse=True)
+    run(*rebind, "888", OLD, WITNESS_BOOT, refuse=True)
+    run(*rebind, "889", OLD, WITNESS_BOOT)
+    run(*rebind, "889", OLD, WITNESS_BOOT, refuse=True)
+    with serve(NEW, 2) as port:
+        query(port, NEW, 2, 889, OLD)
         run(CLIENT, "migrate", port)
+        query(port, NEW, 3, 889, NEW)
     with socket.socket() as stalled:
         stalled.bind((HOST, 0))
         stalled.listen()
