@@ -32,12 +32,40 @@ void pause_worker() {
 #endif
 }
 
+struct Lane;
+struct Port {
+    const PriorOutput* metadata;
+    const CpuValue* published;
+    CpuValue* input;
+};
+
 struct Command {
     const Slot* slot;
     CpuRecord* record;
     const CpuCallback* callback;
-    CpuValues inputs;
+    State* state;
+    Lane* lane;
+    PriorOutput* metadata;
+    CpuValues inputs{};
+    std::vector<Port> ports{};
+    std::vector<Arrival> arrivals{};
+    std::shared_ptr<std::any> storage = std::make_shared<std::any>();
     detail::TimingFlags sent{};
+
+    Result<Snapshot> freeze() {
+        const auto& task = slot->task;
+        for (std::size_t i=0; i<ports.size(); ++i) {
+            const auto& port = ports[i];
+            const auto& binding = task.inputs[i];
+            // Only a successful receipt can publish a value. Metadata slots
+            // exist before activation, even for producers that never run.
+            if (!*port.published) return Diagnostic{Error::MissingInput,task.id,binding.port};
+            if (!detail::register_input(arrivals[i],binding,*port.metadata))
+                return Diagnostic{Error::Overflow,task.id,binding.port};
+            *port.input = *port.published;
+        }
+        return resolve(task,slot->start,std::move(arrivals));
+    }
 };
 struct Receipt {
     const Command* command;
@@ -75,9 +103,9 @@ struct LocalScheduler::Impl {
     std::vector<Command> commands;
     CpuReport report;
     detail::Outputs outputs;
-    CpuValues values;
     std::vector<CpuValue> discarded;
     std::vector<Command*> notifications;
+    std::vector<TimingEvent> events;
     std::size_t in_flight = 0;
     std::size_t ready_workers = 0;
 
@@ -123,13 +151,14 @@ struct LocalScheduler::Impl {
         if (program.callbacks.size() != ordered.size())
             return Diagnostic{Error::InvalidProgram,{},"unused callback"};
         outputs = plan.boundary().outputs;
-        values = program.imports;
+        std::map<std::string,const CpuValue*> publications;
         for (const auto& [id,prior] : outputs) {
-            const auto it = values.find(id);
-            if (it == values.end() || !it->second || !it->second->has_value())
+            const auto it = program.imports.find(id);
+            if (it == program.imports.end() || !it->second || !it->second->has_value())
                 return Diagnostic{Error::InvalidProgram,id,"missing imported value"};
+            publications.emplace(id,&it->second);
         }
-        if (values.size() != outputs.size())
+        if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
         for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
@@ -146,7 +175,22 @@ struct LocalScheduler::Impl {
             r.lane = slot->task.lane;
             r.sequence = slot->sequence;
             r.planned = slot->start;
-            commands.push_back({slot,&r,&program.callbacks.at(r.task),{}});
+            auto& metadata = outputs[r.task];
+            metadata.type = slot->task.output_type;
+            publications.emplace(r.task,&r.output);
+            commands.push_back({slot,&r,&program.callbacks.at(r.task),&states.at(r.task),
+                                &lanes.at(r.lane),&metadata});
+        }
+        // No record or map node moves between binding and worker join.
+        for (auto& cmd : commands) {
+            const auto& inputs = cmd.slot->task.inputs;
+            cmd.ports.reserve(inputs.size());
+            cmd.arrivals.reserve(inputs.size());
+            for (const auto& b : inputs) {
+                cmd.ports.push_back({&outputs.at(b.producer),publications.at(b.producer),
+                                     &cmd.inputs[b.port]});
+                cmd.arrivals.push_back({b.port,b.producer,0,{}});
+            }
         }
         return {};
     }
@@ -174,7 +218,7 @@ struct LocalScheduler::Impl {
                 continue;
             }
             if (!lane.active || lane.receipt) return;
-            const Command* cmd = lane.active;
+            Command* cmd = lane.active;
             const Time start = now();
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->finish) {
@@ -185,8 +229,10 @@ struct LocalScheduler::Impl {
                     CpuCall call{*cmd->slot,*cmd->record->snapshot,cmd->inputs};
                     if (clock==CpuClock::Steady) call.epoch = epoch;
                     auto value = (*cmd->callback)(call);
-                    if (value.has_value())
-                        receipt.output = std::make_shared<const std::any>(std::move(value));
+                    if (value.has_value()) {
+                        *cmd->storage = std::move(value);
+                        receipt.output = std::move(cmd->storage);
+                    }
                 } catch (...) {
                     // Exceptions and empty outputs both close the slot without publication.
                 }
@@ -202,7 +248,7 @@ struct LocalScheduler::Impl {
         auto& r = *cmd.record;
         r.retired = now();
         r.released = lane.timeline.released();
-        states.at(r.task) = State::Terminal;
+        *cmd.state = State::Terminal;
         notifications.push_back(&cmd);
         changed.notify_all();
     }
@@ -213,7 +259,7 @@ struct LocalScheduler::Impl {
         if (!lane.active || ack.command != lane.active) return false;
         auto& r = *lane.active->record;
         const Slot& s = *lane.active->slot;
-        if (states.at(r.task) != State::HandedOff || !lane.timeline.complete(s.sequence))
+        if (*lane.active->state != State::HandedOff || !lane.timeline.complete(s.sequence))
             return false;
         r.started = ack.started;
         r.finished = ack.finished;
@@ -232,8 +278,8 @@ struct LocalScheduler::Impl {
         } else {
             r.outcome = CpuOutcome::Completed;
             r.output = ack.output;
-            outputs.emplace(r.task,PriorOutput{s.task.output_type,ack.finished,r.snapshot->origin});
-            values.emplace(r.task,r.output);
+            lane.active->metadata->finish = ack.finished;
+            lane.active->metadata->stamp = r.snapshot->origin;
         }
         lane.free_at = ack.finished;
         auto* completed = lane.active;
@@ -247,8 +293,8 @@ struct LocalScheduler::Impl {
     bool dispatch(Command& cmd,Steady::time_point permit_until) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
-        auto& state = states.at(r.task);
-        Lane& lane = lanes.at(r.lane);
+        auto& state = *cmd.state;
+        Lane& lane = *cmd.lane;
         if (program.wake_ahead_us) lane.warming.store(false,std::memory_order_relaxed);
         r.decision = now();
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
@@ -258,12 +304,10 @@ struct LocalScheduler::Impl {
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
             r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
         } else {
-            auto frozen = detail::freeze(s,outputs);
+            auto frozen = cmd.freeze();
             if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
             else {
                 r.snapshot = std::get<Snapshot>(std::move(frozen));
-                for (const auto& input : r.snapshot->inputs)
-                    cmd.inputs.emplace(input.port,values.at(input.producer));
                 // Freezing a large snapshot or a suspended dispatcher can
                 // consume the remaining lease after the control check.
                 if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
@@ -288,9 +332,7 @@ struct LocalScheduler::Impl {
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0, hinted = 0;
-        std::vector<TimingEvent> events;
         const bool observe = hooks.timing || monitor_policy;
-        if (observe) events.reserve(3*lanes.size()+3);
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
@@ -365,7 +407,7 @@ struct LocalScheduler::Impl {
                             const auto until = Steady::now()+Micros(delay+lead);
                             hinted = next;
                             while (hinted<commands.size() && commands[hinted].slot->start==cmd.slot->start) {
-                                auto& lane = lanes.at(commands[hinted++].slot->task.lane);
+                                auto& lane = *commands[hinted++].lane;
                                 if (lane.active) continue;
                                 lane.warm_until = until;
                                 lane.warming.store(true,std::memory_order_relaxed);
@@ -411,6 +453,7 @@ struct LocalScheduler::Impl {
         try {
             issue = prepare();
             if (!issue) {
+                if (hooks.timing || monitor_policy) events.reserve(3*lanes.size()+3);
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
                     lane.worker = std::thread([this,&lane]{ execute(lane); });

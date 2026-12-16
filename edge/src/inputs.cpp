@@ -1,7 +1,6 @@
 #include "andormu/edge/inputs.hpp"
 
 #include <algorithm>
-#include <map>
 #include <utility>
 
 namespace andormu::edge {
@@ -22,22 +21,30 @@ Result<Snapshot> resolve(const Task& task, Time at, std::vector<Arrival> arrival
     if (task.inputs.empty() || arrivals.size() != task.inputs.size())
         return fail(Error::MissingInput, "incomplete input group");
 
-    std::map<std::string, const Binding*> ports;
-    for (const auto& binding : task.inputs) {
-        if (binding.port.empty() || !ports.emplace(binding.port, &binding).second)
-            return fail(Error::InvalidPort, binding.port);
+    // Compiled tasks and local arrivals already have canonical port order.
+    // Keep the public resolver usable with unordered, untrusted inputs.
+    const auto by_port = [](const auto& a,const auto& b){return a.port<b.port;};
+    std::vector<const Binding*> sorted;
+    if (!std::is_sorted(task.inputs.begin(),task.inputs.end(),by_port)) {
+        sorted.reserve(task.inputs.size());
+        for (const auto& b : task.inputs) sorted.push_back(&b);
+        std::sort(sorted.begin(),sorted.end(),[](auto* a,auto* b){return a->port<b->port;});
     }
-    std::sort(arrivals.begin(), arrivals.end(), [](const Arrival& a, const Arrival& b) {
-        return a.port < b.port;
-    });
+    const auto port = [&](std::size_t i) -> const Binding& {
+        return sorted.empty() ? task.inputs[i] : *sorted[i];
+    };
+    for (std::size_t i=0; i<task.inputs.size(); ++i)
+        if (port(i).port.empty() || (i && port(i-1).port==port(i).port))
+            return fail(Error::InvalidPort,port(i).port);
+    if (!std::is_sorted(arrivals.begin(),arrivals.end(),by_port))
+        std::sort(arrivals.begin(),arrivals.end(),by_port);
     Stamp oldest = arrivals.front().stamp;
     Time newest = oldest.sampled;
-    for (const auto& item : arrivals) {
-        auto it = ports.find(item.port);
-        if (it == ports.end() || it->second->producer != item.producer)
+    for (std::size_t i=0; i<arrivals.size(); ++i) {
+        const auto& item = arrivals[i];
+        const auto& binding = port(i);
+        if (binding.port!=item.port || binding.producer!=item.producer)
             return fail(Error::InvalidPort, item.port);
-        const Binding& binding = *it->second;
-        ports.erase(it);
         const Stamp& stamp = item.stamp;
         if (stamp.sampled < 0 || item.registered < stamp.sampled)
             return fail(Error::InvalidTime, item.port);
