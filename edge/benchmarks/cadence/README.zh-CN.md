@@ -72,11 +72,12 @@ Linux 上使用[同刻组脚本](groups.py)对比两版 Release 的 edge_dag。�
 ```bash
 for n in 0 4; do
   taskset -c 12-19 python3 benchmarks/cadence/groups.py build/base/edge_dag build/edge_dag \
-    --workers "$n" --windows 30 --rounds 3 --raw "build/groups-$n" > "build/groups-$n.json"
+    --workers "$n" --windows 30 --rounds 3 --raw "build/groups-$n" \
+    --alternate applications/autodrive/deployment-shared.yaml > "build/groups-$n.json"
 done
 ```
 
-每轮依次执行旧版默认、新版默认、旧版固定 500 µs、新版固定 500 µs、新版自适应，下一轮起点左移一位。所有运行使用同一份拓扑、Mock 和负载。可用 `--app` 指定另一个目录，需同时提供 dag.yaml、mock.yaml、load.yaml、deployment.yaml 和 deployment-adaptive.yaml。普通与固定模式共用计划指纹，自适应配置单独核验指纹。跨模式逐项比较预约、通道、时限与绑定的 SHA-256，并核对负载参数和相同运行次数的工作校验和。
+每轮依次执行旧版默认、新版默认、旧版固定 500 µs、新版固定 500 µs、新版自适应和可选的另一套自适应配置，下一轮起点左移一位。示例用 `--alternate` 增测[工作线程阻塞的部署](../../applications/autodrive/deployment-shared.yaml)。所有运行使用同一份拓扑、Mock 和负载。可用 `--app` 指定另一个目录，需同时提供 dag.yaml、mock.yaml、load.yaml、deployment.yaml 和 deployment-adaptive.yaml。普通与固定模式共用计划指纹，自适应配置单独核验指纹。跨模式逐项比较预约、通道、时限与绑定的 SHA-256，并核对负载参数和相同运行次数的工作校验和。
 
 每轮独立统计 P50、P99、最大值，单位为 µs。start 为所有已启动回调相对计划的偏差。同一个 planned_us 下有至少两个预约的实例构成同刻组。组内全部回调都启动时，last_start 统计最后一个启动相对计划的偏差，skew 统计首末启动之差。任何成员未启动时整组计入 incomplete_groups。有效组为零时这两项分位数为空。严格时限失败仍保留回执和计数，解读尾延迟时需同时检查错槽、超预算和不完整组数。cpu_ms 与周期脚本口径相同。
 

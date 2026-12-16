@@ -152,12 +152,15 @@ with TemporaryDirectory() as folder:
         facts = groups["simultaneous"]([dict(planned_us=10, started_us=None)]*2)
         assert facts["incomplete_groups"] == 1 and facts["skew"] == [None]*3
         args = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1",
-                "--workers", "1", "--raw", path]
+                "--workers", "1", "--raw", path, "--alternate", app / "deployment-shared.yaml"]
         probe = subprocess.run(args, text=True, capture_output=True, timeout=15)
         assert probe.returncode == 0, probe.stderr
         comparison = json.loads(probe.stdout)
-        assert comparison["plans"]["adaptive"] != comparison["plans"]["default"]
-        assert [r["mode"] for r in comparison["runs"]] == list(groups["MODES"])
+        assert len(set(comparison["plans"].values())) == 3
+        assert [r["mode"] for r in comparison["runs"]] == [*groups["MODES"], "alternate"]
+        shared = comparison["runs"][-1]["adaptive_wait"]
+        assert shared["max_polling_workers"] == shared["worker_polls"] == 0
+        assert 80 <= shared["min_lead_us"] <= shared["max_lead_us"] == 250
         for row in comparison["runs"]:
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0

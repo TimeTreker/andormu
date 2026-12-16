@@ -52,7 +52,7 @@ def summarize(path, mode, code, digests):
     lead = 500 if mode.endswith("_fixed") else 0
     cpu = s.get("cpu", {})
     adaptive = cpu.get("adaptive_wait")
-    if (s["wake_ahead_us"] != lead or bool(adaptive) != (mode == "adaptive") or
+    if (s["wake_ahead_us"] != lead or bool(adaptive) != (mode in ("adaptive", "alternate")) or
             cpu.get("workers") or set(cpu)-{"workers", "adaptive_wait"} or
             s["supervised"] or s["events"] or s["progress"] or s["fault_events"] or
             not s["workloads"] or code != (0 if s["timing_pass"] else 3)):
@@ -82,14 +82,18 @@ def summarize(path, mode, code, digests):
 def compare(cfg, folder):
     digests, plans, runs = {}, {}, []
     reference = None
+    adaptive = {"adaptive": cfg.app / "deployment-adaptive.yaml"}
+    if cfg.alternate:
+        adaptive["alternate"] = cfg.alternate
+    modes = MODES + (("alternate",) if cfg.alternate else ())
     with load["competition"](cfg.workers) as workers:
         for i in range(cfg.rounds):
-            offset = i % len(MODES)
-            for mode in MODES[offset:]+MODES[:offset]:
+            offset = i % len(modes)
+            for mode in modes[offset:]+modes[:offset]:
                 exe = cfg.base if mode.startswith("base") else cfg.candidate
-                dep = "deployment-adaptive.yaml" if mode == "adaptive" else "deployment.yaml"
+                dep = adaptive.get(mode, cfg.app / "deployment.yaml")
                 path = folder / f"{i+1}-{mode}.jsonl"
-                cmd = [exe.resolve(), "qualify", cfg.app / "dag.yaml", cfg.app / dep,
+                cmd = [exe.resolve(), "qualify", cfg.app / "dag.yaml", dep,
                        cfg.app / "mock.yaml", "--windows", str(cfg.windows), "--profile", cfg.app / "load.yaml"]
                 if mode.endswith("_fixed"):
                     cmd += ["--wake-ahead-us", "500"]
@@ -100,14 +104,14 @@ def compare(cfg, folder):
                 if code not in (0, 3) or any(w.poll() is not None for w in workers):
                     raise ValueError(f"probe or load worker failed during {path}")
                 plan, shape, metrics = summarize(path, mode, code, digests)
-                group = "adaptive" if mode == "adaptive" else "default"
+                group = mode if mode in adaptive else "default"
                 if reference is None:
                     reference = shape
                 if reference != shape or plans.setdefault(group, plan) != plan:
                     raise ValueError(f"plan, reservations or workload changed in {path}")
                 runs.append(dict(round=i+1, mode=mode, cpu_ms=cpu_ms, **metrics))
-    if plans["adaptive"] == plans["default"]:
-        raise ValueError("adaptive plan lacks a distinct identity")
+    if len(set(plans.values())) != len(plans):
+        raise ValueError("adaptive plans must have distinct identities")
     return dict(kernel=platform.release(), cpus=sorted(os.sched_getaffinity(0)), workers=cfg.workers,
                 windows=cfg.windows, plans=plans, slots_sha256=reference[0], horizon_us=reference[1],
                 workloads=reference[2], metrics_us=["p50", "p99", "max"], runs=runs)
@@ -121,6 +125,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--windows", type=int, default=30)
     parser.add_argument("--app", type=Path, default=ROOT / "applications" / "autodrive")
+    parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
     parser.add_argument("--raw", type=Path)
     cfg = parser.parse_args()
     if (not 0 <= cfg.workers <= min(8, len(os.sched_getaffinity(0))) or
