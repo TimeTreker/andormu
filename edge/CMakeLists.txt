@@ -8,10 +8,11 @@ add_library(andormu_edge
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp
     src/durable.cpp src/checkpoint.cpp src/receipts.cpp src/reconciliation.cpp src/journal.cpp
-    src/pci_reset.cpp src/storage.cpp src/storage_trial.cpp src/admission.cpp src/gpu_recovery.cpp
+    src/pci_reset.cpp src/storage.cpp src/storage_trial.cpp src/storage_witness.cpp
+    src/admission.cpp src/gpu_recovery.cpp
     src/gpu_witness.cpp)
   set(linux_tests ipc runtime gpu_ipc arbiter durable checkpoint reconciliation recovery power pci_reset storage
-    admission supervision gpu_supervision gpu_recovery gpu_crash gpu_power gpu_witness witness_supervision)
+    storage_witness admission supervision gpu_supervision gpu_recovery gpu_crash gpu_power gpu_witness witness_supervision)
   add_executable(edge_gpu_probe examples/gpu_probe.cpp)
   target_link_libraries(edge_gpu_probe PRIVATE andormu_edge)
   add_executable(edge_storage_probe examples/storage_probe.cpp)
@@ -72,6 +73,9 @@ if(BUILD_TESTING)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
   set_tests_properties(global cpu cpu_parallel ${linux_tests} PROPERTIES TIMEOUT 15)
+  if(TARGET test_storage_witness)
+    set_tests_properties(storage_witness PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
   if(TARGET test_power AND NOT BUILD_SHARED_LIBS)
     add_executable(test_fault_campaign tests/fault_campaign.cpp)
     target_link_libraries(test_fault_campaign PRIVATE andormu_edge)
