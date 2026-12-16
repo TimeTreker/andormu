@@ -39,7 +39,7 @@ struct Trial {
     Reply fault = Reply::Ok;
     std::unique_ptr<GlobalScheduler> global;
     std::unique_ptr<BufferPool> pool;
-    Grant grant;
+    Grant grant, next;
 
     explicit Trial(Storage storage=Storage::Host) {
         Graph cg{"cpu",{fixtures::source("tick","cpu",0,10000,3000000)}};
@@ -59,11 +59,12 @@ struct Trial {
         std::this_thread::sleep_until(steady_clock::time_point(microseconds(m.activate_at)));
         CHECK(master.permit()->state()==PermitState::Active);
 
-        Graph g{"test",{fixtures::source("a","gpu",0,1)}};
+        Graph g{"test",{fixtures::source("a","gpu",0,1),fixtures::source("b","gpu",1,1)}};
         global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
-            run,g,std::get<Plan>(compile(g)),{{"a",{worker,50}}},[]{return 0;},
+            run,g,std::get<Plan>(compile(g)),{{"a",{worker,50}},{"b",{worker,50}}},[]{return 0;},
             StartMode::Active,master.permit()));
         grant = global->lookup("a")->grant;
+        next = global->lookup("b")->grant;
         pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(
             spec,storage,StartMode::Active,master.permit()));
         std::string boot;
@@ -97,7 +98,7 @@ struct Trial {
         CHECK(!result.valid() && pool->sealed() && global->lane("gpu")->isolated);
         pool.reset();
         global.reset();
-        auto recovered = GpuRecovery::recover(journal.path,spec,{grant},ledger->floor().value().revision,
+        auto recovered = GpuRecovery::recover(journal.path,spec,{grant,next},ledger->floor().value().revision,
             {},[this](const auto& r) { return ledger->acknowledge(r); });
         CHECK(recovered);
         auto floor = ledger->floor().value();
@@ -174,6 +175,63 @@ void publication(bool linked) {
     CHECK(holds.size()==1 && holds.front().use==out && !holds.front().published);
     CHECK(recovered->release(out,[](const auto&){ return true; }) && recovered->report().drained());
 }
+
+enum class Cut { Acceptance, Intent, Submission, Completion };
+
+void command(Cut cut) {
+    Trial t(Storage::External);
+    Device device;
+    const auto out = t.pool->acquire(worker,layout).value();
+    const auto later = t.pool->acquire(worker,layout).value();
+    const GpuTicket a{t.grant,1,7,{out}},b{t.next,1,8,{later}};
+    const bool pending = cut==Cut::Intent || cut==Cut::Submission;
+    const auto expected = pending ? GpuStatus::Unknown :
+        cut==Cut::Acceptance ? GpuStatus::Cancelled : GpuStatus::Isolated;
+    const auto stage = pending ? Stage::Unknown :
+        cut==Cut::Acceptance ? Stage::Cancelled : Stage::Completed;
+    {
+        GpuExec exec(*t.global,worker,"gpu",device,t.pool.get());
+        CHECK(exec.accept(b,{})==GpuStatus::Accepted);
+        if (cut==Cut::Acceptance) {
+            t.arm();
+            CHECK(exec.accept(a,{})==expected);
+        } else {
+            CHECK(exec.accept(a,{})==GpuStatus::Accepted);
+            if (cut==Cut::Completion) {
+                CHECK(exec.submit(a)==GpuStatus::Submitted);
+                t.arm();
+                CHECK(exec.poll(a)==expected);
+            } else {
+                t.arm(cut==Cut::Intent ? 1 : 2);
+                CHECK(exec.submit(a)==expected);
+            }
+        }
+        // No extra event-loop iteration is needed to see the revoked run.
+        CHECK(exec.receipt(a)->status==expected && exec.receipt(b)->status==GpuStatus::Cancelled);
+        CHECK(t.global->lookup("a")->stage==stage && t.global->lookup("b")->stage==Stage::Cancelled);
+        CHECK(t.global->lane("gpu")->released==(pending ? 0u : 2u));
+        CHECK(t.pool->sealed() && t.pool->stats().device_uses==unsigned(pending));
+        CHECK(t.pool->stats().quarantined==unsigned(pending) && !t.pool->publish(out,readers));
+        CHECK(exec.accept(a,{})==expected && exec.submit(a)==expected && exec.poll(a)==expected);
+        CHECK(device.calls==unsigned(cut==Cut::Submission || cut==Cut::Completion));
+        CHECK(t.pool->release(later));
+        if (pending) CHECK(!t.pool->release(out));
+    }
+    auto recovered = t.reopen();
+    const auto& r = recovered->report();
+    const auto& cmd = r.commands.front();
+    CHECK(cmd.observed==expected && cmd.recovered()==stage && cmd.pins.size()==1);
+    CHECK(cmd.consumed.has_value()==(cut!=Cut::Acceptance));
+    CHECK(cmd.completed.has_value()==(cut==Cut::Completion));
+    CHECK(r.commands.back().observed==GpuStatus::Cancelled);
+    CHECK(r.holds.size()==1 && r.holds.front().use==out && !r.holds.front().published);
+    CHECK(r.holds.front().active==(pending ? cmd.pins.front().serial : 0));
+    if (pending) {
+        CHECK(!recovered->release(out,[](const auto&){ return true; }));
+        CHECK(recovered->retire([](const auto&){ return true; }));
+    } else CHECK(recovered->release(out,[](const auto&){ return true; }));
+    CHECK(recovered->report().drained());
+}
 }  // namespace
 
 int main() {
@@ -182,4 +240,5 @@ int main() {
     pin();
     publication(false);
     publication(true);
+    for (auto cut : {Cut::Acceptance,Cut::Intent,Cut::Submission,Cut::Completion}) command(cut);
 }

@@ -177,7 +177,10 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     // An output bound to a state update can only be published by its store.
     if (state!=state_tasks_.end()) pool_->slots_[ticket.buffers.back().ref.slot].linked = true;
     if (!record(stored)) return finish(stored,GpuStatus::Isolated);
-    return GpuStatus::Accepted;
+    // The witness can block while the Master revokes this run. Apply the
+    // decision to the entire queue before returning the stored receipt.
+    check_supervision();
+    return stored.receipt.status;
 }
 
 bool GpuExec::record(const Entry& entry) {
@@ -234,6 +237,13 @@ GpuStatus GpuExec::finish(Entry& e,GpuStatus status) {
     e.receipt.status = status;
     if (!record(e) && status!=GpuStatus::Unknown) e.receipt.status = GpuStatus::Isolated;
     if (status != GpuStatus::Unknown) e.pins.clear();
+    // Preserve the confirmed completion time and released device pins.
+    // A revoked run cannot deliver a successful result, even if the
+    // completion was already durable when the witness replied.
+    if (check_supervision()==PermitState::Revoked && e.receipt.status==GpuStatus::Completed) {
+        e.receipt.status = GpuStatus::Isolated;
+        record(e);
+    }
     return e.receipt.status;
 }
 GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
@@ -291,7 +301,9 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
         return quarantine(*e);
     }
     r.status = GpuStatus::Submitted;
-    return record(*e) ? r.status : quarantine(*e);
+    if (!record(*e)) return quarantine(*e);
+    check_supervision();
+    return r.status;
 }
 GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     check_supervision();

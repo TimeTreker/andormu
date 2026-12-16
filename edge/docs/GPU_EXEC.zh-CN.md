@@ -13,6 +13,8 @@
 
 Linux 可为全新专用池和 lane 启用 [GpuRecovery](RECOVERY.zh-CN.md)。调度器与池的运行许可和待命模式须相同。绑定后必须通过使用该池的 GpuExec 消费、报告提交和确认完成。直接调用 GlobalScheduler 的 consume、submitted 或 complete 无法推进该 lane。执行器记录的设备访问也不能通过池的公开 end 或 recover 提前结清。提交意图写入后重新采样时间并复核许可，错过窗口时保持隔离。
 
+许可可能在等待同步写入或见证回包时撤销。Exec 在返回接单、提交或完成结果前复核，并同步处理同一队列中的其它票据。未消费的接单改为 Cancelled。已消费但未确认完成的命令保留原访问和水位，返回 Unknown。若设备完成已确认，则保留完成时间和已释放的设备占用，把对外结果改为 Isolated。写入修正失败时封锁写入方。重开后的完成时间只证明设备进度，不授予发布权限。
+
 ## CUDA Driver API 后端
 
 按 [README](../README.md) 开启 ANDORMU_EDGE_CUDA。[CudaBackend](../include/andormu/edge/cuda.hpp) 使用调用方保持为 current 的设备上下文。构造时登记每个完整任务 ID 的 CudaPass、1 至 64 条非阻塞流和定长私有工作区。插件须在返回前完成全部入队，只能使用给定流，并保持外部输入、输出和模块存活至确认完成。不得把工作区作为长期输出借给消费者。
