@@ -49,6 +49,8 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 ## 负载下的周期抖动
 
+参见[本机唤醒和负载复测](../../review/WAKEUP.zh-CN.md)，包含无额外竞争、三个竞争进程和四个竞争进程的逐轮结果，以及自动驾驶整图的错槽和首次执行成本。
+
 在 Linux 上保存两版 Release 的 edge_cadence 和 edge_dag。以下命令在 edge 目录执行。示例为测试进程及它的子进程选择 4 个可用逻辑 CPU，复测前按本机允许的 CPU 集合和物理拓扑调整。可省略 taskset 来继承全部可用 CPU。各组使用新的原始数据目录。
 
 ```bash
