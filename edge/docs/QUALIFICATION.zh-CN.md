@@ -81,6 +81,8 @@ python3 tools/qualification_report.py --html build/report.html --json build/repo
 python3 tools/qualification_report.py build/adaptive.jsonl --html build/adaptive.html
 ```
 
+共享 CPU 时可另测[仅调度器提前唤醒](../applications/autodrive/deployment-shared.yaml)。[同刻组对照](../review/GROUP_WAKEUP.zh-CN.md)给出两套参数和默认模式的实测取舍。启动偏差、错槽与超预算需要同时审查。
+
 ```sh
 app=applications/autodrive
 ./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 --wake-ahead-us 500 > build/ahead.jsonl

@@ -67,6 +67,8 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 ## 同刻多节点唤醒
 
+[本机对照报告](../../review/GROUP_WAKEUP.zh-CN.md)列出两批测量的尾延迟、错槽、不完整组数与 CPU 时间。
+
 Linux 上使用[同刻组脚本](groups.py)对比两版 Release 的 edge_dag。默认用自动驾驶 Mock 的 CPU 和内存负载。[自适应部署](../../applications/autodrive/deployment-adaptive.yaml)只修改等待策略。示例将对照程序和可选竞争进程限制在 8 个逻辑 CPU 内，仅影响本次命令及其子进程。根据主机可用 CPU 调整范围。原始回执目录中同名文件已存在会报错。
 
 ```bash
