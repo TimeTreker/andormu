@@ -12,6 +12,8 @@ Run the [build and CTest matrix](../README.md) for Release, address and undefine
 
 Run the seeded campaign with a recorded seed and round count. Require zero replay, early device release, lost business holders, wrong-target admissions and acceptance of corrupted records. Inspect the first failure with the original seed. The host tests change boot metadata on closed test fixtures. They never reboot a machine or reset a device.
 
+Enable [the independent service](GPU_WITNESS.md) and run `ctest -V -R witness` in the build directory. Record the storage profile printed by witness_profile. The unguarded fallback exercises the network and ledger only. Check that exactly one of two conflicting first receipts succeeds. Retain the save, duplicate and query latencies, then repeat with the deployed network and storage under contention.
+
 ## Target acceptance evidence
 
 | Area | Required observation | Hold release if |
@@ -38,3 +40,17 @@ The Linux development host passed the read-only ext4 and direct PCIe NVMe inspec
 | 8 MiB | 6 | 84.974 ms |
 
 The read-only GPU probe rejected the boot display. Its IOMMU group also contained a second PCI function. This host cannot qualify the dedicated-device reset path in that configuration. No driver change, physical reset, reboot or physical power interruption was performed.
+
+### Witness observations
+
+One Release run of [witness_profile](../tests/witness_profile.cpp) on the inspected ext4 and direct PCIe NVMe volume used separate processes on loopback. Each sample includes a fresh mutually authenticated TLS connection and witness readback. Saves also include profile validation and durable replacement. The GPU host's own journal write, remote network delays and device operations are excluded.
+
+| Operation | Samples | Median (µs) | Maximum (µs) |
+|---|---:|---:|---:|
+| New receipt | 64 | 9,419.5 | 10,905 |
+| Exact retry | 64 | 6,733 | 7,538 |
+| Floor query | 64 | 6,360.5 | 7,185 |
+
+During the full test matrix, a second Release sample of 64 saves reached 13,521 µs. The CUDA run verified the final receipt and local digest at revision 18. The Release fault campaign with seed 43129 completed 10 rounds, including 250 witness interruptions or disk-full cases among 1,000 injected faults and 10,240 buffer reclamations.
+
+These measurements cannot establish a worst-case bound. Count every synchronous receipt on the critical path when checking the target budget. The loopback test shares a power domain. Off-host credentials, independent power interruption and a dedicated reset-capable GPU still need target evidence.

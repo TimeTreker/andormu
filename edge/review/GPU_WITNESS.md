@@ -37,6 +37,8 @@ edge_gpu_witness serve DIR MANIFEST AUTHORIZED_GPU_BOOT MIN_REV IP PORT TIMEOUT_
 
 Only queries and receipt submissions travel over TLS. The service serializes requests, terminates on storage failure and closes an invalid connection without acknowledging. It never falls back to plaintext. Each request opens a new TLS 1.3 connection with mutual verification and both pins. A frame has a two-byte big-endian length and at most 1024 payload bytes. The success response echoes the complete versioned request including a random 128-bit nonce and returns the committed floor. The ledger syncs both file and directory before success. The timeout in milliseconds is between 1 and 60000. Each peer uses an absolute monotonic deadline for its network calls. A blocked filesystem call or a scheduling delay can still stall the service. The client times out independently. Treat any timeout as an unknown result.
 
+Every save is read back. The service also checks the current file against the last committed bytes before granting an update, retry, query or boot approval. A missing or changed image stops that instance. Preserve the evidence, fence the writer and investigate before recovering against the independent floor. Readback can hit the page cache. Use a separate physical power-cut trial to check durability.
+
 ## Master and recovery authority
 
 Link andormu_edge_witness. Construct the [client](../include/andormu/edge/gpu_witness_client.hpp) in the journal-owning process after forking. Use an independently pinned scope and endpoint. Fail closed if construction, query or provisioning fails. For a fresh scope check that the authorized boot equals the local kernel boot ID and the revision is zero. Retain the trusted grant manifest separately.

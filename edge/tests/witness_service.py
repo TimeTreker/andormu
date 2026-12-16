@@ -89,7 +89,11 @@ def exercise():
         for invalid in (second+b"x", second[:-1], b"x"*1025, b"bad"+second[3:]):
             send(port, invalid)
         # If any invalid frame advanced the floor, retrying revision one fails.
-        run(CLIENT, "duplicate", port)
+        # An idle peer must also relinquish the serialized listener in time.
+        with socket.create_connection((HOST, int(port)), timeout=2) as idle:
+            run(CLIENT, "duplicate", port)
+            if idle.recv(1):
+                raise RuntimeError("unexpected data on an idle connection")
         send(port, second)
         run(CLIENT, "retry", port)
     run(CLIENT, "down", port)
@@ -141,9 +145,19 @@ def cuda():
         run(CLIENT, "--witness="+port)
 
 
-with tempfile.TemporaryDirectory(prefix="edge-witness-") as tmp:
+def profile():
+    run(CLIENT, "manifest")
+    run(SERVICE, "provision", "ledger", "scope", boot)
+    with serve(boot, 0) as port:
+        run(CLIENT, "run", port)
+    with serve(boot, 65) as port:
+        run(CLIENT, "reopen", port)
+
+
+mode = sys.argv[4]
+with tempfile.TemporaryDirectory(prefix="edge-witness-", dir=Path.cwd() if mode=="profile" else None) as tmp:
     root = Path(tmp)
     (root/"ledger").mkdir(mode=0o700)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     certificates()
-    {"tls": exercise, "recovery": recovery, "cuda": cuda}[sys.argv[4]]()
+    {"tls": exercise, "recovery": recovery, "cuda": cuda, "profile": profile}[mode]()

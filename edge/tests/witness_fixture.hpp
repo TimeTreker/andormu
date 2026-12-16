@@ -7,13 +7,13 @@
 namespace witness_fixture {
 using namespace andormu::edge;
 
-inline void manifest(const GpuWitnessScope& scope) {
+inline void manifest(const GpuWitnessScope& scope,std::uint64_t volume=0) {
     std::ofstream out("scope");
     const auto& pool = scope.pool;
     const auto& run = pool.run;
     out << run.session << ' ' << run.master_boot << ' ' << run.epoch << ' ' << run.version
         << ' ' << pool.allocation << ' ' << pool.generation << ' ' << scope.plan_digest
-        << " 0 " << scope.lane << std::endl;
+        << ' ' << volume << ' ' << scope.lane << std::endl;
     CHECK(out);
 }
 

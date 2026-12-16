@@ -85,6 +85,34 @@ void sequence() {
     dir.corrupt();
     CHECK(!Ledger::recover(dir.path,scope,service_boot,2));
 }
+
+void live_storage_loss() {
+    Directory dir;
+    auto ledger = Ledger::provision(dir.path,scope,prior_boot);
+    CHECK(ledger && ledger->acknowledge(first));
+    const auto image = dir.path+"/image";
+    std::filesystem::copy_file(image,dir.path+"/older");
+    auto next = first;
+    ++next.revision;
+    CHECK(ledger->acknowledge(next));
+    // Simulate replacement with a valid, checksummed but stale image.
+    std::filesystem::rename(image,dir.path+"/latest");
+    std::filesystem::rename(dir.path+"/older",image);
+    CHECK(!ledger->acknowledge(next) && !ledger->floor());
+    std::filesystem::rename(dir.path+"/latest",image);
+    CHECK(!ledger->floor() && !ledger->acknowledge(next));
+    ledger.reset();
+    ledger = Ledger::recover(dir.path,scope,prior_boot,2);
+    CHECK(ledger && ledger->acknowledge(next));
+    const auto saved = ledger->floor().value();
+    dir.corrupt();
+    CHECK(!ledger->floor() && !ledger->authorize_boot(saved,next_boot));
+    ++next.revision;
+    CHECK(!ledger->acknowledge(next));
+}
 }  // namespace
 
-int main() { sequence(); }
+int main() {
+    sequence();
+    live_storage_loss();
+}

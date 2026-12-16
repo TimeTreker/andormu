@@ -48,10 +48,13 @@ public:
     bool authorize_boot(const GpuWitnessFloor& expected,const std::string& next);
 private:
     explicit GpuWitnessLedger(GpuWitnessScope scope);
+    bool intact() const;
     bool save(const GpuWitnessFloor& next);
     GpuWitnessScope scope_;
     GpuWitnessFloor floor_{};
     std::vector<std::string> boots_;
+    std::vector<std::uint8_t> committed_;
+    mutable bool failed_ = false;
     std::unique_ptr<detail::DurableFile> file_;
 };
 }  // namespace andormu::edge

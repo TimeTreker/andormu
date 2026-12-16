@@ -40,7 +40,8 @@ std::unique_ptr<GpuWitnessLedger> GpuWitnessLedger::recover(const std::string& d
     auto& file = ledger->file_;
     file = detail::DurableFile::open(dir,false,volume);
     if (!file) return {};
-    const auto bytes = file->load(max_bytes,restart ? restart->previous_boot : "");
+    auto& bytes = ledger->committed_;
+    bytes = file->load(max_bytes,restart ? restart->previous_boot : "");
     ipc::wire::Reader r{bytes};
     if (r.get(4)!=magic || r.get()!=volume.value_or(0)) return {};
     if (!(detail::get_scope(r)==ledger->scope_)) return {};
@@ -70,18 +71,30 @@ bool GpuWitnessLedger::save(const GpuWitnessFloor& next) {
     detail::put_floor(w,next);
     w.put(boots_.size(),2);
     for (const auto& boot : boots_) w.string(boot);
-    if (!file_->save(w)) return false;
+    failed_ = true;
+    if (!file_->save(w) || file_->load(max_bytes)!=w.bytes) return false;
+    committed_ = std::move(w.bytes);
     floor_ = next;
+    failed_ = false;
     return true;
 }
 
+bool GpuWitnessLedger::intact() const {
+    if (failed_ || !file_->owned()) return false;
+    // Never confirm a cached receipt over a missing, torn or rolled-back image.
+    // Require a new exclusive recovery even if the file later reappears.
+    if (file_->load(max_bytes)==committed_) return true;
+    failed_ = true;
+    return false;
+}
+
 std::optional<GpuWitnessFloor> GpuWitnessLedger::floor() const {
-    if (!file_->owned()) return {};
+    if (!intact()) return {};
     return floor_;
 }
 
 bool GpuWitnessLedger::acknowledge(const GpuJournalReceipt& r) {
-    if (!file_->owned() || !scope_.matches(r) || !r.revision) return false;
+    if (!scope_.matches(r) || !r.revision || !intact()) return false;
     if (r.revision==floor_.revision)
         return r.boot==floor_.boot && r.image_digest==floor_.image_digest;
     if (r.boot!=floor_.authorized_boot || floor_.revision==UINT64_MAX ||
@@ -90,7 +103,7 @@ bool GpuWitnessLedger::acknowledge(const GpuJournalReceipt& r) {
 }
 
 bool GpuWitnessLedger::authorize_boot(const GpuWitnessFloor& expected,const std::string& next) {
-    if (!file_->owned() || !(floor_==expected) || !floor_.revision || !valid_boot(next) ||
+    if (!intact() || !(floor_==expected) || !floor_.revision || !valid_boot(next) ||
         floor_.authorized_boot!=floor_.boot || boots_.size()>=max_boots ||
         std::find(boots_.begin(),boots_.end(),next)!=boots_.end()) return false;
     boots_.push_back(next);
