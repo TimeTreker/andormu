@@ -36,7 +36,7 @@ Cyber RT 需要能解析 cyber/timer/timer.h 的头文件根目录和 libcyber_c
 
 ## 分离交接和周期误差
 
-使用 `compare.py --edge-wake-ahead-us 500` 可以单独测量 Edge 提前唤醒，会引入有界轮询。默认值为 0。报告包含 Edge 部署文件名与提前量。实时策略通过[单独的示例部署](deployment-rt.yaml)传入，仅供具有适当权限、执行时间有界的隔离测试进程使用。此配置将调度器设为 FIFO 1，timer 工作线程设为 RR 1，启动时逐线程设置并回读。常规三框架比较保持普通优先级。
+使用 `compare.py --edge-wake-ahead-us 500` 可以单独测量 Edge 提前唤醒，会引入有界轮询。默认值为 0。报告包含 Edge 部署文件名与提前量。实时策略通过[单独的示例部署](deployment-rt.yaml)传入，仅供具有适当权限、执行时间有界的隔离测试进程使用。此配置将调度器设为 FIFO 1，timer 工作线程设为 RR 1，启动时逐线程设置并回读。常规三框架比较保持普通优先级。默认部署满足[单通道源任务](../../docs/CPU_EXEC.zh-CN.md#本地单通道源任务)的条件，显式调度配置会切换为独立的调度器和工作线程。
 
 若要定位任务在哪个阶段变慢，先保存优化前后的两个 Release 版 edge_dag。在 edge 目录执行以下命令，输出目录应使用新路径。
 
@@ -46,3 +46,21 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 ```
 
 [交接脚本](handoff.py)默认使用自动驾驶 Mock，支持 `--app` 指向包含 dag.yaml、deployment.yaml 和 mock.yaml 的其他目录。对默认模式和提前唤醒分别按 ABBAAB 运行，先验证每条回执与汇总、计划指纹及实际提前量，再对已启动任务统计准备、交接、启动偏差和回收的 P50、P99、最大值。未启动数和超预算数必须一起看。严格时限失败的返回码 3 仍生成测量结果，程序错误会使对照终止。
+
+## 负载下的周期抖动
+
+在 Linux 上保存两版 Release 的 edge_cadence 和 edge_dag。以下命令在 edge 目录执行。示例为测试进程及它的子进程选择 4 个可用逻辑 CPU，复测前按本机允许的 CPU 集合和物理拓扑调整。可省略 taskset 来继承全部可用 CPU。各组使用新的原始数据目录。
+
+```bash
+for n in 0 3 4; do
+  taskset -c 12-15 python3 benchmarks/cadence/jitter.py build/base/edge_cadence build/edge_cadence \
+    --workers "$n" --raw "build/jitter-$n" > "build/jitter-$n.json"
+done
+python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
+  --profile applications/autodrive/load.yaml --windows 30 \
+  --raw build/loaded-samples > build/loaded-handoff.json
+```
+
+[周期脚本](jitter.py)在两版上各执行默认等待和提前唤醒，分别按 ABBAAB 运行。固定为 10 ms 周期、每次 2048 轮运算。默认预热 50 次、采样 500 次。竞争进程默认 0 个，每个进程持续做整数运算，探针结束或运行器退出后停止。脚本不修改优先级和 CPU 集合。cpu_ms 是单次探针进程从启动到退出的用户态与内核态 CPU 时间之和，包括初始化和输出，排除竞争进程。周期误差使用相邻回调时间戳，缺席回调仍计入 missed。
+
+交接脚本的 `--profile` 支持[节点计算与内存负载](../../applications/autodrive/load.yaml)，逐次校验工作量设置以及同节点、相同执行次数下的校验和。故障注入和 GPU 执行错误会中止比较。wake 是调度决策相对计划时刻的延迟，可能包含同一时刻其他任务的派发时间。单节点的周期误差与整图的启动偏差分别统计。

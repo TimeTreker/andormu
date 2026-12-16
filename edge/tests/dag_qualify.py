@@ -99,6 +99,7 @@ with TemporaryDirectory() as folder:
     assert plan == totals["plan"] and row["completed"] == totals["completed"]
     starts = [e for e in entries if e["started_us"] is not None]
     assert row["started"] == len(starts)
+    assert row["wake"][-1] == max(e["decision_us"]-e["planned_us"] for e in starts)
     assert row["handoff"][-1] == max(e["started_us"]-e["dispatched_us"] for e in starts)
     try:
         handoff["summarize"](trace, "candidate", 500)
@@ -119,6 +120,13 @@ with TemporaryDirectory() as folder:
             for r in entries] + [totals], 1)
     render(entries[1:] + [totals], 1)
     render([entries[0], *entries, totals], 1)
+    measured = subprocess.run([sys.executable, script.parents[1] / "benchmarks/cadence/handoff.py",
+                               exe, exe, "--windows", "1", "--profile", app / "load.yaml"],
+                              text=True, capture_output=True, timeout=15)
+    assert measured.returncode == 0, measured.stderr
+    loaded = json.loads(measured.stdout)
+    assert loaded["workloads"]["planning"]["cpu_iterations"] == 50000
+    assert [r["version"] for r in loaded["runs"]] == list(handoff["ORDER"])*2
 for args in ((), ("--windows", "0"), ("--windows", "3ms"), ("--slowdown", "2"),
              ("--windows", "9223372036854775807"), ("--windows", "2000")):
     run(*args, bad=True)

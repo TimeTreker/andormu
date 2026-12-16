@@ -35,3 +35,15 @@ with TemporaryDirectory() as tmp:
     warm = subprocess.run(args + ["--edge-wake-ahead-us", "500"], capture_output=True, text=True)
     assert warm.returncode == 3 and json.loads(warm.stdout)["edge_wake_ahead_us"] == 500
     assert subprocess.run(args + ["--edge-wake-ahead-us", "1001"], capture_output=True).returncode == 2
+    if sys.platform == "linux":
+        jitter = [sys.executable, root / "jitter.py", sys.argv[1], sys.argv[1],
+                  "--samples", "8", "--warmup", "2", "--workers", "1"]
+        measured = subprocess.run(jitter, capture_output=True, text=True, timeout=15)
+        assert measured.returncode == 0, measured.stderr
+        data = json.loads(measured.stdout)
+        assert data["workers"] == 1 and data["cpus"]
+        assert [r["wake_ahead_us"] for r in data["runs"]] == [0]*6 + [500]*6
+        for row in data["runs"]:
+            assert row["callbacks"] + row["missed"] == 10 and row["cpu_ms"] >= 0
+        assert subprocess.run(jitter + ["--workers", "9"], capture_output=True).returncode == 2
+        assert subprocess.run(jitter + ["--lead", "0"], capture_output=True).returncode == 2

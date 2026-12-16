@@ -91,7 +91,7 @@ def main():
     parser.add_argument("--dag", default=HERE / "dag.yaml", type=Path)
     parser.add_argument("--deployment", default=HERE / "deployment.yaml", type=Path)
     parser.add_argument("--edge-wake-ahead-us", type=int, default=0,
-                        help="Edge only, bounded worker polling before a release")
+                        help="Edge only, bounded polling before a release")
     parser.add_argument("--samples", type=int, default=500)
     parser.add_argument("--warmup", type=int, default=50)
     parser.add_argument("--rounds", type=int, default=3)
