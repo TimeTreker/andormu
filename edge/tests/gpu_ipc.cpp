@@ -1,4 +1,5 @@
 #include "andormu/edge/gpu_ipc.hpp"
+#include "andormu/edge/pci_reset.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
 
@@ -44,7 +45,7 @@ struct Memory final : GpuExport {
 
 enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
                   Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle,
-                  Forced, ResetDenied, ResetStale, ResetCorrupt, WrongDevice, Unbound };
+                  Forced, ResetDenied, ResetStale, ResetCorrupt, WrongDevice, Unbound, InvalidInventory };
 struct Device final : GpuBackend {
     Case mode;
     int gate, calls = 0, command = -1;
@@ -216,7 +217,7 @@ void recovery(Case mode) {
     Memory memory;
     const bool managed = mode==Case::Forced || mode==Case::ResetDenied ||
                          mode==Case::ResetStale || mode==Case::ResetCorrupt ||
-                         mode==Case::WrongDevice || mode==Case::Unbound;
+                         mode==Case::WrongDevice || mode==Case::Unbound || mode==Case::InvalidInventory;
     auto linked = RemoteGpu::connect(std::move(a),pid,peer,memory,std::move(rx),
         managed ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     auto& remote = *std::get<std::unique_ptr<RemoteGpu>>(linked);
@@ -263,6 +264,12 @@ void recovery(Case mode) {
             CHECK(supervisor>=0);
             if (!supervisor) {
                 control.close();
+                if (mode==Case::InvalidInventory) {
+                    NvidiaReset missing({peer.reset_pci,0,0,0,0});
+                    CHECK(missing.attest(service,parent,peer,pid,2s)==Status::Lost);
+                    CHECK(missing.attest(service,parent,peer,pid,2s)==Status::Invalid);
+                    _exit(0);
+                }
                 if (mode==Case::ResetCorrupt) {
                     ipc::Packet packet;
                     CHECK(service.receive_packet(parent,packet,2s)==Status::Ok);
@@ -346,7 +353,7 @@ void recovery(Case mode) {
 }  // namespace
 int main() {
     for (auto mode : {Case::Forced,Case::ResetDenied,Case::ResetStale,Case::ResetCorrupt,
-                      Case::WrongDevice,Case::Unbound})
+                      Case::WrongDevice,Case::Unbound,Case::InvalidInventory})
         recovery(mode);
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);

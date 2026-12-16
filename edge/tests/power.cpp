@@ -1,4 +1,5 @@
 #include "andormu/edge/arbiter.hpp"
+#include "andormu/edge/pci_reset.hpp"
 #include "recovery_fixture.hpp"
 
 using namespace andormu::edge;
@@ -81,6 +82,12 @@ int main() {
         [](const ColdStart&){return false;},clock_at));
     CHECK(!EpochArbiter::recover_after_power_loss(dir.path,root,restart,
         [](const ColdStart&) -> bool {throw 1;},clock_at));
+    NvidiaReset missing(NvidiaFunction{});
+    CHECK(!EpochArbiter::recover_after_power_loss(dir.path,root,restart,
+        [&](const ColdStart& scope) {
+            return verify(scope) && missing.reset_and_verify()==ResetStatus::Verified;
+        },clock_at));
+    CHECK(missing.reset_and_verify()==ResetStatus::AlreadyTried);
     auto a = recover(restart);
     CHECK(a && a->current()==source && a->last()->key==prior.key && a->pending_target()==target);
     a.reset();

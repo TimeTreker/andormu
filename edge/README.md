@@ -52,6 +52,8 @@ Recovery is opt-in. Use separate, pre-created private directories for the Master
 
 For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/andormu/edge/power.hpp) with the trusted previous Linux boot ID, original authority, minimum transition and a fresh session at a higher epoch. The independent arbiter checks platform exclusion before persisting its permitted target. Standby installation and a new decision are still required. A sealed checkpoint may supply state. Missing state requires an approved reset of every partition. Pass the prior boot ID to `recover_runtime` to inspect historical CPU evidence.
 
+The [Linux platform guide](docs/PLATFORM.zh-CN.md) describes the read-only `edge_gpu_probe` and the separate [NvidiaReset](include/andormu/edge/pci_reset.hpp) supervisor API for an approved, dedicated VFIO endpoint. The API can perform a physical function reset. Tests use fixtures and never issue a hardware reset.
+
 The tests simulate prior boots and interrupt writers around atomic replacement. Deployment validation must cover physical power removal, device reset and worst-case file and directory flush latency.
 
 ## Optional CUDA hardware tests
