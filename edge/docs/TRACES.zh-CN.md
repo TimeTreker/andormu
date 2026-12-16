@@ -265,6 +265,8 @@
 
 **CUDA 见证回调中撤销。** cuda_witness_revoke 在同一套真实 CUDA 和回环 TLS 试验中，等待服务确认远端 Submitted 后才触发 CPU 进程退出。回调等到 Master 撤销后再返回，submit 直接返回 Unknown，两槽已隔离，后续一次修订记录该结果。导入进程排空后，替换者凭解除映射证明结清两次访问，归还诊断读者并核对第 18 版。
 
+**关联发布的故障恢复。** [fault_campaign](../tests/fault_campaign.cpp) 从设备已完成的第 6 版开始。第 7 版暂存两名读者，见证后超过期限，第 8 版撤回读者，第 9 版归还生产者。打断第 7、8 版各自的本机与见证写入及第 9 版的本机写入。若仅保留第 7 版，替换者把三个持有者全部隔离，逐一核实归还。第 6、8 版只剩生产者，第 9 版无持有者。任何版本均不能推断状态已提交。
+
 **关联发布的截止时刻。** [witness_supervision](../tests/witness_supervision.cpp) 中完成时逻辑时钟为 0，见证回包时推进至 50 µs，恰好到期，发布记录时刻为 50，重试不新增修订。推进至 51 µs 时返回 Expired，时钟退到 −1 µs 时返回 Closed。两次失败均未推进分区，重开后都只剩未发布的生产者引用。
 
 **命令回执返回前撤销。** [witness_supervision](../tests/witness_supervision.cpp) 先排队后继 B，再在 A 接单、提交意图、已提交或完成的见证确认后分别撤销。模拟后端入队次数依次为 0、0、1、1。A 分别返回 Cancelled、Unknown、Unknown、Isolated，B 在同次调用内转为 Cancelled。重开确认两种 Unknown 的原访问序号和未推进的水位，最后一种保留完成时间且没有发布读者。

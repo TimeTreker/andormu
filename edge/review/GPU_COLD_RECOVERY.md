@@ -55,7 +55,9 @@ One Release run of [witness_profile](../tests/witness_profile.cpp) on the inspec
 
 During the full test matrix, a second Release sample of 64 saves reached 13,521 µs. The CUDA run verified the final receipt and local digest at revision 18. The Release fault campaign with seed 43129 completed 10 rounds, including 250 witness interruptions or disk-full cases among 1,000 injected faults and 10,240 buffer reclamations.
 
-After adding abandoned approvals and witness-host rebind interruptions, the same seed completed 10 rounds of the expanded campaign. It checked 1,250 injected faults including 500 witness cases and 10,240 buffer reclamations. These process exits and simulated storage failures leave physical power-loss acceptance open.
+After adding abandoned approvals and witness-host rebind interruptions, the same seed completed 10 rounds of the expanded campaign. It checked 1,250 injected faults including 500 witness cases and 10,240 buffer reclamations. The linked publication cases raised the total to 1,500 injected faults for 10 rounds with seed 43129. That Release run covered 250 interruptions during staging, withdrawal or return and checked 10,240 slot reclamations. These process exits and simulated storage failures leave physical power-loss acceptance open.
+
+In the local CUDA run, `cuda_witness_revoke` held back the successful submission acknowledgement inside the callback until the Master observed CPU worker loss. The broker reported Unknown with both slots quarantined. After importer drain and broker exit, the replacement matched the loopback TLS witness at revision 18. The test controls the point of revocation. It gives no bound on network or device latency.
 
 These measurements cannot establish a worst-case bound. Count every synchronous receipt on the critical path when checking the target budget. The loopback test shares a power domain. Off-host credentials, independent power interruption and a dedicated reset-capable GPU still need target evidence.
 

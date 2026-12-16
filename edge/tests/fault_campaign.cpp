@@ -1,6 +1,7 @@
 #include "andormu/edge/pool.hpp"
 #include "andormu/edge/gpu_recovery.hpp"
 #include "andormu/edge/gpu_witness.hpp"
+#include "andormu/edge/state.hpp"
 #include "andormu/edge/arbiter.hpp"
 #include "andormu/edge/reconciliation.hpp"
 #include "../src/platform_io.hpp"
@@ -233,6 +234,88 @@ void gpu_journal(RunId run,Scenario scenario) {
     log.reset();
     log = GpuRecovery::recover(dir.path,spec,{grant},revision);
     CHECK(log && log->report().drained() && !log->retire(verify));
+}
+
+// A linked output misses its deadline during the witness call. Interrupt
+// the local and witness images for staging and withdrawal, then the local
+// producer return. Recovery must honor even the undelivered reader list
+// if the last surviving image still contains it.
+void publication(RunId run,Scenario scenario) {
+    Directory journal,service;
+    const PoolSpec spec{{run,1,1},1,64,2};
+    const Graph g{"gpu",{fixtures::source("work","gpu",0,10,500)}};
+    Time now = 0;
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,g,std::get<Plan>(compile(g)),{{"work",{producer,500}}},[&]{return now;}));
+    const auto grant = global->lookup("work")->grant;
+    const GpuWitnessScope scope{spec.id,"gpu",grant.digest};
+    std::string boot;
+    CHECK(std::ifstream("/proc/sys/kernel/random/boot_id")>>boot);
+    CHECK(GpuWitnessLedger::provision(service.path,scope,boot));
+    const std::vector<Reader> readers{{consumer,1},{observer,2}};
+    int markers[2];
+    CHECK(pipe(markers)==0);
+    const auto writer = fork();
+    CHECK(writer>=0);
+    if (!writer) {
+        close(markers[0]);
+        auto ledger = GpuWitnessLedger::recover(service.path,scope,boot,0);
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
+        CHECK(ledger && GpuRecovery::provision(journal.path,*global,"gpu",*pool,{},
+            [&](const auto& receipt) {
+                if (!ledger->acknowledge(receipt)) return false;
+                if (receipt.revision==7) now = 501;
+                return true;
+            }));
+        Device backend(markers[1]);
+        GpuExec gpu(*global,producer,"gpu",backend,pool.get());
+        Partition seq{{"v1",0,1,{1}},1,{"work"}};
+        auto state = std::get<std::unique_ptr<StateStore>>(StateStore::create(gpu,{{"p",seq}}));
+        const auto out = pool->acquire(producer,{Element::U8,1,64,64}).value();
+        const GpuTicket ticket{grant,1,77,{out}};
+        CHECK(gpu.accept(ticket,{})==GpuStatus::Accepted && gpu.submit(ticket)==GpuStatus::Submitted);
+        CHECK(gpu.poll(ticket)==GpuStatus::Completed && GpuRecovery::revision(*pool)==6);
+        armed = scenario;
+        const auto result = state->commit("p",1,0,ticket,{2},readers);
+        CHECK(!state->record("p",1) && state->checkpoint().at("p")==seq.initial);
+        if (scenario.generation==5) CHECK(result==Publish::Expired && !pool->release(out));
+        else CHECK(result==Publish::Closed);
+        CHECK(scenario.cut==Cut::Full && injected && pool->sealed() && !GpuRecovery::revision(*pool));
+        _exit(0);
+    }
+    close(markers[1]);
+    int status;
+    CHECK(waitpid(writer,&status,0)==writer && WIFEXITED(status));
+    CHECK(WEXITSTATUS(status)==(scenario.cut==Cut::Full ? 0 : interrupted));
+    char marker;
+    CHECK(read(markers[0],&marker,1)==1 && read(markers[0],&marker,1)==0);
+    close(markers[0]);
+
+    const bool replaced = scenario.cut==Cut::Replace || scenario.cut==Cut::DirectorySync;
+    const auto visible = scenario.generation-1+replaced;
+    const auto floor = 6+visible/2, local = 6+(visible+1)/2;
+    auto ledger = GpuWitnessLedger::recover(service.path,scope,boot,6);
+    CHECK(ledger && ledger->floor()->revision==floor);
+    auto ack = [&](const auto& r) { return ledger->acknowledge(r); };
+    auto log = GpuRecovery::recover(journal.path,spec,{grant},floor,{},ack);
+    CHECK(log && log->report().revision==local && ledger->floor()->revision==local);
+    const auto& cmd = log->report().commands.front();
+    CHECK(cmd.recovered()==Stage::Completed && cmd.pins.size()==1);
+    const auto out = cmd.pins.front().use;
+    const auto holds = log->report().holds;
+    CHECK(holds.size()==(local==7 ? 3u : local==9 ? 0u : 1u));
+    for (std::size_t i=0; i<holds.size(); ++i) {
+        const auto expected = i ? BufferUse{out.ref,readers[i-1]} : out;
+        const auto& h = holds[i];
+        CHECK(h.use==expected && h.lost && !h.active && h.published==(local==7));
+        CHECK(!log->release(h.use,[](const auto&){ return false; }));
+        CHECK(log->release(h.use,[&](const auto& use){ return use==expected; }));
+    }
+    CHECK(log->report().drained());
+    log.reset();
+    const auto final = ledger->floor().value();
+    log = GpuRecovery::recover(journal.path,spec,{grant},final.revision,{},ack);
+    CHECK(log && log->report().drained() && log->report().witnessed_digest==final.image_digest);
 }
 
 void gpu_power(RunId run,Scenario scenario) {
@@ -524,10 +607,11 @@ int main(int argc,char** argv) {
                 gpu_power({deployments,round,4,1},scenario);
                 witness({deployments,round,5,1},scenario);
                 interrupted_handoff({deployments,round,6,1},scenario);
+                publication({deployments,round,7,1},scenario);
             }
         }
         pressure({deployments,round,2,1},random);
     }
-    std::cout << "passed deployments=" << deployments << " faults=" << rounds*125
+    std::cout << "passed deployments=" << deployments << " faults=" << rounds*150
               << " slot_reclamations=" << rounds*1024 << '\n';
 }
