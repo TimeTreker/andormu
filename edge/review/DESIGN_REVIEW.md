@@ -9,6 +9,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | Traces | Inject or vary | Reject the implementation if |
 |---|---|---|
 | T1–T3 | Same-tick delivery and seal in both orders, a late wakeup, session start and the next 100 ms boundary | A sealed input changes, a negative index wraps, or an arrival at or after the receiver cutoff is accepted |
+| T4 | Vary the GNSS age bound, remove a source, change port types or inspect the first control tick across a window | A newer arrival replaces a bound sample, an expired fix reaches localization, or the [application diagram](../docs/AUTODRIVE.zh-CN.md) diverges from its YAML |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |

@@ -1,0 +1,144 @@
+apiVersion: andormu.edge/v1
+kind: DAG
+name: autodrive
+revision: 1
+spec:
+  # All times are integer microseconds. Initial engineering assumptions only.
+  nodes:
+    camera:
+      operator: camera.capture
+      source: true
+      period: 50000
+      budget: 1000
+      deadline: 2000
+      output: Image.v1
+    lidar:
+      operator: lidar.capture
+      source: true
+      period: 50000
+      budget: 1000
+      deadline: 2000
+      output: PointCloud.v1
+    imu:
+      operator: imu.measure
+      source: true
+      period: 5000
+      budget: 500
+      deadline: 800
+      output: ImuSample.v1
+    gnss:
+      operator: gnss.fix
+      source: true
+      period: 100000
+      budget: 500
+      deadline: 800
+      output: GnssFix.v1
+    vehicle_status:
+      operator: chassis.read_status
+      source: true
+      period: 10000
+      budget: 500
+      deadline: 800
+      output: VehicleStatus.v1
+
+    localization:
+      operator: localization.estimate
+      period: 5000
+      phase: 1000
+      budget: 1000
+      deadline: 2000
+      max_skew: 95000
+      inputs:
+        inertial: {from: imu, type: ImuSample.v1, max_age: 2000}
+        fix: {from: gnss, type: GnssFix.v1, max_age: 98000}
+        chassis: {from: vehicle_status, type: VehicleStatus.v1, max_age: 8000}
+      output: EgoState.v1
+
+    image_preprocess:
+      operator: vision.prepare
+      period: 50000
+      phase: 2000
+      budget: 2000
+      deadline: 3000
+      inputs:
+        frame: {from: camera, type: Image.v1, max_age: 3000}
+      output: ImageTensor.v1
+    point_cloud_preprocess:
+      operator: lidar.prepare
+      period: 50000
+      phase: 2000
+      budget: 2000
+      deadline: 3000
+      inputs:
+        cloud: {from: lidar, type: PointCloud.v1, max_age: 3000}
+      output: CloudTensor.v1
+    object_detection:
+      operator: vision.objects
+      period: 50000
+      phase: 5000
+      budget: 8000
+      deadline: 9000
+      inputs:
+        image: {from: image_preprocess, type: ImageTensor.v1, max_age: 6000}
+      output: Objects2D.v1
+    lane_detection:
+      operator: vision.lanes
+      period: 50000
+      phase: 14000
+      budget: 3000
+      deadline: 4000
+      inputs:
+        image: {from: image_preprocess, type: ImageTensor.v1, max_age: 15000}
+      output: LaneGeometry.v1
+    detection_3d:
+      operator: lidar.objects
+      period: 50000
+      phase: 18000
+      budget: 7000
+      deadline: 8000
+      inputs:
+        cloud: {from: point_cloud_preprocess, type: CloudTensor.v1, max_age: 19000}
+      output: Objects3D.v1
+    sensor_fusion:
+      operator: perception.fuse
+      period: 50000
+      phase: 27000
+      budget: 2000
+      deadline: 3000
+      inputs:
+        objects: {from: object_detection, type: Objects2D.v1, max_age: 28000}
+        lanes: {from: lane_detection, type: LaneGeometry.v1, max_age: 28000}
+        obstacles: {from: detection_3d, type: Objects3D.v1, max_age: 28000}
+        ego: {from: localization, type: EgoState.v1, max_age: 80000, timing: {cutoff: 3000, visible: 26000, guard: 500}}
+      output: Scene.v1
+    prediction:
+      operator: prediction.forecast
+      period: 50000
+      phase: 30000
+      budget: 4000
+      deadline: 6000
+      inputs:
+        scene: {from: sensor_fusion, type: Scene.v1, max_age: 82000}
+      output: Forecast.v1
+    planning:
+      operator: planning.trajectory
+      period: 100000
+      phase: 40000
+      budget: 32000
+      deadline: 35000
+      inputs:
+        forecast: {from: prediction, type: Forecast.v1, transfer: 1000, max_age: 42000, timing: {cutoff: 10000, visible: 10000, guard: 1000}}
+        ego: {from: localization, type: EgoState.v1, max_age: 42000, timing: {cutoff: 3000, visible: 9000, guard: 500}}
+        chassis: {from: vehicle_status, type: VehicleStatus.v1, max_age: 12000, timing: {cutoff: 1000, visible: 1000, guard: 100}}
+      output: Trajectory.v1
+    control:
+      operator: control.track
+      period: 10000
+      first_tick: 8
+      budget: 1000
+      deadline: 3000
+      inputs:
+        trajectory: {from: planning, type: Trajectory.v1, transfer: 2000, max_age: 170000, timing: {cutoff: 35000, visible: 40000, guard: 1000}}
+        ego: {from: localization, type: EgoState.v1, max_age: 101000, timing: {cutoff: 3000, visible: 3000, guard: 500}}
+        chassis: {from: vehicle_status, type: VehicleStatus.v1, max_age: 12000, timing: {cutoff: 1000, visible: 1000, guard: 100}}
+      output: ControlRequest.v1

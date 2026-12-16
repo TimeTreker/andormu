@@ -1,5 +1,7 @@
 # Andormu Edge 本机 DAG 审阅
 
+自动驾驶应用使用外部 [DAG 配置](../applications/autodrive/dag.yaml)和[部署配置](../applications/autodrive/deployment.yaml)。请先看[自动生成的应用图](../docs/AUTODRIVE.zh-CN.md)。下文仅记录原有的独立测试程序。
+
 这次运行的各个程序分别构造自己的图。DAG 是带方向且没有回路的任务依赖图。下面的箭头表示数据从生产者流向消费者，时间统一换算成毫秒。源码使用整数微秒。
 
 ## 从哪里看配置

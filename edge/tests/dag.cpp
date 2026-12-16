@@ -1,0 +1,84 @@
+#include "andormu/edge/dag.hpp"
+#include "andormu/edge/validator.hpp"
+#include "check.hpp"
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+using namespace andormu::edge;
+
+namespace {
+std::string read(const char* path) {
+    std::ifstream file(path);
+    CHECK(file);
+    return {std::istreambuf_iterator<char>(file),{}};
+}
+
+Result<Dag> parse(const std::string& topology, const std::string& deployment) {
+    std::istringstream t(topology), d(deployment);
+    return load_dag(t,d);
+}
+
+std::string change(std::string s, const std::string& before, const std::string& after) {
+    auto pos = s.find(before);
+    CHECK(pos!=std::string::npos);
+    return s.replace(pos,before.size(),after);
+}
+
+const Task& task(const Graph& g, const std::string& id) {
+    const auto it = std::find_if(g.tasks.begin(),g.tasks.end(),[&](auto& t){return t.id==id;});
+    CHECK(it!=g.tasks.end());
+    return *it;
+}
+
+std::string producer(const Graph& g, const std::string& id, const std::string& port) {
+    for (const auto& edge : task(g,id).inputs)
+        if (edge.port==port) return edge.producer;
+    CHECK(false);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    CHECK(argc==4);
+    const auto topology = read(argv[1]), deployment = read(argv[2]);
+    auto config = parse(topology,deployment);
+    CHECK(std::holds_alternative<Dag>(config));
+    const auto& dag = std::get<Dag>(config);
+    CHECK(dag.graph.tasks.size()==15 && dag.operators.at("imu")=="imu.measure");
+    std::ostringstream out;
+    write_mermaid(dag,out);
+    CHECK(read(argv[3]).find("```mermaid\n"+out.str()+"```")!=std::string::npos);
+
+    auto graph = std::get<Graph>(expand(dag.graph,{0,3*dag.window_us}));
+    auto compiled = compile(graph);
+    CHECK(std::holds_alternative<Plan>(compiled) && !validate(graph,std::get<Plan>(compiled)));
+    CHECK(graph.tasks.size()==232);
+    for (const auto* source : {"camera","lidar","imu","gnss","vehicle_status"})
+        CHECK(task(graph,std::string(source)+"/0").source.has_value());
+    for (int k=0; k<60; ++k) {
+        auto pose = "localization/"+std::to_string(k);
+        CHECK(producer(graph,pose,"inertial")=="imu/"+std::to_string(k));
+        CHECK(producer(graph,pose,"fix")=="gnss/"+std::to_string(k/20));
+        CHECK(producer(graph,pose,"chassis")=="vehicle_status/"+std::to_string(k/2));
+    }
+    CHECK(producer(graph,"sensor_fusion/1","ego")=="localization/10");
+    CHECK(producer(graph,"planning/1","ego")=="localization/26");
+    CHECK(producer(graph,"planning/1","chassis")=="vehicle_status/13");
+    CHECK(producer(graph,"control/8","ego")=="localization/15");
+    CHECK(producer(graph,"control/8","chassis")=="vehicle_status/7");
+    CHECK(producer(graph,"control/17","trajectory")=="planning/0");
+    CHECK(producer(graph,"control/18","trajectory")=="planning/1");
+
+    CHECK(failed(parse(change(topology,"period: 5000","perid: 5000"),deployment),Error::InvalidGraph));
+    CHECK(failed(parse(topology+"---\n{}\n",deployment),Error::InvalidGraph));
+    CHECK(failed(parse(topology,change(deployment,"revision: 1","revision: 2")),Error::InvalidGraph));
+    CHECK(failed(parse(topology,change(deployment,"imu: imu_io","gnss: imu_io")),Error::InvalidGraph));
+    CHECK(failed(parse(topology,change(deployment,"imu: imu_io","extra: imu_io")),Error::InvalidGraph));
+    CHECK(failed(parse(change(topology,"from: gnss","from: missing"),deployment),Error::UnknownProducer));
+    CHECK(failed(parse(change(topology,"type: GnssFix.v1","type: ImuSample.v1"),deployment),Error::TypeMismatch));
+    CHECK(failed(parse(change(topology,"first_tick: 8","first_tick: 7"),deployment),Error::MissingInput));
+    CHECK(failed(parse(change(topology,"period: 50000","period: 50ms"),deployment),Error::InvalidGraph));
+    CHECK(failed(parse(change(topology,"source: true","source: false"),deployment),Error::InvalidGraph));
+    auto stale = std::get<Dag>(parse(change(topology,"max_age: 98000","max_age: 95000"),deployment));
+    CHECK(failed(compile(std::get<Graph>(expand(stale.graph,{0,100000}))),Error::Age));
+}
