@@ -45,6 +45,7 @@
 | [模式切换与授权代次](MODES.zh-CN.md) | [transition.cpp](../src/transition.cpp) | [transition](../tests/transition.cpp) |
 | [Linux 仲裁进程](MODES.zh-CN.md) | [arbiter.cpp](../src/arbiter.cpp) | [arbiter](../tests/arbiter.cpp) |
 | [持久化与恢复](RECOVERY.zh-CN.md) | [durable.cpp](../src/durable.cpp) | [durable](../tests/durable.cpp) |
+| [NVMe 与 ext4 验证](PLATFORM.zh-CN.md) | [storage.cpp](../src/storage.cpp) · [storage_trial.cpp](../src/storage_trial.cpp) | [storage](../tests/storage.cpp) |
 | [掉电后的授权恢复](RECOVERY.zh-CN.md) | [power.hpp](../include/andormu/edge/power.hpp) · [arbiter.cpp](../src/arbiter.cpp) | [power](../tests/power.cpp) |
 | [终态检查点](RECOVERY.zh-CN.md) | [checkpoint.cpp](../src/checkpoint.cpp) | [checkpoint](../tests/checkpoint.cpp) |
 | [可选 CUDA 进程恢复](RECOVERY.zh-CN.md) | [checkpoint.cpp](../src/checkpoint.cpp) · [cuda.cpp](../src/cuda.cpp) | [cuda_recovery](../tests/cuda_transition.cpp) |
@@ -55,7 +56,7 @@
 
 Global Scheduler 已覆盖静态预约、连续释放和撤销。单一提交域的 GPU Exec 已接入受控后端和可选 CUDA 后端。有界缓冲池支持消费引用回收、设备访问登记和失联隔离。Linux 单卡单导入者使用独占交接，支持[旧代封锁与共同边界激活](MODES.zh-CN.md)、[独立通道对账和受管子进程强制隔离](GPU_IPC.zh-CN.md)。
 
-[掉电恢复](RECOVERY.zh-CN.md)核对旧仲裁记录、封存的 GPU 终态和 CPU 历史。主机回归模拟旧启动身份和存储中断。CUDA 回归实际终止受管导入者，并独立验证新上下文加载旧状态。整卡复位证明、真实断电一致性和存储延迟上界仍需部署平台验证。
+[掉电恢复](RECOVERY.zh-CN.md)核对旧仲裁记录、封存的 GPU 终态和 CPU 历史。主机回归模拟旧启动身份和存储中断。CUDA 回归实际终止受管导入者，并独立验证新上下文加载旧状态。[平台工具](PLATFORM.zh-CN.md)覆盖独占 NVIDIA VFIO 功能复位验证与 ext4 直连 NVMe 试验。仍须在目标台架验证实际复位范围、物理断电一致性和存储延迟上界。
 
 ## 依赖方向
 

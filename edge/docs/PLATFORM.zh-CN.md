@@ -11,3 +11,23 @@
 5. [跨启动仲裁](RECOVERY.zh-CN.md)可在 recover_after_power_loss 的验证函数中，先核验 ColdStart、所有非 GPU 入口和旧域清单，再要求同一作用域下的 `guard.reset_and_verify()==ResetStatus::Verified`。每次重新核验，禁止复用上一次的结果。成功后仍须重建设备、验证健康、安装并仲裁新代次。
 
 [回归](../tests/pci_reset.cpp) 使用受控的 sysfs、配置空间和调用顺序，实际机器只做只读检查。上线前需要在隔离台架上验证具体型号与固件的复位语义、失联和超时行为。
+
+## ext4 与直连 PCIe NVMe
+
+[存储验证](../include/andormu/edge/storage.hpp) 为部署前的独立检查。先在每个计划使用的物理卷上确认配置，再用同一挂载点下的全新目录验证 [EDG 写入路径](RECOVERY.zh-CN.md)。父目录须已持久化且由部署方独占，测试期间不允许重挂载、改动目录及设备配置。不要以活动账本作为试验目录。工具不会清理试验数据。
+
+```sh
+./build/edge_storage_probe inspect build
+./build/edge_storage_probe run build/trial-01 128 16384
+./build/edge_storage_probe run build/trial-02 4 8388608 100000
+```
+
+- inspect 只读。根据目录描述符、设备号及 sysfs 核对实际设备链，要求可写 ext4、内部日志、开启[写屏障](https://docs.kernel.org/admin-guide/ext4.html)、ordered 或 journal 模式、文件系统错误计数为零。只接受直连的在线 PCIe NVMe 命名空间或其分区。队列须报告直写，或回写且支持 [FUA](https://docs.kernel.org/block/writeback_cache_control.html)。卷标识由 WWID、分区号、起点与长度计算，供防止误用。依赖受信内核和设备报告，无法证明控制器断电保护或抵御伪造。其它拓扑及证据缺失时拒绝。
+- run 独占创建子目录并同步父目录。参数为次数（1 至 65536）、正文长度（64 字节至 8 MiB）及可选单次保存预算（微秒，缺省或 0 只测量）。按次生成不同的 STR v1 正文，调用 DurableFile::save，再打开 image 逐字节核对，最后关闭写方并以只读模式重新核验。任一故障或超预算立即返回非零。三个最大值分别统计完整保存、文件同步与目录同步，各自向上取整，可来自不同样本。完整保存包含编码、校验、写入、替换和两次同步，不含生成试验数据和读回。示例中的 100000 仅为参数演示。
+- 同一内核读回可能命中页缓存。实测最大值仅描述本轮样本，须按真实队列负载、填充率、温度、固件及镜像规模复测。配置通过、进程中断和跨启动读回都不能单独证明物理断电行为。
+
+### 独立见证与跨启动核验
+
+1. 隔离台架的外部见证者启动 `./build/edge_storage_probe arm build/trial-03 128 16384`，按行收发。每次完整保存、读回、预算和卷身份检查成功后，标准输出给出 `ack BOOT VOLUME NONCE GENERATION COUNT BYTES`。数字使用十进制。独立核对试验身份和从 1 开始的连续代号，先将整行持久化到独立故障域，再原样回送该行及换行符至标准输入。见证者须设等待期限。断开、拒绝或格式不符均停止写入。第一次确认前中断则无可信下界。
+2. 由台架单独记录实际断电事件和试验条件。程序不会断电或重启设备。再次启动后，从独立见证者取得最后一条已持久化的完整记录，作为 `./build/edge_storage_probe verify build/trial-03 ack BOOT VOLUME NONCE GENERATION COUNT BYTES` 的参数。禁止从待检盘推导这些值。
+3. verify 加共享锁，只读 image，保留 pending。要求当前 boot_id 不同、原 boot_id 匹配、存储配置和卷标识通过、记录校验正确且所有字节都能由外部记录重建。只接受已确认代或其后完整的一代，且不超过 COUNT。后者对应替换已完成但见证者尚未记录。禁止跨代跳跃、回退和从暂存文件补齐。核验成功只描述该次试验，生产账本仍须遵守各自的外部下界和授权流程。

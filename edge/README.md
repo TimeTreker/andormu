@@ -54,7 +54,7 @@ For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/and
 
 The [Linux platform guide](docs/PLATFORM.zh-CN.md) describes the read-only `edge_gpu_probe` and the separate [NvidiaReset](include/andormu/edge/pci_reset.hpp) supervisor API for an approved, dedicated VFIO endpoint. The API can perform a physical function reset. Tests use fixtures and never issue a hardware reset.
 
-The tests simulate prior boots and interrupt writers around atomic replacement. Deployment validation must cover physical power removal, device reset and worst-case file and directory flush latency.
+On Linux, run `./build/edge_storage_probe inspect build` to check the direct PCIe NVMe and ext4 profile. Use `./build/edge_storage_probe run build/trial-01 128 16384` to measure saves and verify readback in a new, dedicated directory. The [platform guide](docs/PLATFORM.zh-CN.md) covers budgets and the independent `arm` and `verify` protocol for a power-cut bench. Keep the witness outside the tested failure domain. No test cuts power. Sample maxima do not establish deployment latency bounds.
 
 ## Optional CUDA hardware tests
 

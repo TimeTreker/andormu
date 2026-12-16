@@ -11,10 +11,9 @@ namespace {
 constexpr char prior_boot[] = "12123123-4567-489a-bcde-f0123456789a";
 struct Directory {
     std::string path;
-    Directory() {
-        char name[] = "/tmp/andormu-edge-XXXXXX";
-        CHECK(mkdtemp(name));
-        path = name;
+    explicit Directory(const std::string& parent="/tmp") {
+        path = parent+"/andormu-edge-XXXXXX";
+        CHECK(mkdtemp(path.data()));
     }
     ~Directory() { std::filesystem::remove_all(path); }
     // Simulate a checksummed EDG image created under another Linux boot.
