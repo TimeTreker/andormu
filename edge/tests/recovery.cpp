@@ -1,4 +1,5 @@
 #include "andormu/edge/reconciliation.hpp"
+#include "andormu/edge/storage.hpp"
 #include "recovery_fixture.hpp"
 #include "fixtures.hpp"
 #include "../src/journal.hpp"
@@ -23,6 +24,49 @@ CpuProgram program() {
     p.callbacks["a"] = [](const CpuCall&){return 5;};
     p.callbacks["b"] = [](const CpuCall& c){return 2*std::any_cast<int>(*c.inputs.at("in"));};
     return p;
+}
+
+void volume_binding() {
+    auto start = [](std::string path,std::uint64_t volume) {
+        auto pair = Channel::pair();
+        return serve_cpu(std::move(pair.second),getpid(),run,owner,graph,plan,program(),1s,
+                         path,volume).status;
+    };
+    CHECK(start("",1)==Status::Invalid);
+    Directory dir(".");
+    CHECK(start(dir.path,0)==Status::Invalid);
+    const auto profile = inspect_storage(dir.path);
+    if (profile.status!=StorageStatus::Ok) {
+        CHECK(start(dir.path,1)==Status::Lost);
+        return;
+    }
+    CHECK(start(dir.path,profile.volume==1 ? 2 : 1)==Status::Stale);
+    for (auto downgrade : {Kind::Load,Kind::Activate}) {
+        Directory receipts(".");
+        auto [a,b] = Channel::pair();
+        const auto parent = getpid();
+        auto child = fork();
+        CHECK(child>=0);
+        if (!child) {
+            a.close();
+            auto p = program();
+            p.callbacks["a"] = [](const CpuCall&){CHECK(false); return 1;};
+            auto local = serve_cpu(std::move(b),parent,run,owner,graph,plan,std::move(p),3s,
+                                   receipts.path,profile.volume);
+            CHECK(local.status==Status::Stale);
+            _exit(0);
+        }
+        b.close();
+        Message m{};
+        CHECK(a.receive(child,m,2s)==Status::Ok && m.kind==Kind::Register && m.volume==profile.volume);
+        CHECK(a.send({m.slice,Kind::Load,1,0,0,{},downgrade==Kind::Load ? 0 : profile.volume})==Status::Ok);
+        if (downgrade==Kind::Activate) {
+            CHECK(a.receive(child,m,2s)==Status::Ok && m.kind==Kind::Ready && m.volume==profile.volume);
+            CHECK(a.send({m.slice,Kind::Activate,2,0,1})==Status::Ok);
+        }
+        joined(child);
+        CHECK(!std::filesystem::exists(receipts.path+"/image"));
+    }
 }
 
 void exercise(Fault fault) {
@@ -198,6 +242,7 @@ void master_exit() {
 }  // namespace
 
 int main() {
+    volume_binding();
     exercise(Fault::None);
     exercise(Fault::WorkerExit);
     exercise(Fault::Storage);

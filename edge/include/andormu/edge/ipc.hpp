@@ -33,6 +33,7 @@ struct Message {
     Time sent_at;  // steady-clock microseconds on this host
     Time activate_at = 0;
     std::optional<Progress> progress{};
+    std::uint64_t volume = 0; // nonzero only in the volume-bound startup handshake
 };
 
 constexpr std::size_t max_packet = 16384;

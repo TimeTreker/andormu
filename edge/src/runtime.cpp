@@ -20,10 +20,12 @@ struct Link {
     Slice slice;
     Inbox inbox;
     std::uint64_t seq = 0;
+    std::uint64_t volume = 0;
 
     Link(const Channel& c,pid_t pid,Slice s) : channel(c), peer(pid), slice(s), inbox(s) {}
     Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {}) {
-        auto status = channel.send({slice,kind,seq+1,now(),activation,std::move(p)});
+        auto status = channel.send({slice,kind,seq+1,now(),activation,std::move(p),
+                                    kind<=Kind::Activate ? volume : 0});
         if (status == Status::Ok) ++seq;
         return status;
     }
@@ -36,6 +38,7 @@ struct Link {
             status = inbox.accept(m);
             if (status == Status::Duplicate) continue;
             if (status != Status::Ok) return status;
+            if (m.volume!=(kind<=Kind::Activate ? volume : 0)) return Status::Stale;
             return m.kind == kind ? Status::Ok : Status::Invalid;
         }
         return Status::Timeout;
@@ -60,6 +63,7 @@ struct Peer {
         const auto received = now();
         if (m.sent_at>received) return Status::Invalid;
         if (!report.ready) {
+            if (m.volume!=link.volume) return Status::Stale;
             if (m.kind==Kind::Register && link.seq==0) return link.send(Kind::Load);
             if (m.kind!=Kind::Ready || link.seq!=1) return Status::Invalid;
             report.ready = true;
@@ -152,13 +156,20 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
 }
 
 LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
-                      Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory) {
+                      Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory,
+                      std::optional<std::uint64_t> required_volume) {
     if (timeout.count() <= 0 || timeout.count() > INT_MAX) return {Status::Invalid,{}};
+    if (required_volume && (!*required_volume || receipt_directory.empty())) return {Status::Invalid,{}};
     Link link(channel,master,{run,owner,fingerprint(plan)});
     std::optional<detail::ReceiptJournal> journal;
     if (!receipt_directory.empty()) {
         auto provisioned = journal.emplace().provision(receipt_directory,link.slice,plan);
         if (provisioned!=Status::Ok) return {provisioned,{}};
+        if (required_volume) {
+            const auto checked = journal->check_volume(*required_volume);
+            if (checked!=Status::Ok) return {checked,{}};
+            link.volume = *required_volume;
+        }
     } else {
         for (const auto& slot : plan.slots())
             if (!detail::receipt_size(link.slice,slot)) return {Status::Invalid,{}};
@@ -170,6 +181,8 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     LocalScheduler local(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
     hooks.arm = [&]() -> std::optional<Clock::time_point> {
+        if (required_volume && (status=journal->check_volume(*required_volume))!=Status::Ok)
+            return {};
         status = link.send(Kind::Ready);
         if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
@@ -178,6 +191,8 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             status = Status::Invalid;
             return {};
         }
+        if (required_volume && (status=journal->check_volume(*required_volume))!=Status::Ok)
+            return {};
         if (journal && !journal->activate(link.slice,m.activate_at)) {
             status = Status::Lost;
             return {};

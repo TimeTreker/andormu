@@ -46,5 +46,6 @@ struct LocalReport {
 // Runs in the child with an independently provisioned slice and local payloads.
 LocalReport serve_cpu(ipc::Channel channel, pid_t master, RunId run, Owner owner,
                       Graph graph, Plan plan, CpuProgram program,
-                      std::chrono::milliseconds timeout,const std::string& receipt_directory = {});
+                      std::chrono::milliseconds timeout,const std::string& receipt_directory = {},
+                      std::optional<std::uint64_t> required_volume = {});
 }  // namespace andormu::edge

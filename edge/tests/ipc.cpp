@@ -18,6 +18,26 @@ int main() {
     graph.tasks[0].inputs.front().max_age = 100;
     CHECK(digest() != id.digest);
 
+    for (auto kind : {Kind::Register,Kind::Load,Kind::Ready,Kind::Activate}) {
+        Message bound{id,kind,1,456,kind==Kind::Activate ? 500 : 0,{},47};
+        auto packet = encode(bound);
+        CHECK(!packet.empty() && packet[3]==2 && decode(packet)->volume==47);
+        Inbox seen(id);
+        CHECK(seen.accept(bound)==Status::Ok);
+        ++bound.volume;
+        CHECK(seen.accept(bound)==Status::Conflict);
+        bound.volume = 0;
+        CHECK(seen.accept(bound)==Status::Conflict);
+        packet[3] = 1;
+        CHECK(!decode(packet));
+        packet = encode(bound);
+        packet[3] = 2;
+        CHECK(!decode(packet));
+        packet.resize(packet.size()+8,0);
+        CHECK(!decode(packet));
+    }
+    CHECK(encode({id,Kind::Stopped,3,456,0,{},47}).empty());
+
     Message m{id,Kind::Progress,1,456,0,
         Progress{"control","ctrl",1,80,80,81,CpuOutcome::Completed,{{"in","plan"}}}};
     auto bytes = encode(m);

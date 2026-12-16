@@ -37,6 +37,8 @@
 
 ## Runtime Master 与 CPU 域
 
+部署要求固定存储卷时，serve_cpu 的 required_volume 取自独立见证记录，禁止为零，必须同时提供回执目录。工作进程在 Register、Ready 和处理 Activate 时用已加锁的目录描述符核对[卷配置与身份](PLATFORM.zh-CN.md)。四条启动消息改用 AND v2，在发送时刻后新增 64 位大端卷标识，Activate 的绝对时刻排在其后。任何一端未绑定、卷不一致或启动时降级都不能继续。Progress、Drained、Stop、Stopped 和历史回执仍是 v1。未配置的普通 CPU 模式保持原有协议。
+
 [入口](../include/andormu/edge/runtime.hpp) · [实现](../src/runtime.cpp) · [双进程与多域测试](../tests/runtime.cpp)
 
 1. 从单线程父进程为每个域创建通道和进程。调用方负责分发本地 Graph、Plan、回调和输入，关闭多余 FD 并 waitpid。每个子进程只持自己的数据依赖。切片必须独立可校验，共用窗口起点，不共享任务 ID 或 CPU lane。跨进程不传内存布局、载荷或命令地址。

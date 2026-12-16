@@ -9,6 +9,7 @@ ipc::wire::Writer deployment(const RuntimeReport& report);
 class ReceiptJournal {
 public:
     ipc::Status provision(const std::string& directory,ipc::Slice slice,const Plan& plan);
+    ipc::Status check_volume(std::uint64_t expected) const;
     bool activate(ipc::Slice slice,Time at);
     bool append(const ipc::Packet& packet);
 private:

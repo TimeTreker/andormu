@@ -1,6 +1,7 @@
 #include "andormu/edge/reconciliation.hpp"
 #include "journal.hpp"
 #include "receipts.hpp"
+#include "storage.hpp"
 
 namespace andormu::edge {
 namespace {
@@ -41,6 +42,13 @@ Status ReceiptJournal::provision(const std::string& directory,Slice slice,const 
     }
     file_ = DurableFile::open(directory,true);
     return file_ ? Status::Ok : Status::Lost;
+}
+
+Status ReceiptJournal::check_volume(std::uint64_t expected) const {
+    if (!file_ || !file_->owned() || !expected) return Status::Invalid;
+    const auto profile = inspect_volume(file_->directory_fd());
+    if (profile.status!=StorageStatus::Ok) return Status::Lost;
+    return profile.volume==expected ? Status::Ok : Status::Stale;
 }
 
 bool ReceiptJournal::activate(Slice slice,Time at) {
