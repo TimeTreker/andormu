@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include <thread>
 
 using namespace andormu::edge;
 
@@ -13,9 +14,13 @@ namespace {
 // production library, and no replacement of the platform's aligned allocator.
 std::atomic<bool> counting{false};
 std::atomic<std::size_t> allocations{0};
+const auto caller = std::this_thread::get_id();
+std::atomic<bool> fail_worker{false};
 }
 
 void* operator new(std::size_t size) {
+    if (fail_worker.load(std::memory_order_relaxed) && std::this_thread::get_id()!=caller &&
+        fail_worker.exchange(false)) throw std::bad_alloc();
     if (counting.load(std::memory_order_relaxed))
         allocations.fetch_add(1,std::memory_order_relaxed);
     if (auto* p = std::malloc(size ? size : 1)) return p;
@@ -62,4 +67,23 @@ int main() {
     CHECK(retained && std::any_cast<int>(*retained)==25);
     std::cout << "ordinary allocations from arm through join: " << allocations.load() << '\n';
     CHECK(allocations.load()==0);
+
+    // One lane cannot prepare its output owners. No arm or callback is
+    // allowed, and startup must join every other lane before propagating.
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram p;
+    p.cpu_lanes = {"left","right"};
+    for (const auto& t : graph.tasks)
+        p.callbacks[t.id] = [](const CpuCall&){CHECK(false); return 0;};
+    CpuHooks hooks;
+    hooks.arm = []{CHECK(false); return std::chrono::steady_clock::now();};
+    LocalScheduler denied(graph,plan,p);
+    fail_worker = true;
+    try {
+        (void)denied.run(hooks);
+        CHECK(false);
+    } catch (const std::bad_alloc&) {
+        CHECK(!fail_worker);
+    }
+    CHECK(failed(denied.run(),Error::InvalidProgram));
 }

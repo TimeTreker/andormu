@@ -49,7 +49,7 @@ struct Command {
     CpuValues inputs{};
     std::vector<Port> ports{};
     std::vector<Arrival> arrivals{};
-    std::shared_ptr<std::any> storage = std::make_shared<std::any>();
+    std::shared_ptr<std::any> storage{};
     detail::TimingFlags sent{};
 
     Result<Snapshot> freeze() {
@@ -89,9 +89,9 @@ struct Lane {
     Command* pending = nullptr;
     std::optional<Time> started;
     bool closed = false;
-    // Optional worker-only wake schedule. A decision ends polling, but
-    // only pending, under inbox, can authorize a call.
-    std::vector<Time> starts;
+    // Immutable assignment order for worker setup and wake hints.
+    // Presence here never authorizes execution.
+    std::vector<Command*> slots;
     bool armed = false;
     std::atomic<std::size_t> decided{0};
 };
@@ -211,7 +211,7 @@ struct LocalScheduler::Impl {
                  std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
-            if (program.wake_ahead_us && !direct) lane.starts.reserve(count);
+            lane.slots.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
             return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
@@ -233,7 +233,7 @@ struct LocalScheduler::Impl {
             publications.emplace(r.task,&r.output);
             commands.push_back({slot,&r,&program.callbacks.at(r.task),&states.at(r.task),
                                 &lanes.at(r.lane),&metadata});
-            if (program.wake_ahead_us && !direct) commands.back().lane->starts.push_back(slot->start);
+            commands.back().lane->slots.push_back(&commands.back());
         }
         // No record or map node moves between binding and worker join.
         for (auto& cmd : commands) {
@@ -254,14 +254,14 @@ struct LocalScheduler::Impl {
         const Time lead = program.wake_ahead_us;
         if (lead && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
-        while (!ready() && hint<lane.starts.size()) {
+        while (lead && !ready() && hint<lane.slots.size()) {
             const auto decided = lane.decided.load(std::memory_order_relaxed);
             if (hint<decided) {
                 hint = decided;
                 continue;
             }
             const auto wall = Steady::now();
-            const auto due = release_time(lane.starts[hint],wall);
+            const auto due = release_time(lane.slots[hint]->slot->start,wall);
             if (wall<due-Micros(lead)) {
                 lane.ready.wait_until(lock,due-Micros(lead),ready);
                 continue;
@@ -279,7 +279,15 @@ struct LocalScheduler::Impl {
         lane.ready.wait(lock,ready);
     }
 
-    Command* await_reservation(Lane& lane,Lock& lock) {
+    Command* await_reservation(Lane& lane,Lock& lock,std::size_t previous) {
+        // After posting a receipt, park directly for the earliest possible
+        // successor. No need to be woken just to set a timer. If the caller
+        // is still retiring the receipt on wake we must await its decision.
+        if (previous && previous<lane.slots.size() && !reservation && !stopping && !shutdown) {
+            const auto wall = Steady::now();
+            const auto wake = release_time(lane.slots[previous]->slot->start,wall)-Micros(program.wake_ahead_us);
+            if (wall<wake) changed.wait_until(lock,wake);
+        }
         for (;;) {
             lane.ready.wait(lock,[&]{return reservation || shutdown;});
             if (shutdown) return nullptr;
@@ -296,6 +304,16 @@ struct LocalScheduler::Impl {
     }
 
     void execute(Lane& lane) {
+        // Prepare the owners on the threads that fill them. This also keeps
+        // first use of a per-thread allocator outside the activation window.
+        try {
+            for (auto* cmd : lane.slots) cmd->storage = std::make_shared<std::any>();
+        } catch (...) {
+            Lock lock(mutex);
+            dispatch_error = std::current_exception();
+            changed.notify_one();
+            return;
+        }
         {
             Lock lock(mutex);
             ++ready_workers;
@@ -307,7 +325,7 @@ struct LocalScheduler::Impl {
             Command* cmd = nullptr;
             if (direct) {
                 try {
-                    cmd = await_reservation(lane,lock);
+                    cmd = await_reservation(lane,lock,hint);
                 } catch (...) {
                     dispatch_error = std::current_exception();
                 }
@@ -318,6 +336,7 @@ struct LocalScheduler::Impl {
                     }
                     return;
                 }
+                hint = cmd->slot->sequence;
             } else {
                 await_command(lane,lock,hint);
                 if (!lane.pending) return;
@@ -591,7 +610,8 @@ struct LocalScheduler::Impl {
                     lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
                 // Thread creation and initial scheduling do not consume the first slot.
-                changed.wait(lock,[&] { return ready_workers == lanes.size(); });
+                changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
+                if (dispatch_error) std::rethrow_exception(dispatch_error);
                 for (const auto& [name,params] : plan.cpu().workers) {
                     issue = detail::configure_thread(params,name,&lanes.at(name).worker);
                     if (issue) break;
