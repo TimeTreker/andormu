@@ -11,6 +11,7 @@ struct GpuPeer {
     Time origin; // steady-clock us at session time zero, shared by both processes
     std::chrono::milliseconds timeout;
     std::string reset_pci{}; // optional independently provisioned physical reset scope
+    Watch watch{}; // required on both ends for a permit-bound pool, installed before fork
 };
 enum class WorkerControl { Cooperative, ManagedChild };
 
@@ -53,6 +54,7 @@ private:
     ipc::Packet expected_retirement_;
     ipc::Status status_ = ipc::Status::Ok;
     std::uint64_t sequence_ = 1;
+    Time launch_until_ = 0;
     std::optional<GpuTicket> active_;
     std::chrono::steady_clock::time_point deadline_;
     bool exposed_ = false;

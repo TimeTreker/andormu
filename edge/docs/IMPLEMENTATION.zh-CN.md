@@ -39,7 +39,7 @@
 | [GPU 执行](GPU_EXEC.zh-CN.md) | [gpu.cpp](../src/gpu.cpp) | [gpu](../tests/gpu.cpp) |
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
 | [缓冲池](BUFFER_POOL.zh-CN.md) | [pool.cpp](../src/pool.cpp) | [pool](../tests/pool.cpp) |
-| [跨进程 GPU](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_ipc](../tests/gpu_ipc.cpp) |
+| [跨进程 GPU](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_ipc](../tests/gpu_ipc.cpp) · [gpu_supervision](../tests/gpu_supervision.cpp) |
 | [专用 NVIDIA 设备复位验证](PLATFORM.zh-CN.md) | [pci_reset.cpp](../src/pci_reset.cpp) | [pci_reset](../tests/pci_reset.cpp) |
 | [可选 CUDA IPC](GPU_IPC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda_ipc 与 cuda_supervision](../tests/cuda_ipc.cpp) |
 | [故障与切换预算](MODES.zh-CN.md) | [modes.cpp](../src/modes.cpp) | [modes](../tests/modes.cpp) |

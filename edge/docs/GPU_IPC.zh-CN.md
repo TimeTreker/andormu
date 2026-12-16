@@ -19,6 +19,13 @@ GPU v1 复用 Linux 有序通道和每包 PID、UID 检查，单独使用 GPU �
 
 持有映射的进程在技术上能够访问整个导出分配。只能在同一信任域内部署，不支持绕过入口的插件、任意外部进程或未经排空的接管。
 
+## GPU v2 持续监督
+
+1. 启用[持续监督](RUNTIME.zh-CN.md)时，在单线程阶段、fork 和 run 前设置 `peer.watch = master.gpu_watch()`。失败则停止部署。协调进程与导入进程分别把带同一只读观察对象的 GpuPeer 传给 connect 和 serve_gpu。协调方的 GlobalScheduler 与 BufferPool 或 CudaPool 绑定该 Master 的本地 permit。待许可为 Active 后才连接。绑定许可的池拒绝无观察对象或观察对象不符的连接。非受控的 v1 双方都不设置 watch，v1 与 v2 不互相降级。
+2. GPU v2 在原公共头后增加 16 字节观察对象标识。Open、Launch 紧接着携带 64 位大端 steady_clock 绝对截止微秒数。Ready、Submitted、Done 和 DrainedFailure 原样回显对应期限。仍校验通道凭据、完整作用域、交换号和任务授权。独立的设备复位挑战保留原格式。
+3. 导入方在映射前后及实际交给后端前检查主通道、实时许可和消息自身期限。两种期限均为开区间上界。新的续期无法延长已排队的旧命令。映射后空闲等待、协调方等待 Ready 和 Submitted 时，最长计划检查间隔为 10 ms，同时受静默超时约束。同步驱动调用和线程暂停仍会增加观测延迟。
+4. 撤销后禁止新增提交。已完整核实但被期限或断连拒绝的命令不调用后端，解除映射后可以在独立通道回显该条命令的 Retired。已提交工作须先核实所有流排空，撤销后只提供对账证据。协调方在设备线程中调用 GpuExec::check_supervision 和 RemoteGpu::reconcile。未收到匹配证明时保留隔离。许可不能中断已经交接给后端的工作。
+
 ## 强制隔离受管子进程
 
 默认采用 Cooperative。显式传入 WorkerControl::ManagedChild 时，连接在暴露映射前取得 [pidfd](https://man7.org/linux/man-pages/man2/pidfd_open.2.html)，核实对端是存活的直接子进程，再核验 Ready 的发送者。必须由启动器独占子进程管理，禁止转交映射、派生其它提交者和提前回收 PID。内核不支持时拒绝建立受管连接。
@@ -56,4 +63,4 @@ GPU v1 复用 Linux 有序通道和每包 PID、UID 检查，单独使用 GPU �
 
 在 edge 目录执行 `(cd build-cuda && ctest -V -R '^cuda_ipc$')`。需要可用的同机 CUDA IPC。测试不支持跨卡、跨主机、多个同时导入者或设备故障接管。运行成功只验证该设备上的数据路径，不证明硬时限。
 
-启用[持续监督](RUNTIME.zh-CN.md)时，导出进程给 GlobalScheduler 和 CudaPool 传入同一许可，待 Active 后才连接 RemoteGpu。许可不随 fork 或 IPC 传给导入者。在设备所有者循环中检查 GpuExec::check_supervision。撤销后停止新增提交，已有映射和在途访问仍需通过独立通道核对排空与解除映射的回执。可执行 `(cd build-cuda && ctest -V -R '^cuda_supervision$')` 验证 CPU 工作进程失联时的隔离与回收。
+执行 `(cd build && ctest -V -R '^gpu_supervision$')` 验证排队期间撤销及续期，不需要 CUDA。执行 `(cd build-cuda && ctest -V -R '^cuda_supervision$')` 验证 CPU 工作进程失联时的实际设备隔离与回收。

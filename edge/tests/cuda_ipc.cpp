@@ -291,6 +291,10 @@ int main(int argc,char** argv) {
                                 failure ? failure->master.permit() : nullptr));
     GpuPeer peer{{run,remote,fingerprint(plan)},"gpu",spec,
                  duration_cast<microseconds>(start.time_since_epoch()).count(),10s};
+    if (failure) {
+        peer.watch = failure->master.gpu_watch();
+        CHECK(peer.watch);
+    }
     std::vector<Grant> grants{global->lookup("double1")->grant,global->lookup("double2")->grant};
     // Fork before the first driver call. The child uses only its manifest.
     auto [a,b] = ipc::Channel::pair();
