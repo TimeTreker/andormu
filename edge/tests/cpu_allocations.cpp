@@ -40,9 +40,11 @@ int main() {
                                fixtures::after("merge",left,"left",1,100000,500000)}};
     graph.tasks[2].inputs.push_back({port,right,"data",0,{},{}});
     CpuValue retained;
-    auto run = [&] {
+    auto run = [&](bool observed, Time lead, std::optional<AdaptiveWait> wait = {}) {
+        graph.cpu.adaptive_wait = wait;
         auto plan = std::get<Plan>(compile(graph));
         CpuProgram program;
+        program.wake_ahead_us = lead;
         program.cpu_lanes = {"left","right"};
         program.callbacks[left] = [](const CpuCall&){return 17;};
         program.callbacks[right] = [](const CpuCall&){return 25;};
@@ -56,14 +58,19 @@ int main() {
             counting.store(true);
             return std::chrono::steady_clock::now();
         };
-        hooks.timing = [](const TimingEvent&){CHECK(false);};
+        if (observed) hooks.timing = [](const TimingEvent&){CHECK(false);};
         auto report = std::get<CpuReport>(scheduler.run(hooks));
         counting.store(false);
         CHECK(report.records.size()==3);
         for (const auto& record : report.records) CHECK(record.outcome==CpuOutcome::Completed);
         CHECK(std::any_cast<int>(*report.records.back().output)==42);
     };
-    run();
+    run(true,0);    // observed, queued receipts
+    run(false,0);   // local retirement, blocking waits
+    run(false,500);
+    run(false,0,AdaptiveWait{200,500,2});
+    run(false,0,AdaptiveWait{80,250,0});
+    graph.cpu.adaptive_wait.reset();
     CHECK(retained && std::any_cast<int>(*retained)==25);
     std::cout << "ordinary allocations from arm through join: " << allocations.load() << '\n';
     CHECK(allocations.load()==0);
