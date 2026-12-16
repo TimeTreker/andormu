@@ -17,6 +17,12 @@ app=applications/autodrive
 ./build/edge_dag demo "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 3
 ```
 
+Use [steady-clock qualification](docs/QUALIFICATION.zh-CN.md) to measure host timing. The command below records every receipt, including missed slots and withheld outputs. Exit 3 means that the trace is complete and the strict timing check failed.
+
+```sh
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 > build/steady.jsonl
+```
+
 ## Build and run
 
 From this directory, use CMake 3.16 or later and a C++17 toolchain.

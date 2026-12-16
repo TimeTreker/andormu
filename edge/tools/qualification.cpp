@@ -1,0 +1,155 @@
+#include "qualification.hpp"
+#include "andormu/edge/identity.hpp"
+#include "andormu/edge/mock.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <iostream>
+#include <limits>
+
+using namespace andormu::edge;
+
+namespace {
+int reject(const Diagnostic& d) {
+    std::cerr << "Qualification stopped at " << d.task << ": " << d.detail << '\n';
+    return 1;
+}
+
+const char* outcome(CpuOutcome state) {
+    switch (state) {
+    case CpuOutcome::Completed: return "completed";
+    case CpuOutcome::Failed: return "failed";
+    case CpuOutcome::Expired: return "expired";
+    case CpuOutcome::Cancelled: return "cancelled";
+    case CpuOutcome::Rejected: return "rejected";
+    }
+    return "unknown";
+}
+
+const char* issue(Error code) {
+    switch (code) {
+    case Error::MissedSlot: return "missed_slot";
+    case Error::MissingInput: return "missing_input";
+    case Error::Blocked: return "blocked";
+    case Error::Deadline: return "deadline";
+    case Error::CallbackFailed: return "callback_failed";
+    case Error::Age: return "age";
+    case Error::NotVisible: return "not_visible";
+    case Error::Cutoff: return "cutoff";
+    case Error::Skew: return "skew";
+    case Error::ClockEpoch: return "clock_epoch";
+    case Error::Calibration: return "calibration";
+    default: return "other";
+    }
+}
+
+std::string timestamp(std::optional<Time> value) {
+    return value ? std::to_string(*value) : "null";
+}
+
+// All names come from the restricted YAML identifier alphabet. Emit after join
+// so a pipe, logger or slow filesystem cannot occupy the dispatch thread.
+void receipt(const CpuRecord& r, const Slot& slot) {
+    std::cout << "{\"kind\":\"receipt\",\"task\":\"" << r.task
+              << "\",\"lane\":\"" << r.lane << "\",\"release_us\":" << slot.task.release
+              << ",\"planned_us\":" << r.planned << ",\"slot_end_us\":" << slot.finish
+              << ",\"deadline_us\":" << slot.task.deadline << ",\"decision_us\":" << r.decision
+              << ",\"dispatched_us\":" << timestamp(r.dispatched)
+              << ",\"started_us\":" << timestamp(r.started)
+              << ",\"finished_us\":" << timestamp(r.finished)
+              << ",\"retired_us\":" << r.retired << ",\"outcome\":\"" << outcome(r.outcome)
+              << "\",\"issue\":";
+    if (r.issue) std::cout << '"' << issue(r.issue->code) << '"';
+    else std::cout << "null";
+    std::cout << ",\"overrun\":" << (r.started && r.overrun ? "true" : "false")
+              << ",\"bindings\":{";
+    const char* sep = "";
+    for (const auto& b : slot.task.inputs) {
+        std::cout << sep << '"' << b.port << "\":\"" << b.producer << '"';
+        sep = ",";
+    }
+    std::cout << "},\"output\":";
+    if (r.output) {
+        std::cout << '{';
+        sep = "";
+        for (const auto& [key,value] : std::any_cast<const MockData&>(*r.output)) {
+            std::cout << sep << '"' << key << "\":" << value;
+            sep = ",";
+        }
+        std::cout << '}';
+    } else std::cout << "null";
+    std::cout << "}\n";
+}
+
+int report(const Plan& plan, const CpuReport& run, Time horizon) {
+    std::map<std::string,const Slot*> slots;
+    for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
+    std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
+    Time last = 0;
+    for (const auto& r : run.records) {
+        auto it = slots.find(r.task);
+        if (it==slots.end()) return reject({Error::Invariant,r.task,"unexpected receipt"});
+        const auto& slot = *it->second;
+        receipt(r,slot);
+        last = std::max(last,r.retired);
+        if (r.outcome==CpuOutcome::Completed) ++completed;
+        if (r.started && r.overrun) ++overruns;
+        if (r.started && r.finished && *r.finished>slot.task.deadline) ++late;
+        if (r.issue && r.issue->code==Error::MissedSlot) ++missed;
+        if (r.issue && r.issue->code==Error::MissingInput) ++missing;
+        slots.erase(it);
+    }
+    if (!slots.empty()) return reject({Error::Invariant,slots.begin()->first,"missing receipt"});
+    const bool pass = completed==run.records.size() && !overruns;
+    std::cout << "{\"kind\":\"summary\",\"clock\":\"steady\",\"mock\":true,\"revision\":\""
+              << run.revision << "\",\"plan\":\"" << fingerprint(plan)
+              << "\",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
+              << ",\"tasks\":" << run.records.size() << ",\"completed\":" << completed
+              << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
+              << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
+              << ",\"timing_pass\":" << (pass ? "true" : "false") << "}\n";
+    if (!std::cout.flush()) return reject({Error::InvalidProgram,{},"trace write failed"});
+    return pass ? 0 : 3;
+}
+}  // namespace
+
+int qualify(const Dag& dag, int argc, char** argv) {
+    if (argc!=7 || std::string(argv[5])!="--windows") {
+        std::cerr << "Qualification requires --windows N\n";
+        return 2;
+    }
+    Time windows = 0;
+    const std::string count = argv[6];
+    const auto end = count.data()+count.size();
+    const auto parsed = std::from_chars(count.data(),end,windows);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end || windows<=0 ||
+        windows>std::numeric_limits<Time>::max()/dag.window_us) {
+        std::cerr << "Invalid qualification horizon\n";
+        return 2;
+    }
+    std::ifstream profile(argv[4]);
+    if (!profile) return reject({Error::InvalidProgram,argv[4],"cannot open mock profile"});
+    auto mocks = load_mocks(dag,profile);
+    if (const auto* d = std::get_if<Diagnostic>(&mocks)) return reject(*d);
+
+    // A single bounded expansion preserves the absolute epoch, lane occupancy
+    // and actual outputs across all requested windows, even after a failed slot.
+    const Time horizon = windows*dag.window_us;
+    auto expanded = expand(dag.graph,{0,horizon});
+    if (const auto* d = std::get_if<Diagnostic>(&expanded)) return reject(*d);
+    auto& graph = std::get<Graph>(expanded);
+    auto compiled = compile(graph);
+    if (const auto* d = std::get_if<Diagnostic>(&compiled)) return reject(*d);
+    const auto& plan = std::get<Plan>(compiled);
+    CpuProgram program;
+    for (const auto& t : graph.tasks) {
+        program.cpu_lanes.insert(t.lane);
+        const auto& op = std::get<MockOperators>(mocks).at(t.id.substr(0,t.id.find('/')));
+        program.callbacks.emplace(t.id,std::cref(op));
+    }
+    LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
+    auto run = engine.run();
+    if (const auto* d = std::get_if<Diagnostic>(&run)) return reject(*d);
+    return report(plan,std::get<CpuReport>(run),horizon);
+}
