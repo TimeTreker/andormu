@@ -68,6 +68,7 @@ struct LocalScheduler::Impl {
     std::mutex mutex;
     std::condition_variable changed;
     bool used = false, stopping = false, shutdown = false;
+    bool monitor_policy = false;
     std::map<std::string,State> states;
     std::map<std::string,Lane> lanes;
     std::vector<Command> commands;
@@ -105,6 +106,7 @@ struct LocalScheduler::Impl {
         std::vector<const Slot*> ordered;
         for (const auto& s : plan.slots()) {
             const auto& t = s.task;
+            if (!(t.timeout==TimeoutPolicy{})) monitor_policy = true;
             const auto callback = program.callbacks.find(t.id);
             if (!program.cpu_lanes.count(t.lane))
                 return Diagnostic{Error::InvalidProgram,t.id,"undeclared CPU lane"};
@@ -217,11 +219,13 @@ struct LocalScheduler::Impl {
         } else if (!ack.output) {
             r.outcome = CpuOutcome::Failed;
             r.issue = Diagnostic{Error::CallbackFailed,r.task,"exception or empty output"};
-        } else if (ack.finished > s.task.deadline) {
+        } else if (ack.finished > s.task.deadline ||
+                   (r.overrun && s.task.timeout[TimingLimit::Budget]!=TimeoutAction::Warn)) {
             // Never destroy a user payload under the scheduler mutex.
             discarded.push_back(ack.output);
             r.outcome = CpuOutcome::Expired;
-            r.issue = Diagnostic{Error::Deadline,r.task,"late output"};
+            r.issue = Diagnostic{ack.finished>s.task.deadline ? Error::Deadline : Error::Budget,
+                                 r.task,"late output"};
         } else {
             r.outcome = CpuOutcome::Completed;
             r.output = ack.output;
@@ -244,7 +248,7 @@ struct LocalScheduler::Impl {
         Lane& lane = lanes.at(r.lane);
         if (program.wake_ahead_us) lane.warming.store(false,std::memory_order_relaxed);
         r.decision = now();
-        if (stopping || state == State::Cancelled) {
+        if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
         } else if (r.decision >= s.finish) {
             r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
@@ -282,7 +286,8 @@ struct LocalScheduler::Impl {
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0, hinted = 0;
         std::vector<TimingEvent> events;
-        if (hooks.timing) events.reserve(2*lanes.size()+2);
+        const bool observe = hooks.timing || monitor_policy;
+        if (observe) events.reserve(2*lanes.size()+2);
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
@@ -299,7 +304,7 @@ struct LocalScheduler::Impl {
             for (auto& [name,lane] : lanes)
                 if (lane.receipt && !collect(lane))
                     return Diagnostic{Error::Invariant,name,"unmatched CPU receipt"};
-            if (hooks.timing) {
+            if (observe) {
                 const auto wall = Steady::now();
                 const Time at = now();
                 Time due = std::numeric_limits<Time>::max();
@@ -311,6 +316,10 @@ struct LocalScheduler::Impl {
                 }
                 for (auto* cmd : notifications)
                     detail::observe_timing(*cmd->slot,*cmd->record,outputs,cmd->sent,at,false,events);
+                for (const auto& e : events) {
+                    if (e.action==TimeoutAction::Degrade) report.degraded = true;
+                    if (e.action==TimeoutAction::Stop) stopping = report.timing_stopped = true;
+                }
                 if (clock==CpuClock::Steady && due!=std::numeric_limits<Time>::max())
                     check_at = std::min(check_at,wall+Micros(std::min<Time>(due-at,60000000)));
             }
@@ -318,7 +327,8 @@ struct LocalScheduler::Impl {
                 if (hooks.terminal || !events.empty()) {
                     lock.unlock();
                     bool ok = true;
-                    for (const auto& e : events) hooks.timing(e);
+                    if (hooks.timing)
+                        for (const auto& e : events) hooks.timing(e);
                     if (hooks.terminal)
                         for (const auto* cmd : notifications)
                             if (!hooks.terminal(*cmd->record)) ok = false;

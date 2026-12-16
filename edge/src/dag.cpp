@@ -61,6 +61,23 @@ Node document(std::istream& in, const std::string& kind) {
 
 using namespace yaml_detail;
 namespace {
+TimeoutPolicy policy(const Node& spec, TimeoutPolicy base = {}) {
+    const auto rules = spec["timeout_policy"];
+    if (!rules) return base;
+    fields(rules);
+    for (const auto& item : rules) {
+        const auto key = name(item.first), value = name(item.second);
+        const auto limit = std::find(timing_names.begin(),timing_names.end(),key);
+        const auto action = std::find(action_names.begin(),action_names.end(),value);
+        if (limit==timing_names.end() || action==action_names.end())
+            throw std::invalid_argument("unknown timeout rule: "+key+"="+value);
+        base[static_cast<TimingLimit>(limit-timing_names.begin())] =
+            static_cast<TimeoutAction>(action-action_names.begin());
+    }
+    if (!base.valid()) throw std::invalid_argument("only budget permits warn");
+    return base;
+}
+
 PeriodicInput input(const std::string& port, const Node& spec) {
     fields(spec,{"from","type","transfer","max_age","timing"});
     Binding b{port,name(spec["from"]),name(spec["type"]),
@@ -115,7 +132,8 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
         const auto rev = name(doc["revision"]);
         if (id!=name(target["name"]) || rev!=name(target["revision"]))
             throw std::invalid_argument("deployment name or revision mismatch");
-        fields(doc["spec"],{"nodes"});
+        fields(doc["spec"],{"nodes","timeout_policy"});
+        const auto defaults = policy(doc["spec"]);
         const auto nodes = doc["spec"]["nodes"];
         const auto spec = target["spec"];
         fields(spec,{"lanes","window_us","clock_epoch","calibration"});
@@ -130,11 +148,18 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
             path = name(item.first);
             const Node n = item.second;
             fields(n,{"operator","source","period","phase","budget","deadline","output",
-                      "inputs","first_tick","max_skew"});
+                      "inputs","first_tick","max_skew","timeout_policy","skip_on_degrade"});
             if (!lanes[path]) throw std::invalid_argument("missing lane");
             PeriodicTask t{path,name(lanes[path]),number(n,"period",1),
                            n["phase"] ? number(n,"phase") : 0,number(n,"budget",1),
                            number(n,"deadline",1),name(n["output"]),{},{}};
+            t.timeout = policy(n,defaults);
+            if (n["skip_on_degrade"]) {
+                const auto flag = name(n["skip_on_degrade"]);
+                if (flag!="true" && flag!="false")
+                    throw std::invalid_argument("skip_on_degrade requires true or false");
+                t.timeout.skip_on_degrade = flag=="true";
+            }
             if (n["first_tick"]) t.first_tick = number(n,"first_tick");
             if (n["source"]) {
                 if (name(n["source"])!="true" || n["inputs"] || n["max_skew"])

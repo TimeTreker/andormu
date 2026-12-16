@@ -95,6 +95,8 @@ app=applications/autodrive
 
 ## 通用配置约定
 
+- `spec.timeout_policy` 声明图的超时动作。节点上的 `timeout_policy` 按键覆盖继承值。参见[策略、降级范围和示例](CPU_EXEC.zh-CN.md#超时策略)。
+
 - 两份文件各含一个 `andormu.edge/v1` 文档，`kind` 分别为 `DAG` 和 `Deployment`，`name` 与 `revision` 必须一致。更改契约或部署时一并更新版本。标识符允许 ASCII 字母、数字、下划线、点和连字符，最长 128 字节。
 - `spec.nodes` 以节点名为键。每个节点声明 `operator`、单个 `output` 类型、`period`、`budget` 与相对 `deadline`。可选 `phase` 和 `first_tick` 默认为零。所有时间均为整数微秒。
 - 源声明 `source: true`。计算节点的 `inputs` 以端口名为键，逐个指定上游节点 `from`、匹配的 `type` 和 `max_age`，可选 `transfer` 与 `timing`。年龄沿路径追溯到最早采样，`max_skew` 限制组内采样偏差。[定时边](TIMING_INPUTS.zh-CN.md)的 cutoff、visible、guard 相对生产者释放时刻计算。

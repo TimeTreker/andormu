@@ -36,6 +36,8 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
     std::map<std::string, Range> ranges;
     std::size_t count = 0, edges = 0;
     for (const auto& t : graph.tasks) {
+        if (!t.timeout.valid())
+            return Diagnostic{Error::InvalidGraph,t.path,"invalid timeout policy"};
         if (t.path.empty() || t.lane.empty() || t.output_type.empty() ||
             t.source.has_value() != t.inputs.empty())
             return Diagnostic{Error::InvalidGraph,t.path,"path, lane, type or role"};
@@ -74,6 +76,8 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
                 return Diagnostic{Error::InvalidPort,path,b.port};
             if (!ranges.count(b.producer))
                 return Diagnostic{Error::UnknownProducer,path,b.producer};
+            if (!t.timeout.skip_on_degrade && ranges.at(b.producer).task->timeout.skip_on_degrade)
+                return Diagnostic{Error::InvalidGraph,path,"required input skipped on degrade: "+b.port};
             if (ranges.at(b.producer).task->output_type != b.type)
                 return Diagnostic{Error::TypeMismatch,path,b.port};
             if (input.lag < 0 || b.transfer < 0 || (b.max_age && *b.max_age < 0) ||
@@ -90,7 +94,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             if (state.outputs.count(id))
                 return Diagnostic{Error::InvalidBoundary,id,"import shadows local instance"};
             Task task{id,t.lane,t.lane_rank,release,t.budget,release+t.relative_deadline,
-                      t.output_type,{},{},t.max_skew};
+                      t.output_type,{},{},t.max_skew,t.timeout};
             if (t.source) task.source = Stamp{release,t.source->epoch,t.source->calibration};
             for (const auto& input : t.inputs) {
                 auto b = input.edge;

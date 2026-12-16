@@ -11,7 +11,7 @@
 
 namespace andormu::edge {
 namespace {
-enum class Action { Finish, TryStart };
+enum class Action { Budget, Deadline, Finish, TryStart };
 struct Event {
     Time at;
     Action action;
@@ -46,6 +46,11 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
     for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
     auto outputs = plan.boundary().outputs;
     std::map<std::string,Stamp> running;
+    bool degraded = false, stopped = false;
+    auto apply = [&](TimeoutAction policy) {
+        degraded |= policy==TimeoutAction::Degrade;
+        stopped |= policy==TimeoutAction::Stop;
+    };
     Trace trace;
     while (!queue.empty()) {
         const Event e = queue.top();
@@ -53,14 +58,21 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
         const auto& slot = *e.slot;
         const auto& t = slot.task;
         auto& lane = lanes.at(t.lane);
+        if (e.action==Action::Budget || e.action==Action::Deadline) {
+            if (running.count(t.id))
+                apply(t.timeout[e.action==Action::Budget ? TimingLimit::Budget : TimingLimit::Deadline]);
+            continue;
+        }
         if (e.action == Action::Finish) {
             auto active = running.find(t.id);
             if (active == running.end() || !lane.complete(slot.sequence))
                 return Diagnostic{Error::Invariant,t.id,"unmatched completion"};
-            const bool expired = e.at > t.deadline;
+            const bool expired = e.at > t.deadline ||
+                (e.at>slot.finish && t.timeout[TimingLimit::Budget]!=TimeoutAction::Warn);
             Record record{e.at,t.id,expired ? Phase::Expired : Phase::Completed,
                           lane.released(),e.at > slot.finish,{},{}};
-            if (expired) record.issue = Diagnostic{Error::Deadline,t.id,"late output"};
+            if (expired) record.issue = Diagnostic{e.at>t.deadline ? Error::Deadline : Error::Budget,
+                                                   t.id,"late output"};
             else outputs.emplace(t.id,PriorOutput{t.output_type,e.at,active->second});
             running.erase(active);
             trace.push_back(std::move(record));
@@ -68,7 +80,8 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
         }
 
         const auto injected = overrides.find(t.id);
-        const bool cancel = injected != overrides.end() && !injected->second;
+        const bool cancel = stopped || (degraded && t.timeout.skip_on_degrade) ||
+                            (injected != overrides.end() && !injected->second);
         std::optional<Diagnostic> reason;
         std::optional<Snapshot> snapshot;
         if (!cancel) {
@@ -76,7 +89,16 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
                 reason = Diagnostic{Error::Blocked,t.id,t.lane};
             } else {
                 auto result = detail::freeze(slot,outputs);
-                if (auto* error = std::get_if<Diagnostic>(&result)) reason = *error;
+                if (auto* error = std::get_if<Diagnostic>(&result)) {
+                    reason = *error;
+                    switch (error->code) {
+                    case Error::Cutoff: apply(t.timeout[TimingLimit::Cutoff]); break;
+                    case Error::NotVisible: apply(t.timeout[TimingLimit::Visibility]); break;
+                    case Error::Age: apply(t.timeout[TimingLimit::Age]); break;
+                    case Error::Skew: apply(t.timeout[TimingLimit::Skew]); break;
+                    default: break;
+                    }
+                }
                 else snapshot = std::get<Snapshot>(std::move(result));
             }
         }
@@ -91,6 +113,12 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
         if (!lane.start(slot.sequence))
             return Diagnostic{Error::Invariant,t.id,"slot unavailable"};
         running.emplace(t.id,snapshot->origin);
+        // Cross inclusive completion bounds on the next microsecond. A timer
+        // only sees whether the occurrence is still running at that time.
+        if (slot.finish<limit && t.timeout[TimingLimit::Budget]>=TimeoutAction::Degrade)
+            queue.push({slot.finish+1,Action::Budget,&slot});
+        if (t.deadline<limit && t.timeout[TimingLimit::Deadline]>=TimeoutAction::Degrade)
+            queue.push({t.deadline+1,Action::Deadline,&slot});
         trace.push_back({e.at,t.id,Phase::Started,lane.released(),false,std::move(snapshot),{}});
         const Time duration = injected == overrides.end() ? t.budget : *injected->second;
         queue.push({e.at + duration,Action::Finish,&slot});

@@ -48,19 +48,24 @@ def measure(path):
             require(order < (planned, task) and 0 <= row["release_us"] <= planned < slot_end <= deadline,
                     f"invalid plan order or reservation at {task}")
             order = planned, task
-            require(planned <= decision <= retired, f"invalid decision at {task}")
+            cancelled = row["outcome"] == "cancelled"
+            require(0 <= decision <= retired and (cancelled or planned <= decision),
+                    f"invalid decision at {task}")
             if dispatch is not None:
                 require(decision <= dispatch <= finish <= retired, f"invalid receipt at {task}")
             else:
                 require(start is None and finish is None, f"unissued callback at {task}")
             last = max(last, retired)
             completed = row["outcome"] == "completed"
-            require(completed == (row["output"] is not None) == (row["issue"] is None),
+            require(completed == (row["output"] is not None) and
+                    (completed or cancelled) == (row["issue"] is None) and
+                    (not cancelled or dispatch is None),
                     f"contradictory publication at {task}")
             if completed:
                 require(start is not None and finish <= deadline, f"expired publication at {task}")
             metrics = samples[node]
-            metrics["decision"].append(decision-planned)
+            if not cancelled:
+                metrics["decision"].append(decision-planned)
             if start is not None:
                 require(dispatch <= start <= finish and start < slot_end, f"invalid start at {task}")
                 metrics["start"].append(start-planned)

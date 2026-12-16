@@ -19,7 +19,7 @@ inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& out
     constexpr auto never = std::numeric_limits<Time>::max();
     const auto emit = [&](TimingLimit kind, Time limit, Time observed,
                           TimingOutput output, const std::string& port = {}) {
-        events.push_back({r.task,r.lane,port,kind,limit,observed,active,output});
+        events.push_back({r.task,r.lane,port,kind,limit,observed,active,output,s.task.timeout[kind]});
     };
     const auto suppressed = TimingOutput::Suppressed;
     if (!r.started) {
@@ -56,7 +56,8 @@ inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& out
 
     const Time at = r.finished.value_or(now);
     if (!sent.slot && at>s.finish) {
-        const auto state = active && at<=s.task.deadline ? TimingOutput::Pending :
+        const auto state = active && at<=s.task.deadline &&
+                           s.task.timeout[TimingLimit::Budget]==TimeoutAction::Warn ? TimingOutput::Pending :
                            r.output ? TimingOutput::Published : suppressed;
         emit(TimingLimit::Budget,s.finish,at,state);
         sent.slot = true;

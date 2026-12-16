@@ -1,4 +1,5 @@
 #include "andormu/edge/dag.hpp"
+#include "andormu/edge/identity.hpp"
 #include "andormu/edge/validator.hpp"
 #include "check.hpp"
 #include <algorithm>
@@ -53,6 +54,24 @@ int main(int argc, char** argv) {
     auto compiled = compile(graph);
     CHECK(std::holds_alternative<Plan>(compiled) && !validate(graph,std::get<Plan>(compiled)));
     CHECK(graph.tasks.size()==232);
+    const auto configured = change(change(topology,"budget: warn","budget: drop"),
+        "control:\n","control:\n      timeout_policy: {deadline: stop, budget: degrade}\n"
+                       "      skip_on_degrade: true\n");
+    auto changed = std::get<Dag>(parse(configured,deployment));
+    auto altered = std::get<Graph>(expand(changed.graph,{0,3*dag.window_us}));
+    CHECK(task(altered,"imu/2").timeout[TimingLimit::Budget]==TimeoutAction::Drop);
+    const auto& policy = task(altered,"control/22").timeout;
+    CHECK(policy.skip_on_degrade && policy[TimingLimit::Deadline]==TimeoutAction::Stop);
+    CHECK(policy[TimingLimit::Budget]==TimeoutAction::Degrade);
+    CHECK(validate(altered,std::get<Plan>(compiled))->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(altered)))!=fingerprint(std::get<Plan>(compiled)));
+    for (const auto* bad : {"deadline: warn","unknown: stop","budget: ignore",
+                            "budget: warn, budget: drop","budget: [drop]"})
+        CHECK(failed(parse(change(topology,"imu:\n","imu:\n      timeout_policy: {"+
+                                  std::string(bad)+"}\n"),deployment),Error::InvalidGraph));
+    for (const auto* bad : {"true","sometimes"})
+        CHECK(failed(parse(change(topology,"imu:\n","imu:\n      skip_on_degrade: "+
+                                  std::string(bad)+"\n"),deployment),Error::InvalidGraph));
     for (const auto* source : {"camera","lidar","imu","gnss","vehicle_status"})
         CHECK(task(graph,std::string(source)+"/0").source.has_value());
     for (int k=0; k<60; ++k) {

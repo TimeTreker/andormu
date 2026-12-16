@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -9,6 +10,31 @@
 
 namespace andormu::edge {
 using Time = std::int64_t;  // Integer microseconds from session start.
+
+enum class TimingLimit : std::uint8_t { Start, Budget, Deadline, Cutoff, Visibility, Age, Skew };
+enum class TimeoutAction : std::uint8_t { Warn, Drop, Degrade, Stop };
+inline constexpr std::array timing_names{"missed_slot","budget","deadline","cutoff","visibility","age","skew"};
+inline constexpr std::array action_names{"warn","drop","degrade","stop"};
+
+struct TimeoutPolicy {
+    std::array<TimeoutAction,timing_names.size()> actions{
+        TimeoutAction::Drop,TimeoutAction::Warn,TimeoutAction::Drop,TimeoutAction::Drop,
+        TimeoutAction::Drop,TimeoutAction::Drop,TimeoutAction::Drop};
+    bool skip_on_degrade = false;
+
+    TimeoutAction operator[](TimingLimit limit) const { return actions.at(static_cast<std::size_t>(limit)); }
+    TimeoutAction& operator[](TimingLimit limit) { return actions.at(static_cast<std::size_t>(limit)); }
+    bool valid() const {
+        for (std::size_t i=0; i<actions.size(); ++i)
+            if (actions[i]>TimeoutAction::Stop ||
+                (actions[i]==TimeoutAction::Warn && static_cast<TimingLimit>(i)!=TimingLimit::Budget))
+                return false;
+        return true;
+    }
+    bool operator==(const TimeoutPolicy& p) const {
+        return actions==p.actions && skip_on_degrade==p.skip_on_degrade;
+    }
+};
 
 struct Stamp {
     Time sampled = 0;
@@ -43,6 +69,7 @@ struct Task {
     std::optional<Stamp> source;
     std::vector<Binding> inputs;
     std::optional<Time> max_skew;
+    TimeoutPolicy timeout{};
 };
 
 // Imported outputs have already completed. They do not consume a new slot.
@@ -75,7 +102,7 @@ enum class Error {
     TypeMismatch, Cycle, InvalidTime, Overflow, Deadline, Cutoff, NotVisible,
     MissingInput, Age, Skew, ClockEpoch, Calibration, InvalidInjection,
     Blocked, Invariant, Capacity, InvalidBoundary, PlanMismatch, ResourceConflict,
-    InvalidSlack, InvalidProgram, WorkerUnavailable, CallbackFailed, MissedSlot
+    InvalidSlack, InvalidProgram, WorkerUnavailable, CallbackFailed, MissedSlot, Budget
 };
 
 struct Diagnostic {

@@ -16,19 +16,26 @@ bool valid(const Progress& p,const Slot& slot) {
     switch (p.outcome) {
     case CpuOutcome::Completed:
     case CpuOutcome::Cancelled: if (p.issue) return false; break;
-    case CpuOutcome::Expired: if (p.issue != Error::Deadline) return false; break;
+    case CpuOutcome::Expired:
+        if (p.issue!=Error::Deadline && p.issue!=Error::Budget) return false;
+        break;
     case CpuOutcome::Failed: if (p.issue != Error::CallbackFailed) return false; break;
     case CpuOutcome::Rejected:
         if (!p.issue || (p.finished && p.issue != Error::MissedSlot) ||
-            p.issue == Error::Deadline || p.issue == Error::CallbackFailed) return false;
+            p.issue == Error::Deadline || p.issue == Error::Budget || p.issue == Error::CallbackFailed) return false;
         break;
     }
     if (p.started) {
         if (!p.finished || *p.started < slot.start || *p.started >= slot.finish ||
             *p.finished < *p.started || p.outcome == CpuOutcome::Cancelled ||
             p.outcome == CpuOutcome::Rejected) return false;
-        if (p.outcome != CpuOutcome::Failed &&
-            (p.outcome == CpuOutcome::Expired) != (*p.finished > slot.task.deadline)) return false;
+        if (p.outcome != CpuOutcome::Failed) {
+            if (*p.finished>slot.task.deadline) {
+                if (p.issue!=Error::Deadline) return false;
+            } else if (*p.finished>slot.finish && slot.task.timeout[TimingLimit::Budget]!=TimeoutAction::Warn) {
+                if (p.issue!=Error::Budget) return false;
+            } else if (p.issue) return false;
+        }
     } else {
         if (p.outcome != CpuOutcome::Cancelled && p.outcome != CpuOutcome::Rejected) return false;
         if (!p.finished) return p.inputs.empty();

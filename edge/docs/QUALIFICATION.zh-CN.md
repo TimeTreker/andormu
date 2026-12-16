@@ -28,6 +28,8 @@ app=applications/autodrive
 
 ### 运行中接收超时事件
 
+事件的 `action` 给出[实际生效的策略](CPU_EXEC.zh-CN.md#超时策略)。仅 warn 为 warning，其他动作为 error。关闭观察不会关闭超时处理。汇总中的 degraded 和 timing_stopped 分别标明降级和停止。停止时未来任务可以在预约前取消，这些记录保留在总数中，排除在决策时延样本之外。无论策略如何，超预算仍导致严格计时检查失败。
+
 使用 `--events` 把[时间事件](CPU_EXEC.zh-CN.md)以 JSONL 写入标准错误。标准输出仍保留完整回执和最终计数。若同时使用 `--progress`，进度记录也采用 JSONL，以 kind 区分。未选 `--events` 时，严格计时失败会在标准错误给出一次摘要。启用观察会带来额外调度开销。
 
 ```sh
@@ -35,7 +37,7 @@ app=applications/autodrive
 ./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 10 --profile "$app/faults.yaml" --wake-ahead-us 500 --events > build/receipts.jsonl 2> build/timing-events.jsonl
 ```
 
-超预算为 warning，错过时隙、超过硬期限及违反输入时间契约为 error。每项约束首次发现时给出 `limit_us`、`observed_us`、`excess_us` 和 `exclusive`。例如在 75 ms 的开截止边界登记，即使 excess_us 为 0 也会触发 cutoff。对于正在运行的回调，首次观测的超出量可能比最终超出量小。用 task 关联最终回执。pending 表示输出待定，suppressed 表示禁止发布，published 表示已在本次运行发布。
+每项约束首次发现时给出 `limit_us`、`observed_us`、`excess_us` 和 `exclusive`。例如在 75 ms 的开截止边界登记，即使 excess_us 为 0 也会触发 cutoff。对于正在运行的回调，首次观测的超出量可能比最终超出量小。用 task 关联最终回执。pending 表示输出待定，suppressed 表示禁止发布，published 表示已在本次运行发布。
 
 ### 汇总与观察
 

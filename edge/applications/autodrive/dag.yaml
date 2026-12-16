@@ -3,6 +3,14 @@ kind: DAG
 name: autodrive
 revision: 1
 spec:
+  timeout_policy:
+    budget: warn
+    missed_slot: drop
+    deadline: drop
+    cutoff: drop
+    visibility: drop
+    age: drop
+    skew: drop
   # All times are integer microseconds. Initial engineering assumptions only.
   nodes:
     camera:

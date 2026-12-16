@@ -1,4 +1,5 @@
 #include "andormu/edge/cpu.hpp"
+#include "andormu/edge/simulator.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
 
@@ -9,6 +10,52 @@ using namespace fixtures;
 using namespace std::chrono_literals;
 
 namespace {
+void policy(TimeoutAction action, bool observe) {
+    Graph g{"policy",{source("work","worker",0,5,30),source("optional","stats",0,5,30),
+                     source("required","main",0,5,30)}};
+    g.tasks[0].timeout[TimingLimit::Budget] = action;
+    g.tasks[1].timeout.skip_on_degrade = true;
+    g.tasks[1].release = g.tasks[2].release = 10;
+    const auto plan = std::get<Plan>(compile(g));
+    CpuProgram program;
+    program.cpu_lanes = {"worker","stats","main"};
+    LocalScheduler* scheduler = nullptr;
+    program.callbacks["work"] = [&](const CpuCall&) {
+        CHECK(scheduler->advance_to(6));
+        return 7;
+    };
+    program.callbacks["optional"] = program.callbacks["required"] = [](const CpuCall&){return 1;};
+    LocalScheduler engine(g,plan,program,CpuClock::Manual);
+    scheduler = &engine;
+    CpuHooks hooks;
+    std::vector<TimingEvent> events;
+    if (observe) hooks.timing = [&](const TimingEvent& e){events.push_back(e);};
+    hooks.terminal = [&](const CpuRecord& r) {
+        if (r.task=="work" && action!=TimeoutAction::Stop) CHECK(engine.advance_to(10));
+        return true;
+    };
+    const auto report = std::get<CpuReport>(engine.run(hooks));
+    CHECK(report.degraded==(action==TimeoutAction::Degrade));
+    CHECK(report.timing_stopped==(action==TimeoutAction::Stop));
+    CHECK(!!report.records[0].output==(action==TimeoutAction::Warn));
+    if (action!=TimeoutAction::Warn) CHECK(report.records[0].issue->code==Error::Budget);
+    CHECK((report.records[1].outcome==CpuOutcome::Cancelled)==(report.degraded || report.timing_stopped));
+    CHECK((report.records[2].outcome==CpuOutcome::Cancelled)==report.timing_stopped);
+    CHECK(events.size()==(observe ? 1u : 0u));
+    if (observe) {
+        CHECK(events[0].action==action && events[0].constraint==TimingLimit::Budget);
+        if (action!=TimeoutAction::Warn) CHECK(events[0].output==TimingOutput::Suppressed);
+    }
+    // A crossing at 6 must affect admission at 10 even with no finish until 20.
+    const auto trace = std::get<Trace>(simulate(plan,{{"work",20}}));
+    for (const auto& r : trace) {
+        if (r.phase==Phase::Started) continue;
+        if (r.task=="work") CHECK((r.phase==Phase::Completed)==(action==TimeoutAction::Warn));
+        else CHECK((r.phase==Phase::Cancelled)==(report.timing_stopped ||
+                                                (report.degraded && r.task=="optional")));
+    }
+}
+
 void blocked(CpuClock clock) {
     // A worker cannot finish until the scheduler reports the hard deadline.
     // There are no other commands or completions to wake the dispatcher.
@@ -93,6 +140,8 @@ void cutoff(Time finish) {
 }  // namespace
 
 int main() {
+    for (auto action : {TimeoutAction::Warn,TimeoutAction::Drop,TimeoutAction::Degrade,TimeoutAction::Stop})
+        for (bool observe : {true,false}) policy(action,observe);
     blocked(CpuClock::Manual);
     blocked(CpuClock::Steady);
     cutoff(72);

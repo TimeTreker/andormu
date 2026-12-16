@@ -56,9 +56,10 @@ struct CpuReport {
     std::string revision;
     std::vector<CpuRecord> records;
     bool supervision_stopped = false;
+    bool degraded = false;
+    bool timing_stopped = false;
 };
 
-enum class TimingLimit { Start, Budget, Deadline, Cutoff, Visibility, Age, Skew };
 enum class TimingOutput { Pending, Published, Suppressed };
 
 struct TimingEvent {
@@ -67,6 +68,7 @@ struct TimingEvent {
     Time limit, observed;  // Absolute us, except for age and skew (durations).
     bool in_flight;        // The handoff has no worker receipt yet.
     TimingOutput output;   // At observation time. Pending requires the terminal receipt.
+    TimeoutAction action = TimeoutAction::Drop;
 };
 
 // Optional integration. Invoked on the dispatcher, outside its lock.

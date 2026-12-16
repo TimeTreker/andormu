@@ -23,7 +23,7 @@ constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
 constexpr Error failures[] = {Error::Blocked,Error::MissingInput,Error::Overflow,
     Error::InvalidPort,Error::InvalidTime,Error::Calibration,Error::NotVisible,Error::Age,
     Error::ClockEpoch,Error::Skew,Error::Cutoff,Error::MissedSlot,Error::CallbackFailed,
-    Error::Deadline};
+    Error::Deadline,Error::Budget};
 
 using wire::Writer;
 using wire::Reader;

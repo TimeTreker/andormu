@@ -30,6 +30,7 @@ bool same(const Binding& a, const Binding& b) {
            a.timing->guard == b.timing->guard && a.timing->visible == b.timing->visible);
 }
 bool matches(const Task& expected, const Task& candidate) {
+    if (!candidate.timeout.valid() || !(expected.timeout==candidate.timeout)) return false;
     if (expected.lane != candidate.lane || expected.order != candidate.order ||
         expected.release != candidate.release || expected.budget != candidate.budget ||
         expected.deadline != candidate.deadline || expected.output_type != candidate.output_type ||
@@ -154,6 +155,8 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             const auto parent = index.find(b.producer);
             if (parent != index.end()) {
                 auto& p = parent->second;
+                if (!t.timeout.skip_on_degrade && p.slot->task.timeout.skip_on_degrade)
+                    return Diagnostic{Error::InvalidGraph,t.id,"required input skipped on degrade: "+b.port};
                 if (p.position >= entry.position)
                     return Diagnostic{Error::PlanMismatch,t.id,"non-topological slots"};
                 p.latest = std::min(p.latest,bound - b.transfer - p.slot->task.budget);

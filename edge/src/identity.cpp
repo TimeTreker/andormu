@@ -30,6 +30,15 @@ std::uint64_t fingerprint(const Plan& plan) {
         }
         h.add(slot.sequence); h.add(slot.start); h.add(slot.finish); h.add(slot.latest_start);
     }
+    // Preserve the stored identities of older plans with default behavior.
+    for (const auto& slot : plan.slots()) {
+        const auto& policy = slot.task.timeout;
+        if (policy==TimeoutPolicy{}) continue;
+        h.add("timeout-v1");
+        h.add(slot.task.id);
+        for (auto action : policy.actions) h.byte(static_cast<unsigned char>(action));
+        h.byte(policy.skip_on_degrade);
+    }
     return h.value;
 }
 }  // namespace andormu::edge

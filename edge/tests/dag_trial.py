@@ -55,6 +55,7 @@ with TemporaryDirectory() as work:
             assert summary["events"] and len(stream) == 2, stream
             assert [e["constraint"] for e in stream] == ["budget", "deadline"]
             assert [e["severity"] for e in stream] == ["warning", "error"]
+            assert [e["action"] for e in stream] == ["warn", "drop"]
             assert stream[1]["output"] == "suppressed" and stream[1]["limit_us"] == 330000
             for event in stream:
                 assert event["task"] == "source/3" and event["lane"] == "producer"
@@ -101,3 +102,20 @@ with TemporaryDirectory() as work:
         assert data[f"sink/{k}"]["output"] is None
     for k in (2, 4):
         assert data[f"sink/{k}"]["output"] == {"result": k}
+
+    # Policies apply without the JSONL event observer. A stopped run retires
+    # unissued slots early and must remain readable by the report tool.
+    spec = dag.read_text()
+    for action in ("degrade", "stop"):
+        dag.write_text(spec.replace("  nodes:", f"  timeout_policy: {{deadline: {action}}}\n  nodes:")
+                           .replace("operator: consume", "operator: consume\n      skip_on_degrade: true"))
+        data, totals = run("  faults: [{source: source, tick: 1, action: delay, delay_us: 45000}]", 3)
+        assert totals["degraded"] == (action == "degrade")
+        assert totals["timing_stopped"] == (action == "stop")
+        assert data["source/1"]["issue"] == "deadline" and data["source/1"]["output"] is None
+        assert data["sink/4"]["outcome"] == "cancelled"
+        assert data["source/4"]["outcome"] == ("cancelled" if action == "stop" else "completed")
+        trace = root / "run.jsonl"
+        trace.write_text("".join(json.dumps(r)+"\n" for r in [*data.values(), totals]))
+        script = Path(__file__).resolve().parents[1] / "tools" / "qualification_report.py"
+        subprocess.run([sys.executable, script, "--html", root / "report.html", trace], check=True)

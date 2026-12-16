@@ -42,6 +42,7 @@ Result<Plan> compile(Graph graph) {
             return Diagnostic{Error::InvalidBoundary, id, "prior output"};
     }
     for (auto& t : graph.tasks) {
+        if (!t.timeout.valid()) return issue(Error::InvalidGraph,t,"invalid timeout policy");
         if (boundary.outputs.count(t.id) || (boundary.at && t.release < boundary.at) ||
             (boundary.at && !boundary.available.count(t.lane)))
             return issue(Error::InvalidBoundary, t, "identity, release or lane");
@@ -74,6 +75,8 @@ Result<Plan> compile(Graph graph) {
             const bool imported = prior != boundary.outputs.end();
             if (!imported && !tasks.count(b.producer))
                 return issue(Error::UnknownProducer, *t, b.producer);
+            if (!imported && !t->timeout.skip_on_degrade && tasks.at(b.producer)->timeout.skip_on_degrade)
+                return issue(Error::InvalidGraph,*t,"required input skipped on degrade: "+b.port);
             if (b.type != (imported ? prior->second.type : tasks.at(b.producer)->output_type))
                 return issue(Error::TypeMismatch, *t, b.port);
             if (b.transfer < 0 || (b.max_age && *b.max_age < 0) ||

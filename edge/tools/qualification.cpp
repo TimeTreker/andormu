@@ -17,25 +17,14 @@
 using namespace andormu::edge;
 
 namespace {
-const char* constraint(TimingLimit kind) {
-    switch (kind) {
-    case TimingLimit::Start: return "missed_slot";
-    case TimingLimit::Budget: return "budget";
-    case TimingLimit::Deadline: return "deadline";
-    case TimingLimit::Cutoff: return "cutoff";
-    case TimingLimit::Visibility: return "visibility";
-    case TimingLimit::Age: return "age";
-    case TimingLimit::Skew: return "skew";
-    }
-    return "unknown";
-}
-
 void emit_timing(const TimingEvent& e) {
     std::ostringstream line;
     const bool exclusive = e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Cutoff;
     line << "{\"kind\":\"timing\",\"severity\":\""
-         << (e.constraint==TimingLimit::Budget ? "warning" : "error")
-         << "\",\"constraint\":\"" << constraint(e.constraint) << "\",\"task\":\"" << e.task
+         << (e.action==TimeoutAction::Warn ? "warning" : "error")
+         << "\",\"action\":\"" << action_names.at(static_cast<std::size_t>(e.action))
+         << "\",\"constraint\":\"" << timing_names.at(static_cast<std::size_t>(e.constraint))
+         << "\",\"task\":\"" << e.task
          << "\",\"lane\":\"" << e.lane << "\",\"port\":\"" << e.port
          << "\",\"limit_us\":" << e.limit << ",\"observed_us\":" << e.observed
          << ",\"excess_us\":" << e.observed-e.limit
@@ -132,6 +121,7 @@ const char* issue(Error code) {
     case Error::MissingInput: return "missing_input";
     case Error::Blocked: return "blocked";
     case Error::Deadline: return "deadline";
+    case Error::Budget: return "budget";
     case Error::CallbackFailed: return "callback_failed";
     case Error::Age: return "age";
     case Error::NotVisible: return "not_visible";
@@ -209,6 +199,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
               << run.revision << "\",\"plan\":\"" << fingerprint(plan)
               << "\",\"wake_ahead_us\":" << lead << ",\"progress\":" << (monitor ? "true" : "false")
               << ",\"events\":" << (events ? "true" : "false")
+              << ",\"degraded\":" << (run.degraded ? "true" : "false")
+              << ",\"timing_stopped\":" << (run.timing_stopped ? "true" : "false")
               << ",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
               << ",\"tasks\":" << run.records.size() << ",\"completed\":" << completed
               << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
