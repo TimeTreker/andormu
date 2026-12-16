@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
         !(argc>=5 && (mode=="demo" || mode=="qualify"))) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
                      "       edge_dag demo DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--slowdown N]\n"
-                     "       edge_dag qualify DAG.yaml DEPLOYMENT.yaml MOCK.yaml --windows N\n";
+                     "       edge_dag qualify DAG.yaml DEPLOYMENT.yaml MOCK.yaml --windows N [--profile TRIAL.yaml]\n";
         return 2;
     }
     std::ifstream topology(argv[2]), deployment(argv[3]);

@@ -1,0 +1,93 @@
+"""Exercise real workers on a small roomy plan so fault outcomes are observable."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+exe, mode = sys.argv[1:]
+header = "apiVersion: andormu.edge/v1\nname: sensor\nrevision: 1\n"
+with TemporaryDirectory() as work:
+    root = Path(work)
+
+    def write(kind, spec):
+        path = root / (kind + ".yaml")
+        path.write_text(header + f"kind: {kind}\nspec:\n" + spec)
+        return path
+
+    dag = write("DAG", """  nodes:
+    source: {operator: input, output: Sample, source: true, period: 100000, budget: 25000, deadline: 30000}
+    sink:
+      operator: consume
+      output: Data
+      period: 100000
+      phase: 60000
+      budget: 25000
+      deadline: 30000
+      inputs: {in: {from: source, type: Sample, max_age: 65000}}
+""")
+    deployment = write("Deployment", """  window_us: 100000
+  clock_epoch: 1
+  calibration: 1
+  lanes: {source: producer, sink: consumer}
+""")
+    mock = write("Mock", """  operators:
+    input: {id: tick}
+    consume: {result: in.id}
+""")
+
+    def run(profile, code):
+        file = write("Qualification", profile)
+        proc = subprocess.run([exe, "qualify", dag, deployment, mock, "--windows", "5",
+                               "--profile", file], capture_output=True, text=True, timeout=20)
+        assert proc.returncode == code, (proc.stderr, proc.stdout)
+        if code == 1:
+            assert not proc.stdout and proc.stderr, proc
+            return
+        records = [json.loads(line) for line in proc.stdout.splitlines()]
+        summary = records.pop()
+        assert summary["tasks"] == len(records) == 10
+        assert summary["clock"] == "steady"
+        return {r["task"]: r for r in records}, summary
+
+    gpu = "  workloads: {source: {gpu_bytes: 65536, gpu_passes: 8}}"
+    if mode == "cuda":
+        data, summary = run(gpu, 0)
+        load = summary["workloads"]["source"]
+        assert load["gpu_bytes"] == 65536 and load["gpu_passes"] == 8
+        assert load["runs"] == 5 and load["gpu_errors"] == 0
+        assert data["sink/4"]["output"] == {"result": 4}
+        sys.exit(0)
+    if mode == "cpu":
+        run(gpu, 1)
+
+    for bad in ("workloads: {absent: {cpu_iterations: 1}}", "workloads: {sink: {gpu_bytes: 4}}",
+                "workloads: {sink: {cpu_iterations: 0}}", "workloads: {sink: {memory_bytes: 16777217}}",
+                "workloads: {sink: {gpu_bytes: 3, gpu_passes: 2}}",
+                "faults: [{source: sink, tick: 1, action: drop}]",
+                "faults: [{source: source, tick: 4, action: reorder}]",
+                "faults: [{source: source, tick: 0, action: delay, delay_us: 1000001}]",
+                "faults: [{source: source, tick: 0, action: drop, delay_us: 1}]",
+                "faults: [{source: source, tick: 1, action: reorder}, {source: source, tick: 2, action: drop}]"):
+        run("  " + bad, 1)
+
+    data, s = run("""  workloads:
+    source: {cpu_iterations: 30, memory_bytes: 1024}
+  faults:
+    - {source: source, tick: 0, action: drop}
+    - {source: source, tick: 1, action: reorder}
+    - {source: source, tick: 3, action: delay, delay_us: 45000}
+""", 3)
+    assert s["fault_events"] == s["applied_events"] == 4 and not s["timing_pass"]
+    assert s["workloads"]["source"]["runs"] == 5
+    assert s["workloads"]["source"]["digest"] != 1
+    assert data["source/0"]["issue"] == data["source/1"]["issue"] == "callback_failed"
+    assert data["source/2"]["fault"]["earlier"] == "source/1"
+    assert data["source/2"]["fault"]["action"] == "reject_old"
+    assert data["source/3"]["issue"] == "deadline" and data["source/3"]["output"] is None
+    for k in (0, 1, 3):
+        assert data[f"sink/{k}"]["issue"] == "missing_input"
+        assert data[f"sink/{k}"]["output"] is None
+    for k in (2, 4):
+        assert data[f"sink/{k}"]["output"] == {"result": k}

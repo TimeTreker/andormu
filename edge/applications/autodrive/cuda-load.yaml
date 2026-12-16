@@ -1,0 +1,15 @@
+apiVersion: andormu.edge/v1
+kind: Qualification
+name: autodrive
+revision: 1
+spec:
+  # Synthetic compute with checked GPU readback. No inference model or vehicle I/O.
+  workloads:
+    image_preprocess: {cpu_iterations: 12000, memory_bytes: 131072}
+    point_cloud_preprocess: {cpu_iterations: 18000, memory_bytes: 131072}
+    localization: {cpu_iterations: 4000, memory_bytes: 4096}
+    sensor_fusion: {cpu_iterations: 8000, memory_bytes: 32768}
+    planning: {cpu_iterations: 50000, memory_bytes: 65536}
+    object_detection: {gpu_bytes: 4194304, gpu_passes: 32}
+    lane_detection: {gpu_bytes: 1048576, gpu_passes: 16}
+    detection_3d: {gpu_bytes: 4194304, gpu_passes: 32}

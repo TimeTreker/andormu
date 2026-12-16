@@ -1,6 +1,6 @@
 #include "andormu/edge/dag.hpp"
 #include "andormu/edge/mock.hpp"
-#include <yaml-cpp/yaml.h>
+#include "dag_yaml.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -10,7 +10,7 @@
 #include <string_view>
 
 namespace andormu::edge {
-namespace {
+namespace yaml_detail {
 using YAML::Node;
 
 std::string name(const Node& value) {
@@ -23,7 +23,7 @@ std::string name(const Node& value) {
     return id;
 }
 
-void fields(const Node& node, std::initializer_list<std::string_view> allowed = {}) {
+void fields(const Node& node, std::initializer_list<std::string_view> allowed) {
     if (!node.IsMap() || !node.size()) throw std::invalid_argument("expected nonempty mapping");
     std::set<std::string> seen;
     for (const auto& item : node) {
@@ -34,7 +34,7 @@ void fields(const Node& node, std::initializer_list<std::string_view> allowed = 
     }
 }
 
-Time number(const Node& node, const char* key, Time minimum = 0) {
+Time number(const Node& node, const char* key, Time minimum) {
     const auto value = node[key];
     if (value.IsScalar()) {
         const auto& s = value.Scalar();
@@ -57,6 +57,10 @@ Node document(std::istream& in, const std::string& kind) {
     return doc;
 }
 
+}  // namespace yaml_detail
+
+using namespace yaml_detail;
+namespace {
 PeriodicInput input(const std::string& port, const Node& spec) {
     fields(spec,{"from","type","transfer","max_age","timing"});
     Binding b{port,name(spec["from"]),name(spec["type"]),

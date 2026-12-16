@@ -23,3 +23,35 @@ app=applications/autodrive
 - `summary` 给出图版本、计划指纹、释放范围、最后回收时刻和汇总计数。不同窗口数会产生不同的计划指纹。指纹只用于核对计划，不能认证运行环境或测量来源。
 
 每次运行受 [expand](PERIODIC.zh-CN.md) 的 10 万实例及 100 万条边上限约束。主机保留本次全部结果。运行通过只说明该次指定条件下的表现，无法证明最坏延迟或实车负载。
+
+## 独立的负载与故障配置
+
+`--profile` 选择与 DAG 同名同版本的 `Qualification` 文档。同一份拓扑、部署和 Mock 数据可配多种测量条件。每次命令单独运行。使用额外启用 `ANDORMU_EDGE_CUDA` 的构建才能运行第三条命令。
+
+```sh
+app=applications/autodrive
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 --profile "$app/load.yaml" > build/load.jsonl
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 10 --profile "$app/faults.yaml" > build/faults.jsonl
+./build-cuda/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 --profile "$app/cuda-load.yaml" > build/cuda-load.jsonl
+```
+
+### 每次调用的附加工作
+
+[CPU 和内存配置](../applications/autodrive/load.yaml)在 `spec.workloads` 按节点名分配工作。[执行代码](../tools/workload.cpp)在每次回调开始后先执行负载，再计算 Mock 数据。计时前分配的工作区在同一节点的多次调用之间复用。不同节点拥有各自的工作区。
+
+| 字段 | 计量和上限 |
+|---|---|
+| `cpu_iterations` | 每次调用的整数混合运算轮数，最多 5,000,000 |
+| `memory_bytes` | 每次逐字节读写的主机工作区，单节点最多 16 MiB，合计最多 64 MiB |
+| `gpu_bytes` | CUDA 写入字节数，须为 4 的正倍数，单节点最多 16 MiB，合计最多 64 MiB |
+| `gpu_passes` | 每个设备线程的整数运算轮数，最多 64，须与 gpu_bytes 同时给出 |
+
+[CUDA 配置](../applications/autodrive/cuda-load.yaml)保留相同 CPU 工作，并给三项检测添加合成计算。[设备负载](../tools/cuda_workload.cpp)使用可见设备 0，启动前编译并预热，每次在独立流上执行、读回首尾两个字并核对。主机回调等待本流完成。因此测量包含提交、设备计算、同步和回读。它没有运行模型，也没有覆盖 GPU Exec 的跨进程授权路径。若设备不可用则拒绝启动。设备操作失败时本节点停止继续提交并拒绝输出，不执行复位。
+
+汇总的 `workloads` 记录各节点配置、成功完成负载的次数 `runs`、GPU 失败次数及主机运算摘要。回调未开始就跳过的槽不计入 runs。负载完成后源数据仍可能因注入而被丢弃。
+
+### 故障及恢复
+
+[故障配置](../applications/autodrive/faults.yaml)按源节点和全局 tick 定位。只允许给本次测量中存在的源实例注入一次故障。`drop` 返回空结果。`delay` 在回调中等待指定的 `delay_us`，上限 1 秒，实际完成时刻仍受正常期限检查。`reorder` 保留本次样本并关闭当前槽，在下一拍先接收新样本、再向 Mock 输入端递交旧样本，按准确实例 ID 拒收旧样本。此试验覆盖 Mock 输入端的顺序检查，尚未验证真实传感器驱动或网络乱序。
+
+每个受影响实例的 `fault.applied` 标明是否真正执行了注入。乱序占用两拍，分别记录 hold 与 reject_old。若线程错过预约，配置过的故障可能根本没有执行，需对照 `fault_events` 和 `applied_events`。故障场景通常返回 3。应另行核对下游是否抑制错误输出、下一组有效输入能否恢复。不能将预期拒绝直接计为正常运行通过。参见[故障测试](../tests/dag_trial.py)和[推演](TRACES.zh-CN.md)。

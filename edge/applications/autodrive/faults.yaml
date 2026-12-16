@@ -1,0 +1,11 @@
+apiVersion: andormu.edge/v1
+kind: Qualification
+name: autodrive
+revision: 1
+spec:
+  # Use at least five windows to see the next healthy plan reach control.
+  faults:
+    - {source: imu, tick: 15, action: drop}
+    - {source: imu, tick: 23, action: reorder}
+    - {source: vehicle_status, tick: 13, action: delay, delay_us: 3000}
+    - {source: gnss, tick: 2, action: drop}
