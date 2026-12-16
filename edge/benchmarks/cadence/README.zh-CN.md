@@ -65,4 +65,19 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 [周期脚本](jitter.py)在两版上各执行默认等待和提前唤醒，分别按 ABBAAB 运行。固定为 10 ms 周期、每次 2048 轮运算。默认预热 50 次、采样 500 次。竞争进程默认 0 个，每个进程持续做整数运算，探针结束或运行器退出后停止。脚本不修改优先级和 CPU 集合。cpu_ms 是单次探针进程从启动到退出的用户态与内核态 CPU 时间之和，包括初始化和输出，排除竞争进程。周期误差使用相邻回调时间戳，缺席回调仍计入 missed。
 
+## 同刻多节点唤醒
+
+Linux 上使用[同刻组脚本](groups.py)对比两版 Release 的 edge_dag。默认用自动驾驶 Mock 的 CPU 和内存负载。[自适应部署](../../applications/autodrive/deployment-adaptive.yaml)只修改等待策略。示例将对照程序和可选竞争进程限制在 8 个逻辑 CPU 内，仅影响本次命令及其子进程。根据主机可用 CPU 调整范围。原始回执目录中同名文件已存在会报错。
+
+```bash
+for n in 0 4; do
+  taskset -c 12-19 python3 benchmarks/cadence/groups.py build/base/edge_dag build/edge_dag \
+    --workers "$n" --windows 30 --rounds 3 --raw "build/groups-$n" > "build/groups-$n.json"
+done
+```
+
+每轮依次执行旧版默认、新版默认、旧版固定 500 µs、新版固定 500 µs、新版自适应，下一轮起点左移一位。所有运行使用同一份拓扑、Mock 和负载。可用 `--app` 指定另一个目录，需同时提供 dag.yaml、mock.yaml、load.yaml、deployment.yaml 和 deployment-adaptive.yaml。普通与固定模式共用计划指纹，自适应配置单独核验指纹。跨模式逐项比较预约、通道、时限与绑定的 SHA-256，并核对负载参数和相同运行次数的工作校验和。
+
+每轮独立统计 P50、P99、最大值，单位为 µs。start 为所有已启动回调相对计划的偏差。同一个 planned_us 下有至少两个预约的实例构成同刻组。组内全部回调都启动时，last_start 统计最后一个启动相对计划的偏差，skew 统计首末启动之差。任何成员未启动时整组计入 incomplete_groups。有效组为零时这两项分位数为空。严格时限失败仍保留回执和计数，解读尾延迟时需同时检查错槽、超预算和不完整组数。cpu_ms 与周期脚本口径相同。
+
 交接脚本的 `--profile` 支持[节点计算与内存负载](../../applications/autodrive/load.yaml)，逐次校验工作量设置以及同节点、相同执行次数下的校验和。故障注入和 GPU 执行错误会中止比较。wake 是调度决策相对计划时刻的延迟，可能包含同一时刻其他任务的派发时间。单节点的周期误差与整图的启动偏差分别统计。

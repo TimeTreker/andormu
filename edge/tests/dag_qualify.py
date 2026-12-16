@@ -142,6 +142,32 @@ with TemporaryDirectory() as folder:
     loaded = json.loads(measured.stdout)
     assert loaded["workloads"]["planning"]["cpu_iterations"] == 50000
     assert [r["version"] for r in loaded["runs"]] == list(handoff["ORDER"])*2
+    if sys.platform.startswith("linux"):
+        script = script.parents[1] / "benchmarks/cadence/groups.py"
+        groups = runpy.run_path(str(script))
+        facts = groups["simultaneous"]([dict(planned_us=p, started_us=s) for p, s in
+                                        [(1, 5), (3, 4), (3, 12), (4, None), (4, 8)]])
+        assert facts["complete_groups"] == facts["incomplete_groups"] == 1
+        assert facts["last_start"] == [9]*3 and facts["skew"] == [8]*3 and facts["started"] == 4
+        facts = groups["simultaneous"]([dict(planned_us=10, started_us=None)]*2)
+        assert facts["incomplete_groups"] == 1 and facts["skew"] == [None]*3
+        args = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1",
+                "--workers", "1", "--raw", path]
+        probe = subprocess.run(args, text=True, capture_output=True, timeout=15)
+        assert probe.returncode == 0, probe.stderr
+        comparison = json.loads(probe.stdout)
+        assert comparison["plans"]["adaptive"] != comparison["plans"]["default"]
+        assert [r["mode"] for r in comparison["runs"]] == list(groups["MODES"])
+        for row in comparison["runs"]:
+            assert row["complete_groups"] + row["incomplete_groups"] > 0
+            assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
+        assert subprocess.run(args + ["--workers", "9"], capture_output=True).returncode == 2
+        try:
+            groups["summarize"](path/"1-adaptive.jsonl", "candidate", 0, {})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("adaptive deployment mislabeled as default")
 for args in ((), ("--windows", "0"), ("--windows", "3ms"), ("--slowdown", "2"),
              ("--windows", "9223372036854775807"), ("--windows", "2000")):
     run(*args, bad=True)

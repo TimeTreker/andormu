@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Paired Linux Edge cadence measurements with optional competing processes."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -32,20 +32,26 @@ def child_seconds():
     return r.ru_utime + r.ru_stime
 
 
+@contextmanager
+def competition(count):
+    with ExitStack() as stack:
+        workers = []
+        for _ in range(count):
+            worker = stack.enter_context(subprocess.Popen(
+                [sys.executable, "-c", LOAD], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+            if worker.stdout.readline().strip() != "ready":
+                raise ValueError("load worker did not start")
+            workers.append(worker)
+        yield workers
+
+
 def compare(cfg):
     digest = {}
     runs = []
     total = cfg.samples + cfg.warmup
     if cfg.raw:
         cfg.raw.mkdir(parents=True, exist_ok=True)
-    with ExitStack() as stack:
-        workers = []
-        for _ in range(cfg.workers):
-            worker = stack.enter_context(subprocess.Popen(
-                [sys.executable, "-c", LOAD], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
-            if worker.stdout.readline().strip() != "ready":
-                raise ValueError("load worker did not start")
-            workers.append(worker)
+    with competition(cfg.workers) as workers:
         for lead in (0, cfg.lead):
             for i, version in enumerate(order):
                 cmd = [getattr(cfg, version).resolve(), str(cfg.period_ms), str(total),
