@@ -1,10 +1,52 @@
 #include "andormu/edge/arbiter.hpp"
+#include "../src/durable.hpp"
 #include "recovery_fixture.hpp"
+#include <cerrno>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
+
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync };
+#ifdef EDGE_TEST_IO_ERRORS
+// Arm only in the child, after opening the existing ledger. Record each
+// injection to ensure a changed syscall path cannot silently skip a case.
+static Fault armed = Fault::None;
+static int writes = 0;
+static int fault(int code) {
+    armed = Fault::None;
+    errno = code;
+    return -1;
+}
+extern "C" ssize_t __real_write(int,const void*,size_t);
+extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
+    if (armed==Fault::Interrupted || armed==Fault::Full) {
+        ++writes;
+        if (writes==1) return __real_write(fd,data,size/2);
+        if (armed==Fault::Full) return fault(ENOSPC);
+        return fault(EINTR);
+    }
+    return __real_write(fd,data,size);
+}
+extern "C" int __real_fsync(int);
+extern "C" int __wrap_fsync(int fd) {
+    if (armed==Fault::FileSync || armed==Fault::DirSync) {
+        struct stat st{};
+        CHECK(fstat(fd,&st)==0);
+        if ((armed==Fault::FileSync && S_ISREG(st.st_mode)) ||
+            (armed==Fault::DirSync && S_ISDIR(st.st_mode))) return fault(EIO);
+    }
+    return __real_fsync(fd);
+}
+extern "C" int __real_renameat(int,const char*,int,const char*);
+extern "C" int __wrap_renameat(int from,const char* a,int to,const char* b) {
+    if (armed==Fault::Replace) return fault(EIO);
+    return __real_renameat(from,a,to,b);
+}
+#endif
+
 namespace {
 constexpr RunId anchor{1,10,7,41}, next{1,10,8,42}, later{1,10,9,43};
 constexpr Ruling first{{15,81,anchor,next,16,20},Verdict::Commit};
@@ -13,7 +55,7 @@ Time clock_at() { return 5; }
 
 // Each attempt uses a different process. _exit deliberately skips destructors.
 void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool drop=false,
-             bool fail_write=false) {
+             bool fail_write=false,Fault inject=Fault::None) {
     auto [client,server] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto child = fork();
@@ -23,8 +65,14 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
         auto a = EpochArbiter::recover(dir.path,anchor,7,0,[=]{return now;});
         CHECK(a);
         if (fail_write) CHECK(std::filesystem::create_directory(dir.path+"/pending"));
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = inject;
+#endif
         CHECK(a->serve(server,parent,policy,2s)==expected);
-        if (fail_write) {
+#ifdef EDGE_TEST_IO_ERRORS
+        CHECK(armed==Fault::None);
+#endif
+        if (fail_write || (inject!=Fault::None && inject!=Fault::Interrupted)) {
             CHECK(!a->last() && a->current()==anchor);
             CHECK(a->serve(server,parent,policy,2s)==Status::Lost);
         }
@@ -41,6 +89,35 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 }  // namespace
 
 int main() {
+    Directory inspect;
+    using detail::DurableFile;
+    CHECK(!DurableFile::inspect(inspect.path));
+    auto log = DurableFile::open(inspect.path,true);
+    CHECK(log && !DurableFile::inspect(inspect.path));
+    ipc::wire::Writer data;
+    data.put(99);
+    detail::SyncTimes times{-1ns,-1ns};
+    CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
+    log.reset();
+    std::ofstream(inspect.path+"/pending") << "evidence";
+    auto view = DurableFile::inspect(inspect.path);
+    CHECK(view && view->load()==data.bytes && !view->save(data));
+    CHECK(!DurableFile::open(inspect.path,false));
+    CHECK(std::filesystem::file_size(inspect.path+"/pending")==8);
+    view.reset();
+#ifdef EDGE_TEST_IO_ERRORS
+    for (auto injection : {Fault::Interrupted,Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+        Directory disk;
+        CHECK(EpochArbiter::provision(disk.path,anchor,clock_at));
+        const bool retried = injection==Fault::Interrupted;
+        attempt(disk,first,retried ? Status::Ok : Status::Lost,5,false,false,injection);
+        auto recovered = EpochArbiter::recover(disk.path,anchor,7,0,clock_at);
+        // With no reboot a completed rename is visible even if directory fsync failed.
+        const bool replaced = retried || injection==Fault::DirSync;
+        CHECK(recovered && recovered->current()==(replaced ? next : anchor));
+        CHECK(recovered->last().has_value()==replaced);
+    }
+#endif
     Directory dir;
     CHECK(!EpochArbiter::recover(dir.path,anchor,7,0,clock_at));
     auto initial = EpochArbiter::provision(dir.path,anchor,clock_at);

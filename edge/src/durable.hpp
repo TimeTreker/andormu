@@ -3,25 +3,34 @@
 #include "wire.hpp"
 
 namespace andormu::edge::detail {
+struct SyncTimes {
+    std::chrono::nanoseconds file{},directory{};
+};
+
 // A trusted, private directory per log, provisioned exactly once. Linux only.
 class DurableFile {
 public:
     static constexpr std::size_t limit = 8*1024*1024;
     static std::unique_ptr<DurableFile> open(const std::string& directory,bool provision);
+    // Validation only. Take a shared lock without syncing or removing pending.
+    static std::unique_ptr<DurableFile> inspect(const std::string& directory);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
     bool owned() const;
     const std::string& boot() const { return boot_; }
-    bool save(const ipc::wire::Writer& record);
+    int directory_fd() const { return dir_; }
+    bool save(const ipc::wire::Writer& record,SyncTimes* times=nullptr);
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
 private:
+    enum class Access { Provision, Recover, Inspect };
+    static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access);
     DurableFile() = default;
     int dir_ = -1, lock_ = -1;
     pid_t owner_ = 0;
     std::string boot_;
-    bool failed_ = false;
+    bool failed_ = false, read_only_ = false;
 };
 
 inline void put_run(ipc::wire::Writer& w,RunId run) {

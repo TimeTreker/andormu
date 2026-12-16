@@ -33,23 +33,43 @@ bool transfer(int fd,ipc::Packet& bytes,bool writing) {
     }
     return true;
 }
+bool sync_file(int fd,std::chrono::nanoseconds* elapsed) {
+    if (!elapsed) return fsync(fd)==0;
+    using namespace std::chrono;
+    const auto start = steady_clock::now();
+    const auto rc = fsync(fd);
+    *elapsed = duration_cast<nanoseconds>(steady_clock::now()-start);
+    return rc==0;
+}
 }  // namespace
 
 std::unique_ptr<DurableFile> DurableFile::open(const std::string& directory,bool provision) {
+    return acquire(directory,provision ? Access::Provision : Access::Recover);
+}
+
+std::unique_ptr<DurableFile> DurableFile::inspect(const std::string& directory) {
+    return acquire(directory,Access::Inspect);
+}
+
+std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,Access access) {
+    const bool provision = access==Access::Provision;
+    const bool inspect = access==Access::Inspect;
     auto file = std::unique_ptr<DurableFile>(new DurableFile);
     if (directory.find('\0')!=std::string::npos ||
         !(std::ifstream("/proc/sys/kernel/random/boot_id") >> file->boot_) ||
         file->boot_.size()!=36) return {};
     const int dir = file->dir_ = ::open(directory.c_str(),O_RDONLY|O_DIRECTORY|flags);
     if (dir<0) return {};
-    const int lock = file->lock_ = openat(dir,"lock",O_RDWR|flags|(provision ? O_CREAT|O_EXCL : 0),0600);
+    const int mode = (inspect ? O_RDONLY : O_RDWR)|flags|(provision ? O_CREAT|O_EXCL : 0);
+    const int lock = file->lock_ = openat(dir,"lock",mode,0600);
     struct stat st{};
-    if (lock<0 || !regular(lock,st) || flock(lock,LOCK_EX|LOCK_NB)) return {};
+    if (lock<0 || !regular(lock,st) || flock(lock,(inspect ? LOCK_SH : LOCK_EX)|LOCK_NB)) return {};
     if (provision && (fstatat(dir,"image",&st,AT_SYMLINK_NOFOLLOW)==0 || errno!=ENOENT))
         return {};
     // A crash can leave an uncommitted staging file. Never read or promote it.
-    if (!provision && unlinkat(dir,"pending",0) && errno!=ENOENT) return {};
-    if (fsync(dir)) return {};
+    if (access==Access::Recover && unlinkat(dir,"pending",0) && errno!=ENOENT) return {};
+    if (!inspect && fsync(dir)) return {};
+    file->read_only_ = inspect;
     file->owner_ = getpid();
     return file;
 }
@@ -60,8 +80,10 @@ DurableFile::~DurableFile() {
 }
 bool DurableFile::owned() const { return !failed_ && owner_==getpid(); }
 
-bool DurableFile::save(const ipc::wire::Writer& record) {
-    if (!owned() || !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
+bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (times) *times = {};
+    if (read_only_ || !owned() || !record.valid || record.bytes.empty() ||
+        record.bytes.size()>limit) return false;
     ipc::wire::Writer w(limit+overhead);
     w.put(magic,4); w.string(boot_); w.blob(record.bytes);
     w.put(checksum(w.bytes,w.bytes.size()));
@@ -71,8 +93,9 @@ bool DurableFile::save(const ipc::wire::Writer& record) {
     failed_ = true;
     const auto fd = openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600);
     if (fd<0) return false;
-    const bool synced = transfer(fd,w.bytes,true) && !fsync(fd);
-    if (::close(fd) || !synced || renameat(dir_,"pending",dir_,"image") || fsync(dir_)) return false;
+    const bool synced = transfer(fd,w.bytes,true) && sync_file(fd,times ? &times->file : nullptr);
+    if (::close(fd) || !synced || renameat(dir_,"pending",dir_,"image") ||
+        !sync_file(dir_,times ? &times->directory : nullptr)) return false;
     failed_ = false;
     return true;
 }
