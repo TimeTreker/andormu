@@ -101,6 +101,54 @@ void revoke(std::optional<AdaptiveWait> wait = {}) {
     CHECK(r.records[1].outcome==CpuOutcome::Cancelled && !r.records[1].dispatched);
 }
 
+void completion_burst(bool observed) {
+    Graph g{"drain",{}};
+    CpuProgram p;
+    std::promise<void> ready, finish;
+    auto barrier = ready.get_future().share();
+    auto last = finish.get_future();
+    std::atomic<unsigned> entered{0};
+    for (unsigned i=0; i<8; ++i) {
+        const auto id = std::to_string(i);
+        g.tasks.push_back(fixtures::source(id,id,0,2000000,3000000));
+        p.cpu_lanes.insert(id);
+        p.callbacks[id] = [&,i](const CpuCall&) -> std::any {
+            if (++entered==8) ready.set_value();
+            CHECK(barrier.wait_for(2s)==std::future_status::ready);
+            if (i==7) CHECK(last.wait_for(2s)==std::future_status::ready);
+            if (i==3) return {};
+            return i;
+        };
+    }
+    LocalScheduler scheduler(g,std::get<Plan>(compile(g)),p);
+    std::set<std::string> notified;
+    auto run = std::async(std::launch::async,[&] {
+        const auto dispatcher = std::this_thread::get_id();
+        CpuHooks hooks;
+        if (observed) hooks.terminal = [&](const CpuRecord& r) {
+            CHECK(std::this_thread::get_id()==dispatcher);
+            CHECK(notified.insert(r.task).second);
+            return true;
+        };
+        return scheduler.run(hooks);
+    });
+    // The first seven join the terminal set while the eighth still owns
+    // its lane. Stop cannot revoke that final handoff or lose the drain wake.
+    for (unsigned i=0; i<7; ++i) CHECK(scheduler.wait_terminal(std::to_string(i),2s));
+    CHECK(!scheduler.wait_terminal("7",0ms) && !scheduler.cancel("7"));
+    scheduler.request_stop();
+    finish.set_value();
+    CHECK(run.wait_for(2s)==std::future_status::ready);
+    const auto result = std::get<CpuReport>(run.get());
+    CHECK(result.records.size()==8 && notified.size()==(observed ? 8u : 0u));
+    for (const auto& r : result.records) {
+        CHECK(r.started && r.finished && r.retired>=*r.finished && r.released==1);
+        if (r.task=="3") CHECK(r.outcome==CpuOutcome::Failed && !r.output);
+        else CHECK(r.outcome==CpuOutcome::Completed &&
+                   std::to_string(std::any_cast<unsigned>(*r.output))==r.task);
+    }
+}
+
 void adaptive() {
     detail::WaitWindow w;
     w.configure({80,500,1});
@@ -143,6 +191,8 @@ void adaptive() {
 }  // namespace
 
 int main() {
+    completion_burst(false);
+    completion_burst(true);
     simultaneous(8,0);
     simultaneous(8,500);
     simultaneous(9,0);

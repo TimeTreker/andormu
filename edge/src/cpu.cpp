@@ -117,6 +117,7 @@ struct LocalScheduler::Impl {
     detail::WaitWindow dispatch_wait;
     detail::PollLimit polling;
     bool monitor_policy = false;
+    bool inline_receipts = false;
     // A single local source lane can wait on the release itself. Reservation
     // assignment is revocable until dispatch, under the scheduler mutex.
     bool direct = false;
@@ -242,6 +243,7 @@ struct LocalScheduler::Impl {
                            !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy;
         direct = local && counts.size()==1 &&
                  std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
+        inline_receipts = local && !direct;
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
             if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config);
@@ -269,7 +271,7 @@ struct LocalScheduler::Impl {
                                 &lanes.at(r.lane),&metadata});
             commands.back().lane->slots.push_back(&commands.back());
         }
-        if (local && !direct) {
+        if (inline_receipts) {
             // Bound work under one lock. Large releases retain individual
             // decisions, as do supervised or observed plans.
             for (std::size_t i=0; i<commands.size();) {
@@ -462,14 +464,31 @@ struct LocalScheduler::Impl {
                     // Exceptions and empty outputs both close the slot without publication.
                 }
             }
+            bool wake = false;
             {
                 Lock post(mutex);
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
-                receipts.push_back(&lane);
-                if (early()) interrupt_poll.store(true,std::memory_order_relaxed);
+                if (inline_receipts) {
+                    // The posting thread already owns the scheduling lock.
+                    // Commit here so a descheduled dispatcher cannot hold
+                    // the watermark back. No observer runs on this path.
+                    try {
+                        if (!collect(lane))
+                            dispatch_issue = Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
+                    } catch (...) {
+                        dispatch_error = std::current_exception();
+                    }
+                    // Future releases have their own absolute timers. Only
+                    // the final drain or an error needs a dispatcher wake.
+                    wake = (next==commands.size() && !in_flight) || dispatch_issue || dispatch_error;
+                } else {
+                    wake = receipts.empty();
+                    receipts.push_back(&lane);
+                }
+                if (wake && early()) interrupt_poll.store(true,std::memory_order_relaxed);
             }
-            changed.notify_one();
+            if (wake) changed.notify_one();
         }
     }
 
@@ -478,7 +497,7 @@ struct LocalScheduler::Impl {
         r.retired = now();
         r.released = lane.timeline.released();
         *cmd.state = State::Terminal;
-        notifications.push_back(&cmd);
+        if (!inline_receipts) notifications.push_back(&cmd);
         terminal_changed.notify_all();
     }
 
@@ -607,8 +626,8 @@ struct LocalScheduler::Impl {
                     check_at = std::min(*deadline,Steady::now()+std::chrono::milliseconds(10));
                 }
             }
-            // At most one pending receipt per lane. Only the dispatcher can
-            // reuse that lane, after collecting and matching its receipt.
+            // Queued receipts are drained before any further decisions.
+            // A lane cannot be reused before a matching receipt is committed.
             for (auto* lane : receipts)
                 if (!lane->receipt || !collect(*lane))
                     return Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
