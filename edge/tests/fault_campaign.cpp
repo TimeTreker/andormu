@@ -382,6 +382,75 @@ void witness(RunId run,Scenario scenario) {
     CHECK(ledger && ledger->floor().value()==states[5]);
 }
 
+void interrupted_handoff(RunId run,Scenario scenario) {
+    Directory dir;
+    using Ledger = GpuWitnessLedger;
+    const GpuWitnessScope scope{{run,1,1},"gpu",91};
+    const std::string b = "93a73265-d491-43ea-af6b-335c61f33fe1";
+    const std::string c = "93a73265-d491-43ea-af6b-335c61f33fe2";
+    const std::string d = "93a73265-d491-43ea-af6b-335c61f33fe3";
+    const std::string e = "93a73265-d491-43ea-af6b-335c61f33fe4";
+    const GpuWitnessFloor states[] = {
+        {prior_boot,1,101,b}, {prior_boot,1,101,c}, {prior_boot,1,101,d},
+        {prior_boot,1,101,d}, {d,2,102,d}, {d,2,102,e}
+    };
+    const WitnessRestart reboot{"cfd3a411-3545-43cf-a6d4-51d977bad436",states[2]};
+    const auto n = scenario.generation;
+    auto step = [&](Ledger& ledger,unsigned i) {
+        if (i<=2) return ledger.replace_pending_boot(states[i-1],states[i].authorized_boot);
+        if (i==4) return ledger.acknowledge({scope.pool,"gpu",d,91,2,102});
+        CHECK(i==5);
+        return ledger.authorize_boot(states[4],e);
+    };
+    {
+        auto ledger = Ledger::provision(dir.path,scope,prior_boot);
+        CHECK(ledger && ledger->acknowledge({scope.pool,"gpu",prior_boot,91,1,101}));
+        CHECK(ledger->authorize_boot(ledger->floor().value(),b));
+        for (unsigned i=1; i<n; ++i)
+            if (i!=3) CHECK(step(*ledger,i));
+        CHECK(ledger->floor().value()==states[n-1]);
+    }
+    // At save three the witness host itself reboots while D is pending.
+    if (n==3) dir.previous(reboot.previous_boot);
+    const auto writer = fork();
+    CHECK(writer>=0);
+    if (!writer) {
+        const auto& before = states[n-1];
+        if (n==3) {
+            armed = {1,scenario.cut};
+            CHECK(!Ledger::recover(dir.path,scope,d,1,reboot));
+        } else {
+            auto ledger = Ledger::recover(dir.path,scope,before.authorized_boot,before.revision);
+            CHECK(ledger);
+            armed = {1,scenario.cut};
+            CHECK(!step(*ledger,n) && !ledger->floor());
+        }
+        CHECK(injected && scenario.cut==Cut::Full);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(writer,&status,0)==writer && WIFEXITED(status));
+    CHECK(WEXITSTATUS(status)==(scenario.cut==Cut::Full ? 0 : interrupted));
+    const bool replaced = scenario.cut==Cut::Replace || scenario.cut==Cut::DirectorySync;
+    const auto visible = n-1+replaced;
+    const auto& expected = states[visible];
+    auto ledger = Ledger::recover(dir.path,scope,expected.authorized_boot,states[n-1].revision);
+    if (n==3 && !replaced) {
+        CHECK(!ledger);
+        ledger = Ledger::recover(dir.path,scope,d,1,reboot);
+    }
+    CHECK(ledger && ledger->floor().value()==expected && !std::filesystem::exists(dir.path+"/pending"));
+    for (unsigned i=visible+1; i<=5; ++i)
+        if (i!=3) CHECK(step(*ledger,i));
+    ledger.reset();
+    ledger = Ledger::recover(dir.path,scope,e,2);
+    CHECK(ledger && ledger->floor().value()==states[5]);
+    for (const auto& retired : {b,c}) {
+        CHECK(!ledger->replace_pending_boot(states[5],retired));
+        CHECK(!ledger->acknowledge({scope.pool,"gpu",retired,91,3,103}));
+    }
+}
+
 void pressure(RunId run,std::mt19937& random) {
     constexpr unsigned capacity = 8;
     constexpr Layout layout{Element::U8,1,64,64};
@@ -454,10 +523,11 @@ int main(int argc,char** argv) {
                 gpu_journal({deployments,round,3,1},scenario);
                 gpu_power({deployments,round,4,1},scenario);
                 witness({deployments,round,5,1},scenario);
+                interrupted_handoff({deployments,round,6,1},scenario);
             }
         }
         pressure({deployments,round,2,1},random);
     }
-    std::cout << "passed deployments=" << deployments << " faults=" << rounds*100
+    std::cout << "passed deployments=" << deployments << " faults=" << rounds*125
               << " slot_reclamations=" << rounds*1024 << '\n';
 }

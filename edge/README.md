@@ -101,7 +101,7 @@ The default static Linux test build includes a [fault campaign](tests/fault_camp
 ./build/test_fault_campaign 43129 10
 ```
 
-Each round covers 25 CPU journal faults, 25 GPU journal faults, 25 GPU cold recovery faults, 25 witness receipt and boot authorization faults, one clean deployment and 1,024 buffer reclamations under capacity pressure. The cold cases interrupt migration and holder return across two simulated reboots, then interrupt the arbiter write. The executable prints the seed, round, save number and injection point before each group of tests. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and a simulated device, with no GPU reset or physical power cut.
+Each round covers 25 CPU journal faults, 25 GPU journal faults, 25 GPU cold recovery faults, 25 witness receipt and boot authorization faults, 25 interrupted witness handoff faults, one clean deployment and 1,024 buffer reclamations under capacity pressure. The cold cases interrupt migration and holder return across two simulated reboots, then interrupt the arbiter write. The executable prints the seed, round, save number and injection point before each group of tests. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and a simulated device, with no GPU reset or physical power cut.
 
 ## Optional CUDA hardware tests
 

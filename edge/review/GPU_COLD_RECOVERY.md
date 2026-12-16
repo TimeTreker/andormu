@@ -53,4 +53,6 @@ One Release run of [witness_profile](../tests/witness_profile.cpp) on the inspec
 
 During the full test matrix, a second Release sample of 64 saves reached 13,521 µs. The CUDA run verified the final receipt and local digest at revision 18. The Release fault campaign with seed 43129 completed 10 rounds, including 250 witness interruptions or disk-full cases among 1,000 injected faults and 10,240 buffer reclamations.
 
+After adding abandoned approvals and witness-host rebind interruptions, the same seed completed 10 rounds of the expanded campaign. It checked 1,250 injected faults including 500 witness cases and 10,240 buffer reclamations. These process exits and simulated storage failures leave physical power-loss acceptance open.
+
 These measurements cannot establish a worst-case bound. Count every synchronous receipt on the critical path when checking the target budget. The loopback test shares a power domain. Off-host credentials, independent power interruption and a dedicated reset-capable GPU still need target evidence.
