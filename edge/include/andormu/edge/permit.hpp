@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace andormu::edge {
 enum class PermitState { Waiting, Active, Revoked };
@@ -42,6 +43,7 @@ public:
 private:
     friend class RuntimeMaster;
     friend class RemoteGpu;
+    friend class GpuRecovery;
     friend class detail::PermitWriter;
     explicit RunPermit(RunId run);
     RunPermit(const RunPermit&) = delete;
@@ -49,6 +51,8 @@ private:
     const int owner_;
     std::shared_ptr<detail::PermitWindow> window_{std::make_shared<detail::PermitWindow>()};
     Watch watch_;
+    std::optional<std::uint64_t> required_volume_;
+    unsigned witnessed_bytes_ = 0;
 };
 using Permit = std::shared_ptr<const RunPermit>;
 }  // namespace andormu::edge

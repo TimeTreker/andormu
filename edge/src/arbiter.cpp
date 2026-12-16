@@ -12,6 +12,7 @@ using std::chrono::milliseconds;
 enum class Op : std::uint8_t { Request=1, Commit=2, Abort=3 };
 constexpr unsigned ledger = 0x41524201; // ARB v1
 constexpr unsigned fenced = 0x41524202; // ARB v2, awaiting a cold-start commit
+constexpr unsigned guarded = 0x41564c01; // AVL v1, retained on every later ruling
 
 ipc::Packet encode(const TransitionKey& k,Op op) {
     if (!k.id || !k.source.valid() || !k.target.valid() || k.source.epoch>=k.target.epoch ||
@@ -34,6 +35,10 @@ bool EpochArbiter::persist(const std::optional<Ruling>& ruling,pid_t requester,b
     if (!file_) return true;
     ipc::wire::Writer w;
     const bool restricted = pending_ && !promote;
+    if (const auto volume = file_->required_volume()) {
+        w.put(guarded,4);
+        w.put(*volume);
+    }
     w.put(restricted ? fenced : ledger,4); detail::put_run(w,anchor_);
     w.time(observed_); w.put(clock_failed_,1);
     w.put(static_cast<std::uint64_t>(requester));
@@ -55,20 +60,25 @@ std::unique_ptr<EpochArbiter> EpochArbiter::provision(const std::string& directo
 }
 
 std::unique_ptr<EpochArbiter> EpochArbiter::recover(const std::string& directory,RunId anchor,
-        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock) {
-    return open_ledger(directory,anchor,min_epoch,min_transition,std::move(clock),{});
+        std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock,
+        std::optional<std::uint64_t> required_volume) {
+    return open_ledger(directory,anchor,min_epoch,min_transition,std::move(clock),{},required_volume);
 }
 
 std::unique_ptr<EpochArbiter> EpochArbiter::open_ledger(const std::string& directory,RunId anchor,
         std::uint64_t min_epoch,std::uint64_t min_transition,GlobalScheduler::Clock clock,
-        const std::string& previous_boot) {
+        const std::string& previous_boot,std::optional<std::uint64_t> required_volume) {
     if (!anchor.valid() || !clock || min_epoch<anchor.epoch) return {};
     auto arbiter = std::make_unique<EpochArbiter>(anchor,std::move(clock));
-    arbiter->file_ = detail::DurableFile::open(directory,false);
+    arbiter->file_ = detail::DurableFile::open(directory,false,required_volume);
     if (!arbiter->file_) return {};
     const auto bytes = arbiter->file_->load(ipc::max_packet,previous_boot);
     ipc::wire::Reader r{bytes};
-    const auto version = r.get(4);
+    auto version = r.get(4);
+    if (version==guarded) {
+        if (!required_volume || r.get()!=*required_volume) return {};
+        version = r.get(4);
+    }
     if ((version!=ledger && version!=fenced) || !(detail::get_run(r)==anchor)) return {};
     arbiter->observed_ = r.time();
     const auto failed = r.get(1), pid = r.get();
@@ -107,10 +117,10 @@ std::unique_ptr<EpochArbiter> EpochArbiter::open_ledger(const std::string& direc
 
 std::unique_ptr<EpochArbiter> EpochArbiter::recover_after_power_loss(const std::string& directory,
         RunId anchor,const ColdStart& restart,const std::function<bool(const ColdStart&)>& verify,
-        GlobalScheduler::Clock clock) {
+        GlobalScheduler::Clock clock,std::optional<std::uint64_t> required_volume) {
     if (!restart.valid() || !verify) return {};
     auto a = open_ledger(directory,anchor,restart.source.epoch,restart.min_transition,
-                         std::move(clock),restart.previous_boot);
+                         std::move(clock),restart.previous_boot,required_volume);
     if (!a || !(a->current_==restart.source) || (a->last_ && a->last_->key.id==UINT64_MAX)) return {};
     if (a->pending_ && (restart.target.epoch<=a->pending_->epoch ||
         restart.target.session==a->pending_->session ||
@@ -137,6 +147,7 @@ std::unique_ptr<EpochArbiter> EpochArbiter::recover_with_gpu(const std::string& 
     std::set<std::string> lanes;
     std::set<std::pair<std::uint64_t,std::uint64_t>> pools;
     std::vector<std::unique_ptr<GpuRecovery>> locked;
+    std::optional<std::uint64_t> volume;
     for (const auto& item : inventory) {
         const auto& source = item.journal;
         const auto& id = source.pool.id;
@@ -147,10 +158,12 @@ std::unique_ptr<EpochArbiter> EpochArbiter::recover_with_gpu(const std::string& 
         if (!item.previous_boot.empty()) scope.previous_boot = item.previous_boot;
         auto recovered = GpuRecovery::resume_after_power_loss(source,scope);
         if (!recovered || !recovered->report().drained()) return {};
+        if (locked.empty()) volume = recovered->report().required_volume;
+        else if (volume!=recovered->report().required_volume) return {};
         locked.push_back(std::move(recovered));
     }
     const auto requested = restart;
-    return recover_after_power_loss(directory,anchor,requested,verify,std::move(clock));
+    return recover_after_power_loss(directory,anchor,requested,verify,std::move(clock),volume);
 }
 
 Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,

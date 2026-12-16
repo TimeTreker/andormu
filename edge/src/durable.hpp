@@ -11,21 +11,27 @@ struct SyncTimes {
 class DurableFile {
 public:
     static constexpr std::size_t limit = 8*1024*1024;
-    static std::unique_ptr<DurableFile> open(const std::string& directory,bool provision);
+    static std::unique_ptr<DurableFile> open(const std::string& directory,bool provision,
+                                           std::optional<std::uint64_t> volume={});
     // Validation only. Take a shared lock without syncing or removing pending.
-    static std::unique_ptr<DurableFile> inspect(const std::string& directory);
+    static std::unique_ptr<DurableFile> inspect(const std::string& directory,
+                                              std::optional<std::uint64_t> volume={});
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
     bool owned() const;
     const std::string& boot() const { return boot_; }
     int directory_fd() const { return dir_; }
+    std::optional<std::uint64_t> required_volume() const { return volume_; }
     bool save(const ipc::wire::Writer& record,SyncTimes* times=nullptr);
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
 private:
     enum class Access { Provision, Recover, Inspect };
-    static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access);
+    static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
+                                              std::optional<std::uint64_t> volume);
+    bool qualified() const;
+    std::optional<std::uint64_t> volume_;
     DurableFile() = default;
     int dir_ = -1, lock_ = -1;
     pid_t owner_ = 0;

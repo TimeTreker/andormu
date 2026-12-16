@@ -13,6 +13,7 @@ struct GpuPeer {
     std::string reset_pci{}; // optional independently provisioned physical reset scope
     Watch watch{}; // required on both ends for a permit-bound pool, installed before fork
     std::string retirement_directory{}; // dedicated importer-owned log for a journaled export
+    std::optional<std::uint64_t> required_volume{}; // same witnessed volume as the exporter
 };
 enum class WorkerControl { Cooperative, ManagedChild };
 

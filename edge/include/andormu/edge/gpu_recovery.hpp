@@ -2,6 +2,7 @@
 
 #include "gpu.hpp"
 #include "power.hpp"
+#include "storage.hpp"
 
 namespace andormu::edge {
 namespace detail { class GpuLog; }
@@ -39,8 +40,14 @@ struct GpuReport {
     std::vector<HeldBuffer> holds;
     std::optional<GpuMapping> mapping;
     std::optional<GpuColdFence> cold;
+    std::optional<std::uint64_t> required_volume;
     std::size_t released() const;
     bool drained() const;
+};
+
+struct GpuStorage {
+    StorageReceipt witness;
+    std::string trial_directory;
 };
 
 // Independently retained inventory. The optional importer directory, when
@@ -51,6 +58,7 @@ struct GpuJournalSource {
     std::vector<Grant> grants;
     std::uint64_t minimum_revision;
     std::string retirement_directory{};
+    std::optional<GpuStorage> storage{};
 };
 
 struct GpuHistory {
@@ -64,10 +72,12 @@ struct GpuHistory {
 class GpuRecovery {
 public:
     static bool provision(const std::string& directory,GlobalScheduler& scheduler,
-                          const std::string& lane,BufferPool& pool);
+                          const std::string& lane,BufferPool& pool,
+                          std::optional<std::uint64_t> required_volume={});
     static std::uint64_t revision(const BufferPool& pool);
     static std::unique_ptr<GpuRecovery> recover(const std::string& directory,PoolSpec pool,
-        const std::vector<Grant>& grants,std::uint64_t minimum_revision);
+        const std::vector<Grant>& grants,std::uint64_t minimum_revision,
+        std::optional<std::uint64_t> required_volume={});
     // Shared, read-only inspection of a specified different Linux boot.
     // Neither a matching receipt nor a clean report proves current exclusion.
     static std::optional<GpuHistory> inspect_after_power_loss(

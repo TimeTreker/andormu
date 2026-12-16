@@ -69,6 +69,7 @@ Status receive_live(const GpuPeer& peer,const ipc::Channel& channel,pid_t sender
 bool valid(const GpuPeer& peer) {
     const auto& p = peer.pool;
     return peer.slice.run.valid() && peer.slice.local.valid() && !peer.lane.empty() &&
+        (!peer.required_volume || (*peer.required_volume && !peer.retirement_directory.empty())) &&
         peer.lane.size() <= 1024 && (peer.reset_pci.empty() || detail::valid_bdf(peer.reset_pci)) &&
         peer.origin>=0 && peer.timeout.count()>0 &&
         peer.timeout.count()<=INT_MAX && peer.slice.run==p.id.run &&
@@ -260,6 +261,7 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
         (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
         memory.ledger().sealed() || memory.ledger().exported() ||
         (static_cast<bool>(journal)!=durable) ||
+        (journal && journal->report.required_volume!=peer.required_volume) ||
         (permit ? (!peer.watch || permit->watch_!=peer.watch || permit->state()!=PermitState::Active)
                 : static_cast<bool>(peer.watch)) ||
         !(actual.id==peer.pool.id) ||
@@ -312,6 +314,10 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
         for (auto b : mapping.nonce) {
             request.put(b,1);
             ready.put(b,1);
+        }
+        if (link->peer_.required_volume) {
+            request.put(*link->peer_.required_volume);
+            ready.put(*link->peer_.required_volume);
         }
         journal->report.mapping = std::move(mapping);
         if (!memory.ledger().save())
@@ -585,6 +591,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
         mapping.broker = broker;
         mapping.worker = getpid();
         for (auto& b : mapping.nonce) b = static_cast<std::uint8_t>(reader.get(1));
+        if (peer.required_volume && reader.get()!=*peer.required_volume) return Status::Stale;
     }
     if (!reader.valid || packet.size()!=reader.pos+handle.size()) return Status::Stale;
     std::copy(packet.begin()+reader.pos,packet.end(),handle.begin());
@@ -592,7 +599,8 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
     if (peer.watch) ready.time(open_until);
     if (!peer.retirement_directory.empty()) {
         for (auto b : mapping.nonce) ready.put(b,1);
-        journal = detail::DurableFile::open(peer.retirement_directory,true);
+        if (peer.required_volume) ready.put(*peer.required_volume);
+        journal = detail::DurableFile::open(peer.retirement_directory,true,peer.required_volume);
         if (!journal) return Status::Lost;
     }
     status = authorize(peer,channel,open_until);

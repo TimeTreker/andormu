@@ -1,5 +1,6 @@
 #include "durable.hpp"
 #include "hash.hpp"
+#include "storage.hpp"
 
 #include <cerrno>
 #include <fcntl.h>
@@ -43,15 +44,25 @@ bool sync_file(int fd,std::chrono::nanoseconds* elapsed) {
 }
 }  // namespace
 
-std::unique_ptr<DurableFile> DurableFile::open(const std::string& directory,bool provision) {
-    return acquire(directory,provision ? Access::Provision : Access::Recover);
+std::unique_ptr<DurableFile> DurableFile::open(const std::string& directory,bool provision,
+                                               std::optional<std::uint64_t> volume) {
+    return acquire(directory,provision ? Access::Provision : Access::Recover,volume);
 }
 
-std::unique_ptr<DurableFile> DurableFile::inspect(const std::string& directory) {
-    return acquire(directory,Access::Inspect);
+std::unique_ptr<DurableFile> DurableFile::inspect(const std::string& directory,
+                                                  std::optional<std::uint64_t> volume) {
+    return acquire(directory,Access::Inspect,volume);
 }
 
-std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,Access access) {
+bool DurableFile::qualified() const {
+    if (!volume_) return true;
+    if (!*volume_) return false;
+    const auto profile = inspect_volume(dir_);
+    return profile.status==StorageStatus::Ok && profile.volume==*volume_;
+}
+
+std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,Access access,
+                                                 std::optional<std::uint64_t> volume) {
     const bool provision = access==Access::Provision;
     const bool inspect = access==Access::Inspect;
     auto file = std::unique_ptr<DurableFile>(new DurableFile);
@@ -59,7 +70,9 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
         !(std::ifstream("/proc/sys/kernel/random/boot_id") >> file->boot_) ||
         file->boot_.size()!=36) return {};
     const int dir = file->dir_ = ::open(directory.c_str(),O_RDONLY|O_DIRECTORY|flags);
-    if (dir<0) return {};
+    file->volume_ = volume;
+    // Check the opened directory before creating a lock or deleting pending.
+    if (dir<0 || !file->qualified()) return {};
     const int mode = (inspect ? O_RDONLY : O_RDWR)|flags|(provision ? O_CREAT|O_EXCL : 0);
     const int lock = file->lock_ = openat(dir,"lock",mode,0600);
     struct stat st{};
@@ -91,6 +104,7 @@ bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times) {
     // A failed directory sync can leave either generation durable. Stop writing
     // until a new owner has reopened and validated the actual committed image.
     failed_ = true;
+    if (!qualified()) return false;
     const auto fd = openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600);
     if (fd<0) return false;
     const bool synced = transfer(fd,w.bytes,true) && sync_file(fd,times ? &times->file : nullptr);

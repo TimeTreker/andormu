@@ -36,7 +36,10 @@ struct RuntimeReport {
 class RuntimeMaster {
 public:
     explicit RuntimeMaster(RunId run) : run_(run) {}
-    RuntimeMaster(RunId run,StartupGate gate) : run_(run),gate_(std::move(gate)) {}
+    RuntimeMaster(RunId run,StartupGate gate) : run_(run),gate_(std::move(gate)) {
+        permit_->required_volume_ = gate_->policy.witness.volume;
+        permit_->witnessed_bytes_ = gate_->policy.witness.bytes;
+    }
     // Bind the same handle at construction of local grant and buffer owners.
     Permit permit() const { return permit_; }
     // Configure once before threads and fork. A null result denies GPU sharing.

@@ -4,6 +4,7 @@
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/gpu_log.hpp"
+#include "../src/storage.hpp"
 #include <future>
 #include <sys/prctl.h>
 #include <thread>
@@ -60,9 +61,11 @@ auto scheduler(const Graph& graph,const Plan& plan,Time origin,Permit permit={})
 }
 
 void broker(Cut cut,const Directory& dir,const Directory& evidence,const Graph& graph,
-            const Plan& plan,const Grant& grant,int pid_pipe,int gate) {
+            const Plan& plan,const Grant& grant,int pid_pipe,int gate,
+            std::optional<std::uint64_t> volume) {
     RuntimeMaster master(run);
     GpuPeer peer{{run,worker,fingerprint(plan)},"gpu",spec,now(),3s,{},master.gpu_watch(),evidence.path};
+    peer.required_volume = volume;
     CHECK(peer.watch);
     const auto parent = getpid();
     auto [a,b] = ipc::Channel::pair();
@@ -98,8 +101,13 @@ void broker(Cut cut,const Directory& dir,const Directory& evidence,const Graph& 
     auto global = scheduler(graph,plan,peer.origin,master.permit());
     Memory memory(master.permit());
     auto& pool = memory.ledger();
-    CHECK(GpuRecovery::provision(dir.path,*global,"gpu",pool));
+    CHECK(GpuRecovery::provision(dir.path,*global,"gpu",pool,volume));
     auto plain = peer;
+    if (volume) {
+        plain.required_volume.reset();
+        CHECK(std::holds_alternative<Diagnostic>(
+            RemoteGpu::connect(ipc::Channel::pair().first,child,plain,memory)));
+    }
     plain.retirement_directory.clear();
     CHECK(std::holds_alternative<Diagnostic>(
         RemoteGpu::connect(ipc::Channel::pair().first,child,plain,memory)));
@@ -118,8 +126,8 @@ void broker(Cut cut,const Directory& dir,const Directory& evidence,const Graph& 
     _exit(0); // lose Master and exporter with the importer still in query
 }
 
-void exercise(Cut cut) {
-    Directory dir,evidence;
+void exercise(Cut cut,std::optional<std::uint64_t> volume={}) {
+    Directory dir(volume ? "." : "/tmp"),evidence(volume ? "." : "/tmp");
     Graph graph{"crash",{fixtures::source("work","gpu",0,10000,4000000)}};
     auto plan = std::get<Plan>(compile(graph));
     const auto grant = scheduler(graph,plan,now())->lookup("work")->grant;
@@ -130,7 +138,7 @@ void exercise(Cut cut) {
     if (!master) {
         close(ids[0]);
         close(gate[1]);
-        broker(cut,dir,evidence,graph,plan,grant,ids[1],gate[0]);
+        broker(cut,dir,evidence,graph,plan,grant,ids[1],gate[0],volume);
     }
     close(ids[1]);
     close(gate[0]);
@@ -138,7 +146,8 @@ void exercise(Cut cut) {
     CHECK(read(ids[0],&child,sizeof(child))==sizeof(child));
     close(ids[0]);
     joined(master);
-    auto log = GpuRecovery::recover(dir.path,spec,{grant},2);
+    if (volume) CHECK(!GpuRecovery::recover(dir.path,spec,{grant},2));
+    auto log = GpuRecovery::recover(dir.path,spec,{grant},2,volume);
     CHECK(log && log->report().mapping);
     const auto& report = log->report();
     CHECK(report.mapping->broker==master && report.mapping->worker==child);
@@ -157,6 +166,13 @@ void exercise(Cut cut) {
     const auto before = report.revision;
     if (cut==Cut::Reboot) {
         GpuJournalSource source{dir.path,spec,{grant},before};
+        Directory trial(".");
+        if (volume) {
+            StorageReceipt receipt{prior_boot,*volume,334,1,1,4096};
+            CHECK(detail::DurableFile::open(trial.path,true)->save(detail::trial_record(receipt)));
+            trial.previous();
+            source.storage = GpuStorage{receipt,trial.path};
+        }
         CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
         log.reset();
         const auto boot = detail::DurableFile::inspect(dir.path)->boot();
@@ -248,4 +264,6 @@ int main() {
     CHECK(prctl(PR_SET_CHILD_SUBREAPER,1)==0);
     for (auto cut : {Cut::Running,Cut::Idle,Cut::Closed,Cut::WorkerLost,Cut::UnmapFailed,
                      Cut::ProofFailed,Cut::Reboot}) exercise(cut);
+    const auto profile = inspect_storage(".");
+    if (profile.status==StorageStatus::Ok) exercise(Cut::Reboot,profile.volume);
 }

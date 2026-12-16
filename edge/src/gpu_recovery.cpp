@@ -11,11 +11,16 @@ using ipc::wire::Writer;
 using Decoder = ipc::wire::Reader;
 constexpr unsigned magic = 0x474a5201; // GJR v1
 constexpr unsigned fenced = 0x474a5202; // GJR v2 wraps the retired v1 history
+constexpr unsigned guarded = 0x47564c01; // GVL v1 binds the grant scope to a witnessed volume
 constexpr std::size_t pin_bytes = 81, hold_bytes = pin_bytes+1;
 constexpr std::size_t fence_bytes = 4+2*(2+36)+32+8+8+1;
 
 void scope(Writer& w,const GpuReport& report) {
     const auto& s = report.pool;
+    if (report.required_volume) {
+        w.put(guarded,4);
+        w.put(*report.required_volume);
+    }
     w.put(magic,4);
     detail::put_run(w,s.id.run);
     w.put(s.id.allocation); w.put(s.id.generation);
@@ -277,7 +282,8 @@ std::uint64_t GpuRecovery::revision(const BufferPool& pool) {
 }
 
 bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& scheduler,
-                            const std::string& name,BufferPool& pool) {
+                            const std::string& name,BufferPool& pool,
+                            std::optional<std::uint64_t> required_volume) {
     std::lock_guard lock(scheduler.mutex_);
     auto lane = scheduler.lanes_.find(name);
     if (lane==scheduler.lanes_.end() || lane->second.journal || lane->second.isolated ||
@@ -288,6 +294,11 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
     auto log = std::make_shared<detail::GpuLog>();
     auto& report = log->report;
     report.pool = pool.spec();
+    if (pool.permit_ && pool.permit_->required_volume_) {
+        if (required_volume && required_volume!=pool.permit_->required_volume_) return false;
+        required_volume = pool.permit_->required_volume_;
+    }
+    report.required_volume = required_volume;
     // Reserve all potential pins and holds before issuing any device work.
     const auto holders = pool.slots_.size()+pool.readers_.size();
     constexpr auto available = DurableFile::limit-ipc::max_packet-128-fence_bytes;
@@ -304,7 +315,10 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
     Writer budget(remaining);
     encode(budget,report);
     if (!budget.valid) return false;
-    log->file = DurableFile::open(directory,true);
+    const auto maximum = DurableFile::limit-remaining+budget.bytes.size();
+    if (pool.permit_ && pool.permit_->required_volume_ &&
+        maximum>pool.permit_->witnessed_bytes_) return false;
+    log->file = DurableFile::open(directory,true,required_volume);
     if (!log->file || !log->save(pool)) return false;
     pool.journal_ = lane->second.journal = std::move(log);
     return true;
@@ -355,10 +369,11 @@ void retire_device(GpuReport& report) {
 
 bool read_image(const DurableFile& file,GpuReport& report,PoolSpec pool,
                 const std::vector<Grant>& grants,std::uint64_t minimum_revision,
-                const std::string& previous_boot) {
+                const std::string& previous_boot,std::size_t limit=DurableFile::limit) {
     if (grants.empty() || grants.size()>DurableFile::limit/81 ||
         !valid_buffer(pool,{pool.id,0,1,0,1,{Element::U8,1,1,1}})) return false;
     report.pool = pool;
+    report.required_volume = file.required_volume();
     for (const auto& g : grants) {
         if (!(g.run==pool.id.run) || g.lane!=grants.front().lane ||
             g.digest!=grants.front().digest || g.generation!=report.commands.size()+1) return false;
@@ -367,7 +382,7 @@ bool read_image(const DurableFile& file,GpuReport& report,PoolSpec pool,
     Writer expected(DurableFile::limit);
     scope(expected,report);
     if (!expected.valid) return false;
-    const auto bytes = file.load(DurableFile::limit,previous_boot);
+    const auto bytes = file.load(limit,previous_boot);
     Decoder r{bytes};
     const auto& boot = previous_boot.empty() ? file.boot() : previous_boot;
     if (Decoder{bytes}.get(4)==fenced && !read_fence(r,report,boot)) return false;
@@ -381,22 +396,40 @@ bool read_image(const DurableFile& file,GpuReport& report,PoolSpec pool,
         (!cut.importer_retired || report.mapping.has_value()) && cut.origin_boot!=file.boot();
 }
 
-bool matches_proof(const GpuMapping& mapping,const std::string& directory,const std::string& boot) {
-    auto proof = boot.empty() ? DurableFile::open(directory,false) : DurableFile::inspect(directory);
-    const auto expected = detail::retirement_proof(mapping);
+bool matches_proof(const GpuReport& report,const std::string& directory,const std::string& boot) {
+    if (!report.mapping) return false;
+    auto proof = boot.empty() ? DurableFile::open(directory,false,report.required_volume)
+                              : DurableFile::inspect(directory,report.required_volume);
+    const auto expected = detail::retirement_proof(*report.mapping);
     return proof && expected.valid && proof->load(expected.capacity,boot)==expected.bytes;
+}
+
+std::size_t image_limit(const GpuJournalSource& source) {
+    return source.storage ? source.storage->witness.bytes : DurableFile::limit;
+}
+
+std::unique_ptr<DurableFile> open_cold(const GpuJournalSource& source,bool inspect) {
+    std::optional<std::uint64_t> volume;
+    if (source.storage) {
+        const auto& s = *source.storage;
+        if (!s.witness.volume || verify_storage(s.trial_directory,s.witness).status!=StorageStatus::Ok)
+            return {};
+        volume = s.witness.volume;
+    }
+    return inspect ? DurableFile::inspect(source.directory,volume)
+                   : DurableFile::open(source.directory,false,volume);
 }
 
 std::optional<GpuHistory> history(const DurableFile& file,const GpuJournalSource& source,
                                   const std::string& boot) {
     GpuHistory result{boot,{}};
     if (!source.minimum_revision || !boot_id(boot) || boot==file.boot() ||
-        !read_image(file,result.report,source.pool,source.grants,source.minimum_revision,boot))
+        !read_image(file,result.report,source.pool,source.grants,source.minimum_revision,
+                    boot,image_limit(source)))
         return {};
     if (!source.retirement_directory.empty()) {
-        const auto& mapping = result.report.mapping;
         const auto& origin = result.report.cold ? result.report.cold->origin_boot : boot;
-        if (!mapping || !matches_proof(*mapping,source.retirement_directory,origin)) return {};
+        if (!matches_proof(result.report,source.retirement_directory,origin)) return {};
         result.importer_retired = true;
     }
     return result;
@@ -405,15 +438,16 @@ std::optional<GpuHistory> history(const DurableFile& file,const GpuJournalSource
 
 std::optional<GpuHistory> GpuRecovery::inspect_after_power_loss(
         const GpuJournalSource& source,const std::string& previous_boot) {
-    auto file = DurableFile::inspect(source.directory);
+    auto file = open_cold(source,true);
     if (!file) return {};
     return history(*file,source,previous_boot);
 }
 
 std::unique_ptr<GpuRecovery> GpuRecovery::recover(const std::string& directory,PoolSpec pool,
-        const std::vector<Grant>& grants,std::uint64_t minimum_revision) {
+        const std::vector<Grant>& grants,std::uint64_t minimum_revision,
+        std::optional<std::uint64_t> required_volume) {
     auto log = std::make_shared<detail::GpuLog>();
-    log->file = DurableFile::open(directory,false);
+    log->file = DurableFile::open(directory,false,required_volume);
     if (!log->file || !read_image(*log->file,log->report,pool,grants,minimum_revision,{}) ||
         log->report.cold) return {};
     return std::unique_ptr<GpuRecovery>(new GpuRecovery(std::move(log)));
@@ -423,7 +457,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover_after_power_loss(
         const GpuJournalSource& source,const ColdStart& restart,const ColdVerifier& verify) {
     if (!verify || !restart.valid() || !(restart.source==source.pool.id.run)) return {};
     auto log = std::make_shared<detail::GpuLog>();
-    log->file = DurableFile::open(source.directory,false);
+    log->file = open_cold(source,false);
     if (!log->file) return {};
     auto old = history(*log->file,source,restart.previous_boot);
     if (!old || old->report.revision==UINT64_MAX) return {};
@@ -441,7 +475,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover_after_power_loss(
     next.cold = GpuColdFence{prior ? prior->origin_boot : old->boot,restart,next.revision,
                             old->importer_retired || (prior && prior->importer_retired)};
     retire_device(next);
-    Writer budget(DurableFile::limit);
+    Writer budget(image_limit(source));
     encode(budget,next);
     if (!budget.valid) return {};
     try {
@@ -456,15 +490,15 @@ std::unique_ptr<GpuRecovery> GpuRecovery::resume_after_power_loss(
     if (!source.minimum_revision || !restart.valid() || !(restart.source==source.pool.id.run))
         return {};
     auto log = std::make_shared<detail::GpuLog>();
-    log->file = DurableFile::open(source.directory,false);
+    log->file = open_cold(source,false);
     auto& report = log->report;
     if (!log->file || !read_image(*log->file,report,source.pool,source.grants,
-                                  source.minimum_revision,{}) || !report.cold) return {};
+                                  source.minimum_revision,{},image_limit(source)) || !report.cold) return {};
     const auto& cut = *report.cold;
     if (cut.restart.previous_boot!=restart.previous_boot || !(cut.restart.target==restart.target) ||
         cut.restart.min_transition!=restart.min_transition) return {};
     if (!source.retirement_directory.empty() &&
-        (!report.mapping || !matches_proof(*report.mapping,source.retirement_directory,cut.origin_boot)))
+        !matches_proof(report,source.retirement_directory,cut.origin_boot))
         return {};
     return std::unique_ptr<GpuRecovery>(new GpuRecovery(std::move(log)));
 }
@@ -474,7 +508,7 @@ const GpuReport& GpuRecovery::report() const { return log_->report; }
 bool GpuRecovery::reconcile(const std::string& directory) {
     if (!log_->file->owned() || log_->failed || !report().mapping || report().mapping->unmapped)
         return false;
-    if (!matches_proof(*report().mapping,directory,{})) return false;
+    if (!matches_proof(report(),directory,{})) return false;
     auto next = report();
     auto& m = *next.mapping;
     m.unmapped = true;

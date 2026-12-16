@@ -1,8 +1,10 @@
 #include "andormu/edge/gpu_recovery.hpp"
 #include "andormu/edge/arbiter.hpp"
+#include "andormu/edge/runtime.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/durable.hpp"
+#include "../src/storage.hpp"
 
 using namespace andormu::edge;
 namespace {
@@ -195,11 +197,84 @@ void arbitration() {
     arbiter = EpochArbiter::recover(authority.path,run,run.epoch,0,clock);
     CHECK(arbiter && arbiter->pending_target()==newer.target);
 }
+void storage() {
+    Directory dir("."),authority("."),trial(".");
+    const auto profile = inspect_storage(".");
+    const auto volume = profile.volume ? profile.volume : 42;
+    CHECK(!detail::DurableFile::open(dir.path,true,volume+1));
+    CHECK(!std::filesystem::exists(dir.path+"/lock"));
+    if (profile.status!=StorageStatus::Ok) {
+        std::cout << "Guarded GPU storage unavailable on this volume\n";
+        return;
+    }
+    StorageReceipt witness{prior_boot,volume,331,1,1,32768};
+    CHECK(detail::DurableFile::open(trial.path,true)->save(detail::trial_record(witness)));
+    const auto clock = []{return 0;};
+    GpuJournalSource source{dir.path,spec,{},1};
+    for (bool small : {true,false}) {
+        auto [a,b] = ipc::Channel::pair();
+        StartupPolicy policy{};
+        policy.witness = witness;
+        if (small) policy.witness.bytes = 4096;
+        RuntimeMaster master(run,{policy,trial.path,getpid(),std::move(a)});
+        Graph g{"storage",{fixtures::source("task","gpu",0,1,50)}};
+        auto scheduler = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+            run,g,std::get<Plan>(compile(g)),{{"task",{worker,50}}},clock,StartMode::Active,master.permit()));
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(
+            spec,Storage::External,StartMode::Active,master.permit()));
+        CHECK(!GpuRecovery::provision(dir.path,*scheduler,"gpu",*pool,volume+1));
+        if (small) {
+            CHECK(!GpuRecovery::provision(dir.path,*scheduler,"gpu",*pool));
+            CHECK(!std::filesystem::exists(dir.path+"/lock"));
+            continue;
+        }
+        CHECK(GpuRecovery::provision(dir.path,*scheduler,"gpu",*pool));
+        source.grants.push_back(scheduler->lookup("task")->grant);
+    }
+    CHECK(!GpuRecovery::recover(dir.path,spec,source.grants,1));
+    CHECK(GpuRecovery::recover(dir.path,spec,source.grants,1,volume));
+    dir.previous();
+    CHECK(EpochArbiter::provision(authority.path,run,clock));
+    authority.previous();
+    ColdStart cold{prior_boot,run,target,0};
+    int calls = 0;
+    auto verify = [&](const auto&,const auto& history){
+        ++calls;
+        return history.report.required_volume==volume;
+    };
+    CHECK(!GpuRecovery::recover_after_power_loss(source,cold,verify));
+    source.storage = GpuStorage{witness,trial.path};
+    CHECK(!GpuRecovery::recover_after_power_loss(source,cold,verify)); // same boot trial
+    trial.previous();
+    ++source.storage->witness.volume;
+    CHECK(!GpuRecovery::recover_after_power_loss(source,cold,verify));
+    --source.storage->witness.volume;
+    trial.corrupt();
+    CHECK(!GpuRecovery::recover_after_power_loss(source,cold,verify));
+    trial.corrupt();
+    Directory small(".");
+    source.storage->witness.bytes = 64;
+    source.storage->trial_directory = small.path;
+    CHECK(detail::DurableFile::open(small.path,true)->save(detail::trial_record(source.storage->witness)));
+    small.previous();
+    CHECK(!GpuRecovery::recover_after_power_loss(source,cold,verify));
+    source.storage = GpuStorage{witness,trial.path};
+    CHECK(!calls && GpuRecovery::recover_after_power_loss(source,cold,verify) && calls==1);
+    auto approve = [](const auto&){return true;};
+    CHECK(EpochArbiter::recover_with_gpu(authority.path,run,cold,{{source}},approve,clock));
+    CHECK(!EpochArbiter::recover(authority.path,run,run.epoch,0,clock));
+    CHECK(!EpochArbiter::recover(authority.path,run,run.epoch,0,clock,volume+1));
+    CHECK(EpochArbiter::recover(authority.path,run,run.epoch,0,clock,volume));
+    source.storage.reset();
+    CHECK(!GpuRecovery::resume_after_power_loss(source,cold));
+    std::cout << "Guarded GPU journal and arbiter checked on the local volume\n";
+}
 } // namespace
 
 int main() {
     exercise();
     arbitration();
+    storage();
     Directory clean;
     auto source = create(clean,true);
     CHECK(!GpuRecovery::recover_after_power_loss(source,restart,
