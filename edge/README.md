@@ -98,6 +98,8 @@ On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedica
 
 The `cuda_retire` test closes the command socket with a CUDA stream still pending. A second socket carries the worker's final drain and unmap record. The exporter retires the old command, preserves an unrelated diagnostic reference and keeps the old pool sealed. A crashed worker cannot supply this evidence.
 
+The `cuda_supervision` test adds a CPU worker and binds the GPU scheduler and exporter to the reference Master's permit. The CPU worker exits during a remote CUDA submission. Both shared slots remain quarantined until the importer drains and confirms unmapping. This test requires no VFIO device or storage witness.
+
 The `cuda_isolation` test uses [managed child isolation](docs/GPU_IPC.zh-CN.md) to force a stalled importer to exit. The broker pins the child identity at connection time. Process exit alone leaves the old allocation and grant quarantined.
 
 The `cuda_local_isolation` test revokes a [local backend](docs/GPU_EXEC.zh-CN.md) after work was queued without a completion event. It verifies every stream has finished before destroying the streams and retiring the grant. No interrupted output is published.

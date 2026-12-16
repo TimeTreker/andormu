@@ -1,8 +1,10 @@
 #include "andormu/edge/cuda.hpp"
 #include "andormu/edge/gpu_ipc.hpp"
+#include "andormu/edge/runtime.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
 
+#include <future>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -82,10 +84,72 @@ void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& pl
     CHECK(status==(gate<0 ? ipc::Status::Ok : ipc::Status::Lost));
 }
 
+// Fail an independent CPU domain while the GPU importer is still live.
+// Use the reference Master so this test needs neither VFIO nor a storage witness.
+struct CpuFailure {
+    RuntimeMaster master{run};
+    std::future<RuntimeReport> report;
+    pid_t pid = -1;
+    int trigger = -1;
+    const Owner cpu{3,9};
+
+    void start(ipc::Channel& gpu,ipc::Channel& recovery,int gate) {
+        Graph g{"cpu",{fixtures::source("wait","cpu",0,8000000,10000000)}};
+        auto p = std::get<Plan>(compile(g));
+        const auto parent = getpid();
+        auto [a,b] = ipc::Channel::pair();
+        int control[2];
+        CHECK(pipe(control)==0);
+        pid = fork();
+        CHECK(pid>=0);
+        if (!pid) {
+            gpu.close();
+            recovery.close();
+            ::close(gate);
+            ::close(control[1]);
+            a.close();
+            CHECK(master.permit()->state()==PermitState::Revoked);
+            CpuProgram program;
+            program.cpu_lanes = {"cpu"};
+            program.callbacks["wait"] = [&](const CpuCall&) -> int {
+                char signal;
+                CHECK(::read(control[0],&signal,1)==1 && signal=='x');
+                _exit(0); // leave no terminal receipt
+            };
+            serve_cpu(std::move(b),parent,run,cpu,g,p,std::move(program),10s);
+            _exit(1);
+        }
+        ::close(control[0]);
+        trigger = control[1];
+        b.close();
+        std::vector<CpuDomain> domains;
+        domains.push_back({cpu,pid,std::move(a),g,p});
+        report = std::async(std::launch::async,[this,workers=std::move(domains)]() mutable {
+            return master.run(std::move(workers),10s,50ms);
+        });
+        const auto until = steady_clock::now()+2s;
+        while (master.permit()->state()==PermitState::Waiting && steady_clock::now()<until)
+            std::this_thread::sleep_for(1ms);
+        CHECK(master.permit()->state()==PermitState::Active);
+    }
+
+    void lose_worker() {
+        CHECK(::write(trigger,"x",1)==1);
+        ::close(trigger);
+        CHECK(report.wait_for(2s)==std::future_status::ready);
+        auto r = report.get();
+        CHECK(r.status==ipc::Status::Lost && r.fault==SupervisionFault::Worker);
+        CHECK(r.failed_domain==cpu.domain && master.permit()->state()==PermitState::Revoked);
+        int status;
+        CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
+    }
+};
+
 void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
-            ipc::Channel recovery,int gate,bool force) {
+            ipc::Channel recovery,int gate,bool force,CpuFailure* failure) {
     Context ctx;
-    auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(spec));
+    auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(
+        spec,StartMode::Active,failure ? failure->master.permit() : nullptr));
     auto& pool = arena->ledger();
     void* result = nullptr;
     CHECK(cuMemHostAlloc(&result,sizeof(int),0)==CUDA_SUCCESS);
@@ -142,6 +206,16 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
         CHECK(global.lane("gpu")->released==i);
         if (gate>=0 && i==1) {
             // The child stream cannot drain until the exporter opens the gate.
+            if (failure) {
+                failure->lose_worker();
+                CHECK(pool.sealed() && pool.exported() && !pool.stats().available);
+                CHECK(global.lookup("double1")->stage==Stage::Unknown);
+                CHECK(global.lookup("increment")->stage==Stage::Cancelled);
+                CHECK(gpu.check_supervision()==PermitState::Revoked);
+                CHECK(gpu.poll(t)==S::Unknown && pool.stats().quarantined==2);
+                CHECK(!pool.release(*input) && !pool.release(*out));
+                CHECK(global.lane("gpu")->released==1);
+            }
             CHECK(other.reconcile(gpu,10ms)==ipc::Status::Timeout);
             CHECK(arena->exported() && pool.sealed() && pool.stats().device_uses==2);
             CHECK(gpu.poll(t)==S::Unknown && !pool.release(*out));
@@ -197,7 +271,9 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
 
 int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
-    CHECK(argc==1 || force || (argc==2 && std::string(argv[1])=="--retire"));
+    std::optional<CpuFailure> failure;
+    if (argc==2 && std::string(argv[1])=="--supervision") failure.emplace();
+    CHECK(argc==1 || force || failure || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
     for (const auto* id : {"double1","increment","double2","read"}) {
@@ -211,7 +287,8 @@ int main(int argc,char** argv) {
     const auto start = steady_clock::now();
     auto clock = [&] { return duration_cast<microseconds>(steady_clock::now()-start).count(); };
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(
-        GlobalScheduler::create(run,g,plan,leases,clock));
+        GlobalScheduler::create(run,g,plan,leases,clock,StartMode::Active,
+                                failure ? failure->master.permit() : nullptr));
     GpuPeer peer{{run,remote,fingerprint(plan)},"gpu",spec,
                  duration_cast<microseconds>(start.time_since_epoch()).count(),10s};
     std::vector<Grant> grants{global->lookup("double1")->grant,global->lookup("double2")->grant};
@@ -235,7 +312,8 @@ int main(int argc,char** argv) {
     b.close();
     tx.close();
     if (gate[0]>=0) ::close(gate[0]);
-    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force);
+    if (failure) failure->start(a,rx,gate[1]);
+    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force,failure ? &*failure : nullptr);
     if (gate[1]>=0) ::close(gate[1]);
     int status;
     CHECK(waitpid(pid,&status,0)==pid);

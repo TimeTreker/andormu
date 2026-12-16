@@ -55,3 +55,5 @@ GPU v1 复用 Linux 有序通道和每包 PID、UID 检查，单独使用 GPU �
 - 映射生命周期独立于槽持有表。带未关闭映射或未归还持有者的导出者不调用 cuMemFree。执行进程只在无在途工作时调用 cuIpcCloseMemHandle，成功后发送 Closed。若无法确认，继续保留导出进程和上下文，交给外部监督处理，禁止关闭后直接重建。当前版本没有故障后自行解除隔离的机制。
 
 在 edge 目录执行 `(cd build-cuda && ctest -V -R '^cuda_ipc$')`。需要可用的同机 CUDA IPC。测试不支持跨卡、跨主机、多个同时导入者或设备故障接管。运行成功只验证该设备上的数据路径，不证明硬时限。
+
+启用[持续监督](RUNTIME.zh-CN.md)时，导出进程给 GlobalScheduler 和 CudaPool 传入同一许可，待 Active 后才连接 RemoteGpu。许可不随 fork 或 IPC 传给导入者。在设备所有者循环中检查 GpuExec::check_supervision。撤销后停止新增提交，已有映射和在途访问仍需通过独立通道核对排空与解除映射的回执。可执行 `(cd build-cuda && ctest -V -R '^cuda_supervision$')` 验证 CPU 工作进程失联时的隔离与回收。
