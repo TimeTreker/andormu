@@ -8,11 +8,60 @@
 #include <algorithm>
 #include <cerrno>
 #include <climits>
+#include <fcntl.h>
+#include <new>
 #include <poll.h>
+#include <sys/mman.h>
+#include <sys/random.h>
 #include <unistd.h>
 
 namespace andormu::edge {
 RunPermit::RunPermit(RunId run) : run_(run),owner_(getpid()) {}
+
+Time GpuWatch::valid_until() const {
+    using namespace std::chrono;
+    const auto until = view_->until.load();
+    if (until<=0) return 0;
+    const auto at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    return at>=view_->from && at<until ? until : 0;
+}
+
+Watch RuntimeMaster::gpu_watch() {
+    using Window = detail::PermitWindow;
+    const auto pid = getpid();
+    if (used_ || !permit_ || permit_->owner_!=pid || !run_.valid()) return {};
+    if (permit_->watch_) return permit_->watch_;
+    if (!std::atomic<Time>::is_always_lock_free) return {};
+    GpuWatch::Tag tag{};
+    if (getrandom(tag.data(),tag.size(),GRND_NONBLOCK)!=sizeof(tag)) return {};
+    // Only the read-only alias survives fork. Close the backing descriptor
+    // before returning, so the existing credential-only IPC stays unchanged.
+    const int fd = memfd_create("edge-gpu-watch",MFD_CLOEXEC|MFD_ALLOW_SEALING);
+    if (fd<0) return {};
+    constexpr auto size = sizeof(Window);
+    void* writer = MAP_FAILED;
+    void* reader = MAP_FAILED;
+    if (ftruncate(fd,size)==0)
+        writer = mmap(nullptr,size,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
+    if (writer!=MAP_FAILED && madvise(writer,size,MADV_DONTFORK)==0 &&
+        fcntl(fd,F_ADD_SEALS,F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_FUTURE_WRITE|F_SEAL_SEAL)==0)
+        reader = mmap(nullptr,size,PROT_READ,MAP_SHARED,fd,0);
+    ::close(fd);
+    if (reader==MAP_FAILED) {
+        if (writer!=MAP_FAILED) munmap(writer,size);
+        return {};
+    }
+    auto unmap_writer = [pid](Window* p) {
+        if (getpid()==pid) munmap(p,sizeof(Window));
+    };
+    std::unique_ptr<Window,decltype(unmap_writer)> window(new (writer) Window{},unmap_writer);
+    auto view = std::shared_ptr<Window>(static_cast<Window*>(reader),[](Window* p) {
+        munmap(p,sizeof(Window));
+    });
+    Watch watch(new GpuWatch(run_,pid,tag,std::move(view)));
+    permit_->window_ = std::move(window);
+    return permit_->watch_ = std::move(watch);
+}
 
 namespace detail {
 // Owned by the Runtime Master only. Readers may irrevocably expire a
@@ -21,13 +70,14 @@ class PermitWriter {
 public:
     explicit PermitWriter(RunPermit& permit) : permit_(permit) {}
     ~PermitWriter() { close(); }
-    void close() { permit_.until_.store(-1); }
+    void close() { permit_.window_->until.store(-1); }
     bool update(Time activation,Time deadline) {
-        auto old = permit_.until_.load();
+        auto& window = *permit_.window_;
+        auto old = window.until.load();
         if (old<0 || deadline<=activation || permit_.state()==PermitState::Revoked) return false;
         if (old==deadline) return true;
-        if (!old) permit_.from_ = activation;
-        return permit_.until_.compare_exchange_strong(old,deadline);
+        if (!old) window.from = activation;
+        return window.until.compare_exchange_strong(old,deadline);
     }
 private:
     RunPermit& permit_;

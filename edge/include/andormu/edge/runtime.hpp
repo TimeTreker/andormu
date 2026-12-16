@@ -39,6 +39,8 @@ public:
     RuntimeMaster(RunId run,StartupGate gate) : run_(run),gate_(std::move(gate)) {}
     // Bind the same handle at construction of local grant and buffer owners.
     Permit permit() const { return permit_; }
+    // Configure once before threads and fork. A null result denies GPU sharing.
+    Watch gpu_watch();
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
                       const std::string& activation_directory = {});

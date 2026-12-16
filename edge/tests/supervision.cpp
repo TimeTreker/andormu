@@ -262,10 +262,16 @@ void stalled_master(std::uint64_t volume) {
     CHECK(read_receipts(receipts.path)->packets.size()==2);
 }
 
-void independent_progress() {
+void independent_progress(bool stalled) {
     std::vector<CpuDomain> domains;
     const auto parent = getpid();
-    for (unsigned i=0; i<2; ++i) {
+    RuntimeMaster runtime(run);
+    auto watch = runtime.gpu_watch();
+    CHECK(watch && runtime.gpu_watch()==watch && !watch->valid_until());
+    CHECK(watch->matches(run,parent) && !watch->matches(run,parent+1));
+    auto other = RuntimeMaster(run).gpu_watch();
+    CHECK(other && watch->tag()!=other->tag());
+    for (unsigned i=stalled ? 0 : 1; i<2; ++i) {
         const Owner who{i+1,6};
         const std::string id = i ? "busy" : "stuck";
         Graph g{id,{fixtures::source(id,id,0,50000,1000000)}};
@@ -276,6 +282,8 @@ void independent_progress() {
         if (!child) {
             domains.clear();
             a.close();
+            CHECK(!runtime.gpu_watch() && runtime.permit()->state()==PermitState::Revoked);
+            CHECK(!watch->valid_until());
             Slice slice{run,who,fingerprint(p)};
             CHECK(b.send({slice,Kind::Register,1,now()})==Status::Ok);
             Message m{};
@@ -284,28 +292,44 @@ void independent_progress() {
             CHECK(b.receive(parent,m,1s)==Status::Ok && m.kind==Kind::Activate);
             if (i) {
                 std::this_thread::sleep_until(steady_clock::time_point(microseconds(m.activate_at))+150ms);
+                const auto first = watch->valid_until();
+                CHECK(first>now());
                 Progress one{id,id,1,0,0,50000,CpuOutcome::Completed,{}};
                 CHECK(b.send({slice,Kind::Progress,3,now(),0,one})==Status::Ok);
+                if (!stalled) {
+                    while (watch->valid_until()==first && now()<first)
+                        std::this_thread::sleep_for(1ms);
+                    CHECK(watch->valid_until()>first);
+                    CHECK(b.send({slice,Kind::Drained,4,now()})==Status::Ok);
+                    CHECK(b.receive(parent,m,1s)==Status::Ok && m.kind==Kind::Stop);
+                    CHECK(b.send({slice,Kind::Stopped,5,now()})==Status::Ok);
+                }
             }
             CHECK(b.receive(parent,m,2s)==Status::Lost);
+            CHECK(!watch->valid_until());
             _exit(0);
         }
         b.close();
         domains.push_back({who,child,std::move(a),g,p});
     }
-    auto a = domains[0].pid,b = domains[1].pid;
-    RuntimeMaster runtime(run);
-    auto report = with_pending(runtime,std::move(domains),400ms,20ms,"");
-    joined(a);
+    auto a = domains.front().pid,b = domains.back().pid;
+    auto report = stalled ? with_pending(runtime,std::move(domains),400ms,20ms,"")
+                          : runtime.run(std::move(domains),1s);
+    if (stalled) joined(a);
     joined(b);
-    CHECK(report.status==Status::Timeout && report.fault==SupervisionFault::ProgressTimeout);
-    CHECK(report.failed_domain==1 && report.domains.at(2).records.size()==1);
+    CHECK(!watch->valid_until() && !runtime.gpu_watch());
+    CHECK(report.domains.at(2).records.size()==1);
+    if (stalled) {
+        CHECK(report.status==Status::Timeout && report.fault==SupervisionFault::ProgressTimeout);
+        CHECK(report.failed_domain==1);
+    } else CHECK(report.status==Status::Ok && report.domains.at(2).stopped);
 }
 }  // namespace
 
 int main() {
     protocol();
-    independent_progress();
+    independent_progress(false);
+    independent_progress(true);
     auto storage = inspect_storage(".");
     if (storage.status!=StorageStatus::Ok) {
         std::cout << "Live storage unavailable: " << describe(storage.status) << '\n';

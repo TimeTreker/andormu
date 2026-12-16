@@ -13,11 +13,11 @@ PermitState RunPermit::state() const {
     if (getpid()!=owner_) return PermitState::Revoked;
 #endif
     using namespace std::chrono;
-    auto deadline = until_.load();
+    auto deadline = window_->until.load();
     while (deadline>0) {
         const auto at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
-        if (at<deadline) return at<from_ ? PermitState::Waiting : PermitState::Active;
-        if (until_.compare_exchange_strong(deadline,-1)) return PermitState::Revoked;
+        if (at<deadline) return at<window_->from ? PermitState::Waiting : PermitState::Active;
+        if (window_->until.compare_exchange_strong(deadline,-1)) return PermitState::Revoked;
     }
     return deadline==0 ? PermitState::Waiting : PermitState::Revoked;
 }
