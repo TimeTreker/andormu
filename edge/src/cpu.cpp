@@ -89,8 +89,11 @@ struct Lane {
     Command* pending = nullptr;
     std::optional<Time> started;
     bool closed = false;
-    std::atomic<bool> warming{false};
-    Steady::time_point warm_until{};
+    // Optional worker-only wake schedule. A decision ends polling, but
+    // only pending, under inbox, can authorize a call.
+    std::vector<Time> starts;
+    bool armed = false;
+    std::atomic<std::size_t> decided{0};
 };
 }  // namespace
 
@@ -169,7 +172,10 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
-        for (const auto& [name,count] : counts) lanes.try_emplace(name,count);
+        for (const auto& [name,count] : counts) {
+            auto& lane = lanes.try_emplace(name,count).first->second;
+            if (program.wake_ahead_us) lane.starts.reserve(count);
+        }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
             return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
         });
@@ -190,6 +196,7 @@ struct LocalScheduler::Impl {
             publications.emplace(r.task,&r.output);
             commands.push_back({slot,&r,&program.callbacks.at(r.task),&states.at(r.task),
                                 &lanes.at(r.lane),&metadata});
+            if (program.wake_ahead_us) commands.back().lane->starts.push_back(slot->start);
         }
         // No record or map node moves between binding and worker join.
         for (auto& cmd : commands) {
@@ -205,6 +212,38 @@ struct LocalScheduler::Impl {
         return {};
     }
 
+    void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
+        const auto ready = [&]{return lane.pending || lane.closed;};
+        const Time lead = program.wake_ahead_us;
+        if (lead && !lane.armed)
+            lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
+        while (!ready() && hint<lane.starts.size()) {
+            const auto decided = lane.decided.load(std::memory_order_relaxed);
+            if (hint<decided) {
+                hint = decided;
+                continue;
+            }
+            const auto wall = Steady::now();
+            const Time delay = lane.starts[hint]-now();
+            if (delay>lead) {
+                // Cap conversion of very distant releases and refresh on wake.
+                const auto wait = Micros(std::min<Time>(delay-lead,60000000));
+                lane.ready.wait_until(lock,wall+wait,ready);
+                continue;
+            }
+            ++hint;
+            if (delay<=-lead) continue;
+            const auto until = wall+Micros(delay+lead);
+            lock.unlock();
+            while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<until)
+                pause_worker();
+            lock.lock();
+            // The dispatcher can be suspended beyond the hint. Block for a
+            // command instead of polling again for this same reservation.
+        }
+        lane.ready.wait(lock,ready);
+    }
+
     // An armed worker may start as soon as its own command is visible, even
     // while the dispatcher is freezing another lane's inputs.
     void execute(Lane& lane) {
@@ -213,21 +252,11 @@ struct LocalScheduler::Impl {
             ++ready_workers;
             changed.notify_one();
         }
+        std::size_t hint = 0;
         for (;;) {
             Lock lock(lane.inbox);
-            lane.ready.wait(lock,[&] {
-                return lane.closed || lane.pending || lane.warming.load(std::memory_order_relaxed);
-            });
-            if (!lane.pending) {
-                if (lane.closed) return;
-                const auto until = lane.warm_until;
-                lock.unlock();
-                while (lane.warming.load(std::memory_order_relaxed) && Steady::now()<until)
-                    pause_worker();
-                lock.lock();
-                if (lane.warm_until==until) lane.warming.store(false,std::memory_order_relaxed);
-                if (!lane.pending) continue;
-            }
+            await_command(lane,lock,hint);
+            if (!lane.pending) return;
             // Close cannot retract a command. Publish the start under the
             // inbox lock so the observer cannot report a false missed slot.
             Command* cmd = lane.pending;
@@ -338,21 +367,29 @@ struct LocalScheduler::Impl {
                     lane.active = &cmd;
                     lane.pending = &cmd;
                     lane.started.reset();
-                    if (program.wake_ahead_us) lane.warming.store(false,std::memory_order_relaxed);
+                    if (program.wake_ahead_us) lane.decided.store(s.sequence,std::memory_order_relaxed);
                     inbox.unlock();
                     lane.ready.notify_one();
                     return true;
                 }
             }
         }
-        if (program.wake_ahead_us) lane.warming.store(false,std::memory_order_relaxed);
+        if (program.wake_ahead_us) lane.decided.store(s.sequence,std::memory_order_relaxed);
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;
     }
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
-        std::size_t next = 0, hinted = 0;
+        std::size_t next = 0;
+        if (program.wake_ahead_us) {
+            for (auto& [name,lane] : lanes) {
+                Lock inbox(lane.inbox);
+                lane.armed = true;
+                inbox.unlock();
+                lane.ready.notify_one();
+            }
+        }
         const bool observe = hooks.timing || monitor_policy;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
@@ -425,27 +462,7 @@ struct LocalScheduler::Impl {
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
                 else {
-                    Time delay = cmd.slot->start-at;
-                    const Time lead = program.wake_ahead_us;
-                    if (lead && next>=hinted) {
-                        if (delay>lead) delay-=lead;
-                        else {
-                            // Hint once per equal-start group. No timeline claim,
-                            // callback, or authorization before normal dispatch.
-                            const auto until = Steady::now()+Micros(delay+lead);
-                            hinted = next;
-                            while (hinted<commands.size() && commands[hinted].slot->start==cmd.slot->start) {
-                                auto& lane = *commands[hinted++].lane;
-                                if (lane.active) continue;
-                                Lock inbox(lane.inbox);
-                                lane.warm_until = until;
-                                lane.warming.store(true,std::memory_order_relaxed);
-                                inbox.unlock();
-                                lane.ready.notify_one();
-                            }
-                            continue; // Refresh the clock and supervision lease.
-                        }
-                    }
+                    const Time delay = cmd.slot->start-at;
                     const auto due = Steady::now()+Micros(std::min<Time>(delay,60000000));
                     changed.wait_until(lock,std::min(check_at,due));
                 }
@@ -467,7 +484,7 @@ struct LocalScheduler::Impl {
         for (auto& item : lanes) {
             Lock inbox(item.second.inbox);
             item.second.closed = true;
-            item.second.warming.store(false,std::memory_order_relaxed);
+            item.second.decided.store(std::numeric_limits<std::size_t>::max(),std::memory_order_relaxed);
             inbox.unlock();
             item.second.ready.notify_one();
         }

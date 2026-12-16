@@ -118,4 +118,31 @@ int main() {
             CHECK(record.started && *record.started>=record.planned);
         }
     }
+
+    // A cancelled hint on one lane must not authorize the next command early.
+    // Stop must interrupt a worker parked for a distant release.
+    Graph gaps{"gaps",{}};
+    CpuProgram hinted;
+    hinted.cpu_lanes.insert("timer");
+    hinted.wake_ahead_us = 500;
+    for (unsigned i=0; i<4; ++i) {
+        auto task = source(std::to_string(i),"timer",i,20000,70000000);
+        task.release = i==3 ? 65000000 : i*30000;
+        gaps.tasks.push_back(task);
+        hinted.callbacks[task.id] = [i](const CpuCall& c) {
+            CHECK(i==0 || i==2);
+            CHECK(c.epoch && Clock::now()>=*c.epoch+std::chrono::microseconds(c.slot.start));
+            return i;
+        };
+    }
+    LocalScheduler parked(gaps,std::get<Plan>(compile(gaps)),hinted);
+    CHECK(parked.cancel("1"));
+    auto pending = std::async(std::launch::async,[&]{return parked.run();});
+    CHECK(parked.wait_terminal("2",2s));
+    parked.request_stop();
+    CHECK(pending.wait_for(2s)==std::future_status::ready);
+    const auto closed = std::get<CpuReport>(pending.get());
+    CHECK(closed.records[0].output && closed.records[2].output);
+    for (unsigned i : {1u,3u})
+        CHECK(!closed.records[i].dispatched && closed.records[i].outcome==CpuOutcome::Cancelled);
 }
