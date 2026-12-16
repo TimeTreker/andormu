@@ -10,6 +10,9 @@ struct GpuWitnessScope {
     std::string lane;
     std::uint64_t plan_digest;
     bool valid() const;
+    bool operator==(const GpuWitnessScope& s) const {
+        return pool==s.pool && lane==s.lane && plan_digest==s.plan_digest;
+    }
     bool matches(const GpuJournalReceipt& receipt) const;
 };
 

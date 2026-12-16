@@ -43,10 +43,7 @@ std::unique_ptr<GpuWitnessLedger> GpuWitnessLedger::recover(const std::string& d
     const auto bytes = file->load(max_bytes,restart ? restart->previous_boot : "");
     ipc::wire::Reader r{bytes};
     if (r.get(4)!=magic || r.get()!=volume.value_or(0)) return {};
-    const auto saved = detail::get_scope(r);
-    const auto& expected = ledger->scope_;
-    if (!(saved.pool==expected.pool) || saved.lane!=expected.lane ||
-        saved.plan_digest!=expected.plan_digest) return {};
+    if (!(detail::get_scope(r)==ledger->scope_)) return {};
     const auto state = detail::get_floor(r);
     const auto count = r.get(2);
     if (!count || count>max_boots || state.authorized_boot!=authorized ||

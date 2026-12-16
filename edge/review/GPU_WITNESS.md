@@ -1,0 +1,70 @@
+# GPU journal witness deployment
+
+The [service](../examples/gpu_witness.cpp) holds one journal floor per process. Run it under a dedicated account on a different Linux host with independent power and durable storage. Restrict the listener to the authorized writer network. A local process on loopback exercises the protocol but shares the GPU host's failure domain.
+
+## Build from Edge
+
+```sh
+cmake -S . -B build-witness -DCMAKE_BUILD_TYPE=Release -DANDORMU_EDGE_WITNESS=ON
+cmake --build build-witness --parallel
+(cd build-witness && ctest --output-on-failure -R 'witness|gpu_power')
+```
+
+Use OpenSSL 3 development files. Tests also use Python 3.8 or newer and the openssl command. A service-only installation can set BUILD_TESTING to OFF and build the edge_gpu_witness target. It needs no CUDA driver.
+
+## Trusted inputs
+
+* Provision a dedicated empty mode 0700 directory and persist its parent before provisioning the ledger. Keep the directory private throughout its life. Exclude competing writers, backups restored in place, replicas and cloned identities.
+* Supply a trusted manifest file with nine whitespace-separated fields in this order. Use unsigned decimal integers. The first six are the original PoolId. The plan digest is the original Grant digest. Volume identifies the **witness** storage profile, with zero selecting an unguarded volume for development. The lane is a single token of up to 255 bytes.
+
+```text
+session master_boot epoch version allocation generation plan_digest volume lane
+```
+
+* Use separate client and server identities scoped to this journal. Each endpoint needs a PEM CA bundle, its own PEM certificate chain, a matching private key readable only by that account, and the peer's pinned PEM leaf certificate. The service reads keys without an interactive password prompt. Use valid chains with appropriate TLS purposes and a server IP subject alternative name matching the numeric IPv4 endpoint. Check the clocks. Replace revoked credentials and pins under a fenced maintenance procedure. The client key grants authority to advance this scope, including recovery. Protect it from workers and other lanes.
+* Record the witness host's Linux boot ID, latest complete GpuWitnessFloor and authorized GPU boot independently for witness disaster recovery. A lost or stale checkpoint can require manual reconciliation. Never recover a lost witness by provisioning an empty ledger under the old identity.
+
+## Operations on the witness host
+
+The arguments below name independently supplied values. Run provision once, then serve in the foreground under supervision. Use a specific interface and fixed port in deployment. A zero port selects an ephemeral port for tests. The service writes `ready PORT` when listening. Recovery requires the configured authorized boot and a revision at or above MIN_REV. Use zero for an empty ledger.
+
+```text
+edge_gpu_witness provision DIR MANIFEST GPU_BOOT
+edge_gpu_witness serve DIR MANIFEST AUTHORIZED_GPU_BOOT MIN_REV IP PORT TIMEOUT_MS CA CERT KEY CLIENT_CERT
+```
+
+Only queries and receipt submissions travel over TLS. The service serializes requests, terminates on storage failure and closes an invalid connection without acknowledging. It never falls back to plaintext. Each request opens a new TLS 1.3 connection with mutual verification and both pins. A frame has a two-byte big-endian length and at most 1024 payload bytes. The success response echoes the complete versioned request including a random 128-bit nonce and returns the committed floor. The ledger syncs both file and directory before success. The timeout in milliseconds is between 1 and 60000. Each peer uses an absolute monotonic deadline for its network calls. A blocked filesystem call or a scheduling delay can still stall the service. The client times out independently. Treat any timeout as an unknown result.
+
+## Master and recovery authority
+
+Link andormu_edge_witness. Construct the [client](../include/andormu/edge/gpu_witness_client.hpp) in the journal-owning process after forking. Use an independently pinned scope and endpoint. Fail closed if construction, query or provisioning fails. For a fresh scope check that the authorized boot equals the local kernel boot ID and the revision is zero. Retain the trusted grant manifest separately.
+
+```cpp
+auto client = GpuWitnessClient::create({spec.id, lane, grants.front().digest}, endpoint);
+if (!client) return false;
+auto floor = client->query();
+if (!floor || floor->revision || floor->authorized_boot != gpu_boot) return false;
+return GpuRecovery::provision(directory, scheduler, lane, pool, volume, client->callback());
+```
+
+For same-boot recovery, require a positive queried revision and the correct GPU boot. Supply the revision and callback to GpuRecovery::recover. Keep the same callback in GpuJournalSource for cold recovery. Record fresh floors after each change. The service checks progression and equality of receipt fields. The journal checksum detects accidental changes. Trusted writers, protected storage, device exclusion and the original grants are still required.
+
+## GPU host reboot
+
+Fence the old writer. Verify the historical journal and original boot against independent inventory. If the old image leads the positive floor by exactly one revision, independently validate it and submit that exact historical receipt through the client before authorizing the new boot. Require agreement on the complete last receipt. Halt on a larger gap, rollback or ambiguity. Stop the service, authorize against the exact last revision and digest, then serve with the new authorized boot.
+
+```text
+edge_gpu_witness authorize DIR MANIFEST GPU_BOOT REV DIGEST NEXT_GPU_BOOT
+```
+
+The original receipt remains retryable during handoff. Only the approved boot can advance it. Require independent device verification in recover_after_power_loss. After a lost migration reply, query again and use resume_after_power_loss with the original target and transition floor. Approval alone cannot release any device or holder. The ledger stores up to 128 unique GPU boots per scope. Exhaustion or an interrupted pending authorization with no verifiable successor keeps that scope closed.
+
+## Witness host reboot
+
+Stop serving. Check the old witness boot and exact complete checkpoint against independent records. Rebind locally, then serve with the retained authorized boot and revision. The last GPU boot and authorized GPU boot can differ during handoff.
+
+```text
+edge_gpu_witness rebind DIR MANIFEST AUTHORIZED_GPU_BOOT REV DIGEST LAST_GPU_BOOT OLD_WITNESS_BOOT
+```
+
+If the witness store itself is lost or its contents are uncertain, quarantine the scope. The reference has no consensus or automatic failover. Record the [target qualification evidence](GPU_COLD_RECOVERY.md) before approving deployment.
