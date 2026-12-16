@@ -44,7 +44,7 @@ struct Memory final : GpuExport {
 };
 
 enum class Case { Normal, Crash, Expired, StaleBoot, WrongPlan, WrongReceipt, Failed,
-                  Seal, LostAck, LostDone, Unknown, UnmapFailure, BadProof, Idle,
+                  Seal, LostAck, LostDone, ClockFailure, Unknown, UnmapFailure, BadProof, Idle,
                   Forced, ResetDenied, ResetStale, ResetCorrupt, WrongDevice, Unbound, InvalidInventory };
 struct Device final : GpuBackend {
     Case mode;
@@ -177,8 +177,9 @@ void recovery(Case mode) {
     const auto origin = now();
     const GpuPeer peer{{run,worker,fingerprint(plan)},"gpu",spec,origin,2s,
                        mode==Case::Unbound ? "" : "0000:01:00.0"};
+    bool clock_failed = false;
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
-        run,graph,plan,{{"remote",{worker,3000000}}},[&]{return now()-origin;}));
+        run,graph,plan,{{"remote",{worker,3000000}}},[&]{return clock_failed ? Time{-1} : now()-origin;}));
     GpuTicket t{global->lookup("remote")->grant,1,17};
     auto [a,b] = ipc::Channel::pair();
     auto [rx,tx] = ipc::Channel::pair();
@@ -313,16 +314,22 @@ void recovery(Case mode) {
             return;
         }
         if (mode!=Case::BadProof) {
-            if (mode!=Case::LostDone) {
+            const bool poll_done = mode==Case::LostDone || mode==Case::ClockFailure;
+            if (!poll_done) {
                 CHECK(remote.reconcile(gpu,0ms)==Status::Timeout);
                 CHECK(gpu.poll(t)==S::Unknown && !global->lane("gpu")->released);
                 CHECK(memory.exposed && pool.sealed() && !pool.release(out));
                 CHECK(pool.inventory().at(0).lost && pool.stats().device_uses==1);
             }
             CHECK(::write(gate[1],"g",1)==1);
-            if (mode==Case::LostDone) {
+            if (poll_done) {
+                // A valid Done may still fail the scheduler's completion check.
+                clock_failed = mode==Case::ClockFailure;
                 while (gpu.poll(t)==S::Submitted) std::this_thread::sleep_for(100us);
-                CHECK(gpu.poll(t)==S::Unknown && pool.sealed());
+                CHECK(gpu.poll(t)==S::Unknown && pool.stats().device_uses==1);
+                CHECK(!global->lane("gpu")->released && !pool.release(out));
+                if (mode==Case::LostDone) CHECK(pool.sealed());
+                else CHECK(remote.status()==Status::Ok && !gpu.receipt(t)->completed);
             }
         }
     }
@@ -357,6 +364,6 @@ int main() {
         recovery(mode);
     for (auto mode : {Case::Normal,Case::Crash,Case::Expired,Case::StaleBoot,
                       Case::WrongPlan,Case::WrongReceipt,Case::Failed}) exercise(mode);
-    for (auto mode : {Case::Seal,Case::LostAck,Case::LostDone,Case::Crash,
+    for (auto mode : {Case::Seal,Case::LostAck,Case::LostDone,Case::ClockFailure,Case::Crash,
                       Case::Unknown,Case::UnmapFailure,Case::BadProof,Case::Idle}) recovery(mode);
 }

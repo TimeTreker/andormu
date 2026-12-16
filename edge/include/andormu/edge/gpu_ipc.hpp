@@ -56,6 +56,8 @@ private:
     std::uint64_t sequence_ = 1;
     Time launch_until_ = 0;
     std::optional<GpuTicket> active_;
+    // Done can race revocation before the scheduler accepts completion.
+    std::optional<GpuTicket> reported_;
     std::chrono::steady_clock::time_point deadline_;
     bool exposed_ = false;
     int pidfd_ = -1;

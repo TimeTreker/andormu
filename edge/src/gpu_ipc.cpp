@@ -276,6 +276,7 @@ bool RemoteGpu::enqueue(const GpuTicket& t,const Snapshot& snapshot) {
     launch_until_ = peer_.watch ? peer_.watch->valid_until() : 0;
     auto packet = launch(peer_,++sequence_,t,snapshot,launch_until_);
     if (packet.empty()) return fail(Status::Invalid);
+    reported_.reset();
     if (recovery_) expected_retirement_ = retirement(packet);
     if (memory_.ledger().sealed() || authorize(peer_,channel_,launch_until_)!=Status::Ok)
         return fail(Status::Lost);
@@ -296,7 +297,7 @@ DeviceSignal RemoteGpu::query(const GpuTicket& t) {
     if (status==Status::Ok) {
         const bool ok = packet==receipt(peer_,Op::Done,sequence_,t,launch_until_);
         if (ok || packet==receipt(peer_,Op::DrainedFailure,sequence_,t,launch_until_)) {
-            active_.reset();
+            reported_.swap(active_);
             return ok ? DeviceSignal::Complete : DeviceSignal::FailedAndDrained;
         }
         status = Status::Conflict;
@@ -331,6 +332,13 @@ Status RemoteGpu::seal(GpuExec& exec) {
             return r.grant.owner==peer && r.grant.run==peer_.slice.run &&
                    r.grant.digest==peer_.slice.digest;
         })) return Status::Stale;
+    // The importer may have drained just as the Master revoked the run.
+    // Keep that exact ticket subject to the same unmap and token checks.
+    if (reported_) {
+        auto* last = exec.match(*reported_);
+        if (last && last->backend==this && last->receipt.status==GpuStatus::Unknown)
+            active_.swap(reported_);
+    }
     auto* entry = active_ ? exec.match(*active_) : nullptr;
     if (active_ && (!entry || entry->backend!=this)) return Status::Conflict;
     if (!exec.seal()) return Status::Conflict;

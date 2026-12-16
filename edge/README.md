@@ -104,6 +104,8 @@ The `cuda_retire` test closes the command socket with a CUDA stream still pendin
 
 The `cuda_supervision` test adds a CPU worker and binds the GPU scheduler and exporter to the reference Master's permit. The CPU worker exits during a remote CUDA submission. Both shared slots remain quarantined until the importer drains and confirms unmapping. This test requires no VFIO device or storage witness.
 
+Two variants test the boundaries of the same handoff. `cuda_queued` pauses the importer until the launch is queued and supervision ends, then verifies the remote pass never runs. `cuda_completion` revokes supervision after the exporter receives Done, before the scheduler commits the result. Both cases require a matching retirement receipt before releasing device references. Neither publishes output.
+
 The `cuda_isolation` test uses [managed child isolation](docs/GPU_IPC.zh-CN.md) to force a stalled importer to exit. The broker pins the child identity at connection time. Process exit alone leaves the old allocation and grant quarantined.
 
 The `cuda_local_isolation` test revokes a [local backend](docs/GPU_EXEC.zh-CN.md) after work was queued without a completion event. It verifies every stream has finished before destroying the streams and retiring the grant. No interrupted output is published.

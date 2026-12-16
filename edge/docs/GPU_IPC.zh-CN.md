@@ -25,6 +25,7 @@ GPU v1 复用 Linux 有序通道和每包 PID、UID 检查，单独使用 GPU �
 2. GPU v2 在原公共头后增加 16 字节观察对象标识。Open、Launch 紧接着携带 64 位大端 steady_clock 绝对截止微秒数。Ready、Submitted、Done 和 DrainedFailure 原样回显对应期限。仍校验通道凭据、完整作用域、交换号和任务授权。独立的设备复位挑战保留原格式。
 3. 导入方在映射前后及实际交给后端前检查主通道、实时许可和消息自身期限。两种期限均为开区间上界。新的续期无法延长已排队的旧命令。映射后空闲等待、协调方等待 Ready 和 Submitted 时，最长计划检查间隔为 10 ms，同时受静默超时约束。同步驱动调用和线程暂停仍会增加观测延迟。
 4. 撤销后禁止新增提交。已完整核实但被期限或断连拒绝的命令不调用后端，解除映射后可以在独立通道回显该条命令的 Retired。已提交工作须先核实所有流排空，撤销后只提供对账证据。协调方在设备线程中调用 GpuExec::check_supervision 和 RemoteGpu::reconcile。未收到匹配证明时保留隔离。许可不能中断已经交接给后端的工作。
+5. 收到 Done 或 DrainedFailure 与调度器确认完成之间仍可能撤销。RemoteGpu 最多保留最后一条已报告的票据。若对应的原后端记录为 Unknown，则按原票据、设备访问号与 Retired 核对，结清为 Drained。已经确认完成的票据不重复结清。
 
 ## 强制隔离受管子进程
 
@@ -63,4 +64,4 @@ GPU v1 复用 Linux 有序通道和每包 PID、UID 检查，单独使用 GPU �
 
 在 edge 目录执行 `(cd build-cuda && ctest -V -R '^cuda_ipc$')`。需要可用的同机 CUDA IPC。测试不支持跨卡、跨主机、多个同时导入者或设备故障接管。运行成功只验证该设备上的数据路径，不证明硬时限。
 
-执行 `(cd build && ctest -V -R '^gpu_supervision$')` 验证排队期间撤销及续期，不需要 CUDA。执行 `(cd build-cuda && ctest -V -R '^cuda_supervision$')` 验证 CPU 工作进程失联时的实际设备隔离与回收。
+执行 `(cd build && ctest -V -R '^gpu_supervision$')` 验证排队期间撤销及续期，不需要 CUDA。执行 `(cd build-cuda && ctest -V -R '^cuda_(queued|supervision|completion)$')` 验证 CPU 工作进程分别在排队、执行及确认完成时退出后的授权撤销和映射回收。测试使用真实 CUDA 设备，不触发物理复位。

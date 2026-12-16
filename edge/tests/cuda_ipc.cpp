@@ -5,6 +5,8 @@
 #include "fixtures.hpp"
 
 #include <future>
+#include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -69,13 +71,16 @@ void CUDA_CB hold_stream(void* ptr) {
     CHECK(::read(*static_cast<int*>(ptr),&signal,1)==1 && signal=='g');
 }
 
+enum class FailurePoint { Queued, Submitted, Completing };
+
 void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& plan,
-            const std::vector<Grant>& grants,ipc::Channel recovery,int gate) {
+            const std::vector<Grant>& grants,ipc::Channel recovery,int gate,FailurePoint point) {
     Context ctx;
     auto twice = ctx.pass(2,0);
     auto pass = [&](const CudaCall& call) {
+        CHECK(point!=FailurePoint::Queued);
         auto result = twice(call);
-        if (gate<0 || result!=CUDA_SUCCESS) return result;
+        if (gate<0 || point==FailurePoint::Completing || result!=CUDA_SUCCESS) return result;
         return cuLaunchHostFunc(call.streams[1],hold_stream,&gate);
     };
     auto backend = std::get<std::unique_ptr<CudaBackend>>(
@@ -88,6 +93,9 @@ void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& pl
 // Use the reference Master so this test needs neither VFIO nor a storage witness.
 struct CpuFailure {
     RuntimeMaster master{run};
+    Watch unrelated = RuntimeMaster(run).gpu_watch();
+    FailurePoint point = FailurePoint::Submitted;
+    bool during_completion = false;
     std::future<RuntimeReport> report;
     pid_t pid = -1;
     int trigger = -1;
@@ -143,6 +151,27 @@ struct CpuFailure {
         int status;
         CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
     }
+
+    void queue_then_revoke(GpuExec& gpu,const GpuTicket& t,pid_t child,int socket) {
+        CHECK(kill(child,SIGSTOP)==0);
+        int status,bytes;
+        CHECK(waitpid(child,&status,WUNTRACED)==child && WIFSTOPPED(status));
+        CHECK(ioctl(socket,TIOCOUTQ,&bytes)==0 && !bytes);
+        // Observe the actual queued packet before stopping the CPU domain.
+        // The GPU thread is blocked waiting for Submitted at this point.
+        auto trigger_loss = std::async(std::launch::async,[this,socket] {
+            const auto end = steady_clock::now()+2s;
+            int pending = 0;
+            do {
+                CHECK(ioctl(socket,TIOCOUTQ,&pending)==0);
+                if (!pending) std::this_thread::sleep_for(100us);
+            } while (!pending && steady_clock::now()<end);
+            CHECK(pending>0);
+            lose_worker();
+        });
+        CHECK(gpu.submit(t)==S::Unknown);
+        trigger_loss.get();
+    }
 };
 
 void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
@@ -168,7 +197,16 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     wrong.reset_pci[5] = wrong.reset_pci[5]=='0' ? '1' : '0';
     auto unused = ipc::Channel::pair();
     CHECK(failed(RemoteGpu::connect(std::move(unused.first),child,wrong,*arena),Error::InvalidProgram));
+    if (failure) {
+        auto mismatch = bound;
+        mismatch.watch.reset();
+        CHECK(failed(RemoteGpu::connect(ipc::Channel::pair().first,child,mismatch,*arena),Error::InvalidProgram));
+        mismatch.watch = failure->unrelated;
+        CHECK(mismatch.watch && failed(RemoteGpu::connect(ipc::Channel::pair().first,child,mismatch,*arena),
+                                       Error::InvalidProgram));
+    }
     CHECK(!arena->exported());
+    const int socket = channel.fd();
     auto linked = RemoteGpu::connect(std::move(channel),child,bound,*arena,std::move(recovery),
         force ? WorkerControl::ManagedChild : WorkerControl::Cooperative);
     CHECK(std::holds_alternative<std::unique_ptr<RemoteGpu>>(linked));
@@ -199,15 +237,27 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
         }
         CHECK(gpu.accept(t,arrivals)==S::Accepted);
         std::this_thread::sleep_until(steady_clock::time_point(microseconds(peer.origin+slot.start)));
-        CHECK(gpu.submit(t)==S::Submitted);
-        CHECK(gpu.submit(t)==S::Submitted);
+        const bool queued = i==1 && failure && failure->point==FailurePoint::Queued;
+        const bool completing = i==1 && failure && failure->point==FailurePoint::Completing;
+        if (queued) failure->queue_then_revoke(gpu,t,child,socket);
+        else {
+            CHECK(gpu.submit(t)==S::Submitted);
+            CHECK(gpu.submit(t)==S::Submitted);
+        }
         if (input) CHECK(!pool.release(*input));
         if (stale) CHECK(!pool.release(*stale));
         CHECK(global.lane("gpu")->released==i);
         if (gate>=0 && i==1) {
-            // The child stream cannot drain until the exporter opens the gate.
             if (failure) {
-                failure->lose_worker();
+                if (completing) {
+                    // Revoke while the scheduler samples completion, after
+                    // the broker has consumed Done from the command socket.
+                    failure->during_completion = true;
+                    const auto until = steady_clock::now()+2s;
+                    while (gpu.poll(t)==S::Submitted && steady_clock::now()<until)
+                        std::this_thread::sleep_for(100us);
+                    CHECK(!failure->during_completion);
+                } else if (!queued) failure->lose_worker();
                 CHECK(pool.sealed() && pool.exported() && !pool.stats().available);
                 CHECK(global.lookup("double1")->stage==Stage::Unknown);
                 CHECK(global.lookup("increment")->stage==Stage::Cancelled);
@@ -216,7 +266,7 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
                 CHECK(!pool.release(*input) && !pool.release(*out));
                 CHECK(global.lane("gpu")->released==1);
             }
-            CHECK(other.reconcile(gpu,10ms)==ipc::Status::Timeout);
+            if (!completing) CHECK(other.reconcile(gpu,10ms)==ipc::Status::Timeout);
             CHECK(arena->exported() && pool.sealed() && pool.stats().device_uses==2);
             CHECK(gpu.poll(t)==S::Unknown && !pool.release(*out));
             CHECK(global.lane("gpu")->isolated && global.lane("gpu")->released==1);
@@ -230,7 +280,8 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
                 CHECK(cuMemFreeHost(result)==CUDA_SUCCESS);
                 return;
             }
-            CHECK(::write(gate,"g",1)==1);
+            if (queued) CHECK(kill(child,SIGCONT)==0);
+            else if (!completing) CHECK(::write(gate,"g",1)==1);
             CHECK(other.reconcile(gpu,5s)==ipc::Status::Ok);
             CHECK(!arena->exported() && gpu.poll(t)==S::Drained && !gpu.receipt(t)->completed);
             CHECK(global.lane("gpu")->released==5 && !pool.stats().device_uses);
@@ -238,7 +289,7 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
             CHECK(pool.stats().holders==1 && pool.release({input->ref,diagnostic}));
             CHECK(pool.inventory().empty() && !pool.acquire(local,layout));
             CHECK(cuMemFreeHost(result)==CUDA_SUCCESS);
-            std::cout << "CUDA IPC: closed during child stream, drained and unmapped, snapshot retained\n";
+            std::cout << "CUDA IPC verified retirement and unmapping with the diagnostic reader retained\n";
             return;
         }
         GpuStatus status;
@@ -273,6 +324,8 @@ int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
     std::optional<CpuFailure> failure;
     if (argc==2 && std::string(argv[1])=="--supervision") failure.emplace();
+    if (argc==2 && std::string(argv[1])=="--queued") failure.emplace().point = FailurePoint::Queued;
+    if (argc==2 && std::string(argv[1])=="--completion") failure.emplace().point = FailurePoint::Completing;
     CHECK(argc==1 || force || failure || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
@@ -285,7 +338,13 @@ int main(int argc,char** argv) {
     }
     const auto plan = std::get<Plan>(compile(g));
     const auto start = steady_clock::now();
-    auto clock = [&] { return duration_cast<microseconds>(steady_clock::now()-start).count(); };
+    auto clock = [&] {
+        if (failure && failure->during_completion) {
+            failure->during_completion = false;
+            failure->lose_worker();
+        }
+        return duration_cast<microseconds>(steady_clock::now()-start).count();
+    };
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(
         GlobalScheduler::create(run,g,plan,leases,clock,StartMode::Active,
                                 failure ? failure->master.permit() : nullptr));
@@ -305,11 +364,13 @@ int main(int argc,char** argv) {
     auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
+        CHECK(prctl(PR_SET_PDEATHSIG,SIGKILL)==0 && getppid()==parent);
         global.reset();
         a.close();
         rx.close();
         if (gate[1]>=0) ::close(gate[1]);
-        worker(std::move(b),parent,peer,plan,grants,std::move(tx),gate[0]);
+        worker(std::move(b),parent,peer,plan,grants,std::move(tx),gate[0],
+               failure ? failure->point : FailurePoint::Submitted);
         if (gate[0]>=0) ::close(gate[0]);
         _exit(0);
     }

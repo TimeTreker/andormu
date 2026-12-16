@@ -229,6 +229,10 @@
 
 **跨进程 CUDA 监督。** [cuda_supervision](../tests/cuda_ipc.cpp) 使用普通 Master 和独立 CPU 域。第 2 个授权 double1 提交到导入进程的 CUDA 流后，CPU 进程在回调中退出。Master 撤销许可，后续 3 个授权取消，水位保持 1。两个槽均被隔离。第一次等待排空超时，映射和引用仍在。放行该流并收到解除映射证明后，double1 结清为 Drained，没有完成时间，水位到 5。独立诊断读者单独归还。
 
+**CUDA 提交前与完成时撤销。** 同一测试程序的 cuda_queued 暂停导入进程，核对命令套接字的发送队列由空变为非空，再令 CPU 域退出。协调方停止等待 Submitted，恢复导入进程后远端算法调用次数为 0。cuda_completion 在收到 Done 后、调度器采样完成时刻时令 CPU 域退出。两者都保留两个设备引用，只有匹配原命令的 Retired 才能结清。终态为 Drained，禁止发布。
+
+**完成时钟失效。** [gpu_ipc](../tests/gpu_ipc.cpp) 在 v1 受信通道收到 Done 时令调度器时钟回退。主通道仍正常，票据转为 Unknown，设备引用数为 1。独立对账核实解除映射后才记为 Drained，不补写完成时间。
+
 **静默期撤销。** [recovery](../tests/recovery.cpp) 中唯一任务在 3 秒时才释放。激活后控制通道关闭，工作进程取消未来槽并记录 Drained，未执行回调，未生成 Stopped。[cpu_parallel](../tests/cpu_parallel.cpp) 让已交接的回调等待撤销信号。该回调正常结算，另一条 lane 的未来任务没有交接。
 
 **成组注入。** [fault_campaign](../tests/fault_campaign.cpp) 的第 5 次保存对应 Stopped。短写退出、文件同步后退出或 ENOSPC 时，Master 只确认到序号 5，重开仍只有 Drained，报告 Gap。替换后或目录同步后退出时，Master 同样失联，但同一内核中可以读到序号 6，恢复报告 Ok。每种情况再重开一次，核对时刻、输入、终态和连续释放水位，并拒绝高于可见记录的外部下界。随后填满 8 个槽，交替注入断连或未知设备访问，验证缺少排空或隔离时禁止回收，跨代令牌失效，诊断读者独立归还。
