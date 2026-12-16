@@ -4,6 +4,8 @@
 
 Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one exclusive GPU lane, including a Linux worker in a separate process. This reference sends no vehicle commands.
 
+See the [DAG review and diagrams](review/DAG.zh-CN.md) for the exact C++ graph definitions, CPU input bindings, CUDA process assignments and the recovery path when supervision ends mid-submission.
+
 ## Build and run
 
 From this directory, use CMake 3.16 or later and a C++17 toolchain.
