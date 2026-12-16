@@ -90,7 +90,7 @@ For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/and
 
 The [Linux platform guide](docs/PLATFORM.zh-CN.md) describes the read-only `edge_gpu_probe` and the separate [NvidiaReset](include/andormu/edge/pci_reset.hpp) supervisor API for an approved, dedicated VFIO endpoint. The API can perform a physical function reset. Tests use fixtures and never issue a hardware reset.
 
-On Linux, run `./build/edge_storage_probe inspect build` to check the direct PCIe NVMe and ext4 profile. Use `./build/edge_storage_probe run build/trial-01 128 16384` to measure saves and verify readback in a new, dedicated directory. The [platform guide](docs/PLATFORM.zh-CN.md) covers budgets and the independent `arm` and `verify` protocol for a power-cut bench. Keep the witness outside the tested failure domain. No test cuts power. Sample maxima do not establish deployment latency bounds.
+On Linux, run `./build/edge_storage_probe inspect build` to check the direct PCIe NVMe and ext4 profile. Use `./build/edge_storage_probe run build/trial-01 128 16384` to measure saves and verify readback in a new, dedicated directory. The [platform guide](docs/PLATFORM.zh-CN.md) covers budgets and the independent `arm` and `verify` protocol for a power-cut bench. Keep the witness outside the tested failure domain. With the witness build enabled, the [two-host storage trial](docs/PLATFORM.zh-CN.md#双机存储试验) can persist each receipt through a dedicated mutual TLS service and extract the last confirmed generation offline. No test cuts power. Sample maxima do not establish deployment latency bounds.
 
 ### Repeatable fault campaign
 

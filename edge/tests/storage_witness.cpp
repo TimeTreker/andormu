@@ -27,6 +27,24 @@ int main() {
         return 77;
     }
     scope.witness_volume = profile.volume;
+    // Exercise the actual target writer independently of the simulated peer.
+    Directory target(".");
+    auto prepared = scope.receipt(1);
+    const auto trial = target.path+"/trial";
+    const auto confirm = [](const StorageReceipt&) { return true; };
+    CHECK(detail::run_bound_trial(trial,prepared,0,confirm).status==StorageStatus::Invalid);
+    prepared.boot = boot;
+    CHECK(detail::run_bound_trial(trial,prepared,0,confirm).status==StorageStatus::Changed);
+    CHECK(!std::filesystem::exists(trial));
+    prepared.volume = profile.volume;
+    unsigned received = 0;
+    const auto report = detail::run_bound_trial(trial,prepared,0,[&](const auto& r) {
+        return r.nonce==prepared.nonce && r.volume==prepared.volume && r.boot==boot &&
+               r.generation==++received;
+    });
+    CHECK(report.status==StorageStatus::Ok && received==scope.count);
+    CHECK(report.max_cycle_us>=report.max_save_us && report.max_cycle_us>=report.max_readback_us);
+    CHECK(verify_storage(trial,prepared).status==StorageStatus::SameBoot);
     Directory dir(".");
     CHECK(!StorageLedger::provision(dir.path,invalid));
     auto ledger = StorageLedger::provision(dir.path,scope);

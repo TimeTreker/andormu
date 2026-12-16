@@ -31,6 +31,7 @@ struct StorageReport {
     StorageStatus status = StorageStatus::Invalid;
     unsigned checked = 0;
     std::uint64_t max_save_us = 0, max_file_us = 0, max_directory_us = 0;
+    std::uint64_t max_readback_us = 0, max_witness_us = 0, max_cycle_us = 0;
 };
 
 // Create a NEW child directory under a trusted, durable parent. Preserve it

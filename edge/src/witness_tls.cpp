@@ -18,6 +18,7 @@ using ipc::Packet;
 using WireReader = ipc::wire::Reader;
 using ipc::wire::Writer;
 constexpr unsigned magic = 0x47575001; // GWP v1
+constexpr unsigned storage_magic = 0x53575401; // SWT v1
 constexpr unsigned query_op = 1, record_op = 2;
 constexpr std::size_t max_frame = 1024;
 constexpr int stream = SOCK_STREAM|SOCK_CLOEXEC;
@@ -199,7 +200,53 @@ void request(Connection& connection,GpuWitnessLedger& ledger) {
     detail::put_floor(reply,*floor);
     if (reply.valid) connection.write(reply.bytes);
 }
+
+void request(Connection& connection,detail::StorageLedger& ledger) {
+    const auto bytes = connection.read();
+    WireReader r{bytes};
+    if (r.get(4)!=storage_magic) return;
+    r.get(); r.get(); // request nonce
+    Writer expected(max_frame);
+    ledger.scope().encode(expected);
+    if (!expected.valid || r.blob(max_frame)!=expected.bytes) return;
+    const auto generation = static_cast<unsigned>(r.get(4));
+    if (!r.done() || (generation && !ledger.acknowledge(ledger.scope().receipt(generation)))) return;
+    const auto floor = ledger.floor();
+    if (!floor) return;
+    Writer reply(max_frame);
+    reply.blob(bytes);
+    reply.put(*floor,4);
+    if (reply.valid) connection.write(reply.bytes);
+}
 }  // namespace
+
+detail::StorageExchange detail::storage_client(StorageScope scope,const GpuWitnessEndpoint& ep) {
+    auto tls = std::make_shared<Tls>();
+    if (!scope.valid() || !tls->configure(ep,false)) return {};
+    Writer encoded(max_frame);
+    scope.encode(encoded);
+    if (!encoded.valid) return {};
+    return [owner=getpid(),tls,count=scope.count,identity=std::move(encoded.bytes)]
+           (unsigned generation) -> std::optional<unsigned> {
+        if (owner!=getpid() || generation>count) return {};
+        Connection connection(socket(AF_INET,stream|SOCK_NONBLOCK,0),*tls);
+        if (!connection.connect_to(*tls) || !connection.authenticate(*tls,false)) return {};
+        Writer w(max_frame);
+        w.put(storage_magic,4);
+        unsigned char nonce[16];
+        if (RAND_bytes(nonce,sizeof(nonce))!=1) return {};
+        for (auto byte : nonce) w.put(byte,1);
+        w.blob(identity);
+        w.put(generation,4);
+        if (!w.valid || !connection.write(w.bytes)) return {};
+        const auto bytes = connection.read();
+        WireReader r{bytes};
+        if (r.blob(max_frame)!=w.bytes) return {};
+        const auto floor = static_cast<unsigned>(r.get(4));
+        if (!r.done() || floor>count || (generation && floor!=generation)) return {};
+        return floor;
+    };
+}
 
 struct GpuWitnessClient::State {
     GpuWitnessScope scope;
@@ -253,8 +300,10 @@ GpuJournalWitness GpuWitnessClient::callback() const {
     return [state=state_](const GpuJournalReceipt& r){ return state->exchange(&r).has_value(); };
 }
 
-void detail::serve_gpu_witness(GpuWitnessLedger& ledger,const GpuWitnessEndpoint& ep,
-                               const std::function<void(std::uint16_t)>& ready) {
+namespace {
+template<class Ledger>
+void serve(Ledger& ledger,const GpuWitnessEndpoint& ep,
+           const std::function<void(std::uint16_t)>& ready) {
     Tls tls;
     if (!ledger.floor() || !tls.configure(ep,true)) return;
     Socket listener(socket(AF_INET,stream,0));
@@ -272,5 +321,15 @@ void detail::serve_gpu_witness(GpuWitnessLedger& ledger,const GpuWitnessEndpoint
         Connection connection(fd,tls);
         if (connection.authenticate(tls,true)) request(connection,ledger);
     }
+}
+}  // namespace
+
+void detail::serve_gpu_witness(GpuWitnessLedger& ledger,const GpuWitnessEndpoint& ep,
+                               const std::function<void(std::uint16_t)>& ready) {
+    serve(ledger,ep,ready);
+}
+void detail::serve_storage_witness(StorageLedger& ledger,const GpuWitnessEndpoint& ep,
+                                  const std::function<void(std::uint16_t)>& ready) {
+    serve(ledger,ep,ready);
 }
 }  // namespace andormu::edge

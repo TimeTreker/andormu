@@ -1,5 +1,6 @@
 """Loopback-only service tests. Credentials and ledgers live in a private fixture."""
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import selectors
 import socket
@@ -51,7 +52,8 @@ def read_line(process):
 
 @contextlib.contextmanager
 def serve(boot, minimum, port="0"):
-    args = [SERVICE, "serve", "ledger", "scope", boot, str(minimum), HOST, port, "600",
+    command = ["witness-serve", "ledger", "scope"] if mode=="storage" else ["serve", "ledger", "scope", boot]
+    args = [SERVICE, *command, str(minimum), HOST, port, "600",
             "ca.crt", "server.crt", "server.key", "client.crt"]
     with subprocess.Popen(args, cwd=root, stdout=subprocess.PIPE) as daemon:
         try:
@@ -186,12 +188,102 @@ def profile():
         run(CLIENT, "reopen", port)
 
 
-def trial():
-    # CLIENT is the storage probe in this mode.
+def inspected_volume():
     probe = subprocess.run([CLIENT, "inspect", "."], cwd=root, capture_output=True, timeout=5)
     if probe.returncode not in (0, 1) or b"profile=ext4-pcie-nvme" not in probe.stdout:
         raise RuntimeError((probe.returncode, probe.stdout, probe.stderr))
-    volume = probe.stdout.decode().split("volume=")[1].strip() if not probe.returncode else "0"
+    return probe.stdout.decode().split("volume=")[1].strip() if not probe.returncode else "0"
+
+
+def storage_frame(scope, generation, challenge=b"fixture"):
+    target, witness, *fields = scope.split()
+    identity = struct.pack("!H36sH36s3Q2I", 36, target.encode(), 36, witness.encode(), *map(int, fields))
+    return struct.pack("!I16sQ", 0x53575401, challenge, len(identity))+identity+struct.pack("!I", generation)
+
+
+def storage_target(volume, lose):
+    # Script the other role on loopback. The production ledger refuses to
+    # act as both machines on the same kernel or volume.
+    scope = f"{boot} {OLD} {volume} 17 99 2 4096"
+    (root/"target").write_text(scope+"\n")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(root/"ca.crt")
+    context.load_cert_chain(root/"server.crt", root/"server.key")
+
+    def answer(listener):
+        floor = 0
+        for generation in ([0, 1] if lose else [0, 1, 2, 0]):
+            tcp, _ = listener.accept()
+            tcp.settimeout(3)
+            with context.wrap_socket(tcp, server_side=True) as peer:
+                with peer.makefile("rb") as stream:
+                    size, = struct.unpack("!H", stream.read(2))
+                    packet = stream.read(size)
+                    if packet != storage_frame(scope, generation, packet[4:20]):
+                        raise RuntimeError("unexpected storage request")
+                    if lose and generation:
+                        return
+                    floor = max(floor, generation)
+                    reply = struct.pack("!Q", size)+packet+struct.pack("!I", floor)
+                    peer.sendall(struct.pack("!H", len(reply))+reply)
+
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as executor:
+        listener.bind((HOST, 0))
+        listener.settimeout(4)
+        listener.listen()
+        job = executor.submit(answer, listener)
+        output = run(CLIENT, "witness-arm", "lost" if lose else "completed", "target", "0",
+                     HOST, str(listener.getsockname()[1]), "2000", "ca.crt", "client.crt",
+                     "client.key", "server.crt", refuse=lose)
+        job.result(timeout=5)
+        expected = "external receipt not confirmed checked=1" if lose else "status=ok checked=2"
+        if expected not in output or "max_cycle_us=" not in output:
+            raise RuntimeError(output)
+
+
+def storage():
+    volume = inspected_volume()
+    if volume=="0":
+        print("Storage TLS test requires a qualified witness volume")
+        sys.exit(77)
+    init = (SERVICE, "witness-init", "ledger")
+    run(*init, boot, "17", "3", "4096", volume, refuse=True)
+    run(*init, OLD, volume, "3", "4096", volume, refuse=True)
+    scope = run(*init, OLD, "17", "3", "4096", volume)
+    (root/"scope").write_text(scope+"\n")
+    nonce = scope.split()[4]
+    expected = f"ack {OLD} 17 {nonce} 2 3 4096"
+    offline = (SERVICE, "witness-floor", "ledger", "scope")
+    run(*offline, "1", refuse=True)
+    with serve(boot, 0) as port:
+        args = (HOST, port, "2000", "ca.crt", "client.crt", "client.key", "server.crt")
+        check = (CLIENT, "witness-query", "scope")
+        run(*check, *args[:-1], "other.crt", refuse=True)
+        run(CLIENT, "witness-arm", "wrong", "scope", "0", *args, refuse=True)
+        first = storage_frame(scope, 1)
+        for bad in (first+b"x", first[:-1], b"GWP"+first[3:], storage_frame(scope, 2),
+                    storage_frame(scope.replace(OLD, NEW), 1)):
+            send(port, bad)
+        if run(*check, *args)!="empty" or (root/"wrong").exists():
+            raise RuntimeError("invalid storage trial advanced")
+        for n in [1, 1, 3, 2, 1]:
+            send(port, storage_frame(scope, n))
+        if run(*check, *args)!=expected:
+            raise RuntimeError("incorrect live storage floor")
+        run(*offline, "1", refuse=True)
+    with serve(boot, 2) as port:
+        if run(*check, HOST, port, *args[2:])!=expected:
+            raise RuntimeError("storage floor changed after restart")
+    run(*offline, "3", refuse=True)
+    if run(*offline, "2")!=expected:
+        raise RuntimeError("incorrect offline receipt")
+    storage_target(volume, True)
+    storage_target(volume, False)
+
+
+def trial():
+    volume = inspected_volume()
     count, period = 8, "500000"
     run(SERVICE, "trial-manifest", "42", "0", period, volume, refuse=True)
     run(SERVICE, "trial-manifest", "42", "4097", period, volume, refuse=True)
@@ -243,11 +335,11 @@ def trial():
 
 
 mode = sys.argv[4]
-parent = Path.cwd() if mode in ("profile", "trial") else None
+parent = Path.cwd() if mode in ("profile", "trial", "storage") else None
 with tempfile.TemporaryDirectory(prefix="edge-witness-", dir=parent) as tmp:
     root = Path(tmp)
     (root/"ledger").mkdir(mode=0o700)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     certificates()
     {"tls": exercise, "recovery": recovery, "cuda": cuda, "cuda_revoke": lambda: cuda(True),
-     "profile": profile, "trial": trial}[mode]()
+     "profile": profile, "trial": trial, "storage": storage}[mode]()

@@ -38,6 +38,24 @@
 
 查询与重传都核对见证卷及已提交镜像。发现不一致即停止服务。目标机断电后应保留见证机运行，停止接收并在同一次见证机启动中只读提取水位。见证机重启、身份不匹配或低于已知下界时，本次试验无法提供合格证据。保留原始目录，查明原因后使用全新试验。
 
+### 双机存储试验
+
+构建时启用 `ANDORMU_EDGE_WITNESS`。两台机器都用 `edge_storage_probe inspect` 核对各自的存储卷。使用不同的 Linux 内核、独立供电和单独的试验凭据。按[证书与目录要求](../review/GPU_WITNESS.md)分别固定客户端、服务端证书及受信 CA。存储试验使用单独的服务进程、清单和监听端口，不能与 GPU 日志互换。下面所有命令都不会触发断电或复位。
+
+1. 在见证机上准备全新的 0700 私有目录 DIR。用独立取得的目标机启动身份、目标卷、规模和见证卷初始化一次。把标准输出的单行清单保存在目录之外，安全地复制给目标机。初始化后首次启动用下界 0，见证进程重启时使用已独立记录的最新下界。见证机自身重启后不得延用原试验。
+2. 目标机执行 witness-query 核对服务，未写入时应为 empty。用全新目录执行 witness-arm。目标机先核对启动身份、卷和空水位，随后每次读回后通过双向认证的 TLS 提交该代回执。任何回包丢失或不匹配均停止，不得用旧清单再次发起写入。同一次试验只授权一个写入者。
+3. 取证时先排除写入方。在线查询可供核对，最终取证应停止服务并在见证机上执行 witness-floor，传入外部保留的最低确认代，至少为 1。它以共享锁读取最后已持久化的完整回执。把输出的 ack 行交给下节的 verify。若回包丢失，目标机的 checked 不能充当下界。
+
+```sh
+edge_storage_probe witness-init DIR TARGET_BOOT TARGET_VOLUME COUNT BYTES WITNESS_VOLUME
+edge_storage_probe witness-serve DIR MANIFEST MIN_GENERATION IP PORT TIMEOUT_MS CA CERT KEY CLIENT_CERT
+edge_storage_probe witness-query MANIFEST IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT
+edge_storage_probe witness-arm NEW_DIR MANIFEST SAVE_BUDGET_US IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT
+edge_storage_probe witness-floor DIR MANIFEST MIN_GENERATION
+```
+
+保存预算仅约束单次写入，0 表示只测量。max_readback_us 为读回与比较的最大用时，max_witness_us 为见证回调用时，max_cycle_us 为成功一代从生成正文到确认的最大用时。每个 TLS 请求单独限时，无法中断阻塞的文件系统调用。不同阶段的最大值可能来自不同代。
+
 ### 独立见证与跨启动核验
 
 1. 隔离台架的外部见证者启动 `./build/edge_storage_probe arm build/trial-03 128 16384`，按行收发。每次完整保存、读回、预算和卷身份检查成功后，标准输出给出 `ack BOOT VOLUME NONCE GENERATION COUNT BYTES`。数字使用十进制。独立核对试验身份和从 1 开始的连续代号，先将整行持久化到独立故障域，再原样回送该行及换行符至标准输入。见证者须设等待期限。断开、拒绝或格式不符均停止写入。第一次确认前中断则无可信下界。

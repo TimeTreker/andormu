@@ -1,4 +1,5 @@
 #include "storage.hpp"
+#include "platform_io.hpp"
 
 #include <algorithm>
 #include <fcntl.h>
@@ -20,7 +21,7 @@ S same_volume(const DurableFile& file,std::uint64_t expected) {
     if (now.status!=S::Ok) return now.status;
     return now.volume==expected ? S::Ok : S::Changed;
 }
-StorageProfile create_trial(const std::string& directory) {
+StorageProfile create_trial(const std::string& directory,std::optional<std::uint64_t> volume) {
     namespace fs = std::filesystem;
     const fs::path path(directory);
     const auto name = path.filename();
@@ -30,6 +31,7 @@ StorageProfile create_trial(const std::string& directory) {
     const int fd = open(parent.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
     if (fd<0) return {S::Directory};
     auto profile = detail::inspect_volume(fd);
+    if (profile.status==S::Ok && volume && *volume!=profile.volume) profile.status = S::Changed;
     if (profile.status==S::Ok && (mkdirat(fd,name.c_str(),0700) || fsync(fd)))
         profile.status = S::Directory;
     close(fd);
@@ -99,20 +101,28 @@ StorageReport verify_storage(const std::string& directory,const StorageReceipt& 
     return detail::check_trial(*file,floor,profile.volume,true);
 }
 
-StorageReport run_storage_trial(const std::string& directory,StorageTrial trial,
-                                const StorageWitness& witness) {
+namespace {
+StorageReport run_trial(const std::string& directory,StorageTrial trial,const StorageWitness& witness,
+                        const StorageReceipt* first) {
     if (!valid(trial.count,trial.bytes)) return {S::Invalid};
     std::uint64_t nonce{};
-    if (getrandom(&nonce,sizeof(nonce),0)!=sizeof(nonce) || !nonce) return {S::Write};
-    const auto profile = create_trial(directory);
+    std::optional<std::uint64_t> volume;
+    if (first) {
+        if (!witness || !detail::valid_receipt(*first) || first->generation!=1 || !first->volume ||
+            first->boot!=detail::attribute("/proc/sys/kernel/random/boot_id")) return {S::Invalid};
+        nonce = first->nonce;
+        volume = first->volume;
+    } else if (getrandom(&nonce,sizeof(nonce),0)!=sizeof(nonce) || !nonce) return {S::Write};
+    const auto profile = create_trial(directory,volume);
     if (profile.status!=S::Ok) return {profile.status};
-    auto file = DurableFile::open(directory,true);
-    if (!file) return {S::Directory};
+    auto file = DurableFile::open(directory,true,volume);
+    if (!file || (first && first->boot!=file->boot())) return {S::Directory};
     StorageReport report{same_volume(*file,profile.volume)};
     if (report.status!=S::Ok) return report;
     StorageReceipt receipt{file->boot(),profile.volume,nonce,0,trial.count,trial.bytes};
     auto stop = [&](S status) { report.status = status; return report; };
     while (receipt.generation<trial.count) {
+        const auto cycle = steady_clock::now();
         ++receipt.generation;
         const auto w = detail::trial_record(receipt);
         detail::SyncTimes times;
@@ -122,18 +132,25 @@ StorageReport run_storage_trial(const std::string& directory,StorageTrial trial,
         report.max_save_us = std::max(report.max_save_us,elapsed);
         report.max_file_us = std::max(report.max_file_us,micros(times.file));
         report.max_directory_us = std::max(report.max_directory_us,micros(times.directory));
+        const auto readback = steady_clock::now();
         if (file->load(trial.bytes)!=w.bytes) return stop(S::Readback);
+        report.max_readback_us = std::max(report.max_readback_us,micros(steady_clock::now()-readback));
         ++report.checked;
         if (trial.budget_us && elapsed>trial.budget_us) return stop(S::Budget);
         if (witness) {
             const auto status = same_volume(*file,profile.volume);
             if (status!=S::Ok) return stop(status);
+            const auto sent = steady_clock::now();
+            bool confirmed = false;
             try {
-                if (!witness(receipt)) return stop(S::Witness);
+                confirmed = witness(receipt);
             } catch (...) {
                 return stop(S::Witness);
             }
+            report.max_witness_us = std::max(report.max_witness_us,micros(steady_clock::now()-sent));
+            if (!confirmed) return stop(S::Witness);
         }
+        report.max_cycle_us = std::max(report.max_cycle_us,micros(steady_clock::now()-cycle));
     }
     file.reset();
     auto view = DurableFile::inspect(directory);
@@ -141,5 +158,16 @@ StorageReport run_storage_trial(const std::string& directory,StorageTrial trial,
     const auto status = same_volume(*view,profile.volume);
     if (status!=S::Ok) return stop(status);
     return stop(detail::check_trial(*view,receipt,profile.volume,false).status);
+}
+}  // namespace
+
+StorageReport run_storage_trial(const std::string& directory,StorageTrial trial,
+                                const StorageWitness& witness) {
+    return run_trial(directory,trial,witness,nullptr);
+}
+
+StorageReport detail::run_bound_trial(const std::string& directory,const StorageReceipt& first,
+                                      std::uint64_t budget_us,const StorageWitness& witness) {
+    return run_trial(directory,{first.count,first.bytes,budget_us},witness,&first);
 }
 }  // namespace andormu::edge
