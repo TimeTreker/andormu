@@ -78,6 +78,12 @@ int main(int argc,char** argv) {
     CHECK(GpuRecovery::inspect_after_power_loss(source,prior_boot).value().report.witnessed_digest==
           old->report.witnessed_digest);
     proceed("authorize "+std::to_string(floor.image_digest));
+    // A second power loss left another GPU boot approved but unused.
+    CHECK(client.query().value().authorized_boot!=prior_boot);
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && !checks);
+    CHECK(GpuRecovery::inspect_after_power_loss(source,prior_boot).value().report.witnessed_digest==
+          old->report.witnessed_digest);
+    proceed("replace");
     floor = client.query().value();
     CHECK(floor.authorized_boot!=prior_boot && floor.revision==4);
     CHECK(!GpuRecovery::confirm_after_power_loss(source,prior_boot));

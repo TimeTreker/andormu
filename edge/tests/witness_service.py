@@ -152,8 +152,18 @@ def recovery():
             approval = read_line(writer).split()
             if len(approval) != 2 or approval[0] != "authorize":
                 raise RuntimeError("missing historical receipt")
-        run(SERVICE, "authorize", "ledger", "scope", OLD, "4", approval[1], boot)
+        run(SERVICE, "authorize", "ledger", "scope", OLD, "4", approval[1], NEW)
+        with serve(NEW, 4, port):
+            writer.stdin.write(b"continue\n")
+            writer.stdin.flush()
+            if read_line(writer) != "replace":
+                raise RuntimeError("wrong boot reached device verification")
+        pending = (SERVICE, "replace-pending", "ledger", "scope", NEW, "4", approval[1], OLD)
+        run(*pending, OLD, refuse=True)
+        run(*pending, boot)
+        run(*pending, boot, refuse=True)
         with serve(boot, 4, port):
+            query(port, boot, 4, int(approval[1]), OLD)
             writer.stdin.write(b"continue\n")
             writer.stdin.flush()
             if writer.wait(timeout=5):

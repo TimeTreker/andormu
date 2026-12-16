@@ -95,6 +95,60 @@ void sequence() {
     CHECK(!Ledger::recover(dir.path,scope,service_boot,2));
 }
 
+void interrupted_approval() {
+    Directory dir;
+    auto ledger = Ledger::provision(dir.path,scope,prior_boot);
+    CHECK(ledger && ledger->acknowledge(first));
+    auto current = ledger->floor().value();
+    CHECK(!ledger->replace_pending_boot(current,next_boot));
+    CHECK(ledger->authorize_boot(current,next_boot));
+    const auto pending = ledger->floor().value();
+    CHECK(!ledger->replace_pending_boot(current,service_boot));
+    CHECK(!ledger->replace_pending_boot(pending,prior_boot));
+    CHECK(!ledger->replace_pending_boot(pending,next_boot));
+    auto stale = pending;
+    ++stale.image_digest;
+    CHECK(!ledger->replace_pending_boot(stale,service_boot));
+    CHECK(ledger->replace_pending_boot(pending,service_boot));
+    CHECK(!ledger->replace_pending_boot(pending,next_boot));
+    const auto changed = ledger->floor().value();
+    current.authorized_boot = service_boot;
+    CHECK(changed==current);
+    ledger.reset();
+    CHECK(!Ledger::recover(dir.path,scope,next_boot,1));
+    ledger = Ledger::recover(dir.path,scope,service_boot,1);
+    CHECK(ledger && ledger->acknowledge(first));
+    auto second = first;
+    ++second.revision;
+    second.boot = next_boot;
+    CHECK(!ledger->acknowledge(second) && !ledger->replace_pending_boot(changed,next_boot));
+    second.boot = service_boot;
+    CHECK(ledger->acknowledge(second));
+    ledger.reset();
+    ledger = Ledger::recover(dir.path,scope,service_boot,2);
+    CHECK(ledger && !ledger->authorize_boot(ledger->floor().value(),next_boot));
+    CHECK(!ledger->replace_pending_boot(changed,prior_boot));
+}
+
+void capacity() {
+    Directory dir;
+    auto ledger = Ledger::provision(dir.path,scope,prior_boot);
+    CHECK(ledger && ledger->acknowledge(first));
+    CHECK(ledger->authorize_boot(ledger->floor().value(),next_boot));
+    for (unsigned i=0; i<126; ++i) {
+        const auto boot = "12345678-1234-1234-1234-"+std::to_string(100000000000ULL+i);
+        CHECK(ledger->replace_pending_boot(ledger->floor().value(),boot));
+    }
+    const auto full = ledger->floor().value();
+    ledger.reset();
+    ledger = Ledger::recover(dir.path,scope,full.authorized_boot,1);
+    CHECK(ledger && !ledger->replace_pending_boot(full,service_boot));
+    auto next = first;
+    next.boot = full.authorized_boot;
+    ++next.revision;
+    CHECK(ledger->acknowledge(next) && !ledger->authorize_boot(ledger->floor().value(),service_boot));
+}
+
 void live_storage_loss() {
     Directory dir;
     auto ledger = Ledger::provision(dir.path,scope,prior_boot);
@@ -123,5 +177,7 @@ void live_storage_loss() {
 
 int main() {
     sequence();
+    interrupted_approval();
+    capacity();
     live_storage_loss();
 }

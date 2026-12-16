@@ -52,6 +52,11 @@ bool run(int argc,char** argv) {
         auto ledger = GpuWitnessLedger::recover(directory,scope,authorized,revision,{},volume);
         return ledger && ledger->authorize_boot({authorized,revision,digest,authorized},argv[7]);
     }
+    if (op=="replace-pending") {
+        if (argc!=9 || !detail::number(argv[6],digest)) return false;
+        auto ledger = GpuWitnessLedger::recover(directory,scope,authorized,revision,{},volume);
+        return ledger && ledger->replace_pending_boot({argv[7],revision,digest,authorized},argv[8]);
+    }
     if (op!="serve" || argc!=13 || !endpoint(argv+6,ep)) return false;
     auto ledger = GpuWitnessLedger::recover(directory,scope,authorized,revision,{},volume);
     if (!ledger) return false;
@@ -68,6 +73,7 @@ int main(int argc,char** argv) {
         "  query MANIFEST IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT\n"
         "  provision DIR MANIFEST GPU_BOOT\n"
         "  authorize DIR MANIFEST GPU_BOOT REV DIGEST NEXT_GPU_BOOT\n"
+        "  replace-pending DIR MANIFEST UNUSED_GPU_BOOT REV DIGEST LAST_GPU_BOOT NEXT_GPU_BOOT\n"
         "  rebind DIR MANIFEST AUTHORIZED_GPU_BOOT REV DIGEST LAST_GPU_BOOT OLD_WITNESS_BOOT\n"
         "  serve DIR MANIFEST AUTHORIZED_GPU_BOOT MIN_REV IP PORT TIMEOUT_MS CA CERT KEY CLIENT_CERT\n";
     return 1;

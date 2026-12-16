@@ -46,13 +46,17 @@ public:
     std::optional<GpuWitnessFloor> floor() const;
     bool acknowledge(const GpuJournalReceipt& receipt);
     bool authorize_boot(const GpuWitnessFloor& expected,const std::string& next);
+    // Local recovery authority only. Fence both writers and independently
+    // verify that the original image is still the exact confirmed floor.
+    bool replace_pending_boot(const GpuWitnessFloor& expected,const std::string& next);
 private:
     explicit GpuWitnessLedger(GpuWitnessScope scope);
+    bool fresh_boot(const std::string& next) const;
     bool intact() const;
     bool save(const GpuWitnessFloor& next);
     GpuWitnessScope scope_;
     GpuWitnessFloor floor_{};
-    std::vector<std::string> boots_;
+    std::vector<std::string> boots_,abandoned_;
     std::vector<std::uint8_t> committed_;
     mutable bool failed_ = false;
     std::unique_ptr<detail::DurableFile> file_;

@@ -73,9 +73,24 @@ Fence the old writer. Verify the historical journal and original boot against in
 edge_gpu_witness authorize DIR MANIFEST GPU_BOOT REV DIGEST NEXT_GPU_BOOT
 ```
 
-The original receipt remains retryable during handoff. Only the approved boot can advance it. Require independent device verification in recover_after_power_loss. After a lost migration reply, query again and use resume_after_power_loss with the original target and transition floor. Approval alone cannot release any device or holder. The ledger stores up to 128 unique GPU boots per scope. Exhaustion or an interrupted pending authorization with no verifiable successor keeps that scope closed.
+The original receipt remains retryable during handoff. Only the approved boot can advance it. Require independent device verification in recover_after_power_loss. After a lost migration reply, query again and use resume_after_power_loss with the original target and transition floor. Approval alone cannot release any device or holder.
 
 Before device verification the client queries the authenticated floor and checks both the historical receipt and authorization for the current kernel boot. Custom callbacks must enforce GpuJournalReceipt::required_boot on every request, including duplicate receipts. When required_boot differs from the receipt boot, only an exact read-only match can succeed. Keep the old writer fenced and the approval stable throughout the transition.
+
+### A second GPU outage during handoff
+
+Suppose A wrote the last receipt and B received approval. The GPU host then rebooted into C. Fence both old writers, stop all recovery attempts and query the witness. Check the surviving image with inspect_after_power_loss using independently retained boot identities, original grants, target reservations and storage evidence.
+
+* If B wrote a valid successor, reconcile it under B's authorization first. Confirm a missing acknowledgement with confirm_after_power_loss. Use the normal authorization procedure from B to C.
+* Only if the surviving image is still the exact confirmed A receipt, and B has no successor, may the local authority replace B's unused approval. Stop the service. Supply B, the exact revision and digest from A, A's identity and the fresh C identity in that order. Keep the scope closed if the evidence is ambiguous.
+
+```text
+edge_gpu_witness replace-pending DIR MANIFEST UNUSED_GPU_BOOT REV DIGEST LAST_GPU_BOOT NEXT_GPU_BOOT
+```
+
+The command checks the witness checkpoint. It cannot inspect the other host's disk or prove physical exclusion. It atomically retires B and approves C without advancing the receipt. Restart serving with C and query again before migration. After an interrupted replacement verify the surviving approval against the independent handoff record. Reserve a fresh target beyond every prior reservation and verify exclusion again.
+
+GWL v2 records abandoned approvals. Older binaries refuse these images. Scopes without abandoned approvals retain GWL v1. Both formats allow at most 128 unique GPU boot identities per scope, including abandoned approvals. Exhaustion blocks further boot changes.
 
 ## Witness host reboot
 

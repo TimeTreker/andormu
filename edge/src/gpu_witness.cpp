@@ -4,6 +4,7 @@
 namespace andormu::edge {
 namespace {
 constexpr unsigned magic = 0x47574c01; // GWL v1
+constexpr unsigned extended = 0x47574c02; // GWL v2 also retains abandoned approvals
 constexpr std::size_t max_boots = 128, max_bytes = 8192;
 bool valid_boot(const std::string& id) {
     return detail::boot_id(id) && id!="00000000-0000-0000-0000-000000000000";
@@ -43,17 +44,27 @@ std::unique_ptr<GpuWitnessLedger> GpuWitnessLedger::recover(const std::string& d
     auto& bytes = ledger->committed_;
     bytes = file->load(max_bytes,restart ? restart->previous_boot : "");
     ipc::wire::Reader r{bytes};
-    if (r.get(4)!=magic || r.get()!=volume.value_or(0)) return {};
+    const auto format = r.get(4);
+    if ((format!=magic && format!=extended) || r.get()!=volume.value_or(0)) return {};
     if (!(detail::get_scope(r)==ledger->scope_)) return {};
     const auto state = detail::get_floor(r);
     const auto count = r.get(2);
     if (!count || count>max_boots || state.authorized_boot!=authorized ||
         state.revision<minimum || (restart && !(state==restart->expected))) return {};
     auto& boots = ledger->boots_;
-    for (std::size_t i=0; i<count; ++i) {
-        auto boot = r.string();
-        if (!valid_boot(boot) || std::find(boots.begin(),boots.end(),boot)!=boots.end()) return {};
-        boots.push_back(std::move(boot));
+    auto read_boots = [&](std::vector<std::string>& out,std::size_t n) {
+        for (std::size_t i=0; i<n; ++i) {
+            auto boot = r.string();
+            if (!ledger->fresh_boot(boot)) return false;
+            out.push_back(std::move(boot));
+        }
+        return true;
+    };
+    if (!read_boots(boots,count)) return {};
+    if (format==extended) {
+        const auto retired = r.get(2);
+        if (count<2 || !retired || retired>max_boots-count ||
+            !read_boots(ledger->abandoned_,retired)) return {};
     }
     const bool pending = state.boot!=authorized;
     if (!r.done() || boots.back()!=authorized || (pending && count<2) ||
@@ -66,11 +77,16 @@ std::unique_ptr<GpuWitnessLedger> GpuWitnessLedger::recover(const std::string& d
 
 bool GpuWitnessLedger::save(const GpuWitnessFloor& next) {
     ipc::wire::Writer w(max_bytes);
-    w.put(magic,4); w.put(file_->required_volume().value_or(0));
+    w.put(abandoned_.empty() ? magic : extended,4);
+    w.put(file_->required_volume().value_or(0));
     detail::put_scope(w,scope_);
     detail::put_floor(w,next);
     w.put(boots_.size(),2);
     for (const auto& boot : boots_) w.string(boot);
+    if (!abandoned_.empty()) {
+        w.put(abandoned_.size(),2);
+        for (const auto& boot : abandoned_) w.string(boot);
+    }
     failed_ = true;
     if (!file_->save(w) || file_->load(max_bytes)!=w.bytes) return false;
     committed_ = std::move(w.bytes);
@@ -103,11 +119,28 @@ bool GpuWitnessLedger::acknowledge(const GpuJournalReceipt& r) {
     return save({r.boot,r.revision,r.image_digest,r.boot});
 }
 
+bool GpuWitnessLedger::fresh_boot(const std::string& next) const {
+    return valid_boot(next) && boots_.size()+abandoned_.size()<max_boots &&
+           std::find(boots_.begin(),boots_.end(),next)==boots_.end() &&
+           std::find(abandoned_.begin(),abandoned_.end(),next)==abandoned_.end();
+}
+
 bool GpuWitnessLedger::authorize_boot(const GpuWitnessFloor& expected,const std::string& next) {
-    if (!intact() || !(floor_==expected) || !floor_.revision || !valid_boot(next) ||
-        floor_.authorized_boot!=floor_.boot || boots_.size()>=max_boots ||
-        std::find(boots_.begin(),boots_.end(),next)!=boots_.end()) return false;
+    if (!intact() || !(floor_==expected) || !floor_.revision || !fresh_boot(next) ||
+        floor_.authorized_boot!=floor_.boot) return false;
+    failed_ = true; // keep the instance closed if allocation throws during the change
     boots_.push_back(next);
+    return save({floor_.boot,floor_.revision,floor_.image_digest,next});
+}
+
+bool GpuWitnessLedger::replace_pending_boot(const GpuWitnessFloor& expected,const std::string& next) {
+    if (!intact() || !(floor_==expected) || !fresh_boot(next) ||
+        floor_.authorized_boot==floor_.boot) return false;
+    // Only an unused approval can move. Persist the exclusion and replacement
+    // in the same image. No synthetic receipt and no change to the last writer.
+    failed_ = true;
+    abandoned_.push_back(floor_.authorized_boot);
+    boots_.back() = next;
     return save({floor_.boot,floor_.revision,floor_.image_digest,next});
 }
 }  // namespace andormu::edge
