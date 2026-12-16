@@ -37,10 +37,11 @@ with TemporaryDirectory() as work:
     consume: {result: in.id}
 """)
 
-    def run(profile, code):
+    def run(profile, code, events=False):
         file = write("Qualification", profile)
         proc = subprocess.run([exe, "qualify", dag, deployment, mock, "--windows", "5",
-                               "--profile", file], capture_output=True, text=True, timeout=20)
+                               "--profile", file, *(["--events"] if events else [])],
+                              capture_output=True, text=True, timeout=20)
         assert proc.returncode == code, (proc.stderr, proc.stdout)
         if code == 1:
             assert not proc.stdout and proc.stderr, proc
@@ -49,6 +50,15 @@ with TemporaryDirectory() as work:
         summary = records.pop()
         assert summary["tasks"] == len(records) == 10
         assert summary["clock"] == "steady"
+        if events:
+            stream = [json.loads(line) for line in proc.stderr.splitlines()]
+            assert summary["events"] and len(stream) == 2, stream
+            assert [e["constraint"] for e in stream] == ["budget", "deadline"]
+            assert [e["severity"] for e in stream] == ["warning", "error"]
+            assert stream[1]["output"] == "suppressed" and stream[1]["limit_us"] == 330000
+            for event in stream:
+                assert event["task"] == "source/3" and event["lane"] == "producer"
+                assert event["excess_us"] == event["observed_us"] - event["limit_us"] > 0
         return {r["task"]: r for r in records}, summary
 
     gpu = "  workloads: {source: {gpu_bytes: 65536, gpu_passes: 8}}"
@@ -78,7 +88,7 @@ with TemporaryDirectory() as work:
     - {source: source, tick: 0, action: drop}
     - {source: source, tick: 1, action: reorder}
     - {source: source, tick: 3, action: delay, delay_us: 45000}
-""", 3)
+""", 3, events=True)
     assert s["fault_events"] == s["applied_events"] == 4 and not s["timing_pass"]
     assert s["workloads"]["source"]["runs"] == 5
     assert s["workloads"]["source"]["digest"] != 1

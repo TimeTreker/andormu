@@ -28,6 +28,8 @@ Append `--progress` to the qualification command for live retirement and failure
 
 ## Build and run
 
+Use `--events` on `edge_dag qualify` for live JSONL timing warnings and errors on stderr. The [CPU timing observer](docs/CPU_EXEC.zh-CN.md) can flag an overdue callback while it is still running. The scheduler drains the callback and discards its expired output.
+
 From this directory, use CMake 3.16 or later and a C++17 toolchain.
 
 ```sh

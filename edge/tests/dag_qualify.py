@@ -29,7 +29,16 @@ def run(*args, bad=False):
         r["started_us"] is not None and r["finished_us"] > r["deadline_us"] for r in rows)
     clean = summary["completed"] == len(rows) and summary["overruns"] == 0
     assert summary["timing_pass"] == clean == (result.returncode == 0)
-    if "--progress" in args:
+    if "--events" in args:
+        messages = [json.loads(line) for line in result.stderr.splitlines()]
+        timers = [m for m in messages if m["kind"] == "timing"]
+        assert len({(m["task"], m["constraint"]) for m in timers}) == len(timers)
+        for name, key in (("budget", "overruns"), ("deadline", "deadline_misses"),
+                          ("missed_slot", "missed_slots")):
+            assert sum(m["constraint"] == name for m in timers) == summary[key]
+        if "--progress" in args:
+            assert messages[-1]["kind"] == "progress" and messages[-1]["retired"] == 232
+    elif "--progress" in args:
         affected = sum(r["outcome"] != "completed" or r["overrun"] for r in rows)
         assert f"retired=232/232 affected={affected}" in result.stderr
     seen = {}
@@ -61,6 +70,7 @@ assert baseline["wake_ahead_us"] == 0 and not baseline["progress"]
 run("--windows", "3", "--wake-ahead-us", "1001", bad=True)
 samples, totals = run("--windows", "3", "--progress")
 assert totals["progress"]
+run("--windows", "3", "--events", "--progress")
 with TemporaryDirectory() as folder:
     path = Path(folder)
     trace, report, html = path/"test.jsonl", path/"report.json", path/"report.html"

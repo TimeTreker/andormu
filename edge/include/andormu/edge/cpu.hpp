@@ -58,7 +58,18 @@ struct CpuReport {
     bool supervision_stopped = false;
 };
 
-// Optional steady-clock integration. Invoked on the dispatcher, outside its lock.
+enum class TimingLimit { Start, Budget, Deadline, Cutoff, Visibility, Age, Skew };
+enum class TimingOutput { Pending, Published, Suppressed };
+
+struct TimingEvent {
+    std::string task, lane, port;
+    TimingLimit constraint;
+    Time limit, observed;  // Absolute us, except for age and skew (durations).
+    bool in_flight;        // The handoff has no worker receipt yet.
+    TimingOutput output;   // At observation time. Pending requires the terminal receipt.
+};
+
+// Optional integration. Invoked on the dispatcher, outside its lock.
 // A missing epoch aborts activation. A failed notification stops new handoffs.
 struct CpuHooks {
     std::function<std::optional<std::chrono::steady_clock::time_point>()> arm;
@@ -66,6 +77,9 @@ struct CpuHooks {
     // Recheck before each dispatch and at this absolute deadline during
     // idle waits. No deadline (or one already missed) stops new handoffs.
     std::function<std::optional<std::chrono::steady_clock::time_point>()> supervise{};
+    // Nonblocking observer. At most once per occurrence and violated limit,
+    // including crossings while a worker is still executing.
+    std::function<void(const TimingEvent&)> timing{};
 };
 
 class LocalScheduler {

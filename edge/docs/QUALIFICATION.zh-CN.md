@@ -26,6 +26,19 @@ app=applications/autodrive
 
 ## 观察进度并对比报告
 
+### 运行中接收超时事件
+
+使用 `--events` 把[时间事件](CPU_EXEC.zh-CN.md)以 JSONL 写入标准错误。标准输出仍保留完整回执和最终计数。若同时使用 `--progress`，进度记录也采用 JSONL，以 kind 区分。未选 `--events` 时，严格计时失败会在标准错误给出一次摘要。启用观察会带来额外调度开销。
+
+```sh
+app=applications/autodrive
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 10 --profile "$app/faults.yaml" --wake-ahead-us 500 --events > build/receipts.jsonl 2> build/timing-events.jsonl
+```
+
+超预算为 warning，错过时隙、超过硬期限及违反输入时间契约为 error。每项约束首次发现时给出 `limit_us`、`observed_us`、`excess_us` 和 `exclusive`。例如在 75 ms 的开截止边界登记，即使 excess_us 为 0 也会触发 cutoff。对于正在运行的回调，首次观测的超出量可能比最终超出量小。用 task 关联最终回执。pending 表示输出待定，suppressed 表示禁止发布，published 表示已在本次运行发布。
+
+### 汇总与观察
+
 将 `--progress` 放在命令末尾可启用进度观察。调度线程只在收到终态后更新计数，观察线程约每秒向标准错误输出一次，在结束时输出最后一条。retired 表示已关闭的槽，affected 是未完成或超预算的任务并集。观察钩子有成本，比较两种方案时应保持观察开关一致。默认关闭。
 
 ```sh

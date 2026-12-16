@@ -1,0 +1,72 @@
+#pragma once
+
+#include "andormu/edge/cpu.hpp"
+#include "freeze.hpp"
+#include <algorithm>
+#include <limits>
+
+namespace andormu::edge::detail {
+struct TimingFlags {
+    bool slot = false;
+    bool deadline = false;
+};
+
+// Observe after collecting ready receipts. A late dispatcher must compare
+// against actual worker completion, never against receipt retirement.
+inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& outputs,
+                           TimingFlags& sent, Time now, bool active,
+                           std::vector<TimingEvent>& events) {
+    constexpr auto never = std::numeric_limits<Time>::max();
+    const auto emit = [&](TimingLimit kind, Time limit, Time observed,
+                          TimingOutput output, const std::string& port = {}) {
+        events.push_back({r.task,r.lane,port,kind,limit,observed,active,output});
+    };
+    const auto suppressed = TimingOutput::Suppressed;
+    if (!r.started) {
+        if (active || (r.issue && r.issue->code==Error::MissedSlot)) {
+            const Time at = active ? now : r.finished.value_or(r.decision);
+            if (at<s.finish) return s.finish;  // Start is exclusive at slot end.
+            if (!sent.slot) emit(TimingLimit::Start,s.finish,at,suppressed);
+            sent.slot = true;
+        } else if (r.issue) {
+            const auto& issue = *r.issue;
+            if (issue.code==Error::Skew && s.task.max_skew) {
+                Time oldest = never, newest = 0;
+                for (const auto& b : s.task.inputs) {
+                    const auto sample = outputs.at(b.producer).stamp.sampled;
+                    oldest = std::min(oldest,sample);
+                    newest = std::max(newest,sample);
+                }
+                emit(TimingLimit::Skew,*s.task.max_skew,newest-oldest,suppressed);
+            }
+            for (const auto& b : s.task.inputs) {
+                if (b.port!=issue.detail) continue;
+                auto it = outputs.find(b.producer);
+                if (it==outputs.end()) continue;
+                if (issue.code==Error::Cutoff && b.timing)
+                    emit(TimingLimit::Cutoff,b.timing->cutoff,it->second.finish+b.transfer,suppressed,b.port);
+                if (issue.code==Error::NotVisible)
+                    emit(TimingLimit::Visibility,s.start,it->second.finish+b.transfer,suppressed,b.port);
+                if (issue.code==Error::Age && b.max_age)
+                    emit(TimingLimit::Age,*b.max_age,s.start-it->second.stamp.sampled,suppressed,b.port);
+            }
+        }
+        return never;
+    }
+
+    const Time at = r.finished.value_or(now);
+    if (!sent.slot && at>s.finish) {
+        const auto state = active && at<=s.task.deadline ? TimingOutput::Pending :
+                           r.output ? TimingOutput::Published : suppressed;
+        emit(TimingLimit::Budget,s.finish,at,state);
+        sent.slot = true;
+    }
+    if (!sent.deadline && at>s.task.deadline) {
+        emit(TimingLimit::Deadline,s.task.deadline,at,suppressed);
+        sent.deadline = true;
+    }
+    if (!active || sent.deadline) return never;
+    const Time bound = sent.slot ? s.task.deadline : s.finish;
+    return bound==never ? never : bound+1;  // Completion at the bound is legal.
+}
+}  // namespace andormu::edge::detail

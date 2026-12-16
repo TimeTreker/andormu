@@ -2,6 +2,7 @@
 #include "andormu/edge/timeline.hpp"
 #include "andormu/edge/validator.hpp"
 #include "freeze.hpp"
+#include "cpu_timing.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -35,6 +36,7 @@ struct Command {
     CpuRecord* record;
     const CpuCallback* callback;
     CpuValues inputs;
+    detail::TimingFlags sent{};
 };
 struct Receipt {
     const Command* command;
@@ -51,7 +53,7 @@ struct Lane {
     std::atomic<bool> warming{false};
     Steady::time_point warm_until{};
     // Each lane owns exactly one handoff and one preallocated receipt slot.
-    const Command* active = nullptr;
+    Command* active = nullptr;
     std::optional<Receipt> receipt;
 };
 }  // namespace
@@ -73,7 +75,7 @@ struct LocalScheduler::Impl {
     detail::Outputs outputs;
     CpuValues values;
     std::vector<CpuValue> discarded;
-    std::vector<const CpuRecord*> notifications;
+    std::vector<Command*> notifications;
     std::size_t in_flight = 0;
     std::size_t ready_workers = 0;
 
@@ -172,6 +174,7 @@ struct LocalScheduler::Impl {
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->finish) {
                 receipt.started = start;
+                cmd->record->started = start;
                 lock.unlock();
                 try {
                     auto value = (*cmd->callback)({*cmd->slot,*cmd->record->snapshot,cmd->inputs});
@@ -188,11 +191,12 @@ struct LocalScheduler::Impl {
         }
     }
 
-    void terminal(CpuRecord& r, Lane& lane) {
+    void terminal(Command& cmd, Lane& lane) {
+        auto& r = *cmd.record;
         r.retired = now();
         r.released = lane.timeline.released();
         states.at(r.task) = State::Terminal;
-        notifications.push_back(&r);
+        notifications.push_back(&cmd);
         changed.notify_all();
     }
 
@@ -225,10 +229,11 @@ struct LocalScheduler::Impl {
             values.emplace(r.task,r.output);
         }
         lane.free_at = ack.finished;
+        auto* completed = lane.active;
         lane.active = nullptr;
         lane.receipt.reset();
         --in_flight;
-        terminal(r,lane);
+        terminal(*completed,lane);
         return true;
     }
 
@@ -270,12 +275,14 @@ struct LocalScheduler::Impl {
             }
         }
         if (!lane.timeline.cancel(s.sequence)) return false;
-        terminal(r,lane);
+        terminal(cmd,lane);
         return true;
     }
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0, hinted = 0;
+        std::vector<TimingEvent> events;
+        if (hooks.timing) events.reserve(2*lanes.size()+2);
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
@@ -292,15 +299,32 @@ struct LocalScheduler::Impl {
             for (auto& [name,lane] : lanes)
                 if (lane.receipt && !collect(lane))
                     return Diagnostic{Error::Invariant,name,"unmatched CPU receipt"};
-            if (!notifications.empty()) {
-                if (hooks.terminal) {
+            if (hooks.timing) {
+                const auto wall = Steady::now();
+                const Time at = now();
+                Time due = std::numeric_limits<Time>::max();
+                for (auto& [name,lane] : lanes) {
+                    if (!lane.active) continue;
+                    auto& cmd = *lane.active;
+                    due = std::min(due,detail::observe_timing(*cmd.slot,*cmd.record,outputs,
+                                                             cmd.sent,at,true,events));
+                }
+                for (auto* cmd : notifications)
+                    detail::observe_timing(*cmd->slot,*cmd->record,outputs,cmd->sent,at,false,events);
+                if (clock==CpuClock::Steady && due!=std::numeric_limits<Time>::max())
+                    check_at = std::min(check_at,wall+Micros(std::min<Time>(due-at,60000000)));
+            }
+            if (!notifications.empty() || !events.empty()) {
+                if (hooks.terminal || !events.empty()) {
                     lock.unlock();
                     bool ok = true;
-                    for (const auto* r : notifications) {
-                        if (!hooks.terminal(*r)) ok = false;
-                    }
+                    for (const auto& e : events) hooks.timing(e);
+                    if (hooks.terminal)
+                        for (const auto* cmd : notifications)
+                            if (!hooks.terminal(*cmd->record)) ok = false;
                     lock.lock();
                     if (!ok) stopping = true;
+                    events.clear();
                     notifications.clear();
                     continue; // Collect completions that arrived while unlocked.
                 }

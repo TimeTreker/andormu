@@ -11,11 +11,41 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
+#include <sstream>
 #include <thread>
 
 using namespace andormu::edge;
 
 namespace {
+const char* constraint(TimingLimit kind) {
+    switch (kind) {
+    case TimingLimit::Start: return "missed_slot";
+    case TimingLimit::Budget: return "budget";
+    case TimingLimit::Deadline: return "deadline";
+    case TimingLimit::Cutoff: return "cutoff";
+    case TimingLimit::Visibility: return "visibility";
+    case TimingLimit::Age: return "age";
+    case TimingLimit::Skew: return "skew";
+    }
+    return "unknown";
+}
+
+void emit_timing(const TimingEvent& e) {
+    std::ostringstream line;
+    const bool exclusive = e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Cutoff;
+    line << "{\"kind\":\"timing\",\"severity\":\""
+         << (e.constraint==TimingLimit::Budget ? "warning" : "error")
+         << "\",\"constraint\":\"" << constraint(e.constraint) << "\",\"task\":\"" << e.task
+         << "\",\"lane\":\"" << e.lane << "\",\"port\":\"" << e.port
+         << "\",\"limit_us\":" << e.limit << ",\"observed_us\":" << e.observed
+         << ",\"excess_us\":" << e.observed-e.limit
+         << ",\"exclusive\":" << (exclusive ? "true" : "false")
+         << ",\"in_flight\":" << (e.in_flight ? "true" : "false")
+         << ",\"output\":\"" << (e.output==TimingOutput::Pending ? "pending" :
+             e.output==TimingOutput::Published ? "published" : "suppressed") << "\"}\n";
+    std::cerr << line.str();
+}
+
 // Only enabled on request. The dispatcher publishes a single consistent pair
 // of counters. Formatting and any blocking terminal writes stay off its path.
 class Progress {
@@ -24,21 +54,49 @@ class Progress {
     bool done_ = false;
     std::atomic<std::uint64_t> counts_{0};
     std::thread observer_;
+    std::vector<TimingEvent> pending_;
 public:
-    void observe(CpuHooks& hooks, std::size_t total) {
-        hooks.terminal = [this](const CpuRecord& r) {
+    void observe(CpuHooks& hooks, std::size_t total, bool progress, bool events) {
+        if (progress) hooks.terminal = [this](const CpuRecord& r) {
             const bool affected = r.outcome!=CpuOutcome::Completed || r.overrun;
             counts_.fetch_add((std::uint64_t{1}<<32)+affected,std::memory_order_relaxed);
             return true;
         };
-        observer_ = std::thread([this,total]{
+        if (events) hooks.timing = [this](const TimingEvent& e) {
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                pending_.push_back(e);
+            }
+            changed_.notify_one();
+        };
+        observer_ = std::thread([this,total,progress,events]{
+            using Clock = std::chrono::steady_clock;
+            auto next = Clock::now()+std::chrono::seconds(1);
+            std::vector<TimingEvent> batch;
             std::unique_lock<std::mutex> lock(mutex_);
-            do {
-                changed_.wait_for(lock,std::chrono::seconds(1),[this]{return done_;});
-                const auto counts = counts_.load(std::memory_order_relaxed);
-                std::cerr << "steady mock retired=" << (counts>>32) << '/' << total
-                          << " affected=" << static_cast<std::uint32_t>(counts) << '\n';
-            } while (!done_);
+            for (;;) {
+                const auto ready = [this]{return done_ || !pending_.empty();};
+                if (progress) changed_.wait_until(lock,next,ready);
+                else changed_.wait(lock,ready);
+                const bool last = done_;
+                batch.swap(pending_);
+                lock.unlock();
+                for (const auto& e : batch) emit_timing(e);
+                batch.clear();
+                if (progress && (last || Clock::now()>=next)) {
+                    const auto counts = counts_.load(std::memory_order_relaxed);
+                    if (events)
+                        std::cerr << "{\"kind\":\"progress\",\"retired\":" << (counts>>32)
+                                  << ",\"total\":" << total << ",\"affected\":"
+                                  << static_cast<std::uint32_t>(counts) << "}\n";
+                    else
+                        std::cerr << "steady mock retired=" << (counts>>32) << '/' << total
+                                  << " affected=" << static_cast<std::uint32_t>(counts) << '\n';
+                    next = Clock::now()+std::chrono::seconds(1);
+                }
+                if (last) break;
+                lock.lock();
+            }
         });
     }
     ~Progress() {
@@ -125,7 +183,7 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
 }
 
 int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Work& work,
-           Time lead, bool monitor) {
+           Time lead, bool monitor, bool events) {
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
@@ -150,6 +208,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
     std::cout << "{\"kind\":\"summary\",\"clock\":\"steady\",\"mock\":true,\"revision\":\""
               << run.revision << "\",\"plan\":\"" << fingerprint(plan)
               << "\",\"wake_ahead_us\":" << lead << ",\"progress\":" << (monitor ? "true" : "false")
+              << ",\"events\":" << (events ? "true" : "false")
               << ",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
               << ",\"tasks\":" << run.records.size() << ",\"completed\":" << completed
               << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
@@ -159,13 +218,23 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
     work.write_loads(std::cout);
     std::cout << "}\n";
     if (!std::cout.flush()) return reject({Error::InvalidProgram,{},"trace write failed"});
+    if (!pass && !events)
+        std::cerr << "Timing check failed: missed_slots=" << missed << " overruns=" << overruns
+                  << " deadline_misses=" << late << " missing_inputs=" << missing << '\n';
+    if (events && !std::cerr) return reject({Error::InvalidProgram,{},"event write failed"});
     return pass ? 0 : 3;
 }
 }  // namespace
 
 int qualify(const Dag& dag, int argc, char** argv) {
-    const bool monitor = std::string(argv[argc-1])=="--progress";
-    if (monitor) --argc;
+    bool monitor = false, events = false;
+    while (argc>7) {
+        const std::string arg = argv[argc-1];
+        if (arg=="--progress" && !monitor) monitor = true;
+        else if (arg=="--events" && !events) events = true;
+        else break;
+        --argc;
+    }
     Time lead = 0;
     if (argc>=9 && std::string(argv[argc-2])=="--wake-ahead-us") {
         const std::string value = argv[argc-1];
@@ -179,7 +248,7 @@ int qualify(const Dag& dag, int argc, char** argv) {
     }
     if ((argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
         std::string(argv[5])!="--windows") {
-        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--progress]\n";
+        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--events] [--progress]\n";
         return 2;
     }
     Time windows = 0;
@@ -223,11 +292,11 @@ int qualify(const Dag& dag, int argc, char** argv) {
     }
     LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
     auto execute = [&]() -> Result<CpuReport> {
-        if (!monitor) return engine.run();
+        if (!monitor && !events) return engine.run();
         Progress progress;
         CpuHooks hooks;
         try {
-            progress.observe(hooks,plan.slots().size());
+            progress.observe(hooks,plan.slots().size(),monitor,events);
         } catch (const std::system_error&) {
             return Diagnostic{Error::WorkerUnavailable,{},"progress observer unavailable"};
         }
@@ -235,5 +304,5 @@ int qualify(const Dag& dag, int argc, char** argv) {
     };
     auto run = execute();
     if (const auto* d = std::get_if<Diagnostic>(&run)) return reject(*d);
-    return report(plan,std::get<CpuReport>(run),horizon,work,lead,monitor);
+    return report(plan,std::get<CpuReport>(run),horizon,work,lead,monitor,events);
 }
