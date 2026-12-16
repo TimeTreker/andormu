@@ -146,7 +146,15 @@ Result<Plan> compile(Graph graph) {
         auto snapshot = resolve(t, start, std::move(arrivals));
         if (auto* error = std::get_if<Diagnostic>(&snapshot)) return *error;
         n.origin = std::get<Snapshot>(snapshot).origin;
-        plan.slots_.push_back({std::move(t),start,n.finish,0,n.sequence});
+        std::optional<Time> end;
+        if (t.end_to_end_us) {
+            if (*t.end_to_end_us<=0) return issue(Error::InvalidTime,t,"end_to_end_us");
+            if (*t.end_to_end_us>limit-n.origin.sampled) return issue(Error::Overflow,t,"end_to_end_us");
+            end = n.origin.sampled+*t.end_to_end_us;
+            if (n.finish>*end) return issue(Error::EndToEnd,t,"oldest sample to completion");
+            n.latest_finish = std::min(n.latest_finish,*end);
+        }
+        plan.slots_.push_back({std::move(t),start,n.finish,0,n.sequence,end});
     }
 
     // Forward feasibility implies every subtraction below has a nonnegative result.

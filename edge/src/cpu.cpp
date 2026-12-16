@@ -222,13 +222,11 @@ struct LocalScheduler::Impl {
         } else if (!ack.output) {
             r.outcome = CpuOutcome::Failed;
             r.issue = Diagnostic{Error::CallbackFailed,r.task,"exception or empty output"};
-        } else if (ack.finished > s.task.deadline ||
-                   (r.overrun && s.task.timeout[TimingLimit::Budget]!=TimeoutAction::Warn)) {
+        } else if (auto expired = s.expiry(ack.finished)) {
             // Never destroy a user payload under the scheduler mutex.
             discarded.push_back(ack.output);
             r.outcome = CpuOutcome::Expired;
-            r.issue = Diagnostic{ack.finished>s.task.deadline ? Error::Deadline : Error::Budget,
-                                 r.task,"late output"};
+            r.issue = Diagnostic{*expired,r.task,"late output"};
         } else {
             r.outcome = CpuOutcome::Completed;
             r.output = ack.output;
@@ -290,7 +288,7 @@ struct LocalScheduler::Impl {
         std::size_t next = 0, hinted = 0;
         std::vector<TimingEvent> events;
         const bool observe = hooks.timing || monitor_policy;
-        if (observe) events.reserve(2*lanes.size()+2);
+        if (observe) events.reserve(3*lanes.size()+3);
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;

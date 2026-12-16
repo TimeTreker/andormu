@@ -71,7 +71,7 @@ Publish StateStore::commit(const std::string& name,std::uint64_t tick,std::uint6
     if (!entry || entry->receipt.status!=GpuStatus::Completed) return Publish::Invalid;
     auto staged = std::make_unique<StateCommit>(StateCommit{
         ticket,{current.schema,parent+1,tick+1,std::move(next)},std::move(readers),0});
-    const auto deadline = exec_.slots_.at(ticket.grant.task)->task.deadline;
+    const auto deadline = exec_.slots_.at(ticket.grant.task)->completion_limit();
     auto successor = h.count+1<h.records.size() ?
         exec_.state_tasks_.find(h.spec.writers[h.count+1]) : exec_.state_tasks_.end();
     // Serialize with isolation. The single writer keeps staged readers

@@ -11,6 +11,18 @@ struct Slot {
     Time finish;
     Time latest_start;
     std::size_t sequence;
+    std::optional<Time> end_to_end_deadline{};
+
+    Time completion_limit() const {
+        return end_to_end_deadline && *end_to_end_deadline<task.deadline ?
+               *end_to_end_deadline : task.deadline;
+    }
+    std::optional<Error> expiry(Time at) const {
+        if (at>task.deadline) return Error::Deadline;
+        if (end_to_end_deadline && at>*end_to_end_deadline) return Error::EndToEnd;
+        if (at>finish && task.timeout[TimingLimit::Budget]!=TimeoutAction::Warn) return Error::Budget;
+        return {};
+    }
 };
 
 class Plan {

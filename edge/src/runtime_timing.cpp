@@ -39,16 +39,19 @@ Status ReceiptState::observe(const Message& m,Time activation,DomainReport& repo
         return Status::Invalid;
 
     const auto prior = report.timing.find(e.task);
+    const bool chain = e.constraint==TimingLimit::EndToEnd;
+    if (chain && !slot.end_to_end_deadline) return Status::Invalid;
+    const bool hard = chain || e.constraint==TimingLimit::Deadline;
     if (prior!=report.timing.end()) {
         for (const auto& previous : prior->second)
             if (previous.constraint==e.constraint)
                 return same(previous,e) ? Status::Duplicate : Status::Conflict;
-        const auto& budget = prior->second.front();
-        if (e.constraint!=TimingLimit::Deadline || budget.constraint!=TimingLimit::Budget ||
-            budget.observed>e.observed || (!budget.in_flight &&
-            (e.in_flight || budget.observed!=e.observed || budget.output!=TimingOutput::Suppressed)))
+        const auto& last = prior->second.back();
+        if (!hard || prior->second.front().constraint!=TimingLimit::Budget ||
+            last.observed>e.observed || (!last.in_flight &&
+            (e.in_flight || last.observed!=e.observed || last.output!=TimingOutput::Suppressed)))
             return Status::Invalid;
-    } else if (e.constraint==TimingLimit::Deadline) return Status::Invalid;
+    } else if (hard) return Status::Invalid;
 
     // A running callback must have had a legal handoff. The lane and all
     // required producers were reconciled before this task was dispatched.
@@ -56,17 +59,17 @@ Status ReceiptState::observe(const Message& m,Time activation,DomainReport& repo
         const auto& lane = lanes.at(e.lane);
         if (lane.timeline.released()!=slot.sequence-1 || lane.free_at>slot.start) return Status::Invalid;
     }
-    if (e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Budget ||
-        e.constraint==TimingLimit::Deadline) {
+    if (e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Budget || hard) {
         if ((e.constraint!=TimingLimit::Start || e.in_flight) &&
             !std::holds_alternative<Snapshot>(freeze(slot,outputs))) return Status::Invalid;
-        const auto bound = e.constraint==TimingLimit::Deadline ? slot.task.deadline : slot.finish;
+        const auto bound = chain ? *slot.end_to_end_deadline :
+            e.constraint==TimingLimit::Deadline ? slot.task.deadline : slot.finish;
         if (e.limit!=bound || e.observed-boundary>elapsed) return Status::Invalid;
         if (e.constraint==TimingLimit::Budget) {
             const bool pending = e.in_flight && e.action==TimeoutAction::Warn &&
-                                 e.observed<=slot.task.deadline;
+                                 e.observed<=slot.completion_limit();
             if ((e.output==TimingOutput::Pending)!=pending ||
-                (e.observed>slot.task.deadline && e.output==TimingOutput::Published)) return Status::Invalid;
+                (e.observed>slot.completion_limit() && e.output==TimingOutput::Published)) return Status::Invalid;
         }
     } else {
         // Registration includes modeled transfer. It can exceed sender time.
@@ -110,7 +113,8 @@ bool ReceiptState::matches_timing(const Progress& p,const DomainReport& report) 
     if (!p.finished) return false;
     if (*p.finished<=slot.finish) return it==report.timing.end();
     const bool late = *p.finished>slot.task.deadline;
-    if (it==report.timing.end() || it->second.size()!=(late ? 2u : 1u) ||
+    const bool stale = slot.end_to_end_deadline && *p.finished>*slot.end_to_end_deadline;
+    if (it==report.timing.end() || it->second.size()!=1u+late+stale ||
         it->second.front().constraint!=TimingLimit::Budget) return false;
     for (const auto& e : it->second) {
         if (e.in_flight) {

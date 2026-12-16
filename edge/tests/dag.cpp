@@ -54,6 +54,9 @@ int main(int argc, char** argv) {
     auto compiled = compile(graph);
     CHECK(std::holds_alternative<Plan>(compiled) && !validate(graph,std::get<Plan>(compiled)));
     CHECK(graph.tasks.size()==232);
+    CHECK(task(graph,"control/17").end_to_end_us==172000);
+    CHECK(failed(parse(change(topology,"end_to_end_us: 172000","end_to_end_us: 0"),deployment),
+                 Error::InvalidGraph));
     auto with_cpu = [&](const std::string& cpu) {
         return parse(topology,change(deployment,"  lanes:","  cpu: "+cpu+"\n  lanes:"));
     };
@@ -80,7 +83,7 @@ int main(int argc, char** argv) {
     CHECK(policy[TimingLimit::Budget]==TimeoutAction::Degrade);
     CHECK(validate(altered,std::get<Plan>(compiled))->code==Error::PlanMismatch);
     CHECK(fingerprint(std::get<Plan>(compile(altered)))!=fingerprint(std::get<Plan>(compiled)));
-    for (const auto* bad : {"deadline: warn","unknown: stop","budget: ignore",
+    for (const auto* bad : {"deadline: warn","end_to_end: warn","unknown: stop","budget: ignore",
                             "budget: warn, budget: drop","budget: [drop]"})
         CHECK(failed(parse(change(topology,"imu:\n","imu:\n      timeout_policy: {"+
                                   std::string(bad)+"}\n"),deployment),Error::InvalidGraph));

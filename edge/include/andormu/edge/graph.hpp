@@ -13,15 +13,15 @@
 namespace andormu::edge {
 using Time = std::int64_t;  // Integer microseconds from session start.
 
-enum class TimingLimit : std::uint8_t { Start, Budget, Deadline, Cutoff, Visibility, Age, Skew };
+enum class TimingLimit : std::uint8_t { Start, Budget, Deadline, Cutoff, Visibility, Age, Skew, EndToEnd };
 enum class TimeoutAction : std::uint8_t { Warn, Drop, Degrade, Stop };
-inline constexpr std::array timing_names{"missed_slot","budget","deadline","cutoff","visibility","age","skew"};
+inline constexpr std::array timing_names{"missed_slot","budget","deadline","cutoff","visibility","age","skew","end_to_end"};
 inline constexpr std::array action_names{"warn","drop","degrade","stop"};
 
 struct TimeoutPolicy {
     std::array<TimeoutAction,timing_names.size()> actions{
         TimeoutAction::Drop,TimeoutAction::Warn,TimeoutAction::Drop,TimeoutAction::Drop,
-        TimeoutAction::Drop,TimeoutAction::Drop,TimeoutAction::Drop};
+        TimeoutAction::Drop,TimeoutAction::Drop,TimeoutAction::Drop,TimeoutAction::Drop};
     bool skip_on_degrade = false;
 
     TimeoutAction operator[](TimingLimit limit) const { return actions.at(static_cast<std::size_t>(limit)); }
@@ -72,6 +72,7 @@ struct Task {
     std::vector<Binding> inputs;
     std::optional<Time> max_skew;
     TimeoutPolicy timeout{};
+    std::optional<Time> end_to_end_us{};  // Oldest transitive sample to completion.
 };
 
 // Imported outputs have already completed. They do not consume a new slot.
@@ -105,7 +106,7 @@ enum class Error {
     TypeMismatch, Cycle, InvalidTime, Overflow, Deadline, Cutoff, NotVisible,
     MissingInput, Age, Skew, ClockEpoch, Calibration, InvalidInjection,
     Blocked, Invariant, Capacity, InvalidBoundary, PlanMismatch, ResourceConflict,
-    InvalidSlack, InvalidProgram, WorkerUnavailable, CallbackFailed, MissedSlot, Budget
+    InvalidSlack, InvalidProgram, WorkerUnavailable, CallbackFailed, MissedSlot, Budget, EndToEnd
 };
 
 struct Diagnostic {

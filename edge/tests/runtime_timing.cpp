@@ -15,12 +15,16 @@ Time now() { return duration_cast<microseconds>(steady_clock::now().time_since_e
 
 // The worker cannot return until the Master has seen a live deadline. With
 // stop, a second, otherwise healthy domain must also lose authorization.
-void blocked(TimeoutAction action) {
+void blocked(TimeoutAction action,TimingLimit constraint=TimingLimit::Deadline) {
     const bool stop = action==TimeoutAction::Stop;
     Directory activation,receipts;
     Graph g{"blocked",{fixtures::source("job","lane",0,50000,120000),
                        fixtures::source("optional","stats",0,80000,500000)}};
-    g.tasks[0].timeout[TimingLimit::Deadline] = action;
+    if (constraint==TimingLimit::EndToEnd) {
+        g.tasks[0].deadline = 1500000;
+        g.tasks[0].end_to_end_us = 120000;
+    }
+    g.tasks[0].timeout[constraint] = action;
     g.tasks[1].timeout.skip_on_degrade = true;
     g.tasks[1].release = 250000;
     const auto plan = std::get<Plan>(compile(g));
@@ -95,7 +99,7 @@ void blocked(TimeoutAction action) {
                 until = watch->valid_until();
                 CHECK(until>now());
             } else {
-                CHECK(count==2 && e.constraint==TimingLimit::Deadline && e.action==action);
+                CHECK(count==2 && e.constraint==constraint && e.action==action);
                 // Notifications did not push out the progress deadline.
                 CHECK(watch->valid_until()==(stop ? 0 : until));
                 CHECK(write(ready[1],"!",1)==1);
@@ -114,6 +118,8 @@ void blocked(TimeoutAction action) {
     } else {
         CHECK(report.status==Status::Ok && d.stopped && d.confirmed==6);
         CHECK(d.records.at("job").outcome==CpuOutcome::Expired && d.released.at("lane")==1);
+        CHECK(d.records.at("job").issue==(constraint==TimingLimit::EndToEnd ?
+                                         Error::EndToEnd : Error::Deadline));
         const auto saved = recover_runtime(activation.path,run,{{owner,g,plan,receipts.path,6}});
         CHECK(saved.status==Status::Ok && saved.domains.at(owner.domain).timing.empty());
     }
@@ -235,6 +241,8 @@ int main() {
     blocked(TimeoutAction::Drop);
     blocked(TimeoutAction::Degrade);
     blocked(TimeoutAction::Stop);
+    blocked(TimeoutAction::Drop,TimingLimit::EndToEnd);
+    blocked(TimeoutAction::Stop,TimingLimit::EndToEnd);
     inject(Fault::Replay,Status::Ok);
     inject(Fault::Conflict,Status::Conflict);
     inject(Fault::Gap,Status::Gap);

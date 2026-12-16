@@ -30,7 +30,8 @@ bool same(const Binding& a, const Binding& b) {
            a.timing->guard == b.timing->guard && a.timing->visible == b.timing->visible);
 }
 bool matches(const Task& expected, const Task& candidate) {
-    if (!candidate.timeout.valid() || !(expected.timeout==candidate.timeout)) return false;
+    if (!candidate.timeout.valid() || !(expected.timeout==candidate.timeout) ||
+        expected.end_to_end_us!=candidate.end_to_end_us) return false;
     if (expected.lane != candidate.lane || expected.order != candidate.order ||
         expected.release != candidate.release || expected.budget != candidate.budget ||
         expected.deadline != candidate.deadline || expected.output_type != candidate.output_type ||
@@ -177,6 +178,17 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             oldest->sampled = std::min(oldest->sampled,x.sampled);
             newest = std::max(newest,x.sampled);
         }
+        std::optional<Time> end;
+        if (t.end_to_end_us) {
+            if (*t.end_to_end_us<=0) return Diagnostic{Error::InvalidTime,t.id,"end_to_end_us"};
+            if (*t.end_to_end_us>limit-oldest->sampled)
+                return Diagnostic{Error::Overflow,t.id,"end_to_end_us"};
+            end = oldest->sampled+*t.end_to_end_us;
+            if (s->finish>*end) return Diagnostic{Error::EndToEnd,t.id,"completion"};
+            entry.latest = std::min(entry.latest,*end-t.budget);
+        }
+        if (s->end_to_end_deadline!=end)
+            return Diagnostic{Error::PlanMismatch,t.id,"end-to-end deadline"};
         if (!t.source && t.max_skew && newest - oldest->sampled > *t.max_skew)
             return Diagnostic{Error::Skew,t.id,"input group"};
         if (s->start != earliest)

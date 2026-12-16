@@ -43,7 +43,8 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             return Diagnostic{Error::InvalidGraph,t.path,"path, lane, type or role"};
         if (t.period <= 0 || t.phase < 0 || t.phase >= t.period || t.first_tick < 0 ||
             (t.end_tick && *t.end_tick <= t.first_tick) || t.budget <= 0 ||
-            t.relative_deadline <= 0 || (t.max_skew && *t.max_skew < 0))
+            t.relative_deadline <= 0 || (t.max_skew && *t.max_skew < 0) ||
+            (t.end_to_end_us && *t.end_to_end_us<=0))
             return Diagnostic{Error::InvalidTime,t.path,"period, phase, lifetime or cost"};
         const Time first = std::max(t.first_tick, lower_tick(t,w.begin));
         const Time end = std::min(t.end_tick.value_or(limit), lower_tick(t,w.end));
@@ -104,7 +105,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             if (state.outputs.count(id))
                 return Diagnostic{Error::InvalidBoundary,id,"import shadows local instance"};
             Task task{id,t.lane,t.lane_rank,release,t.budget,release+t.relative_deadline,
-                      t.output_type,{},{},t.max_skew,t.timeout};
+                      t.output_type,{},{},t.max_skew,t.timeout,t.end_to_end_us};
             if (t.source) task.source = Stamp{release,t.source->epoch,t.source->calibration};
             for (const auto& input : t.inputs) {
                 auto b = input.edge;
@@ -127,6 +128,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
                     if (value.type != b.type || value.finish > w.begin ||
                         value.stamp.sampled < 0 || value.stamp.sampled > value.finish ||
                         (seed && value.finish != 0) ||
+                        (p.end_to_end_us && value.finish-value.stamp.sampled>*p.end_to_end_us) ||
                         (!seed && (value.finish <= produced ||
                                    value.finish - produced > p.relative_deadline)) ||
                         (!seed && p.source && (value.stamp.sampled != produced ||

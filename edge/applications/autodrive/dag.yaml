@@ -141,6 +141,8 @@ spec:
       output: Trajectory.v1
     control:
       operator: control.track
+      # Oldest contributing sample through control output, in microseconds.
+      end_to_end_us: 172000
       period: 10000
       first_tick: 8
       budget: 1000

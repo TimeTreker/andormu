@@ -57,6 +57,23 @@ struct Fixture {
 }  // namespace
 
 int main() {
+    {
+        Graph g{"chain",{source("sensor","cpu",0,2),after("infer","sensor","gpu",0,3)}};
+        g.tasks.back().end_to_end_us = 7;
+        Time at = 2;
+        auto global = std::get<Authority>(GlobalScheduler::create({11,12,7,41},g,
+            std::get<Plan>(compile(g)),{{"infer",{owner,10}}},[&]{return at;}));
+        Device device;
+        GpuExec exec(*global,owner,"gpu",device);
+        GpuTicket ticket{global->lookup("infer")->grant,1,1};
+        CHECK(ticket.grant.latest==4);
+        CHECK(exec.accept(ticket,{{"in","sensor",2,{1,1,1}}})==S::Invalid);
+        CHECK(exec.accept(ticket,{{"in","sensor",2,{0,1,1}}})==S::Accepted);
+        CHECK(exec.submit(ticket)==S::Submitted);
+        at = 8;
+        device.signal = DeviceSignal::Complete;
+        CHECK(exec.poll(ticket)==S::Late);
+    }
     // F2: seal the whole old lane and publication path. A different lane stays live.
     {
         Graph graph{"seal",{source("Z","gpu",0,2),source("A","gpu",1,2),

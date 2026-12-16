@@ -9,6 +9,7 @@ namespace andormu::edge::detail {
 struct TimingFlags {
     bool slot = false;
     bool deadline = false;
+    bool end_to_end = false;
 };
 
 // Observe after collecting ready receipts. A late dispatcher must compare
@@ -56,7 +57,7 @@ inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& out
 
     const Time at = r.finished.value_or(now);
     if (!sent.slot && at>s.finish) {
-        const auto state = active && at<=s.task.deadline &&
+        const auto state = active && at<=s.completion_limit() &&
                            s.task.timeout[TimingLimit::Budget]==TimeoutAction::Warn ? TimingOutput::Pending :
                            r.output ? TimingOutput::Published : suppressed;
         emit(TimingLimit::Budget,s.finish,at,state);
@@ -66,8 +67,14 @@ inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& out
         emit(TimingLimit::Deadline,s.task.deadline,at,suppressed);
         sent.deadline = true;
     }
-    if (!active || sent.deadline) return never;
-    const Time bound = sent.slot ? s.task.deadline : s.finish;
+    if (s.end_to_end_deadline && !sent.end_to_end && at>*s.end_to_end_deadline) {
+        emit(TimingLimit::EndToEnd,*s.end_to_end_deadline,at,suppressed);
+        sent.end_to_end = true;
+    }
+    if (!active) return never;
+    Time bound = sent.slot ? never : s.finish;
+    if (!sent.deadline) bound = std::min(bound,s.task.deadline);
+    if (s.end_to_end_deadline && !sent.end_to_end) bound = std::min(bound,*s.end_to_end_deadline);
     return bound==never ? never : bound+1;  // Completion at the bound is legal.
 }
 }  // namespace andormu::edge::detail

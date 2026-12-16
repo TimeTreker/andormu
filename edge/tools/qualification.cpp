@@ -129,6 +129,7 @@ const char* issue(Error code) {
     case Error::MissingInput: return "missing_input";
     case Error::Blocked: return "blocked";
     case Error::Deadline: return "deadline";
+    case Error::EndToEnd: return "end_to_end";
     case Error::Budget: return "budget";
     case Error::CallbackFailed: return "callback_failed";
     case Error::Age: return "age";
@@ -152,6 +153,9 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
               << "\",\"lane\":\"" << r.lane << "\",\"release_us\":" << slot.task.release
               << ",\"planned_us\":" << r.planned << ",\"slot_end_us\":" << slot.finish
               << ",\"deadline_us\":" << slot.task.deadline << ",\"decision_us\":" << r.decision
+              << ",\"origin_us\":" << (r.snapshot ? std::to_string(r.snapshot->origin.sampled) : "null")
+              << ",\"end_to_end_us\":" << timestamp(slot.task.end_to_end_us)
+              << ",\"end_to_end_deadline_us\":" << timestamp(slot.end_to_end_deadline)
               << ",\"dispatched_us\":" << timestamp(r.dispatched)
               << ",\"started_us\":" << timestamp(r.started)
               << ",\"finished_us\":" << timestamp(r.finished)
@@ -185,6 +189,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
+    std::size_t stale = 0;
     Time last = 0;
     for (const auto& r : run.records) {
         auto it = slots.find(r.task);
@@ -195,6 +200,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
         if (r.outcome==CpuOutcome::Completed) ++completed;
         if (r.started && r.overrun) ++overruns;
         if (r.started && r.finished && *r.finished>slot.task.deadline) ++late;
+        if (r.started && r.finished && slot.end_to_end_deadline &&
+            *r.finished>*slot.end_to_end_deadline) ++stale;
         if (r.issue && r.issue->code==Error::MissedSlot) ++missed;
         if (r.issue && r.issue->code==Error::MissingInput) ++missing;
         slots.erase(it);
@@ -214,6 +221,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
               << ",\"tasks\":" << run.records.size() << ",\"completed\":" << completed
               << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
               << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
+              << ",\"end_to_end_misses\":" << stale
               << ",\"fault_events\":" << work.events.size() << ",\"applied_events\":" << injected
               << ",\"timing_pass\":" << (pass ? "true" : "false");
     const auto& cpu = plan.cpu();

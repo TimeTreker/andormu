@@ -18,7 +18,7 @@ struct DomainReport {
     std::map<std::string,ipc::Progress> records;
     std::vector<Time> delivery_us;
     std::map<std::string,std::size_t> released; // contiguous terminal slots by lane
-    // Live diagnostics only. At most a budget and deadline per occurrence.
+    // Live diagnostics only. One event per violated constraint per occurrence.
     std::map<std::string,std::vector<TimingEvent>> timing{};
     bool degraded = false;
 };

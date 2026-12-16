@@ -11,7 +11,7 @@
 
 namespace andormu::edge {
 namespace {
-enum class Action { Budget, Deadline, Finish, TryStart };
+enum class Action { Budget, Deadline, EndToEnd, Finish, TryStart };
 struct Event {
     Time at;
     Action action;
@@ -58,21 +58,20 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
         const auto& slot = *e.slot;
         const auto& t = slot.task;
         auto& lane = lanes.at(t.lane);
-        if (e.action==Action::Budget || e.action==Action::Deadline) {
+        if (e.action==Action::Budget || e.action==Action::Deadline || e.action==Action::EndToEnd) {
             if (running.count(t.id))
-                apply(t.timeout[e.action==Action::Budget ? TimingLimit::Budget : TimingLimit::Deadline]);
+                apply(t.timeout[e.action==Action::Budget ? TimingLimit::Budget :
+                                e.action==Action::Deadline ? TimingLimit::Deadline : TimingLimit::EndToEnd]);
             continue;
         }
         if (e.action == Action::Finish) {
             auto active = running.find(t.id);
             if (active == running.end() || !lane.complete(slot.sequence))
                 return Diagnostic{Error::Invariant,t.id,"unmatched completion"};
-            const bool expired = e.at > t.deadline ||
-                (e.at>slot.finish && t.timeout[TimingLimit::Budget]!=TimeoutAction::Warn);
+            const auto expired = slot.expiry(e.at);
             Record record{e.at,t.id,expired ? Phase::Expired : Phase::Completed,
                           lane.released(),e.at > slot.finish,{},{}};
-            if (expired) record.issue = Diagnostic{e.at>t.deadline ? Error::Deadline : Error::Budget,
-                                                   t.id,"late output"};
+            if (expired) record.issue = Diagnostic{*expired,t.id,"late output"};
             else outputs.emplace(t.id,PriorOutput{t.output_type,e.at,active->second});
             running.erase(active);
             trace.push_back(std::move(record));
@@ -119,6 +118,9 @@ Result<Trace> simulate(const Plan& plan, const std::vector<Injection>& injection
             queue.push({slot.finish+1,Action::Budget,&slot});
         if (t.deadline<limit && t.timeout[TimingLimit::Deadline]>=TimeoutAction::Degrade)
             queue.push({t.deadline+1,Action::Deadline,&slot});
+        if (slot.end_to_end_deadline && *slot.end_to_end_deadline<limit &&
+            t.timeout[TimingLimit::EndToEnd]>=TimeoutAction::Degrade)
+            queue.push({*slot.end_to_end_deadline+1,Action::EndToEnd,&slot});
         trace.push_back({e.at,t.id,Phase::Started,lane.released(),false,std::move(snapshot),{}});
         const Time duration = injected == overrides.end() ? t.budget : *injected->second;
         queue.push({e.at + duration,Action::Finish,&slot});

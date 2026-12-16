@@ -25,6 +25,7 @@ def measure(path):
     modules = defaultdict(Counter)
     samples = defaultdict(lambda: defaultdict(list))
     terminal = {}
+    origins = {}
     faults = []
     bins = Counter()
     summary = None
@@ -76,6 +77,19 @@ def measure(path):
                 if start is not None:
                     published = terminal[parent]
                     require(published is not None and published <= planned, f"invalid input {parent} at {task}")
+            origin = min((origins[p] for p in row["bindings"].values()), default=row["release_us"])
+            origins[task] = origin
+            if start is not None and "origin_us" in row:
+                require(row["origin_us"] == origin, f"wrong sample origin at {task}")
+            budget = row.get("end_to_end_us")
+            end = row.get("end_to_end_deadline_us")
+            require((budget is None and end is None) or
+                    (type(budget) is int and budget > 0 and end == origin + budget and end >= slot_end),
+                    f"invalid end-to-end deadline at {task}")
+            stale = end is not None and start is not None and finish > end
+            require(not (completed and stale), f"stale publication at {task}")
+            if start is not None:
+                metrics["end_to_end"].append(finish-origin)
             terminal[task] = finish if completed else None
             overrun = start is not None and finish > slot_end
             require(row["overrun"] is overrun, f"inconsistent overrun at {task}")
@@ -88,6 +102,7 @@ def measure(path):
                           missed_slots=int(missed), worker_misses=int(missed and dispatch is not None),
                           missing_inputs=int(row["issue"] == "missing_input"), overruns=int(overrun),
                           deadline_misses=int(start is not None and finish > deadline),
+                          end_to_end_misses=int(stale),
                           affected=int(not completed or overrun))
             counts.update(fields)
             modules[node].update(fields)
@@ -96,6 +111,8 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
+    require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
+            "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
             "early cancellation without a timing stop")
     require(not counts["cancelled"] or summary.get("timing_stopped") is True or
@@ -109,7 +126,7 @@ def measure(path):
         require(node in modules and workload["runs"] + workload["gpu_errors"] == modules[node]["started"],
                 f"inconsistent work count at {node}")
     for node, metrics in samples.items():
-        for key in ("decision", "start", "handoff", "callback"):
+        for key in ("decision", "start", "handoff", "callback", "end_to_end"):
             values = metrics[key]
             modules[node][key+"_p99"] = percentile(values, 99)
             modules[node][key+"_max"] = max(values, default=None)
@@ -159,8 +176,9 @@ def details(run, index):
     for name, m in sorted(run["modules"].items(), key=lambda item: (-item[1]["affected"], item[0])):
         rows.append([escape(name)] + [show(m[key]) for key in (
             "tasks", "completed", "missed_slots", "worker_misses", "overruns", "deadline_misses",
-            "missing_inputs", "decision_p99", "handoff_p99", "start_p99", "start_max", "callback_p99")])
-    body = table("节点 总计 完成 错槽 其中线程错槽 超预算 超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99", rows)
+            "end_to_end_misses", "missing_inputs", "decision_p99", "handoff_p99", "start_p99",
+            "start_max", "callback_p99", "end_to_end_p99")])
+    body = table("节点 总计 完成 错槽 其中线程错槽 超预算 超期 端到端超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99 端到端P99", rows)
     extra = ""
     if run["faults"]:
         events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",

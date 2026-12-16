@@ -33,10 +33,20 @@ std::uint64_t fingerprint(const Plan& plan) {
     // Preserve the stored identities of older plans with default behavior.
     for (const auto& slot : plan.slots()) {
         const auto& policy = slot.task.timeout;
-        if (policy==TimeoutPolicy{}) continue;
+        if (slot.end_to_end_deadline || policy[TimingLimit::EndToEnd]!=TimeoutAction::Drop) {
+            h.add("end-to-end-v1");
+            h.add(slot.task.id);
+            h.optional(slot.task.end_to_end_us);
+            h.optional(slot.end_to_end_deadline);
+            h.byte(static_cast<unsigned char>(policy[TimingLimit::EndToEnd]));
+        }
+        auto legacy = policy;
+        legacy[TimingLimit::EndToEnd] = TimeoutAction::Drop;
+        if (legacy==TimeoutPolicy{}) continue;
         h.add("timeout-v1");
         h.add(slot.task.id);
-        for (auto action : policy.actions) h.byte(static_cast<unsigned char>(action));
+        for (std::size_t i=0; i<static_cast<std::size_t>(TimingLimit::EndToEnd); ++i)
+            h.byte(static_cast<unsigned char>(policy.actions[i]));
         h.byte(policy.skip_on_degrade);
     }
     const auto& cpu = plan.cpu();

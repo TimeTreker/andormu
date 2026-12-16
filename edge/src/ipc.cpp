@@ -24,9 +24,9 @@ constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
 constexpr Error failures[] = {Error::Blocked,Error::MissingInput,Error::Overflow,
     Error::InvalidPort,Error::InvalidTime,Error::Calibration,Error::NotVisible,Error::Age,
     Error::ClockEpoch,Error::Skew,Error::Cutoff,Error::MissedSlot,Error::CallbackFailed,
-    Error::Deadline,Error::Budget};
+    Error::Deadline,Error::Budget,Error::EndToEnd};
 constexpr TimingLimit limits[] = {TimingLimit::Start,TimingLimit::Budget,TimingLimit::Deadline,
-    TimingLimit::Cutoff,TimingLimit::Visibility,TimingLimit::Age,TimingLimit::Skew};
+    TimingLimit::Cutoff,TimingLimit::Visibility,TimingLimit::Age,TimingLimit::Skew,TimingLimit::EndToEnd};
 constexpr TimeoutAction actions[] = {TimeoutAction::Warn,TimeoutAction::Drop,
     TimeoutAction::Degrade,TimeoutAction::Stop};
 constexpr TimingOutput outputs[] = {TimingOutput::Pending,TimingOutput::Published,TimingOutput::Suppressed};

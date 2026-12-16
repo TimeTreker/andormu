@@ -27,6 +27,9 @@ def run(*args, bad=False):
     assert summary["overruns"] == sum(r["overrun"] for r in rows)
     assert summary["deadline_misses"] == sum(
         r["started_us"] is not None and r["finished_us"] > r["deadline_us"] for r in rows)
+    assert summary["end_to_end_misses"] == sum(
+        r["started_us"] is not None and r["end_to_end_deadline_us"] is not None and
+        r["finished_us"] > r["end_to_end_deadline_us"] for r in rows)
     clean = summary["completed"] == len(rows) and summary["overruns"] == 0
     assert summary["timing_pass"] == clean == (result.returncode == 0)
     if "--events" in args:
@@ -34,6 +37,7 @@ def run(*args, bad=False):
         timers = [m for m in messages if m["kind"] == "timing"]
         assert len({(m["task"], m["constraint"]) for m in timers}) == len(timers)
         for name, key in (("budget", "overruns"), ("deadline", "deadline_misses"),
+                          ("end_to_end", "end_to_end_misses"),
                           ("missed_slot", "missed_slots")):
             assert sum(m["constraint"] == name for m in timers) == summary[key]
         if "--progress" in args:
@@ -48,6 +52,11 @@ def run(*args, bad=False):
         assert r["planned_us"] < r["slot_end_us"] <= r["deadline_us"]
         assert (r["outcome"] == "completed") == (r["output"] is not None)
         if r["started_us"] is not None:
+            oldest = min((seen[p]["origin_us"] for p in r["bindings"].values()), default=r["release_us"])
+            assert r["origin_us"] == oldest
+            if r["task"].startswith("control/"):
+                assert r["end_to_end_deadline_us"] == oldest + 172000
+                assert r["output"] is None or r["finished_us"] <= oldest + 172000
             assert r["decision_us"] <= r["dispatched_us"] <= r["started_us"] < r["slot_end_us"]
             assert r["started_us"] <= r["finished_us"] <= r["retired_us"]
             assert r["overrun"] == (r["finished_us"] > r["slot_end_us"])
@@ -92,6 +101,9 @@ with TemporaryDirectory() as folder:
     render(entries, 1)
     render(entries + [totals, totals], 1)
     render(entries + [dict(totals, timing_pass=not totals["timing_pass"])], 1)
+    render(entries + [dict(totals, end_to_end_misses=totals["end_to_end_misses"]+1)], 1)
+    render([dict(r, end_to_end_deadline_us=1) if r["task"]=="control/17" else r
+            for r in entries] + [totals], 1)
     render(entries[1:] + [totals], 1)
     render([entries[0], *entries, totals], 1)
 for args in ((), ("--windows", "0"), ("--windows", "3ms"), ("--slowdown", "2"),

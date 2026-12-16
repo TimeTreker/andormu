@@ -110,6 +110,9 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     auto& backend = *target->second.second;
     auto frozen = resolve(slot->second->task,slot->second->start,std::move(inputs));
     auto* snapshot = std::get_if<Snapshot>(&frozen);
+    const auto end = slot->second->end_to_end_deadline;
+    if (snapshot && end && snapshot->origin.sampled!=*end-*slot->second->task.end_to_end_us)
+        return GpuStatus::Invalid;
     auto prior = entries_.find(g.task);
     if (prior != entries_.end()) {
         const auto& e = prior->second;
@@ -333,6 +336,7 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
         return finish(*e,GpuStatus::Isolated);
     for (const auto& pin : e->pins)
         if (!pool_->active(pin)) return finish(*e,GpuStatus::Isolated);
-    return finish(*e,*r.completed > t.deadline ? GpuStatus::Late : GpuStatus::Completed);
+    return finish(*e,*r.completed > slots_.at(g.task)->completion_limit() ?
+                      GpuStatus::Late : GpuStatus::Completed);
 }
 }  // namespace andormu::edge
