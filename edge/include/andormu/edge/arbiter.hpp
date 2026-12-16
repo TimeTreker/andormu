@@ -1,11 +1,20 @@
 #pragma once
 
 #include "ipc.hpp"
+#include "gpu_recovery.hpp"
 #include "power.hpp"
 #include "transition.hpp"
 
 namespace andormu::edge {
 namespace detail { class DurableFile; }
+// Supervisor's independently provisioned list of all dedicated GPU lanes.
+// A further outage can leave the last writes of two journals on different
+// boots. Override the prior boot only from an independent witness.
+struct ColdGpuLane {
+    GpuJournalSource journal;
+    std::string previous_boot{};
+};
+
 // Linux, one supervisor thread per authority. Provision policy independently
 // of the request channel. The ordinary constructor is for volatile deployments.
 class EpochArbiter {
@@ -23,6 +32,11 @@ public:
     static std::unique_ptr<EpochArbiter> recover_after_power_loss(const std::string& directory,
         RunId anchor,const ColdStart& restart,const std::function<bool(const ColdStart&)>& verify,
         GlobalScheduler::Clock clock);
+    // Lock and recheck every migrated GPU journal through persistence of
+    // the target. The supervisor must still verify all physical exclusions.
+    static std::unique_ptr<EpochArbiter> recover_with_gpu(const std::string& directory,
+        RunId anchor,const ColdStart& restart,const std::vector<ColdGpuLane>& inventory,
+        const std::function<bool(const ColdStart&)>& verify,GlobalScheduler::Clock clock);
     std::optional<RunId> pending_target() const { return pending_; }
     EpochArbiter(const EpochArbiter&) = delete;
     EpochArbiter& operator=(const EpochArbiter&) = delete;

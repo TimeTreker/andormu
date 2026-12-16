@@ -1,4 +1,5 @@
 #include "andormu/edge/gpu_recovery.hpp"
+#include "andormu/edge/arbiter.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/durable.hpp"
@@ -19,19 +20,20 @@ struct Device final : GpuBackend {
     DeviceSignal query(const GpuTicket&) override { return DeviceSignal::Pending; }
 };
 
-GpuJournalSource create(const Directory& dir,bool empty=false) {
-    Graph graph{"gpu",{fixtures::source("a","gpu",0,1,50),fixtures::source("b","gpu",1,1,50)}};
+GpuJournalSource create(const Directory& dir,bool empty=false,const std::string& lane="gpu",
+                        PoolSpec pool_spec=spec) {
+    Graph graph{"gpu",{fixtures::source("a",lane,0,1,50),fixtures::source("b",lane,1,1,50)}};
     auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
         run,graph,std::get<Plan>(compile(graph)),{{"a",{worker,50}},{"b",{worker,50}}},[]{return 0;}));
     const auto a = global->lookup("a")->grant, b = global->lookup("b")->grant;
     auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
-        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
-        CHECK(GpuRecovery::provision(dir.path,*global,"gpu",*pool));
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(pool_spec,Storage::External));
+        CHECK(GpuRecovery::provision(dir.path,*global,lane,*pool));
         if (empty) _exit(0);
         Device device;
-        GpuExec exec(*global,worker,"gpu",device,pool.get());
+        GpuExec exec(*global,worker,lane,device,pool.get());
         auto diagnostic = pool->acquire(worker,layout).value();
         CHECK(pool->publish(diagnostic,{{reader,4}}) && pool->release(diagnostic));
         GpuTicket first{a,1,12,{pool->acquire(worker,layout).value()}};
@@ -44,7 +46,7 @@ GpuJournalSource create(const Directory& dir,bool empty=false) {
     }
     joined(pid);
     dir.previous();
-    return {dir.path,spec,{a,b},empty ? 1u : 10u};
+    return {dir.path,pool_spec,{a,b},empty ? 1u : 10u};
 }
 
 void exercise() {
@@ -130,10 +132,74 @@ void exercise() {
     dir.corrupt();
     CHECK(!GpuRecovery::resume_after_power_loss(source,again));
 }
+void arbitration() {
+    Directory first,second,authority;
+    auto pool2 = spec;
+    ++pool2.id.allocation;
+    auto one = create(first);
+    auto two = create(second,true,"gpu2",pool2);
+    auto clock = []{return 0;};
+    CHECK(EpochArbiter::provision(authority.path,run,clock));
+    authority.previous();
+    ColdStart cold{prior_boot,run,target,0};
+    auto verify = [](const auto&,const auto&){return true;};
+    unsigned calls = 0;
+    auto recover = [&](const std::vector<ColdGpuLane>& inventory) {
+        return EpochArbiter::recover_with_gpu(authority.path,run,cold,inventory,[&](const auto& s){
+            ++calls;
+            CHECK(!detail::DurableFile::inspect(first.path) && !detail::DurableFile::inspect(second.path));
+            CHECK(!detail::DurableFile::inspect(authority.path));
+            return s.target==cold.target;
+        },clock);
+    };
+    CHECK(!recover({}) && !recover({{one},{two}}));
+    auto log = GpuRecovery::recover_after_power_loss(one,cold,verify);
+    CHECK(log && !log->report().drained());
+    log.reset();
+    CHECK(GpuRecovery::recover_after_power_loss(two,cold,verify));
+    CHECK(!recover({{two},{one}})); // outstanding reader and queued holder
+    log = GpuRecovery::resume_after_power_loss(one,cold);
+    CHECK(log);
+    const auto held = log->report().holds;
+    for (const auto& h : held) CHECK(log->release(h.use,[](const auto&){return true;}));
+    CHECK(log->report().drained() && !recover({{two},{one}})); // busy
+    log.reset();
+    CHECK(!recover({{two},{two}}));
+    auto missing = one;
+    missing.directory += "/absent";
+    CHECK(!recover({{two},{missing}}));
+    auto high = one;
+    high.minimum_revision = 88;
+    CHECK(!recover({{two},{high}}));
+    ++cold.target.version;
+    CHECK(!recover({{two},{one}}));
+    --cold.target.version;
+    CHECK(!calls);
+
+    // Power fails before the authority update. The GPU logs are now from
+    // a newer boot than the still untouched authority ledger.
+    first.previous(intermediate);
+    second.previous(intermediate);
+    cold.target = {3,13,7,5};
+    auto newer = cold;
+    newer.previous_boot = intermediate;
+    CHECK(GpuRecovery::recover_after_power_loss(one,newer,verify));
+    CHECK(GpuRecovery::recover_after_power_loss(two,newer,verify));
+    CHECK(!recover({{one},{two}}) && !calls);
+    const std::vector<ColdGpuLane> inventory{{one,intermediate},{two,intermediate}};
+    CHECK(!EpochArbiter::recover_with_gpu(authority.path,run,cold,inventory,
+        [](const auto&){return false;},clock));
+    auto arbiter = recover(inventory);
+    CHECK(arbiter && calls==1 && arbiter->current()==run && arbiter->pending_target()==newer.target);
+    arbiter.reset();
+    arbiter = EpochArbiter::recover(authority.path,run,run.epoch,0,clock);
+    CHECK(arbiter && arbiter->pending_target()==newer.target);
+}
 } // namespace
 
 int main() {
     exercise();
+    arbitration();
     Directory clean;
     auto source = create(clean,true);
     CHECK(!GpuRecovery::recover_after_power_loss(source,restart,

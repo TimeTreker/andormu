@@ -2,6 +2,7 @@
 #include "durable.hpp"
 
 #include <climits>
+#include <set>
 #include <unistd.h>
 
 namespace andormu::edge {
@@ -127,6 +128,29 @@ std::unique_ptr<EpochArbiter> EpochArbiter::recover_after_power_loss(const std::
     a->pending_ = restart.target;
     if (!a->persist(a->last_,0)) return {};
     return a;
+}
+
+std::unique_ptr<EpochArbiter> EpochArbiter::recover_with_gpu(const std::string& directory,
+        RunId anchor,const ColdStart& restart,const std::vector<ColdGpuLane>& inventory,
+        const std::function<bool(const ColdStart&)>& verify,GlobalScheduler::Clock clock) {
+    if (!restart.valid() || !verify || !clock || inventory.empty()) return {};
+    std::set<std::string> lanes;
+    std::set<std::pair<std::uint64_t,std::uint64_t>> pools;
+    std::vector<std::unique_ptr<GpuRecovery>> locked;
+    for (const auto& item : inventory) {
+        const auto& source = item.journal;
+        const auto& id = source.pool.id;
+        if (!(id.run==restart.source) || source.grants.empty() ||
+            !lanes.insert(source.grants.front().lane).second ||
+            !pools.emplace(id.allocation,id.generation).second) return {};
+        auto scope = restart;
+        if (!item.previous_boot.empty()) scope.previous_boot = item.previous_boot;
+        auto recovered = GpuRecovery::resume_after_power_loss(source,scope);
+        if (!recovered || !recovered->report().drained()) return {};
+        locked.push_back(std::move(recovered));
+    }
+    const auto requested = restart;
+    return recover_after_power_loss(directory,anchor,requested,verify,std::move(clock));
 }
 
 Status EpochArbiter::serve(const ipc::Channel& channel,pid_t master,const Ruling& policy,
