@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import runpy
 import subprocess
 import sys
@@ -23,6 +24,37 @@ STATIC = ("task", "lane", "release_us", "planned_us", "slot_end_us", "deadline_u
 
 def quantiles(samples):
     return [report["percentile"](samples, p) for p in (50, 99, 100)]
+
+
+def phases(rows):
+    started = [r for r in rows if r["started_us"] is not None]
+    missed = [r for r in rows if r["issue"] == "missed_slot"]
+    before = sum(r["dispatched_us"] is None for r in missed)
+    result = dict(dispatch_misses=before, worker_misses=len(missed)-before)
+    for name, first, last in (("decision", "planned_us", "decision_us"),
+                              ("handoff", "dispatched_us", "started_us"),
+                              ("execution", "started_us", "finished_us"),
+                              ("retire", "finished_us", "retired_us")):
+        result[name] = quantiles([r[last]-r[first] for r in started])
+    return result
+
+
+def order(paired, alternate, turn):
+    if not paired:
+        modes = MODES + (("alternate",) if alternate else ())
+        index = turn % len(modes)
+        return modes[index:]+modes[:index]
+    pairs = [("base", "candidate"), ("base_fixed", "candidate_fixed"),
+             ("base_adaptive", "adaptive")]
+    if alternate:
+        pairs.append(("base_alternate", "alternate"))
+    index = turn % len(pairs)
+    return tuple(mode for pair in pairs[index:]+pairs[:index]
+                 for mode in (pair[::-1] if turn % 2 else pair))
+
+
+def profile(mode):
+    return mode[5:] if mode.startswith("base_") else mode
 
 
 def simultaneous(rows):
@@ -52,7 +84,7 @@ def summarize(path, mode, code, digests):
     lead = 500 if mode.endswith("_fixed") else 0
     cpu = s.get("cpu", {})
     adaptive = cpu.get("adaptive_wait")
-    if (s["wake_ahead_us"] != lead or bool(adaptive) != (mode in ("adaptive", "alternate")) or
+    if (s["wake_ahead_us"] != lead or bool(adaptive) != (profile(mode) in ("adaptive", "alternate")) or
             cpu.get("workers") or set(cpu)-{"workers", "adaptive_wait"} or
             s["supervised"] or s["events"] or s["progress"] or s["fault_events"] or
             not s["workloads"] or code != (0 if s["timing_pass"] else 3)):
@@ -69,6 +101,7 @@ def summarize(path, mode, code, digests):
     for row in rows:
         shape.update(json.dumps([row[k] for k in STATIC], sort_keys=True).encode())
     metrics = simultaneous(rows)
+    metrics.update(phases(rows))
     if not metrics["complete_groups"] and not metrics["incomplete_groups"]:
         raise ValueError("DAG has no simultaneous releases")
     for k in ("tasks", "completed", "missed_slots", "overruns", "deadline_misses",
@@ -85,31 +118,33 @@ def compare(cfg, folder):
     adaptive = {"adaptive": cfg.app / "deployment-adaptive.yaml"}
     if cfg.alternate:
         adaptive["alternate"] = cfg.alternate
-    modes = MODES + (("alternate",) if cfg.alternate else ())
     with load["competition"](cfg.workers) as workers:
         for i in range(cfg.rounds):
-            offset = i % len(modes)
-            for mode in modes[offset:]+modes[:offset]:
+            for mode in order(cfg.paired, cfg.alternate, i):
                 exe = cfg.base if mode.startswith("base") else cfg.candidate
-                dep = adaptive.get(mode, cfg.app / "deployment.yaml")
+                dep = adaptive.get(profile(mode), cfg.app / "deployment.yaml")
                 path = folder / f"{i+1}-{mode}.jsonl"
                 cmd = [exe.resolve(), "qualify", cfg.app / "dag.yaml", dep,
                        cfg.app / "mock.yaml", "--windows", str(cfg.windows), "--profile", cfg.app / "load.yaml"]
                 if mode.endswith("_fixed"):
                     cmd += ["--wake-ahead-us", "500"]
                 with path.open("x", encoding="utf-8") as out:
-                    before = load["child_seconds"]()
+                    # Competitors stay alive. Only the probe is reaped here.
+                    before = resource.getrusage(resource.RUSAGE_CHILDREN)
                     code = subprocess.run(cmd, stdout=out, timeout=15+cfg.windows).returncode
-                    cpu_ms = round(1000*(load["child_seconds"]()-before), 3)
+                    after = resource.getrusage(resource.RUSAGE_CHILDREN)
                 if code not in (0, 3) or any(w.poll() is not None for w in workers):
                     raise ValueError(f"probe or load worker failed during {path}")
                 plan, shape, metrics = summarize(path, mode, code, digests)
-                group = mode if mode in adaptive else "default"
+                group = profile(mode) if profile(mode) in adaptive else "default"
                 if reference is None:
                     reference = shape
                 if reference != shape or plans.setdefault(group, plan) != plan:
                     raise ValueError(f"plan, reservations or workload changed in {path}")
-                runs.append(dict(round=i+1, mode=mode, cpu_ms=cpu_ms, **metrics))
+                cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+                runs.append(dict(round=i+1, mode=mode, cpu_ms=round(cpu*1000, 3),
+                                 voluntary=after.ru_nvcsw-before.ru_nvcsw,
+                                 involuntary=after.ru_nivcsw-before.ru_nivcsw, **metrics))
     if len(set(plans.values())) != len(plans):
         raise ValueError("adaptive plans must have distinct identities")
     return dict(kernel=platform.release(), cpus=sorted(os.sched_getaffinity(0)), workers=cfg.workers,
@@ -126,6 +161,7 @@ def main():
     parser.add_argument("--windows", type=int, default=30)
     parser.add_argument("--app", type=Path, default=ROOT / "applications" / "autodrive")
     parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
+    parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
     parser.add_argument("--raw", type=Path)
     cfg = parser.parse_args()
     if (not 0 <= cfg.workers <= min(8, len(os.sched_getaffinity(0))) or

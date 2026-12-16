@@ -83,4 +83,27 @@ done
 
 每轮独立统计 P50、P99、最大值，单位为 µs。start 为所有已启动回调相对计划的偏差。同一个 planned_us 下有至少两个预约的实例构成同刻组。组内全部回调都启动时，last_start 统计最后一个启动相对计划的偏差，skew 统计首末启动之差。任何成员未启动时整组计入 incomplete_groups。有效组为零时这两项分位数为空。严格时限失败仍保留回执和计数，解读尾延迟时需同时检查错槽、超预算和不完整组数。cpu_ms 与周期脚本口径相同。
 
+## 重载下的配对试验
+
+两版都支持自适应部署时，可传入 `--paired`。每种配置连续测量两个版本，逐轮轮换配置起点，偶数轮交换新旧版本顺序。旧版在两套自适应配置下分别标为 base_adaptive 和 base_alternate。每组使用相同的部署文件、计算量与 CPU 集合。以下命令使用 8 个逻辑 CPU，最多 8 个竞争进程，运行期间会占用这些 CPU 的计算时间。
+
+```bash
+for n in 4 7 8; do
+  taskset -c 12-19 python3 benchmarks/cadence/groups.py build/base/edge_dag build/edge_dag \
+    --paired --alternate applications/autodrive/deployment-shared.yaml \
+    --workers "$n" --windows 20 --rounds 4 --raw "build/pressure-$n" > "build/pressure-$n.json"
+done
+```
+
+每次输出额外包含这些指标。
+
+| 指标 | 统计范围 |
+|---|---|
+| decision、handoff | 已启动回调从预约到决策、从派发到开始的偏差 |
+| execution、retire | 从启动到投递回执、从投递到关闭预约的时间。前者包含回调、返回值封装和等待调度锁 |
+| dispatch_misses、worker_misses | 派发前与交接后发生的错槽，合计等于 missed_slots |
+| voluntary、involuntary | Linux getrusage 记录的自愿与非自愿上下文切换次数，覆盖探针进程全部线程的完整生命周期，排除尚未退出的竞争进程 |
+
+非自愿切换数可以反映调度压力，不能把每次切换直接归因到某个任务或推算暂停时长。阶段统计只覆盖已启动的任务，较多错槽可能使这些分位数偏低。比较时还需检查完成数、缺输入、超预算和整图通过情况。
+
 交接脚本的 `--profile` 支持[节点计算与内存负载](../../applications/autodrive/load.yaml)，逐次校验工作量设置以及同节点、相同执行次数下的校验和。故障注入和 GPU 执行错误会中止比较。wake 是调度决策相对计划时刻的延迟，可能包含同一时刻其他任务的派发时间。单节点的周期误差与整图的启动偏差分别统计。

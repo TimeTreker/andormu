@@ -151,19 +151,35 @@ with TemporaryDirectory() as folder:
         assert facts["last_start"] == [9]*3 and facts["skew"] == [8]*3 and facts["started"] == 4
         facts = groups["simultaneous"]([dict(planned_us=10, started_us=None)]*2)
         assert facts["incomplete_groups"] == 1 and facts["skew"] == [None]*3
+        stats = groups["phases"]([
+            dict(issue=None, planned_us=4, decision_us=5, dispatched_us=6,
+                 started_us=8, finished_us=11, retired_us=15),
+            dict(issue="missed_slot", dispatched_us=None, started_us=None),
+            dict(issue="missed_slot", dispatched_us=8, started_us=None)])
+        assert stats["dispatch_misses"] == stats["worker_misses"] == 1
+        for index, phase in enumerate(("decision", "handoff", "execution", "retire"), 1):
+            assert stats[phase] == [index]*3
+        assert groups["order"](False, True, 0) == (*groups["MODES"], "alternate")
+        assert groups["order"](True, False, 1) == (
+            "candidate_fixed", "base_fixed", "adaptive", "base_adaptive", "candidate", "base")
         args = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1",
-                "--workers", "1", "--raw", path, "--alternate", app / "deployment-shared.yaml"]
+                "--workers", "1", "--raw", path, "--alternate", app / "deployment-shared.yaml", "--paired"]
         probe = subprocess.run(args, text=True, capture_output=True, timeout=15)
         assert probe.returncode == 0, probe.stderr
         comparison = json.loads(probe.stdout)
         assert len(set(comparison["plans"].values())) == 3
-        assert [r["mode"] for r in comparison["runs"]] == [*groups["MODES"], "alternate"]
+        assert [r["mode"] for r in comparison["runs"]] == [
+            "base", "candidate", "base_fixed", "candidate_fixed", "base_adaptive", "adaptive",
+            "base_alternate", "alternate"]
         shared = comparison["runs"][-1]["adaptive_wait"]
         assert shared["max_polling_workers"] == shared["worker_polls"] == 0
         assert 80 <= shared["min_lead_us"] <= shared["max_lead_us"] == 250
         for row in comparison["runs"]:
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
+            assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
+            assert row["voluntary"] >= 0 and row["involuntary"] >= 0
+            assert len(row["retire"]) == 3
         assert subprocess.run(args + ["--workers", "9"], capture_output=True).returncode == 2
         try:
             groups["summarize"](path/"1-adaptive.jsonl", "candidate", 0, {})
