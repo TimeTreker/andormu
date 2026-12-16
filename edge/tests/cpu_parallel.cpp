@@ -59,4 +59,35 @@ int main() {
             CHECK(actual.snapshot->inputs[j].producer==ref.snapshot->inputs[j].producer);
     }
     CHECK(i==3 && std::any_cast<int>(*report.records.back().output)==42);
+
+    // The second decision sees revocation even while the first callback
+    // is waiting. Already handed-off work must still finish and drain.
+    Graph guarded{"stop",{source("active","A",0,500000,1000000),
+                          source("waiting","B",0,500000,3000000)}};
+    guarded.tasks[1].release = 2000000;
+    CpuProgram jobs;
+    jobs.cpu_lanes = {"A","B"};
+    std::promise<void> entered,revoked;
+    auto ready = entered.get_future();
+    auto release = revoked.get_future();
+    jobs.callbacks["active"] = [&](const CpuCall&) {
+        entered.set_value();
+        CHECK(release.wait_for(1s)==std::future_status::ready);
+        return 3;
+    };
+    jobs.callbacks["waiting"] = [](const CpuCall&) { CHECK(false); return 0; };
+    CpuHooks hooks;
+    using Clock = std::chrono::steady_clock;
+    hooks.supervise = [&]() -> std::optional<Clock::time_point> {
+        if (ready.wait_for(0ms)!=std::future_status::ready) return Clock::now()+20ms;
+        revoked.set_value();
+        return {};
+    };
+    const auto schedule = std::get<Plan>(compile(guarded));
+    auto stopped = std::get<CpuReport>(LocalScheduler(guarded,schedule,jobs).run(hooks));
+    CHECK(stopped.supervision_stopped && stopped.records[0].outcome==CpuOutcome::Completed);
+    CHECK(stopped.records[1].outcome==CpuOutcome::Cancelled && !stopped.records[1].dispatched);
+    hooks.supervise = []{ return Clock::now()-1s; };
+    auto denied = std::get<CpuReport>(LocalScheduler(guarded,schedule,jobs).run(hooks));
+    CHECK(denied.supervision_stopped && !denied.records[0].dispatched && !denied.records[1].dispatched);
 }

@@ -237,6 +237,14 @@ struct LocalScheduler::Impl {
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0;
         while (next < commands.size() || in_flight || !notifications.empty()) {
+            auto check_at = Steady::time_point::max();
+            if (!stopping && hooks.supervise) {
+                lock.unlock();
+                const auto deadline = hooks.supervise();
+                lock.lock();
+                if (!deadline || *deadline<=Steady::now()) stopping = report.supervision_stopped = true;
+                else check_at = *deadline;
+            }
             for (auto& [name,lane] : lanes)
                 if (lane.receipt && !collect(lane))
                     return Diagnostic{Error::Invariant,name,"unmatched CPU receipt"};
@@ -255,14 +263,20 @@ struct LocalScheduler::Impl {
                 notifications.clear();
             }
             if (next == commands.size()) {
-                if (in_flight) changed.wait(lock);
+                if (in_flight) {
+                    if (check_at==Steady::time_point::max()) changed.wait(lock);
+                    else changed.wait_until(lock,check_at);
+                }
                 continue;
             }
             auto& cmd = commands[next];
             const Time at = now();
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
-                else changed.wait_for(lock,Micros(std::min<Time>(cmd.slot->start-at,60000000)));
+                else {
+                    const auto due = Steady::now()+Micros(std::min<Time>(cmd.slot->start-at,60000000));
+                    changed.wait_until(lock,std::min(check_at,due));
+                }
                 continue;
             }
             if (!dispatch(cmd))
@@ -288,6 +302,8 @@ struct LocalScheduler::Impl {
         Lock lock(mutex);
         if (used) return Diagnostic{Error::InvalidProgram,{},"scheduler already used"};
         used = true;
+        if (clock==CpuClock::Manual && hooks.supervise)
+            return Diagnostic{Error::InvalidProgram,{},"supervision requires a steady clock"};
         std::optional<Diagnostic> issue;
         try {
             issue = prepare();

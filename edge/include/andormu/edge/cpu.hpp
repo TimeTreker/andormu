@@ -52,6 +52,7 @@ struct CpuRecord {
 struct CpuReport {
     std::string revision;
     std::vector<CpuRecord> records;
+    bool supervision_stopped = false;
 };
 
 // Optional steady-clock integration. Invoked on the dispatcher, outside its lock.
@@ -59,6 +60,9 @@ struct CpuReport {
 struct CpuHooks {
     std::function<std::optional<std::chrono::steady_clock::time_point>()> arm;
     std::function<bool(const CpuRecord&)> terminal;
+    // Recheck before each dispatch and at this absolute deadline during
+    // idle waits. No deadline (or one already missed) stops new handoffs.
+    std::function<std::optional<std::chrono::steady_clock::time_point>()> supervise{};
 };
 
 class LocalScheduler {

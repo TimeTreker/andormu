@@ -45,6 +45,23 @@ struct Link {
         }
         return Status::Timeout;
     }
+    // Only byte-identical retransmissions are legal between Activate and
+    // Drained. Bound the work even if a peer keeps replaying control frames.
+    Status check_control() {
+        for (unsigned i=0; i<8; ++i) {
+            pollfd fd{channel.fd(),POLLIN,0};
+            const auto rc = ::poll(&fd,1,0);
+            if (!rc) return Status::Ok;
+            if (rc<0 || (fd.revents&(POLLERR|POLLHUP|POLLNVAL))) return Status::Lost;
+            Message m{};
+            auto status = channel.receive(peer,m,milliseconds(0));
+            if (status!=Status::Ok) return status;
+            status = inbox.accept(m);
+            if (status==Status::Duplicate) continue;
+            return status==Status::Ok ? Status::Invalid : status;
+        }
+        return Status::Full;
+    }
 };
 
 Progress progress(const CpuRecord& r) {
@@ -255,6 +272,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     };
     // Continue journaling completions and cancellations after channel loss.
     // Failed storage stops the stream permanently at its last intact prefix.
+    hooks.supervise = [&]() -> std::optional<Clock::time_point> {
+        if (status==Status::Ok) status = link.check_control();
+        if (status!=Status::Ok) return {};
+        return Clock::now()+milliseconds(10);
+    };
     bool failed = false;
     auto notify = [&](Kind kind,std::optional<Progress> p = {}) {
         if (!journal) {
@@ -278,7 +300,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     auto execution = local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {
         if (status==Status::Ok) status = Status::Invalid;
-    } else notify(Kind::Drained);
+    } else {
+        if (status==Status::Ok && std::get<CpuReport>(execution).supervision_stopped)
+            status = Status::Timeout;
+        notify(Kind::Drained);
+    }
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);
     if (status == Status::Ok) notify(Kind::Stopped);
     return {status,std::move(execution)};

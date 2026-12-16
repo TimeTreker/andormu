@@ -5,6 +5,7 @@
 #include "../src/journal.hpp"
 
 #include <csignal>
+#include <thread>
 
 using namespace andormu::edge;
 using namespace andormu::edge::ipc;
@@ -239,6 +240,43 @@ void master_exit() {
     auto cut = read_receipts(receipts.path);
     CHECK(cut && cut->packets.size()==3 && cut->activation==result.activation);
 }
+
+// Loss during a quiet window must not wait for the next callback to publish.
+void quiet_exit() {
+    Directory receipts;
+    Graph future{"quiet",{fixtures::source("later","lane",0,100000,4000000)}};
+    future.tasks[0].release = 3000000;
+    auto schedule = std::get<Plan>(compile(future));
+    auto [a,b] = Channel::pair();
+    const auto parent = getpid();
+    auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        a.close();
+        CpuProgram p;
+        p.cpu_lanes.insert("lane");
+        p.callbacks["later"] = [](const CpuCall&){ CHECK(false); return 1; };
+        auto local = serve_cpu(std::move(b),parent,run,owner,future,schedule,p,5s,receipts.path);
+        CHECK(local.status==Status::Lost && local.execution);
+        const auto& result = std::get<CpuReport>(*local.execution);
+        CHECK(result.supervision_stopped && result.records[0].outcome==CpuOutcome::Cancelled);
+        CHECK(result.records[0].retired<1000000);
+        _exit(0);
+    }
+    b.close();
+    Message m{};
+    CHECK(a.receive(child,m,2s)==Status::Ok && m.kind==Kind::Register);
+    CHECK(a.send({m.slice,Kind::Load,1,0})==Status::Ok);
+    CHECK(a.receive(child,m,2s)==Status::Ok && m.kind==Kind::Ready);
+    using namespace std::chrono;
+    const auto at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()+50000;
+    CHECK(a.send({m.slice,Kind::Activate,2,0,at})==Status::Ok);
+    std::this_thread::sleep_until(steady_clock::time_point(microseconds(at))+50ms);
+    a.close();
+    joined(child);
+    auto cut = read_receipts(receipts.path);
+    CHECK(cut && cut->packets.size()==2 && decode(cut->packets.back())->kind==Kind::Drained);
+}
 }  // namespace
 
 int main() {
@@ -249,4 +287,5 @@ int main() {
     multiple_domains();
     cold_history();
     master_exit();
+    quiet_exit();
 }

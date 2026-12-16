@@ -46,6 +46,8 @@ sequenceDiagram
 
 ## 时间与停止
 
+使用 steady_clock 时，CpuHooks::supervise 在派发线程锁外检查是否仍允许工作。每次决策前和等待下一次检查时执行。拒绝或截止时刻已过时设置 supervision_stopped，取消未交接的槽并保留已交接任务的真实回执。回调必须有界，不可阻塞调度。手动时钟不接受这个钩子。
+
 默认使用 steady_clock。所有工作线程就绪后，以窗口起点为逻辑时间原点。Manual 只用于可控测试，起始值是 boundary.at。advance_to 只接受单调推进，控制方用同步信号或 wait_terminal 等待目标事实后再推进时间。相同逻辑时间下的真实线程仍有竞争，测试应显式规定先后关系。
 
 | 场景 | 行为 |
