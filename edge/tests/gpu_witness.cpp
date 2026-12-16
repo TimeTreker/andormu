@@ -1,0 +1,90 @@
+#include "andormu/edge/gpu_witness.hpp"
+#include "recovery_fixture.hpp"
+
+using namespace andormu::edge;
+namespace {
+constexpr char next_boot[] = "93a73265-d491-43ea-af6b-335c61f33fe1";
+constexpr char service_boot[] = "cfd3a411-3545-43cf-a6d4-51d977bad436";
+const GpuWitnessScope scope{{{1,11,5,3},1,2},"gpu",99};
+const GpuJournalReceipt first{scope.pool,"gpu",prior_boot,99,1,888};
+using Ledger = GpuWitnessLedger;
+
+void sequence() {
+    Directory dir;
+    auto bad = scope;
+    bad.lane.clear();
+    CHECK(!Ledger::provision(dir.path,bad,prior_boot));
+    CHECK(!Ledger::provision(dir.path,scope,"invalid"));
+    auto log = Ledger::provision(dir.path,scope,prior_boot);
+    CHECK(log && log->floor()->revision==0 && !log->authorize_boot(*log->floor(),next_boot));
+    CHECK(!Ledger::recover(dir.path,scope,prior_boot,0));
+    auto r = first;
+    r.boot = next_boot;
+    CHECK(!log->acknowledge(r));
+    r = first;
+    ++r.pool.generation;
+    CHECK(!log->acknowledge(r));
+    r = first;
+    ++r.plan_digest;
+    CHECK(!log->acknowledge(r));
+    r = first;
+    r.lane = "other";
+    CHECK(!log->acknowledge(r));
+    r = first;
+    r.revision = 0;
+    CHECK(!log->acknowledge(r));
+    r.revision = 2;
+    CHECK(!log->acknowledge(r));
+    auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        CHECK(!log->floor() && !log->acknowledge(first));
+        _exit(0);
+    }
+    joined(child);
+    CHECK(log->acknowledge(first) && log->acknowledge(first));
+    auto changed = first;
+    ++changed.image_digest;
+    CHECK(!log->acknowledge(changed));
+    log.reset();
+    CHECK(!Ledger::provision(dir.path,scope,prior_boot));
+    CHECK(!Ledger::recover(dir.path,scope,prior_boot,2));
+    bad = scope;
+    ++bad.pool.run.version;
+    CHECK(!Ledger::recover(dir.path,bad,prior_boot,1));
+    log = Ledger::recover(dir.path,scope,prior_boot,1);
+    CHECK(log && log->acknowledge(first));
+    const auto current = log->floor().value();
+    auto stale = current;
+    ++stale.image_digest;
+    CHECK(!log->authorize_boot(stale,next_boot));
+    CHECK(!log->authorize_boot(current,current.boot));
+    CHECK(log->authorize_boot(current,next_boot));
+    const auto ready = log->floor().value();
+    log.reset();
+
+    // Witness host reboots while the GPU host has an approved transition.
+    dir.previous(service_boot);
+    CHECK(!Ledger::recover(dir.path,scope,next_boot,1));
+    CHECK(!Ledger::recover(dir.path,scope,next_boot,1,WitnessRestart{prior_boot,ready}));
+    CHECK(!Ledger::recover(dir.path,scope,next_boot,1,WitnessRestart{service_boot,current}));
+    log = Ledger::recover(dir.path,scope,next_boot,1,WitnessRestart{service_boot,ready});
+    CHECK(log && log->acknowledge(first) && !log->acknowledge(r));
+    CHECK(!log->authorize_boot(ready,service_boot));
+    log.reset();
+    CHECK(!Ledger::recover(dir.path,scope,prior_boot,1));
+    log = Ledger::recover(dir.path,scope,next_boot,1);
+    r.boot = next_boot;
+    CHECK(log && log->acknowledge(r) && !log->acknowledge(first));
+    CHECK(!log->authorize_boot(*log->floor(),prior_boot));
+    CHECK(log->authorize_boot(*log->floor(),service_boot));
+    log.reset();
+    log = Ledger::recover(dir.path,scope,service_boot,2);
+    CHECK(log && log->acknowledge(r));
+    log.reset();
+    dir.corrupt();
+    CHECK(!Ledger::recover(dir.path,scope,service_boot,2));
+}
+}  // namespace
+
+int main() { sequence(); }

@@ -7,9 +7,10 @@ add_library(andormu_edge
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp
     src/durable.cpp src/checkpoint.cpp src/receipts.cpp src/reconciliation.cpp src/journal.cpp
-    src/pci_reset.cpp src/storage.cpp src/storage_trial.cpp src/admission.cpp src/gpu_recovery.cpp)
+    src/pci_reset.cpp src/storage.cpp src/storage_trial.cpp src/admission.cpp src/gpu_recovery.cpp
+    src/gpu_witness.cpp)
   set(linux_tests ipc runtime gpu_ipc arbiter durable checkpoint reconciliation recovery power pci_reset storage
-    admission supervision gpu_supervision gpu_recovery gpu_crash gpu_power)
+    admission supervision gpu_supervision gpu_recovery gpu_crash gpu_power gpu_witness)
   add_executable(edge_gpu_probe examples/gpu_probe.cpp)
   target_link_libraries(edge_gpu_probe PRIVATE andormu_edge)
   add_executable(edge_storage_probe examples/storage_probe.cpp)

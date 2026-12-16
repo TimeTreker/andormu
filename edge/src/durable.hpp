@@ -3,6 +3,17 @@
 #include "wire.hpp"
 
 namespace andormu::edge::detail {
+inline bool boot_id(const std::string& value) {
+    if (value.size()!=36) return false;
+    for (std::size_t i=0; i<value.size(); ++i) {
+        const auto c = value[i];
+        if (i==8 || i==13 || i==18 || i==23) {
+            if (c!='-') return false;
+        } else if (!(c>='0' && c<='9') && !(c>='a' && c<='f')) return false;
+    }
+    return true;
+}
+
 struct SyncTimes {
     std::chrono::nanoseconds file{},directory{};
 };
