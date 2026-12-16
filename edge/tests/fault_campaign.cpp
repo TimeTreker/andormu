@@ -1,5 +1,6 @@
 #include "andormu/edge/pool.hpp"
 #include "andormu/edge/gpu_recovery.hpp"
+#include "andormu/edge/arbiter.hpp"
 #include "andormu/edge/reconciliation.hpp"
 #include "../src/platform_io.hpp"
 #include "fixtures.hpp"
@@ -233,6 +234,101 @@ void gpu_journal(RunId run,Scenario scenario) {
     CHECK(log && log->report().drained() && !log->retire(verify));
 }
 
+void gpu_power(RunId run,Scenario scenario) {
+    Directory dir,authority;
+    const PoolSpec spec{{run,1,1},2,64,1};
+    const Layout layout{Element::U8,1,64,64};
+    const Graph g{"gpu",{fixtures::source("work","gpu",0,10,500)}};
+    auto clock = []{return 0;};
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,g,std::get<Plan>(compile(g)),{{"work",{producer,500}}},clock));
+    const auto grant = global->lookup("work")->grant;
+    {
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
+        CHECK(GpuRecovery::provision(dir.path,*global,"gpu",*pool));
+        auto diagnostic = pool->acquire(producer,layout).value();
+        CHECK(pool->publish(diagnostic,{{observer,1}}) && pool->release(diagnostic));
+        // Unknown device access in addition to the independent business reader.
+        auto pin = pool->begin(pool->acquire(producer,layout).value()).value();
+        CHECK(pool->end(pin,AccessEnd::Unknown));
+        CHECK(GpuRecovery::revision(*pool)==7);
+    }
+    global.reset();
+    dir.previous();
+    const ColdStart first{prior_boot,run,{run.session+1,run.master_boot+1,run.epoch+1,1},0};
+    auto scope = first;
+    GpuJournalSource source{dir.path,spec,{grant},7};
+    auto verify = [](const auto&,const auto&){return true;};
+    auto returned = [](const auto& u){return u.holder.owner==observer;};
+    auto approve = [](const auto&){return true;};
+    const auto n = scenario.generation;
+    const bool release = n==2 || n==4;
+    const bool authority_write = n==5;
+    const bool replaced = scenario.cut==Cut::Replace || scenario.cut==Cut::DirectorySync;
+    if (n>=3 && !authority_write) {
+        CHECK(GpuRecovery::recover_after_power_loss(source,first,verify));
+        ++source.minimum_revision;
+        scope.previous_boot = "93a73265-d491-43ea-af6b-335c61f33fe1";
+        dir.previous(scope.previous_boot);
+        ++scope.target.epoch;
+        ++scope.target.master_boot;
+        ++scope.target.session;
+    }
+    if (release || authority_write) {
+        auto log = GpuRecovery::recover_after_power_loss(source,scope,verify);
+        CHECK(log && log->report().holds.size()==1);
+        if (authority_write) {
+            CHECK(log->release(log->report().holds.front().use,returned));
+            CHECK(EpochArbiter::provision(authority.path,run,clock));
+            authority.previous();
+        }
+        source.minimum_revision = log->report().revision;
+    }
+    const auto writer = fork();
+    CHECK(writer>=0);
+    if (!writer) {
+        armed = {1,scenario.cut};
+        if (authority_write) {
+            CHECK(!EpochArbiter::recover_with_gpu(authority.path,run,scope,{{source}},approve,clock));
+        } else if (release) {
+            auto log = GpuRecovery::resume_after_power_loss(source,scope);
+            CHECK(log && !log->release(log->report().holds.front().use,returned));
+            CHECK(!log->report().drained());
+        } else CHECK(!GpuRecovery::recover_after_power_loss(source,scope,verify));
+        CHECK(injected && scenario.cut==Cut::Full);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(writer,&status,0)==writer && WIFEXITED(status));
+    CHECK(WEXITSTATUS(status)==(scenario.cut==Cut::Full ? 0 : interrupted));
+    if (authority_write) {
+        auto arbiter = EpochArbiter::recover(authority.path,run,run.epoch,0,clock);
+        CHECK(static_cast<bool>(arbiter)==replaced);
+        if (!replaced)
+            arbiter = EpochArbiter::recover_with_gpu(authority.path,run,scope,{{source}},approve,clock);
+        CHECK(arbiter && arbiter->current()==run && arbiter->pending_target()==scope.target);
+    } else {
+        auto log = GpuRecovery::resume_after_power_loss(source,scope);
+        CHECK(static_cast<bool>(log)==(release || replaced));
+        if (!log) {
+            auto old = GpuRecovery::inspect_after_power_loss(source,scope.previous_boot);
+            CHECK(old && old->report.revision==source.minimum_revision);
+            if (n==1) CHECK(old->report.holds.size()==2 && old->report.holds[1].active);
+            log = GpuRecovery::recover_after_power_loss(source,scope,verify);
+        }
+        CHECK(log && log->report().revision==source.minimum_revision+(!release || replaced));
+        CHECK(log->report().drained()==(release && replaced));
+        if (!log->report().drained()) {
+            CHECK(log->report().holds.size()==1);
+            CHECK(log->release(log->report().holds.front().use,returned));
+        }
+        source.minimum_revision = log->report().revision;
+        log.reset();
+    }
+    auto final = GpuRecovery::resume_after_power_loss(source,scope);
+    CHECK(final && final->report().drained() && final->report().cold->origin_boot==prior_boot);
+}
+
 void pressure(RunId run,std::mt19937& random) {
     constexpr unsigned capacity = 8;
     constexpr Layout layout{Element::U8,1,64,64};
@@ -301,10 +397,13 @@ int main(int argc,char** argv) {
             std::cout << "seed=" << seed << " round=" << round << " save=" << scenario.generation
                       << " cut=" << names[static_cast<unsigned>(scenario.cut)] << std::endl;
             journal({++deployments,round,1,1},scenario);
-            if (scenario.cut!=Cut::Clean) gpu_journal({deployments,round,3,1},scenario);
+            if (scenario.cut!=Cut::Clean) {
+                gpu_journal({deployments,round,3,1},scenario);
+                gpu_power({deployments,round,4,1},scenario);
+            }
         }
         pressure({deployments,round,2,1},random);
     }
-    std::cout << "passed deployments=" << deployments << " faults=" << rounds*50
+    std::cout << "passed deployments=" << deployments << " faults=" << rounds*75
               << " slot_reclamations=" << rounds*1024 << '\n';
 }

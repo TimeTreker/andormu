@@ -329,26 +329,55 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     std::cout << "CUDA IPC: 21 -> 42 -> 43 -> 86, five grants and two slot generations\n";
 }
 void recover_broker(const Directory& journal,const Directory& proof,const Graph& graph,
-                    const Plan& plan,const std::map<std::string,Lease>& leases,pid_t broker_pid) {
+                    const Plan& plan,const std::map<std::string,Lease>& leases,pid_t broker_pid,
+                    bool reboot) {
     auto authority = std::get<std::unique_ptr<GlobalScheduler>>(
         GlobalScheduler::create(run,graph,plan,leases,[]{return 0;}));
     std::vector<Grant> manifest;
     for (const auto& slot : plan.slots()) manifest.push_back(authority->lookup(slot.task.id)->grant);
     joined(broker_pid);
-    auto log = GpuRecovery::recover(journal.path,spec,manifest,2);
-    CHECK(log && log->report().mapping && log->report().mapping->broker==broker_pid);
+    GpuJournalSource source{journal.path,spec,manifest,2,proof.path};
+    const ColdStart cold{prior_boot,run,{72,13,10,46},0};
+    auto check_old = [&](const GpuReport& r) {
+        CHECK(r.mapping && r.mapping->broker==broker_pid);
+        CHECK(r.released()==1 && r.commands[0].recovered()==Stage::Completed);
+        CHECK(r.commands[1].recovered()==Stage::Unknown && r.commands[1].pins.size()==2);
+        CHECK(r.mapping->dispatch==101 && r.holds.size()==3 && !r.mapping->unmapped);
+    };
+    std::unique_ptr<GpuRecovery> log;
+    if (reboot) {
+        // Only the closed test files change boot identity. The process tree
+        // has already drained and unmapped on a real CUDA device.
+        journal.previous();
+        CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
+        proof.previous();
+        auto old = GpuRecovery::inspect_after_power_loss(source,prior_boot);
+        CHECK(old && old->importer_retired);
+        check_old(old->report);
+        CHECK(!GpuRecovery::recover_after_power_loss(source,cold,
+            [](const auto&,const auto&){return false;}));
+        log = GpuRecovery::recover_after_power_loss(source,cold,
+            [&](const auto& restart,const auto& history){
+                check_old(history.report);
+                return history.importer_retired && restart.target==cold.target;
+            });
+        CHECK(log && log->report().cold && log->report().cold->importer_retired);
+    } else {
+        log = GpuRecovery::recover(journal.path,spec,manifest,2);
+        CHECK(log);
+        check_old(log->report());
+        CHECK(log->reconcile(proof.path));
+    }
     const auto& r = log->report();
-    CHECK(r.released()==1 && r.commands[0].recovered()==Stage::Completed);
-    CHECK(r.commands[1].recovered()==Stage::Unknown && r.commands[1].pins.size()==2);
-    CHECK(r.mapping->dispatch==101 && r.holds.size()==3 && !r.mapping->unmapped);
-    CHECK(log->reconcile(proof.path) && !log->reconcile(proof.path));
+    CHECK(!log->reconcile(proof.path));
     CHECK(r.released()==5 && r.mapping->unmapped && r.commands[1].recovered()==Stage::Drained);
     CHECK(!r.commands[1].completed && r.holds.size()==1 && !r.drained());
     const Reader diagnostic{local,2};
     CHECK(log->release(r.holds.front().use,[&](const auto& u){return u.holder==diagnostic;}));
-    auto floor = r.revision;
+    source.minimum_revision = r.revision;
     log.reset();
-    log = GpuRecovery::recover(journal.path,spec,manifest,floor);
+    log = reboot ? GpuRecovery::resume_after_power_loss(source,cold) :
+        GpuRecovery::recover(journal.path,spec,manifest,source.minimum_revision);
     CHECK(log && log->report().drained());
     std::cout << "CUDA IPC recovered two device accesses and retained the diagnostic reader\n";
 }
@@ -356,7 +385,8 @@ void recover_broker(const Directory& journal,const Directory& proof,const Graph&
 
 int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
-    const bool durable = argc==2 && std::string(argv[1])=="--durable";
+    const bool reboot = argc==2 && std::string(argv[1])=="--durable-power";
+    const bool durable = reboot || (argc==2 && std::string(argv[1])=="--durable");
     std::optional<CpuFailure> failure;
     if (argc==2 && std::string(argv[1])=="--supervision") failure.emplace();
     if (argc==2 && std::string(argv[1])=="--queued") failure.emplace().point = FailurePoint::Queued;
@@ -380,7 +410,7 @@ int main(int argc,char** argv) {
         const auto writer = fork();
         CHECK(writer>=0);
         if (writer) {
-            recover_broker(*journal,*proof,g,plan,leases,writer);
+            recover_broker(*journal,*proof,g,plan,leases,writer,reboot);
             return 0;
         }
         CHECK(prctl(PR_SET_PDEATHSIG,SIGKILL)==0 && getppid()==supervisor);

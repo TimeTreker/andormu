@@ -80,6 +80,7 @@ if(ANDORMU_EDGE_CUDA)
       add_test(NAME cuda_queued COMMAND test_cuda_ipc --queued)
       add_test(NAME cuda_completion COMMAND test_cuda_ipc --completion)
       add_test(NAME cuda_durable COMMAND test_cuda_ipc --durable)
+      add_test(NAME cuda_durable_power COMMAND test_cuda_ipc --durable-power)
       add_test(NAME cuda_isolation COMMAND test_cuda_ipc --force)
       add_executable(test_cuda_transition tests/cuda_transition.cpp)
       target_link_libraries(test_cuda_transition PRIVATE andormu_edge_cuda)
@@ -87,7 +88,7 @@ if(ANDORMU_EDGE_CUDA)
       add_test(NAME cuda_recovery COMMAND test_cuda_transition --recover)
       add_test(NAME cuda_power COMMAND test_cuda_transition --power)
       set_tests_properties(cuda_ipc cuda_retire cuda_supervision cuda_queued cuda_completion
-        cuda_durable cuda_isolation cuda_transition cuda_recovery cuda_power
+        cuda_durable cuda_durable_power cuda_isolation cuda_transition cuda_recovery cuda_power
         PROPERTIES TIMEOUT 30 LABELS hardware)
     endif()
   endif()
