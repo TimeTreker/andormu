@@ -11,6 +11,7 @@ class GpuLog {
 public:
     std::unique_ptr<DurableFile> file;
     GpuReport report;
+    GpuJournalWitness witness;
     bool failed = false;
 
     bool can_accept(const GpuTicket& ticket) const;

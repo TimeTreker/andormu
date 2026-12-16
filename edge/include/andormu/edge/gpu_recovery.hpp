@@ -33,6 +33,15 @@ struct GpuColdFence {
     bool importer_retired;   // original receipt verified during migration
 };
 
+// A trusted external service must durably acknowledge the next revision
+// or the identical last receipt. A lost reply must be safe to retry.
+struct GpuJournalReceipt {
+    PoolId pool;
+    std::string lane, boot;
+    std::uint64_t plan_digest, revision, image_digest;
+};
+using GpuJournalWitness = std::function<bool(const GpuJournalReceipt&)>;
+
 struct GpuReport {
     PoolSpec pool{};
     std::uint64_t revision = 0;
@@ -41,6 +50,7 @@ struct GpuReport {
     std::optional<GpuMapping> mapping;
     std::optional<GpuColdFence> cold;
     std::optional<std::uint64_t> required_volume;
+    std::optional<std::uint64_t> witnessed_digest; // original wire image before decoding
     std::size_t released() const;
     bool drained() const;
 };
@@ -59,6 +69,7 @@ struct GpuJournalSource {
     std::uint64_t minimum_revision;
     std::string retirement_directory{};
     std::optional<GpuStorage> storage{};
+    GpuJournalWitness witness{};
 };
 
 struct GpuHistory {
@@ -73,11 +84,11 @@ class GpuRecovery {
 public:
     static bool provision(const std::string& directory,GlobalScheduler& scheduler,
                           const std::string& lane,BufferPool& pool,
-                          std::optional<std::uint64_t> required_volume={});
+                          std::optional<std::uint64_t> required_volume={},GpuJournalWitness witness={});
     static std::uint64_t revision(const BufferPool& pool);
     static std::unique_ptr<GpuRecovery> recover(const std::string& directory,PoolSpec pool,
         const std::vector<Grant>& grants,std::uint64_t minimum_revision,
-        std::optional<std::uint64_t> required_volume={});
+        std::optional<std::uint64_t> required_volume={},GpuJournalWitness witness={});
     // Shared, read-only inspection of a specified different Linux boot.
     // Neither a matching receipt nor a clean report proves current exclusion.
     static std::optional<GpuHistory> inspect_after_power_loss(

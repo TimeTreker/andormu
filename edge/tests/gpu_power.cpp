@@ -16,9 +16,10 @@ const ColdStart restart{prior_boot,run,target,7};
 constexpr char intermediate[] = "93a73265-d491-43ea-af6b-335c61f33fe1";
 
 struct Device final : GpuBackend {
+    unsigned calls = 0;
     bool supports(const std::string&) const override { return true; }
     bool supports_pool(const BufferPool&) const override { return true; }
-    bool enqueue(const GpuTicket&,const Snapshot&) override { return true; }
+    bool enqueue(const GpuTicket&,const Snapshot&) override { ++calls; return true; }
     DeviceSignal query(const GpuTicket&) override { return DeviceSignal::Pending; }
 };
 
@@ -197,6 +198,67 @@ void arbitration() {
     arbiter = EpochArbiter::recover(authority.path,run,run.epoch,0,clock);
     CHECK(arbiter && arbiter->pending_target()==newer.target);
 }
+void witness(bool lost_reply) {
+    Directory dir;
+    const auto clock = []{return 0;};
+    Graph graph{"witness",{fixtures::source("a","gpu",0,1,50)}};
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,graph,std::get<Plan>(compile(graph)),{{"a",{worker,50}}},clock));
+    const auto grant = global->lookup("a")->grant;
+    std::optional<GpuJournalReceipt> last;
+    bool disconnected = false;
+    auto record = [&](const GpuJournalReceipt& receipt) {
+        CHECK(receipt.pool==spec.id && receipt.lane=="gpu" && receipt.plan_digest==grant.digest);
+        CHECK(receipt.boot.size()==36);
+        if (last && last->revision==receipt.revision)
+            return last->image_digest==receipt.image_digest && last->boot==receipt.boot;
+        CHECK(receipt.revision==(last ? last->revision+1 : 1));
+        if (disconnected && !lost_reply) return false;
+        last = receipt;
+        if (disconnected) throw 1; // receipt persisted but the reply was lost
+        return true;
+    };
+    {
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
+        CHECK(GpuRecovery::provision(dir.path,*global,"gpu",*pool,{},record));
+        Device device;
+        GpuExec exec(*global,worker,"gpu",device,pool.get());
+        GpuTicket ticket{grant,1,11,{pool->acquire(worker,layout).value()}};
+        CHECK(exec.accept(ticket,{})==GpuStatus::Accepted && last->revision==3);
+        disconnected = true;
+        CHECK(exec.submit(ticket)==GpuStatus::Unknown && !device.calls && pool->sealed());
+        CHECK(!GpuRecovery::revision(*pool));
+        CHECK(last->revision==(lost_reply ? 4u : 3u));
+    }
+    global.reset();
+    disconnected = false;
+    CHECK(!GpuRecovery::recover(dir.path,spec,{grant},last->revision)); // no downgrade
+    CHECK(!GpuRecovery::recover(dir.path,spec,{grant},2,{},record)); // more than one ahead
+    auto log = GpuRecovery::recover(dir.path,spec,{grant},last->revision,{},record);
+    CHECK(log && last->revision==4 && log->report().witnessed_digest==last->image_digest);
+    CHECK(log->report().commands.front().recovered()==Stage::Unknown);
+    log.reset();
+    last->image_digest^=1;
+    CHECK(!GpuRecovery::recover(dir.path,spec,{grant},4,{},record));
+    last->image_digest^=1;
+    dir.previous();
+    last->boot = prior_boot; // simulate the same old boot in both external and local records
+    GpuJournalSource source{dir.path,spec,{grant},4};
+    int verifications = 0;
+    auto verify = [&](const auto&,const auto&){++verifications;return true;};
+    CHECK(GpuRecovery::inspect_after_power_loss(source,prior_boot));
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && !verifications);
+    source.witness = record;
+    disconnected = true;
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify));
+    CHECK(verifications==1 && last->revision==(lost_reply ? 5u : 4u));
+    disconnected = false;
+    source.minimum_revision = last->revision;
+    log = GpuRecovery::resume_after_power_loss(source,restart);
+    CHECK(log && last->revision==5 && last->boot!=prior_boot && log->report().drained());
+    CHECK(log->report().witnessed_digest==last->image_digest && verifications==1);
+}
+
 void storage() {
     Directory dir("."),authority("."),trial(".");
     const auto profile = inspect_storage(".");
@@ -274,6 +336,8 @@ void storage() {
 int main() {
     exercise();
     arbitration();
+    witness(false);
+    witness(true);
     storage();
     Directory clean;
     auto source = create(clean,true);

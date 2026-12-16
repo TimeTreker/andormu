@@ -1,4 +1,5 @@
 #include "gpu_log.hpp"
+#include "hash.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -12,11 +13,13 @@ using Decoder = ipc::wire::Reader;
 constexpr unsigned magic = 0x474a5201; // GJR v1
 constexpr unsigned fenced = 0x474a5202; // GJR v2 wraps the retired v1 history
 constexpr unsigned guarded = 0x47564c01; // GVL v1 binds the grant scope to a witnessed volume
+constexpr unsigned witnessed = 0x47575401; // GWT v1 requires independent revision receipts
 constexpr std::size_t pin_bytes = 81, hold_bytes = pin_bytes+1;
 constexpr std::size_t fence_bytes = 4+2*(2+36)+32+8+8+1;
 
 void scope(Writer& w,const GpuReport& report) {
     const auto& s = report.pool;
+    if (report.witnessed_digest) w.put(witnessed,4);
     if (report.required_volume) {
         w.put(guarded,4);
         w.put(*report.required_volume);
@@ -220,6 +223,25 @@ Writer detail::retirement_proof(const GpuMapping& m) {
     return w;
 }
 
+namespace {
+std::uint64_t image_digest(const ipc::Packet& bytes) {
+    detail::Hash hash;
+    for (auto byte : bytes) hash.byte(byte);
+    return hash.value;
+}
+
+bool acknowledge(const detail::GpuLog& log,const GpuReport& report,const std::string& boot) {
+    if (!log.file->owned()) return false;
+    if (!report.witnessed_digest) return !log.witness;
+    if (!log.witness || report.commands.empty()) return false;
+    const auto& grant = report.commands.front().grant;
+    try {
+        return log.witness({report.pool.id,grant.lane,boot,grant.digest,report.revision,
+                            *report.witnessed_digest}) && log.file->owned();
+    } catch (...) { return false; }
+}
+} // namespace
+
 bool detail::GpuLog::can_accept(const GpuTicket& ticket) const {
     if (failed || !file->owned()) return false;
     for (const auto& cmd : report.commands)
@@ -240,6 +262,10 @@ bool detail::GpuLog::commit(GpuReport& next) {
     Writer w(DurableFile::limit);
     encode(w,next);
     if (!file->save(w)) return false;
+    // No later mutation or backend call until the independent floor advances.
+    // If the reply is lost, reopening will present these exact bytes again.
+    if (next.witnessed_digest) next.witnessed_digest = image_digest(w.bytes);
+    if (!acknowledge(*this,next,file->boot())) return false;
     failed = false;
     return true;
 }
@@ -283,7 +309,7 @@ std::uint64_t GpuRecovery::revision(const BufferPool& pool) {
 
 bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& scheduler,
                             const std::string& name,BufferPool& pool,
-                            std::optional<std::uint64_t> required_volume) {
+                            std::optional<std::uint64_t> required_volume,GpuJournalWitness witness) {
     std::lock_guard lock(scheduler.mutex_);
     auto lane = scheduler.lanes_.find(name);
     if (lane==scheduler.lanes_.end() || lane->second.journal || lane->second.isolated ||
@@ -294,6 +320,8 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
     auto log = std::make_shared<detail::GpuLog>();
     auto& report = log->report;
     report.pool = pool.spec();
+    log->witness = std::move(witness);
+    if (log->witness) report.witnessed_digest = 0;
     if (pool.permit_ && pool.permit_->required_volume_) {
         if (required_volume && required_volume!=pool.permit_->required_volume_) return false;
         required_volume = pool.permit_->required_volume_;
@@ -379,17 +407,20 @@ bool read_image(const DurableFile& file,GpuReport& report,PoolSpec pool,
             g.digest!=grants.front().digest || g.generation!=report.commands.size()+1) return false;
         report.commands.push_back({g});
     }
-    Writer expected(DurableFile::limit);
-    scope(expected,report);
-    if (!expected.valid) return false;
     const auto bytes = file.load(limit,previous_boot);
     Decoder r{bytes};
     const auto& boot = previous_boot.empty() ? file.boot() : previous_boot;
     if (Decoder{bytes}.get(4)==fenced && !read_fence(r,report,boot)) return false;
+    if (Decoder{bytes,r.pos}.get(4)==witnessed) report.witnessed_digest = image_digest(bytes);
+    Writer expected(DurableFile::limit);
+    scope(expected,report);
+    if (!expected.valid) return false;
     if (bytes.size()-r.pos<expected.bytes.size() ||
         !std::equal(expected.bytes.begin(),expected.bytes.end(),bytes.begin()+r.pos)) return false;
     r.pos += expected.bytes.size();
     if (!decode(r,report,minimum_revision)) return false;
+    if (report.witnessed_digest && (!minimum_revision || report.revision-minimum_revision>1))
+        return false;
     if (!report.cold) return true;
     const auto& cut = *report.cold;
     return cut.source_revision<report.revision && device_retired(report) &&
@@ -445,11 +476,12 @@ std::optional<GpuHistory> GpuRecovery::inspect_after_power_loss(
 
 std::unique_ptr<GpuRecovery> GpuRecovery::recover(const std::string& directory,PoolSpec pool,
         const std::vector<Grant>& grants,std::uint64_t minimum_revision,
-        std::optional<std::uint64_t> required_volume) {
+        std::optional<std::uint64_t> required_volume,GpuJournalWitness witness) {
     auto log = std::make_shared<detail::GpuLog>();
+    log->witness = std::move(witness);
     log->file = DurableFile::open(directory,false,required_volume);
     if (!log->file || !read_image(*log->file,log->report,pool,grants,minimum_revision,{}) ||
-        log->report.cold) return {};
+        log->report.cold || !acknowledge(*log,log->report,log->file->boot())) return {};
     return std::unique_ptr<GpuRecovery>(new GpuRecovery(std::move(log)));
 }
 
@@ -457,6 +489,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover_after_power_loss(
         const GpuJournalSource& source,const ColdStart& restart,const ColdVerifier& verify) {
     if (!verify || !restart.valid() || !(restart.source==source.pool.id.run)) return {};
     auto log = std::make_shared<detail::GpuLog>();
+    log->witness = source.witness;
     log->file = open_cold(source,false);
     if (!log->file) return {};
     auto old = history(*log->file,source,restart.previous_boot);
@@ -477,7 +510,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover_after_power_loss(
     retire_device(next);
     Writer budget(image_limit(source));
     encode(budget,next);
-    if (!budget.valid) return {};
+    if (!budget.valid || !acknowledge(*log,old->report,old->boot)) return {};
     try {
         if (!verify(next.cold->restart,*old)) return {};
     } catch (...) { return {}; }
@@ -490,6 +523,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::resume_after_power_loss(
     if (!source.minimum_revision || !restart.valid() || !(restart.source==source.pool.id.run))
         return {};
     auto log = std::make_shared<detail::GpuLog>();
+    log->witness = source.witness;
     log->file = open_cold(source,false);
     auto& report = log->report;
     if (!log->file || !read_image(*log->file,report,source.pool,source.grants,
@@ -500,6 +534,7 @@ std::unique_ptr<GpuRecovery> GpuRecovery::resume_after_power_loss(
     if (!source.retirement_directory.empty() &&
         !matches_proof(report,source.retirement_directory,cut.origin_boot))
         return {};
+    if (!acknowledge(*log,report,log->file->boot())) return {};
     return std::unique_ptr<GpuRecovery>(new GpuRecovery(std::move(log)));
 }
 
