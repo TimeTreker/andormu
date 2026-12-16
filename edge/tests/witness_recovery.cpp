@@ -39,7 +39,7 @@ int main(int argc,char** argv) {
     {
         // Simulate the old GPU boot only on the test receipts and closed EDG file.
         auto old_writer = [&](GpuJournalReceipt receipt) {
-            receipt.boot = prior_boot;
+            receipt.required_boot = receipt.boot = prior_boot;
             return record(receipt);
         };
         auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
@@ -60,18 +60,28 @@ int main(int argc,char** argv) {
     auto old = GpuRecovery::inspect_after_power_loss(source,floor.boot);
     CHECK(old && old->report.revision==floor.revision+1 && old->report.witnessed_digest);
     CHECK(old->report.commands[0].recovered()==Stage::Unknown);
-    CHECK(record({spec.id,"gpu",floor.boot,grant.digest,old->report.revision,*old->report.witnessed_digest}));
+    const ColdStart restart{prior_boot,spec.id.run,{2,12,6,4},7};
+    unsigned checks = 0;
+    auto verify = [&](const auto&,const auto& history){ ++checks; return history.boot==prior_boot; };
+    CHECK(!GpuRecovery::confirm_after_power_loss(source,prior_boot));
+    source.witness = record;
+    // Migration is read-only at the witness. Even a valid one-ahead image
+    // cannot advance it or trigger device verification implicitly.
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && checks==0);
+    CHECK(client.query().value()==floor);
+    CHECK(GpuRecovery::confirm_after_power_loss(source,prior_boot));
     floor = client.query().value();
     CHECK(floor.revision==4 && floor.image_digest==old->report.witnessed_digest);
+    source.minimum_revision = floor.revision;
+    CHECK(GpuRecovery::confirm_after_power_loss(source,prior_boot));
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && checks==0);
+    CHECK(GpuRecovery::inspect_after_power_loss(source,prior_boot).value().report.witnessed_digest==
+          old->report.witnessed_digest);
     proceed("authorize "+std::to_string(floor.image_digest));
     floor = client.query().value();
     CHECK(floor.authorized_boot!=prior_boot && floor.revision==4);
-    const ColdStart restart{prior_boot,spec.id.run,{2,12,6,4},7};
-    source.minimum_revision = floor.revision;
-    source.witness = record;
-    unsigned checks = 0;
-    auto log = GpuRecovery::recover_after_power_loss(source,restart,
-        [&](const auto&,const auto& history){ ++checks; return history.boot==prior_boot; });
+    CHECK(!GpuRecovery::confirm_after_power_loss(source,prior_boot));
+    auto log = GpuRecovery::recover_after_power_loss(source,restart,verify);
     CHECK(log && log->report().drained() && log->report().revision==5);
     log.reset();
     source.minimum_revision = client.query().value().revision;

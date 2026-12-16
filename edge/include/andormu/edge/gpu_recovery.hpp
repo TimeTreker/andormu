@@ -39,6 +39,10 @@ struct GpuJournalReceipt {
     PoolId pool;
     std::string lane, boot;
     std::uint64_t plan_digest, revision, image_digest;
+    // Request constraint, outside the stored receipt. If set, the witness
+    // must verify its current authorized GPU boot even for a duplicate.
+    // A different boot requests a read-only migration check.
+    std::string required_boot{};
 };
 using GpuJournalWitness = std::function<bool(const GpuJournalReceipt&)>;
 
@@ -93,6 +97,10 @@ public:
     // Neither a matching receipt nor a clean report proves current exclusion.
     static std::optional<GpuHistory> inspect_after_power_loss(
         const GpuJournalSource& source,const std::string& previous_boot);
+    // Under a shared lock, confirm the validated historical image with the
+    // old writer still authorized. Never migrate or invoke a device action.
+    static bool confirm_after_power_loss(const GpuJournalSource& source,
+                                         const std::string& previous_boot);
     // Require fresh independent proof of exclusion, device drain or reset,
     // and invalidation of every old mapping, even for a clean journal.
     using ColdVerifier = std::function<bool(const ColdStart&,const GpuHistory&)>;

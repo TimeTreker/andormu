@@ -230,15 +230,20 @@ std::uint64_t image_digest(const ipc::Packet& bytes) {
     return hash.value;
 }
 
-bool acknowledge(const detail::GpuLog& log,const GpuReport& report,const std::string& boot) {
-    if (!log.file->owned()) return false;
-    if (!report.witnessed_digest) return !log.witness;
-    if (!log.witness || report.commands.empty()) return false;
+bool acknowledge(const DurableFile& file,const GpuJournalWitness& witness,const GpuReport& report,
+                 const std::string& boot,const std::string& required_boot) {
+    if (!file.owned()) return false;
+    if (!report.witnessed_digest) return !witness;
+    if (!witness || report.commands.empty()) return false;
     const auto& grant = report.commands.front().grant;
     try {
-        return log.witness({report.pool.id,grant.lane,boot,grant.digest,report.revision,
-                            *report.witnessed_digest}) && log.file->owned();
+        return witness({report.pool.id,grant.lane,boot,grant.digest,report.revision,
+                        *report.witnessed_digest,required_boot}) && file.owned();
     } catch (...) { return false; }
+}
+
+bool acknowledge(const detail::GpuLog& log,const GpuReport& report,const std::string& boot) {
+    return acknowledge(*log.file,log.witness,report,boot,log.file->boot());
 }
 } // namespace
 
@@ -465,6 +470,15 @@ std::optional<GpuHistory> GpuRecovery::inspect_after_power_loss(
     return history(*file,source,previous_boot);
 }
 
+bool GpuRecovery::confirm_after_power_loss(const GpuJournalSource& source,
+                                          const std::string& previous_boot) {
+    if (!source.witness) return false;
+    auto file = open_cold(source,true);
+    if (!file) return false;
+    const auto old = history(*file,source,previous_boot);
+    return old && acknowledge(*file,source.witness,old->report,old->boot,old->boot);
+}
+
 std::unique_ptr<GpuRecovery> GpuRecovery::recover(const std::string& directory,PoolSpec pool,
         const std::vector<Grant>& grants,std::uint64_t minimum_revision,
         std::optional<std::uint64_t> required_volume,GpuJournalWitness witness) {
@@ -501,6 +515,8 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover_after_power_loss(
     retire_device(next);
     Writer budget(image_limit(source));
     encode(budget,next);
+    // Require the exact historical floor and approval of this kernel boot
+    // before device verification or replacement of the old journal.
     if (!budget.valid || !acknowledge(*log,old->report,old->boot)) return {};
     try {
         if (!verify(next.cold->restart,*old)) return {};

@@ -95,6 +95,7 @@ std::optional<GpuWitnessFloor> GpuWitnessLedger::floor() const {
 
 bool GpuWitnessLedger::acknowledge(const GpuJournalReceipt& r) {
     if (!scope_.matches(r) || !r.revision || !intact()) return false;
+    if (!r.required_boot.empty() && r.required_boot!=floor_.authorized_boot) return false;
     if (r.revision==floor_.revision)
         return r.boot==floor_.boot && r.image_digest==floor_.image_digest;
     if (r.boot!=floor_.authorized_boot || floor_.revision==UINT64_MAX ||

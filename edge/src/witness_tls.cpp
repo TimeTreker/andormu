@@ -211,13 +211,17 @@ struct GpuWitnessClient::State {
             !detail::boot_id(receipt->boot)))) return {};
         Connection connection(socket(AF_INET,stream|SOCK_NONBLOCK,0),tls);
         if (!connection.connect_to(tls) || !connection.authenticate(tls,false)) return {};
+        // A migration preflight must not fill in a missing old revision.
+        // The authenticated query already returns both boot identities.
+        const bool record = receipt && (receipt->required_boot.empty() ||
+                                        receipt->required_boot==receipt->boot);
         Writer w(max_frame);
-        w.put(magic,4); w.put(receipt ? record_op : query_op,1);
+        w.put(magic,4); w.put(record ? record_op : query_op,1);
         unsigned char nonce[16];
         if (RAND_bytes(nonce,sizeof(nonce))!=1) return {};
         for (auto byte : nonce) w.put(byte,1);
         detail::put_scope(w,scope);
-        if (receipt) {
+        if (record) {
             w.string(receipt->boot); w.put(receipt->revision); w.put(receipt->image_digest);
         }
         if (!w.valid || !connection.write(w.bytes)) return {};
@@ -228,7 +232,9 @@ struct GpuWitnessClient::State {
         if (!r.done() || !detail::boot_id(floor.boot) || !detail::boot_id(floor.authorized_boot) ||
             (!floor.revision && (floor.image_digest || floor.authorized_boot!=floor.boot))) return {};
         if (receipt && (floor.boot!=receipt->boot || floor.revision!=receipt->revision ||
-                        floor.image_digest!=receipt->image_digest)) return {};
+                        floor.image_digest!=receipt->image_digest ||
+                        (!receipt->required_boot.empty() &&
+                         floor.authorized_boot!=receipt->required_boot))) return {};
         return floor;
     }
 };

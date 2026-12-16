@@ -55,11 +55,17 @@ void sequence() {
     log = Ledger::recover(dir.path,scope,prior_boot,1);
     CHECK(log && log->acknowledge(first));
     const auto current = log->floor().value();
+    auto preflight = first;
+    preflight.required_boot = next_boot;
+    CHECK(!log->acknowledge(preflight));
     auto stale = current;
     ++stale.image_digest;
     CHECK(!log->authorize_boot(stale,next_boot));
     CHECK(!log->authorize_boot(current,current.boot));
     CHECK(log->authorize_boot(current,next_boot));
+    CHECK(log->acknowledge(preflight));
+    preflight.required_boot = prior_boot;
+    CHECK(!log->acknowledge(preflight));
     const auto ready = log->floor().value();
     log.reset();
 
@@ -74,6 +80,9 @@ void sequence() {
     log.reset();
     CHECK(!Ledger::recover(dir.path,scope,prior_boot,1));
     log = Ledger::recover(dir.path,scope,next_boot,1);
+    preflight.required_boot = next_boot;
+    ++preflight.revision;
+    CHECK(log && !log->acknowledge(preflight) && log->floor().value()==ready);
     r.boot = next_boot;
     CHECK(log && log->acknowledge(r) && !log->acknowledge(first));
     CHECK(!log->authorize_boot(*log->floor(),prior_boot));

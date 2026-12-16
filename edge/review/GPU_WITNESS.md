@@ -67,13 +67,15 @@ For same-boot recovery, require a positive queried revision and the correct GPU 
 
 ## GPU host reboot
 
-Fence the old writer. Verify the historical journal and original boot against independent inventory. If the old image leads the positive floor by exactly one revision, independently validate it and submit that exact historical receipt through the client before authorizing the new boot. Require agreement on the complete last receipt. Halt on a larger gap, rollback or ambiguity. Stop the service, authorize against the exact last revision and digest, then serve with the new authorized boot.
+Fence the old writer. Verify the historical journal and original boot against independent inventory. If the old image leads the positive floor by exactly one revision, set source.witness to the client callback and call `GpuRecovery::confirm_after_power_loss(source, previous_boot)` while the prior boot is still authorized. This rechecks the journal under a shared lock and submits only that receipt. Query again and refresh source.minimum_revision. Require agreement on the complete last receipt. Halt on a larger gap, rollback or ambiguity. Stop the service, authorize against the exact last revision and digest, then serve with the new authorized boot.
 
 ```text
 edge_gpu_witness authorize DIR MANIFEST GPU_BOOT REV DIGEST NEXT_GPU_BOOT
 ```
 
 The original receipt remains retryable during handoff. Only the approved boot can advance it. Require independent device verification in recover_after_power_loss. After a lost migration reply, query again and use resume_after_power_loss with the original target and transition floor. Approval alone cannot release any device or holder. The ledger stores up to 128 unique GPU boots per scope. Exhaustion or an interrupted pending authorization with no verifiable successor keeps that scope closed.
+
+Before device verification the client queries the authenticated floor and checks both the historical receipt and authorization for the current kernel boot. Custom callbacks must enforce GpuJournalReceipt::required_boot on every request, including duplicate receipts. When required_boot differs from the receipt boot, only an exact read-only match can succeed. Keep the old writer fenced and the approval stable throughout the transition.
 
 ## Witness host reboot
 

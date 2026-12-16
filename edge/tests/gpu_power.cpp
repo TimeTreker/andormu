@@ -206,10 +206,13 @@ void witness(bool lost_reply) {
         run,graph,std::get<Plan>(compile(graph)),{{"a",{worker,50}}},clock));
     const auto grant = global->lookup("a")->grant;
     std::optional<GpuJournalReceipt> last;
+    std::string authorized;
     bool disconnected = false;
     auto record = [&](const GpuJournalReceipt& receipt) {
         CHECK(receipt.pool==spec.id && receipt.lane=="gpu" && receipt.plan_digest==grant.digest);
         CHECK(receipt.boot.size()==36);
+        if (authorized.empty()) authorized = receipt.boot;
+        if (receipt.required_boot!=authorized) return false;
         if (last && last->revision==receipt.revision)
             return last->image_digest==receipt.image_digest && last->boot==receipt.boot;
         CHECK(receipt.revision==(last ? last->revision+1 : 1));
@@ -243,12 +246,18 @@ void witness(bool lost_reply) {
     last->image_digest^=1;
     dir.previous();
     last->boot = prior_boot; // simulate the same old boot in both external and local records
+    const auto successor = authorized;
+    authorized = prior_boot;
     GpuJournalSource source{dir.path,spec,{grant},4};
     int verifications = 0;
     auto verify = [&](const auto&,const auto&){++verifications;return true;};
     CHECK(GpuRecovery::inspect_after_power_loss(source,prior_boot));
     CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && !verifications);
     source.witness = record;
+    CHECK(GpuRecovery::confirm_after_power_loss(source,prior_boot));
+    CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify) && !verifications);
+    authorized = successor;
+    CHECK(!GpuRecovery::confirm_after_power_loss(source,prior_boot));
     disconnected = true;
     CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify));
     CHECK(verifications==1 && last->revision==(lost_reply ? 5u : 4u));
