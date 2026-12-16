@@ -26,6 +26,12 @@ def quantiles(samples):
     return [report["percentile"](samples, p) for p in (50, 99, 100)]
 
 
+def coverage_p99(samples, planned):
+    """Smallest delay covering 99% of all reservations, counting absent starts last."""
+    rank = (99*planned+99)//100
+    return sorted(samples)[rank-1] if 0 < rank <= len(samples) else None
+
+
 def phases(rows):
     started = [r for r in rows if r["started_us"] is not None]
     missed = [r for r in rows if r["issue"] == "missed_slot"]
@@ -77,7 +83,9 @@ def simultaneous(rows):
         tail.append(max(times)-at)
         skew.append(max(times)-min(times))
     return dict(started=len(starts), start=quantiles(starts), complete_groups=len(tail),
-                incomplete_groups=missing, last_start=quantiles(tail), skew=quantiles(skew))
+                incomplete_groups=missing, last_start=quantiles(tail), skew=quantiles(skew),
+                all_slots_p99_us=coverage_p99(starts, len(rows)),
+                all_groups_p99_us=coverage_p99(tail, len(tail)+missing))
 
 
 def summarize(path, mode, code, digests):

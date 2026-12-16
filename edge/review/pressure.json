@@ -81,7 +81,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 14,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -108,7 +110,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 7,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 421,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -135,7 +139,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 728,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -162,7 +168,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 15,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -201,7 +209,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 113,
+          "all_groups_p99_us": 465
         },
         {
           "round": 1,
@@ -240,7 +250,9 @@
             "worker_fallbacks": 2,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 116,
+          "all_groups_p99_us": 340
         },
         {
           "round": 1,
@@ -279,7 +291,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -318,7 +332,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -345,7 +361,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 8,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 622,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -372,7 +390,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 699,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -411,7 +431,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 114,
+          "all_groups_p99_us": 269
         },
         {
           "round": 2,
@@ -450,7 +472,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 105,
+          "all_groups_p99_us": 223
         },
         {
           "round": 2,
@@ -489,7 +513,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 269,
+          "all_groups_p99_us": 335
         },
         {
           "round": 2,
@@ -528,7 +554,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 237,
+          "all_groups_p99_us": 357
         },
         {
           "round": 2,
@@ -555,7 +583,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 5,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 424,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -582,7 +612,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 23,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -621,7 +653,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 121,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -660,7 +694,9 @@
             "worker_fallbacks": 1,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -699,7 +735,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 326,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -738,7 +776,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -765,7 +805,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 12,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -792,7 +834,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 7,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 505,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -819,7 +863,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 728,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -846,7 +892,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 17,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -885,7 +933,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 351,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -924,7 +974,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -951,7 +1003,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 85,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -978,7 +1032,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 58,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1005,7 +1061,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 2,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 125,
+          "all_groups_p99_us": 441
         },
         {
           "round": 4,
@@ -1032,7 +1090,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 790,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1071,7 +1131,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1110,7 +1172,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     },
@@ -1188,7 +1252,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 48,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1215,7 +1281,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 3,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 470,
+          "all_groups_p99_us": 1069
         },
         {
           "round": 1,
@@ -1242,7 +1310,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 725,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1269,7 +1339,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 1,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 371,
+          "all_groups_p99_us": 1183
         },
         {
           "round": 1,
@@ -1308,7 +1380,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 415,
+          "all_groups_p99_us": 990
         },
         {
           "round": 1,
@@ -1347,7 +1421,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1386,7 +1462,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 395,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1425,7 +1503,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 360,
+          "all_groups_p99_us": 388
         },
         {
           "round": 2,
@@ -1452,7 +1532,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 6,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 365,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1479,7 +1561,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 666,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1518,7 +1602,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1557,7 +1643,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1596,7 +1684,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1635,7 +1725,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 362,
+          "all_groups_p99_us": 493
         },
         {
           "round": 2,
@@ -1662,7 +1754,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 12,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1689,7 +1783,9 @@
           "deadline_misses": 1,
           "end_to_end_misses": 0,
           "missing_inputs": 105,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1728,7 +1824,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1767,7 +1865,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 356,
+          "all_groups_p99_us": 409
         },
         {
           "round": 3,
@@ -1806,7 +1906,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 347,
+          "all_groups_p99_us": 466
         },
         {
           "round": 3,
@@ -1845,7 +1947,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1872,7 +1976,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 101,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1899,7 +2005,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 0,
-          "timing_pass": true
+          "timing_pass": true,
+          "all_slots_p99_us": 467,
+          "all_groups_p99_us": 518
         },
         {
           "round": 3,
@@ -1926,7 +2034,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 750,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1953,7 +2063,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 0,
-          "timing_pass": true
+          "timing_pass": true,
+          "all_slots_p99_us": 318,
+          "all_groups_p99_us": 403
         },
         {
           "round": 4,
@@ -1992,7 +2104,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2031,7 +2145,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 335,
+          "all_groups_p99_us": 437
         },
         {
           "round": 4,
@@ -2058,7 +2174,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 40,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2085,7 +2203,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 17,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2112,7 +2232,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 0,
-          "timing_pass": true
+          "timing_pass": true,
+          "all_slots_p99_us": 333,
+          "all_groups_p99_us": 393
         },
         {
           "round": 4,
@@ -2139,7 +2261,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 799,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2178,7 +2302,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 395,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2217,7 +2343,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": 357,
+          "all_groups_p99_us": 404
         }
       ]
     },
@@ -2295,7 +2423,9 @@
           "deadline_misses": 9,
           "end_to_end_misses": 0,
           "missing_inputs": 304,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2322,7 +2452,9 @@
           "deadline_misses": 2,
           "end_to_end_misses": 0,
           "missing_inputs": 45,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2349,7 +2481,9 @@
           "deadline_misses": 23,
           "end_to_end_misses": 0,
           "missing_inputs": 335,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2376,7 +2510,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 136,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2415,7 +2551,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2454,7 +2592,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2493,7 +2633,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -2532,7 +2674,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2559,7 +2703,9 @@
           "deadline_misses": 19,
           "end_to_end_misses": 0,
           "missing_inputs": 364,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2586,7 +2732,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 354,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2625,7 +2773,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2664,7 +2814,9 @@
             "worker_fallbacks": 5,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2703,7 +2855,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 84,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 372,
+          "all_groups_p99_us": 419
         },
         {
           "round": 2,
@@ -2742,7 +2896,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2769,7 +2925,9 @@
           "deadline_misses": 11,
           "end_to_end_misses": 0,
           "missing_inputs": 103,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2796,7 +2954,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 6,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 473,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2835,7 +2995,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2874,7 +3036,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2913,7 +3077,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 81,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 381,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2952,7 +3118,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 354,
+          "all_groups_p99_us": 445
         },
         {
           "round": 3,
@@ -2979,7 +3147,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 44,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -3006,7 +3176,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 9,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": 515,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -3033,7 +3205,9 @@
           "deadline_misses": 0,
           "end_to_end_misses": 0,
           "missing_inputs": 771,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -3060,7 +3234,9 @@
           "deadline_misses": 15,
           "end_to_end_misses": 0,
           "missing_inputs": 119,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3099,7 +3275,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3138,7 +3316,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3165,7 +3345,9 @@
           "deadline_misses": 4,
           "end_to_end_misses": 0,
           "missing_inputs": 183,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3192,7 +3374,9 @@
           "deadline_misses": 4,
           "end_to_end_misses": 0,
           "missing_inputs": 290,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3219,7 +3403,9 @@
           "deadline_misses": 20,
           "end_to_end_misses": 0,
           "missing_inputs": 301,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3246,7 +3432,9 @@
           "deadline_misses": 8,
           "end_to_end_misses": 0,
           "missing_inputs": 340,
-          "timing_pass": false
+          "timing_pass": false,
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3285,7 +3473,9 @@
             "worker_fallbacks": 4,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -3324,7 +3514,9 @@
             "worker_fallbacks": 5,
             "min_lead_us": 200,
             "max_lead_us": 500
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     }

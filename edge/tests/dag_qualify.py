@@ -149,6 +149,18 @@ with TemporaryDirectory() as folder:
                                         [(1, 5), (3, 4), (3, 12), (4, None), (4, 8)]])
         assert facts["complete_groups"] == facts["incomplete_groups"] == 1
         assert facts["last_start"] == [9]*3 and facts["skew"] == [8]*3 and facts["started"] == 4
+        assert facts["all_slots_p99_us"] is None and facts["all_groups_p99_us"] is None
+        # The nearest rank at 99% is 99 for both 99 and 100 reservations.
+        # One missing start is tolerable only in the latter case.
+        coverage = groups["coverage_p99"]
+        assert coverage(list(range(98)), 99) is None
+        assert coverage(list(reversed(range(99))), 100) == 98
+        assert coverage(list(range(100)), 100) == 98 and coverage([], 0) is None
+        batch = [dict(planned_us=i, started_us=i+offset) for i in range(100) for offset in (1, 3)]
+        batch[0]["started_us"] = None
+        batch[2]["started_us"] = None
+        facts = groups["simultaneous"](batch)
+        assert facts["all_slots_p99_us"] == 3 and facts["all_groups_p99_us"] is None
         facts = groups["simultaneous"]([dict(planned_us=10, started_us=None)]*2)
         assert facts["incomplete_groups"] == 1 and facts["skew"] == [None]*3
         stats = groups["phases"]([
@@ -181,6 +193,9 @@ with TemporaryDirectory() as folder:
             assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
             assert row["voluntary"] >= 0 and row["involuntary"] >= 0
             assert len(row["retire"]) == 3
+            assert (row["all_slots_p99_us"] is not None) == (row["started"]*100 >= row["tasks"]*99)
+            total = row["complete_groups"] + row["incomplete_groups"]
+            assert (row["all_groups_p99_us"] is not None) == (row["complete_groups"]*100 >= total*99)
         assert subprocess.run(args + ["--workers", "9"], capture_output=True).returncode == 2
         pair = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1", "--only", "alternate"]
         assert subprocess.run(pair, capture_output=True).returncode == 2

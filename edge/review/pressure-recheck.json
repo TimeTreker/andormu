@@ -93,7 +93,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -132,7 +134,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 276,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -171,7 +175,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 237,
+          "all_groups_p99_us": 375
         },
         {
           "round": 2,
@@ -210,7 +216,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -249,7 +257,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 320,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -288,7 +298,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -327,7 +339,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -366,7 +380,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     },
@@ -455,7 +471,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 245,
+          "all_groups_p99_us": 425
         },
         {
           "round": 1,
@@ -494,7 +512,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -533,7 +553,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 356,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -572,7 +594,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -611,7 +635,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 991,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -650,7 +676,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -689,7 +717,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -728,7 +758,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 81,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 317,
+          "all_groups_p99_us": 385
         }
       ]
     },
@@ -817,7 +849,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 391,
+          "all_groups_p99_us": 504
         },
         {
           "round": 1,
@@ -856,7 +890,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 81,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 411,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -895,7 +931,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 398,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -934,7 +972,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 334,
+          "all_groups_p99_us": 410
         },
         {
           "round": 3,
@@ -973,7 +1013,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 393,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1012,7 +1054,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 82,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 383,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1051,7 +1095,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1090,7 +1136,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 454,
+          "all_groups_p99_us": null
         }
       ]
     },
@@ -1179,7 +1227,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1218,7 +1268,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1257,7 +1309,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 355,
+          "all_groups_p99_us": 458
         },
         {
           "round": 2,
@@ -1296,7 +1350,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 381,
+          "all_groups_p99_us": 446
         },
         {
           "round": 3,
@@ -1335,7 +1391,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 376,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1374,7 +1432,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1413,7 +1473,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1452,7 +1514,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     },
@@ -1541,7 +1605,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": 294,
+          "all_groups_p99_us": 347
         },
         {
           "round": 1,
@@ -1580,7 +1646,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1619,7 +1687,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1658,7 +1728,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1697,7 +1769,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -1736,7 +1810,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1775,7 +1851,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -1814,7 +1892,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     },
@@ -1903,7 +1983,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 1,
@@ -1942,7 +2024,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -1981,7 +2065,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 2,
@@ -2020,7 +2106,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2059,7 +2147,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 3,
@@ -2098,7 +2188,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2137,7 +2229,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         },
         {
           "round": 4,
@@ -2176,7 +2270,9 @@
             "worker_fallbacks": 0,
             "min_lead_us": 80,
             "max_lead_us": 250
-          }
+          },
+          "all_slots_p99_us": null,
+          "all_groups_p99_us": null
         }
       ]
     }
