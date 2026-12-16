@@ -27,7 +27,7 @@ Result<TrialProfile> load_trial(const Dag& dag, const Graph& graph, std::istream
             graph.revision!=dag.graph.revision)
             throw std::invalid_argument("trial name or revision mismatch");
         const auto spec = doc["spec"];
-        fields(spec,{"workloads","faults"});
+        fields(spec,{"workloads","faults","gpu_lanes"});
         if (const auto loads = spec["workloads"]) {
             fields(loads);
             std::size_t host = 64*mib, device = 64*mib;
@@ -47,6 +47,32 @@ Result<TrialProfile> load_trial(const Dag& dag, const Graph& graph, std::istream
                 trial.loads.emplace(path,load);
             }
         }
+        const auto devices = spec["gpu_lanes"];
+        if (devices) {
+            fields(devices);
+            for (const auto& item : devices) {
+                path = name(item.first);
+                fields(item.second,{"device"});
+                const auto device = number(item.second,"device");
+                if (device>std::numeric_limits<int>::max())
+                    throw std::invalid_argument("invalid CUDA ordinal");
+                trial.gpu_lanes.emplace(path,static_cast<int>(device));
+            }
+        }
+        std::set<std::string> managed;
+        for (const auto& t : dag.graph.tasks) {
+            const auto load = trial.loads.find(t.path);
+            if (load!=trial.loads.end() && load->second.gpu_bytes) {
+                managed.insert(t.lane);
+                if (!devices) trial.gpu_lanes.emplace(t.lane,0);
+                if (!trial.gpu_lanes.count(t.lane))
+                    throw std::invalid_argument("missing GPU lane: "+t.lane);
+            }
+        }
+        if (managed.size()!=trial.gpu_lanes.size()) throw std::invalid_argument("unused GPU lane");
+        for (const auto& t : dag.graph.tasks)
+            if (managed.count(t.lane) && (!trial.loads.count(t.path) || !trial.loads.at(t.path).gpu_bytes))
+                throw std::invalid_argument("partially managed GPU lane: "+t.lane);
         if (const auto faults = spec["faults"]) {
             if (!faults.IsSequence() || !faults.size())
                 throw std::invalid_argument("expected nonempty fault list");

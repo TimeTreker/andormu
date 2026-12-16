@@ -17,6 +17,8 @@ struct CpuCall {
     const Slot& slot;
     const Snapshot& snapshot;
     const CpuValues& inputs;  // keyed by consumer port
+    // Steady time corresponding to the plan boundary. Empty for a manual clock.
+    std::optional<std::chrono::steady_clock::time_point> epoch{};
 };
 using CpuCallback = std::function<std::any(const CpuCall&)>;
 

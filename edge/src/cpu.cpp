@@ -182,7 +182,9 @@ struct LocalScheduler::Impl {
                 cmd->record->started = start;
                 lock.unlock();
                 try {
-                    auto value = (*cmd->callback)({*cmd->slot,*cmd->record->snapshot,cmd->inputs});
+                    CpuCall call{*cmd->slot,*cmd->record->snapshot,cmd->inputs};
+                    if (clock==CpuClock::Steady) call.epoch = epoch;
+                    auto value = (*cmd->callback)(call);
                     if (value.has_value())
                         receipt.output = std::make_shared<const std::any>(std::move(value));
                 } catch (...) {

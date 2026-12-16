@@ -73,10 +73,35 @@ with TemporaryDirectory() as work:
         assert load["gpu_bytes"] == 65536 and load["gpu_passes"] == 8
         assert load["runs"] == 5 and load["gpu_errors"] == 0
         assert data["sink/4"]["output"] == {"result": 4}
+        for i in range(5):
+            row = data[f"source/{i}"]
+            job = row["gpu"]
+            assert job["status"] == "completed" and job["generation"] == i+1
+            assert row["started_us"] <= job["consumed_us"] <= job["latest_us"]
+            assert job["consumed_us"] <= job["completed_us"] <= row["finished_us"]
+        explicit = "  gpu_lanes: {producer: {device: 0}}\n" + gpu
         if sys.platform.startswith("linux"):
-            data, summary = run(gpu, 0, supervised=True)
+            data, summary = run(explicit, 0, supervised=True)
             assert summary["workloads"]["source"]["runs"] == 5
             assert data["sink/4"]["output"] == {"result": 4}
+            assert data["source/4"]["gpu"]["status"] == "completed"
+        data, summary = run("""  gpu_lanes: {consumer: {device: 0}}
+  workloads: {sink: {gpu_bytes: 65536, gpu_passes: 8}}
+  faults: [{source: source, tick: 1, action: drop}, {source: source, tick: 4, action: drop}]
+""", 3)
+        for i in (1, 4):
+            skipped = data[f"sink/{i}"]["gpu"]
+            assert skipped["status"] == "cancelled" and "consumed_us" not in skipped
+        assert data["sink/2"]["gpu"]["status"] == "completed"
+        assert summary["workloads"]["sink"]["runs"] == 3
+        # Exactly zero grant slack. CPU work guarantees the submit is too late.
+        dag.write_text(dag.read_text().replace("deadline: 30000}", "deadline: 25000}"))
+        data, summary = run(explicit.replace("gpu_bytes:", "cpu_iterations: 200000, gpu_bytes:"), 3)
+        assert summary["workloads"]["source"]["gpu_errors"] == 5
+        for i in range(5):
+            row = data[f"source/{i}"]
+            assert row["gpu"]["status"] == "expired" and "consumed_us" not in row["gpu"]
+            assert row["output"] is None
         sys.exit(0)
     if mode == "cpu":
         run(gpu, 1)
@@ -86,6 +111,9 @@ with TemporaryDirectory() as work:
     for bad in ("workloads: {absent: {cpu_iterations: 1}}", "workloads: {sink: {gpu_bytes: 4}}",
                 "workloads: {sink: {cpu_iterations: 0}}", "workloads: {sink: {memory_bytes: 16777217}}",
                 "workloads: {sink: {gpu_bytes: 3, gpu_passes: 2}}",
+                "gpu_lanes: {producer: {device: -1}}\n" + gpu,
+                "gpu_lanes: {consumer: {device: 0}}\n" + gpu,
+                "gpu_lanes: {producer: {device: 0}, consumer: {device: 0}}\n" + gpu,
                 "faults: [{source: sink, tick: 1, action: drop}]",
                 "faults: [{source: source, tick: 4, action: reorder}]",
                 "faults: [{source: source, tick: 0, action: delay, delay_us: 1000001}]",

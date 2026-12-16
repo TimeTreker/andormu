@@ -184,8 +184,10 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
     std::cout << "}\n";
 }
 
-int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Work& work,
+int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& work,
            Time lead, bool monitor, bool events, const std::string& origin = {}) {
+    if (work.gpu && !work.gpu->close())
+        return reject({Error::Invariant,{},"unresolved GPU reservations"});
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
@@ -278,6 +280,12 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
         return reject({Error::WorkerUnavailable,{},"cannot allocate runtime identities"});
     const RunId run{ids[0],ids[1],1,1};
     const Owner owner{1,ids[2]};
+    RuntimeMaster runtime(run);
+    Watch watch;
+    if (!profile.gpu_lanes.empty()) {
+        watch = runtime.gpu_watch();
+        if (!watch) return reject({Error::WorkerUnavailable,{},"GPU supervision unavailable"});
+    }
     const auto origin = ",\"domain\":" + std::to_string(owner.domain) +
         ",\"boot\":\"" + std::to_string(owner.boot) + "\",\"session\":\"" +
         std::to_string(run.session) + "\"";
@@ -293,7 +301,7 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
         verdict.close();
         auto execute = [&](ipc::Channel channel,const ipc::Channel& gate) -> int {
             trial::Work work;
-            if (auto d = work.prepare(profile)) return reject(*d);
+            if (auto d = work.prepare(profile,graph,plan,run,owner,watch)) return reject(*d);
             auto program = bind_program(graph,mocks,work,lead);
             auto local = serve_cpu(std::move(channel),master,run,owner,std::move(graph),plan,
                                    std::move(program),timeout);
@@ -321,7 +329,7 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
             progress.observe(hooks,plan.slots().size(),false,true,origin);
             notify = [&](const ipc::Slice&,const TimingEvent& e){hooks.timing(e);};
         }
-        const auto result = RuntimeMaster(run).run(std::move(domains),timeout,50ms,{},notify);
+        const auto result = runtime.run(std::move(domains),timeout,50ms,{},notify);
         const bool stop = result.fault==SupervisionFault::TimingStop;
         if (result.status==ipc::Status::Ok || stop)
             accepted = verdict.send_packet({static_cast<std::uint8_t>(stop)})==ipc::Status::Ok;
@@ -410,7 +418,9 @@ int qualify(const Dag& dag, int argc, char** argv) {
 #endif
     }
     trial::Work work;
-    if (auto d = work.prepare(settings)) return reject(*d);
+    // Standalone qualification owns no external resources or reusable grants.
+    const auto session = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    if (auto d = work.prepare(settings,graph,plan,{session,1,1,1},{1,1})) return reject(*d);
     auto program = bind_program(graph,std::get<MockOperators>(mocks),work,lead);
     LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
     auto execute = [&]() -> Result<CpuReport> {

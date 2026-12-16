@@ -26,6 +26,7 @@ def measure(path):
     samples = defaultdict(lambda: defaultdict(list))
     terminal = {}
     origins = {}
+    generations = Counter()
     faults = []
     bins = Counter()
     summary = None
@@ -64,6 +65,31 @@ def measure(path):
                     f"contradictory publication at {task}")
             if completed:
                 require(start is not None and finish <= deadline, f"expired publication at {task}")
+            if "gpu" in row:
+                gpu = row["gpu"]
+                lane = row["lane"]
+                status = gpu["status"]
+                require(status in {"completed", "cancelled", "expired", "late", "isolated",
+                                   "failed", "rejected"}, f"unknown GPU status at {task}")
+                modules[node]["gpu_grants"] += 1
+                modules[node]["gpu_"+status] += 1
+                generations[lane] += 1
+                require(gpu["generation"] == generations[lane] and gpu["latest_us"] >= planned,
+                        f"invalid GPU grant at {task}")
+                consumed, done = gpu.get("consumed_us"), gpu.get("completed_us")
+                if consumed is not None:
+                    require(status not in {"cancelled", "expired", "rejected"} and done is not None
+                            and start is not None and start <= consumed <= gpu["latest_us"]
+                            and consumed <= done <= finish, f"invalid GPU timeline at {task}")
+                    samples[node]["gpu"].append(done-consumed)
+                else:
+                    require(done is None, f"unissued GPU completion at {task}")
+                if gpu["status"] == "completed":
+                    require(done is not None and done <= deadline and
+                            done <= (row.get("end_to_end_deadline_us") or deadline),
+                            f"late GPU completion at {task}")
+                else:
+                    require(not completed, f"publication without GPU success at {task}")
             metrics = samples[node]
             if not cancelled:
                 metrics["decision"].append(decision-planned)
@@ -126,6 +152,8 @@ def measure(path):
         require(node in modules and workload["runs"] + workload["gpu_errors"] == modules[node]["started"],
                 f"inconsistent work count at {node}")
     for node, metrics in samples.items():
+        if metrics["gpu"]:
+            modules[node]["gpu_p99"] = percentile(metrics["gpu"], 99)
         for key in ("decision", "start", "handoff", "callback", "end_to_end"):
             values = metrics[key]
             modules[node][key+"_p99"] = percentile(values, 99)
@@ -188,7 +216,14 @@ def details(run, index):
         work = [[escape(name)] + [show(w[key]) for key in (
             "cpu_iterations", "memory_bytes", "gpu_bytes", "gpu_passes", "runs", "gpu_errors")]
                 for name, w in s["workloads"].items()]
-        extra += "<h3>附加负载</h3>" + table("节点 CPU轮数 内存字节 GPU字节 GPU轮数 完成负载 设备错误", work)
+        extra += "<h3>附加负载</h3>" + table("节点 CPU轮数 内存字节 GPU字节 GPU轮数 完成负载 GPU未成功", work)
+    gpu = [[escape(name)] + [show(m[key]) for key in (
+        "gpu_grants", "gpu_completed", "gpu_cancelled", "gpu_expired", "gpu_late",
+        "gpu_failed", "gpu_isolated", "gpu_rejected")] + [show(m.get("gpu_p99"))]
+        for name, m in sorted(run["modules"].items()) if m.get("gpu_grants")]
+    if gpu:
+        extra += "<h3>GPU Exec</h3>" + table(
+            "节点 授权 完成 取消 授权过期 完成超期 失败 隔离 拒绝 消费到完成P99µs", gpu)
     duration = s["horizon_us"]/1000000
     lead = s.get("wake_ahead_us", 0)
     mode = "跨进程监督" if s.get("supervised") else "本地调度"

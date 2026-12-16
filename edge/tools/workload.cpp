@@ -7,7 +7,7 @@ using namespace andormu::edge;
 namespace trial {
 // Each configured node belongs to one serial lane. The owning worker is the
 // only writer and diagnostics are read only after LocalScheduler has joined.
-bool Load::execute() {
+bool Load::execute(const CpuCall& call,GpuWork* gpu) {
     auto x = digest;
     for (std::size_t i=0; i<spec.cpu_iterations; ++i) {
         x ^= x<<13;
@@ -20,7 +20,7 @@ bool Load::execute() {
     }
     digest = x;
     // Change even a GPU-only node's expected readback after each invocation.
-    if (gpu && !gpu(x+static_cast<std::uint32_t>(runs)+1U)) {
+    if (spec.gpu_bytes && (!gpu || !gpu->execute(call,x+static_cast<std::uint32_t>(runs+gpu_errors)+1U))) {
         ++gpu_errors;
         return false;
     }
@@ -28,19 +28,22 @@ bool Load::execute() {
     return true;
 }
 
-std::optional<Diagnostic> Work::prepare(const TrialProfile& profile) {
+std::optional<Diagnostic> Work::prepare(const TrialProfile& profile,const Graph& graph,
+        const Plan& plan,RunId run,Owner owner,Watch watch) {
     for (const auto& [node,spec] : profile.loads) {
         auto& load = loads[node];
         load.spec = spec;
         load.memory.resize(spec.memory_bytes,1);
-        if (spec.gpu_bytes) {
+    }
+    if (!profile.gpu_lanes.empty()) {
 #ifdef EDGE_TRIAL_CUDA
-            load.gpu = make_gpu_work(spec);
-            if (!load.gpu) return Diagnostic{Error::WorkerUnavailable,node,"CUDA setup or warmup failed"};
+        auto result = make_gpu_work(profile,graph,plan,run,owner,std::move(watch));
+        if (auto* d = std::get_if<Diagnostic>(&result)) return *d;
+        gpu = std::get<std::unique_ptr<GpuWork>>(std::move(result));
 #else
-            return Diagnostic{Error::InvalidProgram,node,"GPU work requires ANDORMU_EDGE_CUDA"};
+        (void)graph; (void)plan; (void)run; (void)owner; (void)watch;
+        return Diagnostic{Error::InvalidProgram,{},"GPU work requires ANDORMU_EDGE_CUDA"};
 #endif
-        }
     }
     for (const auto& [id,fault] : profile.faults) {
         auto& e = events[id];
@@ -58,8 +61,8 @@ CpuCallback Work::bind(const std::string& node, const std::string& id, const Cpu
     auto* event = events.count(id) ? &events.at(id) : nullptr;
     if (!load && !event) return CpuCallback(std::cref(op));
     auto* prior = event && !event->earlier.empty() ? &events.at(event->earlier) : nullptr;
-    return [load,event,prior,&op](const CpuCall& call) -> std::any {
-        if (load && !load->execute()) return {};
+    return [load,event,prior,&op,device=gpu.get()](const CpuCall& call) -> std::any {
+        if (load && !load->execute(call,device)) return {};
         if (!event) return op(call);
         switch (event->fault.action) {
         case TrialAction::Drop:
@@ -93,6 +96,7 @@ CpuCallback Work::bind(const std::string& node, const std::string& id, const Cpu
 }
 
 void Work::write_event(std::ostream& out, const std::string& id) const {
+    if (gpu) gpu->write(out,id);
     auto it = events.find(id);
     if (it==events.end()) return;
     const auto& e = it->second;

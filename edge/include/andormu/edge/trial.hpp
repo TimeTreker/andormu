@@ -19,6 +19,7 @@ struct TrialFault {
 struct TrialProfile {
     std::map<std::string,TrialLoad> loads;   // node -> fixed work per invocation
     std::map<std::string,TrialFault> faults; // exact source occurrence -> action
+    std::map<std::string,int> gpu_lanes{};   // complete serial lane -> visible CUDA ordinal
 };
 
 // Reordering one sample occupies both its slot and the next on the same lane.
