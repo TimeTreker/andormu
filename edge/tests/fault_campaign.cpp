@@ -1,4 +1,5 @@
 #include "andormu/edge/pool.hpp"
+#include "andormu/edge/gpu_recovery.hpp"
 #include "andormu/edge/reconciliation.hpp"
 #include "../src/platform_io.hpp"
 #include "fixtures.hpp"
@@ -22,8 +23,8 @@ struct Scenario {
     Cut cut;
 };
 constexpr int interrupted = 86;
-// Only the child dispatcher is armed. The Master, callback threads and
-// production library have no injected behavior.
+// Only the selected child writer is armed. The verifier, callback threads
+// and production library have no injected behavior.
 thread_local Scenario armed{0,Cut::Clean};
 thread_local unsigned writes = 0;
 thread_local bool injected = false;
@@ -136,6 +137,102 @@ void journal(RunId run,Scenario scenario) {
     }
 }
 
+struct Device final : GpuBackend {
+    int marker;
+    explicit Device(int fd) : marker(fd) {}
+    bool supports(const std::string&) const override { return true; }
+    bool supports_pool(const BufferPool&) const override { return true; }
+    bool enqueue(const GpuTicket&,const Snapshot&) override {
+        CHECK(write(marker,"x",1)==1);
+        return true;
+    }
+    DeviceSignal query(const GpuTicket&) override { return DeviceSignal::Complete; }
+};
+
+// Five durability boundaries, with one command and a single exact device pin.
+// A pipe independent of the journal observes whether the backend was entered.
+void gpu_journal(RunId run,Scenario scenario) {
+    using S = GpuStatus;
+    Directory dir;
+    const PoolSpec spec{{run,1,1},1,64,1};
+    const Graph g{"gpu",{fixtures::source("work","gpu",0,10,500)}};
+    auto global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
+        run,g,std::get<Plan>(compile(g)),{{"work",{producer,500}}},[]{return 0;}));
+    const auto grant = global->lookup("work")->grant;
+    const auto n = scenario.generation;
+    const bool full = scenario.cut==Cut::Full;
+    const bool replaced = scenario.cut==Cut::Replace || scenario.cut==Cut::DirectorySync;
+    int markers[2];
+    CHECK(pipe(markers)==0);
+    auto writer = fork();
+    CHECK(writer>=0);
+    if (!writer) {
+        close(markers[0]);
+        auto pool = std::get<std::unique_ptr<BufferPool>>(BufferPool::create(spec,Storage::External));
+        CHECK(GpuRecovery::provision(dir.path,*global,"gpu",*pool));
+        Device backend(markers[1]);
+        GpuExec gpu(*global,producer,"gpu",backend,pool.get());
+        GpuTicket ticket{grant,1,77,{pool->acquire(producer,{Element::U8,1,64,64}).value()}};
+        CHECK(gpu.accept(ticket,{})==S::Accepted && GpuRecovery::revision(*pool)==3);
+        if (n<=3) armed = scenario; // intent, submitted, completed
+        auto status = gpu.submit(ticket);
+        if (status==S::Submitted && n!=4) status = gpu.poll(ticket);
+        if (n<=3) {
+            CHECK(full && injected && pool->sealed() && !GpuRecovery::revision(*pool));
+            CHECK(status==(n==3 ? S::Isolated : S::Unknown));
+        } else CHECK(status==(n==4 ? S::Submitted : S::Completed));
+        _exit(0);
+    }
+    close(markers[1]);
+    auto wait_writer = [&](pid_t pid,bool cut) {
+        int status;
+        CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status));
+        CHECK(WEXITSTATUS(status)==(cut && !full ? interrupted : 0));
+    };
+    wait_writer(writer,n<=3);
+    char marker;
+    CHECK(read(markers[0],&marker,1)==(n==1 ? 0 : 1));
+    CHECK(read(markers[0],&marker,1)==0);
+    close(markers[0]);
+    auto verify = [](const auto&){return true;};
+    if (n>=4) {
+        // Lose the replacement process while committing verified drain or
+        // returning the business holder after device completion.
+        auto replacement = fork();
+        CHECK(replacement>=0);
+        if (!replacement) {
+            auto log = GpuRecovery::recover(dir.path,spec,{grant},5);
+            CHECK(log);
+            auto before = log->report().revision;
+            armed = {1,scenario.cut};
+            if (n==4) CHECK(!log->retire(verify));
+            else CHECK(!log->release(log->report().holds.front().use,verify));
+            CHECK(full && injected && log->report().revision==before);
+            _exit(0);
+        }
+        wait_writer(replacement,true);
+    }
+    const auto floor = (n<=3 ? 2+n : n+1)+replaced;
+    auto log = GpuRecovery::recover(dir.path,spec,{grant},floor);
+    CHECK(log && log->report().revision==floor);
+    const auto& r = log->report();
+    const auto stage = n==1 && !replaced ? Stage::Cancelled :
+        n==4 && replaced ? Stage::Drained :
+        (n==3 && replaced) || n==5 ? Stage::Completed : Stage::Unknown;
+    CHECK(r.commands.front().recovered()==stage);
+    CHECK(r.drained()==(n>=4 && replaced));
+    if (stage==Stage::Unknown) {
+        CHECK(!r.released() && r.holds.size()==1 && r.holds.front().active);
+        CHECK(log->retire(verify));
+    }
+    if (!r.holds.empty()) CHECK(log->release(r.holds.front().use,verify));
+    CHECK(r.drained());
+    auto revision = r.revision;
+    log.reset();
+    log = GpuRecovery::recover(dir.path,spec,{grant},revision);
+    CHECK(log && log->report().drained() && !log->retire(verify));
+}
+
 void pressure(RunId run,std::mt19937& random) {
     constexpr unsigned capacity = 8;
     constexpr Layout layout{Element::U8,1,64,64};
@@ -204,9 +301,10 @@ int main(int argc,char** argv) {
             std::cout << "seed=" << seed << " round=" << round << " save=" << scenario.generation
                       << " cut=" << names[static_cast<unsigned>(scenario.cut)] << std::endl;
             journal({++deployments,round,1,1},scenario);
+            if (scenario.cut!=Cut::Clean) gpu_journal({deployments,round,3,1},scenario);
         }
         pressure({deployments,round,2,1},random);
     }
-    std::cout << "passed deployments=" << deployments << " faults=" << rounds*25
+    std::cout << "passed deployments=" << deployments << " faults=" << rounds*50
               << " slot_reclamations=" << rounds*1024 << '\n';
 }

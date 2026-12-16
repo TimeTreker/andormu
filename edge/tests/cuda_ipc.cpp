@@ -1,8 +1,10 @@
 #include "andormu/edge/cuda.hpp"
 #include "andormu/edge/gpu_ipc.hpp"
+#include "andormu/edge/gpu_recovery.hpp"
 #include "andormu/edge/runtime.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
+#include "recovery_fixture.hpp"
 
 #include <future>
 #include <sys/ioctl.h>
@@ -175,11 +177,12 @@ struct CpuFailure {
 };
 
 void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
-            ipc::Channel recovery,int gate,bool force,CpuFailure* failure) {
+            ipc::Channel recovery,int gate,bool force,CpuFailure* failure,const std::string& journal) {
     Context ctx;
     auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(
         spec,StartMode::Active,failure ? failure->master.permit() : nullptr));
     auto& pool = arena->ledger();
+    if (!journal.empty()) CHECK(GpuRecovery::provision(journal,global,"gpu",pool));
     void* result = nullptr;
     CHECK(cuMemHostAlloc(&result,sizeof(int),0)==CUDA_SUCCESS);
     auto producer = [](const CudaCall& c) {
@@ -282,6 +285,13 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
             }
             if (queued) CHECK(kill(child,SIGCONT)==0);
             else if (!completing) CHECK(::write(gate,"g",1)==1);
+            if (!journal.empty()) {
+                // Keep the allocation alive through CUDA unmapping. Lose the
+                // broker before it consumes the independent Retired frame.
+                joined(child);
+                CHECK(pool.exported() && pool.stats().device_uses==2);
+                _exit(0);
+            }
             CHECK(other.reconcile(gpu,5s)==ipc::Status::Ok);
             CHECK(!arena->exported() && gpu.poll(t)==S::Drained && !gpu.receipt(t)->completed);
             CHECK(global.lane("gpu")->released==5 && !pool.stats().device_uses);
@@ -318,15 +328,40 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     CHECK(cuMemFreeHost(result)==CUDA_SUCCESS);
     std::cout << "CUDA IPC: 21 -> 42 -> 43 -> 86, five grants and two slot generations\n";
 }
+void recover_broker(const Directory& journal,const Directory& proof,const Graph& graph,
+                    const Plan& plan,const std::map<std::string,Lease>& leases,pid_t broker_pid) {
+    auto authority = std::get<std::unique_ptr<GlobalScheduler>>(
+        GlobalScheduler::create(run,graph,plan,leases,[]{return 0;}));
+    std::vector<Grant> manifest;
+    for (const auto& slot : plan.slots()) manifest.push_back(authority->lookup(slot.task.id)->grant);
+    joined(broker_pid);
+    auto log = GpuRecovery::recover(journal.path,spec,manifest,2);
+    CHECK(log && log->report().mapping && log->report().mapping->broker==broker_pid);
+    const auto& r = log->report();
+    CHECK(r.released()==1 && r.commands[0].recovered()==Stage::Completed);
+    CHECK(r.commands[1].recovered()==Stage::Unknown && r.commands[1].pins.size()==2);
+    CHECK(r.mapping->dispatch==101 && r.holds.size()==3 && !r.mapping->unmapped);
+    CHECK(log->reconcile(proof.path) && !log->reconcile(proof.path));
+    CHECK(r.released()==5 && r.mapping->unmapped && r.commands[1].recovered()==Stage::Drained);
+    CHECK(!r.commands[1].completed && r.holds.size()==1 && !r.drained());
+    const Reader diagnostic{local,2};
+    CHECK(log->release(r.holds.front().use,[&](const auto& u){return u.holder==diagnostic;}));
+    auto floor = r.revision;
+    log.reset();
+    log = GpuRecovery::recover(journal.path,spec,manifest,floor);
+    CHECK(log && log->report().drained());
+    std::cout << "CUDA IPC recovered two device accesses and retained the diagnostic reader\n";
+}
 }  // namespace
 
 int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
+    const bool durable = argc==2 && std::string(argv[1])=="--durable";
     std::optional<CpuFailure> failure;
     if (argc==2 && std::string(argv[1])=="--supervision") failure.emplace();
     if (argc==2 && std::string(argv[1])=="--queued") failure.emplace().point = FailurePoint::Queued;
     if (argc==2 && std::string(argv[1])=="--completion") failure.emplace().point = FailurePoint::Completing;
-    CHECK(argc==1 || force || failure || (argc==2 && std::string(argv[1])=="--retire"));
+    CHECK(argc==1 || force || durable || failure || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
     for (const auto* id : {"double1","increment","double2","read"}) {
@@ -337,6 +372,20 @@ int main(int argc,char** argv) {
         leases[id] = {i%2 ? remote : local,8000000};
     }
     const auto plan = std::get<Plan>(compile(g));
+    std::optional<Directory> journal,proof;
+    if (durable) {
+        journal.emplace();
+        proof.emplace();
+        const auto supervisor = getpid();
+        const auto writer = fork();
+        CHECK(writer>=0);
+        if (writer) {
+            recover_broker(*journal,*proof,g,plan,leases,writer);
+            return 0;
+        }
+        CHECK(prctl(PR_SET_PDEATHSIG,SIGKILL)==0 && getppid()==supervisor);
+        failure.emplace();
+    }
     const auto start = steady_clock::now();
     auto clock = [&] {
         if (failure && failure->during_completion) {
@@ -350,6 +399,7 @@ int main(int argc,char** argv) {
                                 failure ? failure->master.permit() : nullptr));
     GpuPeer peer{{run,remote,fingerprint(plan)},"gpu",spec,
                  duration_cast<microseconds>(start.time_since_epoch()).count(),10s};
+    if (durable) peer.retirement_directory = proof->path;
     if (failure) {
         peer.watch = failure->master.gpu_watch();
         CHECK(peer.watch);
@@ -378,7 +428,9 @@ int main(int argc,char** argv) {
     tx.close();
     if (gate[0]>=0) ::close(gate[0]);
     if (failure) failure->start(a,rx,gate[1]);
-    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force,failure ? &*failure : nullptr);
+    broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force,failure ? &*failure : nullptr,
+           durable ? journal->path : std::string{});
+    CHECK(!durable);
     if (gate[1]>=0) ::close(gate[1]);
     int status;
     CHECK(waitpid(pid,&status,0)==pid);

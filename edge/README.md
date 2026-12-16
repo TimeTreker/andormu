@@ -91,7 +91,7 @@ The default static Linux test build includes a [fault campaign](tests/fault_camp
 ./build/test_fault_campaign 43129 10
 ```
 
-Each round covers 25 worker journal faults in shuffled order, one clean deployment, and 1,024 buffer reclamations under capacity pressure. The executable prints the seed, round, save number and injection point before each deployment. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and host buffers, with no GPU reset or physical power cut.
+Each round covers 25 CPU worker journal faults, 25 GPU journal faults, one clean deployment and 1,024 buffer reclamations under capacity pressure. The GPU cases interrupt intent, submission, completion, verified drain and holder return. The executable prints the seed, round, save number and injection point before each pair of tests. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and a simulated device, with no GPU reset or physical power cut.
 
 ## Optional CUDA hardware tests
 
@@ -110,6 +110,8 @@ On Linux the [CUDA IPC test](tests/cuda_ipc.cpp) uses two processes and a dedica
 The `cuda_retire` test closes the command socket with a CUDA stream still pending. A second socket carries the worker's final drain and unmap record. The exporter retires the old command, preserves an unrelated diagnostic reference and keeps the old pool sealed. A crashed worker cannot supply this evidence.
 
 The `cuda_supervision` test adds a CPU worker and binds the GPU scheduler and exporter to the reference Master's permit. The CPU worker exits during a remote CUDA submission. Both shared slots remain quarantined until the importer drains and confirms unmapping. This test requires no VFIO device or storage witness.
+
+The `cuda_durable` test exits the Master after the CUDA importer unmaps, before the Master consumes its retirement receipt. An independent process recovers the exact two accesses from disk and verifies that a diagnostic reader still needs to return its reference. The [host process test](tests/gpu_crash.cpp) covers earlier loss during an active device query using a test double.
 
 Two variants test the boundaries of the same handoff. `cuda_queued` pauses the importer until the launch is queued and supervision ends, then verifies the remote pass never runs. `cuda_completion` revokes supervision after the exporter receives Done, before the scheduler commits the result. Both cases require a matching retirement receipt before releasing device references. Neither publishes output.
 
