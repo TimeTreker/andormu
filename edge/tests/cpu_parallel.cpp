@@ -4,6 +4,7 @@
 #include "fixtures.hpp"
 
 #include <future>
+#include <limits>
 #include <thread>
 
 using namespace andormu::edge;
@@ -145,4 +146,41 @@ int main() {
     CHECK(closed.records[0].output && closed.records[2].output);
     for (unsigned i : {1u,3u})
         CHECK(!closed.records[i].dispatched && closed.records[i].outcome==CpuOutcome::Cancelled);
+
+    // The epoch represents the window boundary, not logical zero. A distant
+    // slot must not overflow conversion to native clock ticks or delay stop.
+    constexpr auto far = std::numeric_limits<Time>::max();
+    Graph resumed{"resume",{source("tick","A",0,50000,180000),
+                             source("far","A",1,10,far)},
+                  {100000,{},{{"A",100000}},"resume"}};
+    resumed.tasks[0].release = 120000;
+    resumed.tasks[1].release = far-20;
+    const auto plan2 = std::get<Plan>(compile(resumed));
+    CpuProgram timed;
+    timed.wake_ahead_us = 1000;
+    timed.cpu_lanes.insert("A");
+    timed.callbacks["tick"] = [](const CpuCall& call) {
+        CHECK(call.epoch && Clock::now()>=*call.epoch+20ms);
+        return 1;
+    };
+    timed.callbacks["far"] = [](const CpuCall&){ CHECK(false); return 0; };
+    LocalScheduler resumed_run(resumed,plan2,timed);
+    auto running = std::async(std::launch::async,[&]{return resumed_run.run();});
+    CHECK(resumed_run.wait_terminal("tick",2s));
+    resumed_run.request_stop();
+    CHECK(running.wait_for(2s)==std::future_status::ready);
+    auto window = std::get<CpuReport>(running.get());
+    CHECK(window.records[0].output && window.records[0].decision>=120000);
+    CHECK(window.records[1].outcome==CpuOutcome::Cancelled && !window.records[1].dispatched);
+
+    // A release inside a wake window must still recheck supervision. The
+    // initial permit expires before the first slot, including on late wakeup.
+    Clock::time_point activation;
+    CpuHooks lease;
+    lease.arm = [&]{return activation=Clock::now();};
+    lease.supervise = [&]{return activation+19500us;};
+    auto revoked_run = std::get<CpuReport>(LocalScheduler(resumed,plan2,timed).run(lease));
+    CHECK(revoked_run.supervision_stopped);
+    for (const auto& r : revoked_run.records)
+        CHECK(r.outcome==CpuOutcome::Cancelled && !r.dispatched && !r.started);
 }

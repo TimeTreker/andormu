@@ -108,6 +108,7 @@ struct LocalScheduler::Impl {
     std::condition_variable changed;
     std::condition_variable terminal_changed;
     bool used = false, stopping = false, shutdown = false;
+    std::atomic<bool> interrupt_poll{false};
     bool monitor_policy = false;
     std::map<std::string,State> states;
     std::map<std::string,Lane> lanes;
@@ -134,6 +135,34 @@ struct LocalScheduler::Impl {
         if (delta <= 0) return start;
         constexpr auto limit = std::numeric_limits<Time>::max();
         return delta > limit-start ? limit : start+delta;
+    }
+
+    // Keep all timed waits on the plan's original epoch. Reconstructing a
+    // deadline from two clock reads adds any preemption between the reads.
+    Steady::time_point release_time(Time at,Steady::time_point wall) const {
+        const Time offset = at-plan.boundary().at;
+        const auto cap = wall+std::chrono::seconds(60);
+        if (offset>std::chrono::duration_cast<Micros>(cap-epoch).count()) return cap;
+        return epoch+Micros(offset);
+    }
+
+    void wait_release(Lock& lock,Time at,Steady::time_point check_at) {
+        const auto wall = Steady::now();
+        const auto due = release_time(at,wall);
+        const auto wake = std::min(due-Micros(program.wake_ahead_us),check_at);
+        if (wall<wake) {
+            changed.wait_until(lock,wake);
+            return;
+        }
+        const auto until = std::min(due,check_at);
+        if (wall>=until) return;
+        // Every interrupt is published under mutex. No work is authorized
+        // here. Recheck receipts, timing and supervision on reacquisition.
+        interrupt_poll.store(false,std::memory_order_relaxed);
+        lock.unlock();
+        while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
+            pause_worker();
+        lock.lock();
     }
 
     std::optional<Diagnostic> prepare() {
@@ -224,16 +253,14 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const auto wall = Steady::now();
-            const Time delay = lane.starts[hint]-now();
-            if (delay>lead) {
-                // Cap conversion of very distant releases and refresh on wake.
-                const auto wait = Micros(std::min<Time>(delay-lead,60000000));
-                lane.ready.wait_until(lock,wall+wait,ready);
+            const auto due = release_time(lane.starts[hint],wall);
+            if (wall<due-Micros(lead)) {
+                lane.ready.wait_until(lock,due-Micros(lead),ready);
                 continue;
             }
             ++hint;
-            if (delay<=-lead) continue;
-            const auto until = wall+Micros(delay+lead);
+            const auto until = due+Micros(lead);
+            if (wall>=until) continue;
             lock.unlock();
             while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<until)
                 pause_worker();
@@ -283,6 +310,7 @@ struct LocalScheduler::Impl {
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
                 receipts.push_back(&lane);
+                if (program.wake_ahead_us) interrupt_poll.store(true,std::memory_order_relaxed);
             }
             changed.notify_one();
         }
@@ -411,7 +439,6 @@ struct LocalScheduler::Impl {
                     return Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
             receipts.clear();
             if (observe) {
-                const auto wall = Steady::now();
                 const Time at = now();
                 Time due = std::numeric_limits<Time>::max();
                 for (auto& [name,lane] : lanes) {
@@ -431,7 +458,7 @@ struct LocalScheduler::Impl {
                     if (e.action==TimeoutAction::Stop) stopping = report.timing_stopped = true;
                 }
                 if (clock==CpuClock::Steady && due!=std::numeric_limits<Time>::max())
-                    check_at = std::min(check_at,wall+Micros(std::min<Time>(due-at,60000000)));
+                    check_at = std::min(check_at,release_time(due,Steady::now()));
             }
             if (!notifications.empty() || !events.empty()) {
                 if (hooks.terminal || !events.empty()) {
@@ -461,11 +488,7 @@ struct LocalScheduler::Impl {
             const Time at = now();
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
-                else {
-                    const Time delay = cmd.slot->start-at;
-                    const auto due = Steady::now()+Micros(std::min<Time>(delay,60000000));
-                    changed.wait_until(lock,std::min(check_at,due));
-                }
+                else wait_release(lock,cmd.slot->start,check_at);
                 continue;
             }
             if (!dispatch(cmd,permit_until))
@@ -576,6 +599,7 @@ bool LocalScheduler::cancel(const std::string& task) {
 void LocalScheduler::request_stop() {
     Lock lock(impl_->mutex);
     impl_->stopping = true;
+    impl_->interrupt_poll.store(true,std::memory_order_relaxed);
     impl_->changed.notify_one();
 }
 bool LocalScheduler::advance_to(Time at) {
