@@ -7,6 +7,7 @@
 #include <mutex>
 
 namespace andormu::edge {
+namespace detail { class GpuLog; }
 // Supply an explicit lease per occurrence on each managed lane.
 struct Lease {
     Owner owner;
@@ -62,6 +63,7 @@ public:
     std::optional<LaneReport> inventory(const std::string& lane) const;
 
 private:
+    friend class GpuRecovery;
     friend class GpuExec;
     friend class StateStore;
     friend class ModeManager;
@@ -74,9 +76,13 @@ private:
         bool standby = false;
         bool transitioning = false;
         std::uint64_t last_transition = 0;
+        std::shared_ptr<detail::GpuLog> journal;
     };
     GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
     Reservation* match(const Grant& grant);
+    Decision consume_bound(const Grant& grant,const detail::GpuLog* journal);
+    bool bound(const std::string& lane,const detail::GpuLog* journal) const;
+    bool still_current(const Grant& grant);
     PermitState refresh_locked() const;
     std::optional<Time> sample();
 

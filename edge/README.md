@@ -36,6 +36,7 @@ The [virtual example](examples/replay.cpp) compiles one trajectory producer and 
 | [GlobalScheduler](include/andormu/edge/global.hpp) | Static exclusive grants, tail reservations, cancellation, isolation and confirmed release |
 | [BufferPool](include/andormu/edge/pool.hpp) | Bounded, generation-checked storage, device access and per-reader reclamation |
 | [GpuExec](include/andormu/edge/gpu.hpp) | Checked submission and generation-matched asynchronous completion |
+| [GpuRecovery](include/andormu/edge/gpu_recovery.hpp) | Same-boot GPU grant history, exact buffer holds and quarantined submissions after a Master crash |
 | [RemoteGpu](include/andormu/edge/gpu_ipc.hpp) | Linux grant handoff, mapped pool references and completion from a separate process |
 | [assess_transition](include/andormu/edge/modes.hpp) | Offline service gap, recovery deadline, receipt capacity and simultaneous memory demand for one [fault scenario](docs/MODES.zh-CN.md) |
 | [StateStore](include/andormu/edge/state.hpp) | Sequential state versions and publication of an output and its state as one operation |
@@ -68,6 +69,10 @@ For [supervised GPU IPC](docs/GPU_IPC.zh-CN.md), set `peer.watch = master.gpu_wa
 The Linux importer reads a sealed shared page and checks the broker socket, current supervision deadline and original launch deadline immediately before handing work to the backend. Renewals only extend eligibility for new launches. Use the separate recovery channel to confirm drain and unmapping. The [process tests](tests/gpu_supervision.cpp) cover delayed packets without requiring CUDA.
 
 Recovery is opt-in. Use separate, pre-created private directories for the Master activation record, each worker receipt log, the arbiter and each retired GPU lane. The [process tests](tests/recovery.cpp) show the complete CPU setup. Supply the original run identity, complete set of domain plans and trusted minimum sequence numbers when reopening. Only an intact report with every worker stopped returns Ok. A report never grants permission to reissue work.
+
+For a dedicated GPU lane, call `GpuRecovery::provision(directory, scheduler, lane, pool)` before using its pool or creating the Exec. Stop setup on failure. Keep the original grants in generation order and independently record a lower bound from `GpuRecovery::revision(pool)`. The [journal](docs/RECOVERY.zh-CN.md) synchronously commits ownership changes and submission intent. Include the I/O in timing budgets.
+
+After the old writer exits, call `GpuRecovery::recover(directory, spec, grants, minimum_revision)`. Check the returned object before inspecting `report()`. Uncertain commands stay Unknown. The replacement can reconcile evidence and record individually verified returns. It cannot reopen the old lane or restore device pointers, payloads or state. See the [crash tests](tests/gpu_recovery.cpp).
 
 For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/andormu/edge/power.hpp) with the trusted previous Linux boot ID, original authority, minimum transition and a fresh session at a higher epoch. The independent arbiter checks platform exclusion before persisting its permitted target. Standby installation and a new decision are still required. A sealed checkpoint may supply state. Missing state requires an approved reset of every partition. Pass the prior boot ID to `recover_runtime` to inspect historical CPU evidence.
 

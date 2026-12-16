@@ -215,7 +215,7 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
     if (!valid(peer) || worker<=0 || worker==getpid() ||
         (!peer.reset_pci.empty() && peer.reset_pci!=memory.pci_address()) ||
         (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
-        memory.ledger().sealed() || memory.ledger().exported() ||
+        memory.ledger().sealed() || memory.ledger().exported() || memory.ledger().journal_ ||
         (permit ? (!peer.watch || permit->watch_!=peer.watch || permit->state()!=PermitState::Active)
                 : static_cast<bool>(peer.watch)) ||
         !(actual.id==peer.pool.id) ||

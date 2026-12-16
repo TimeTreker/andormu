@@ -1,4 +1,7 @@
 #include "andormu/edge/gpu.hpp"
+#ifdef __linux__
+#include "gpu_log.hpp"
+#endif
 #include <algorithm>
 #include <limits>
 
@@ -37,6 +40,7 @@ GpuExec::~GpuExec() {
 
 bool GpuExec::bind_peer(Owner peer,GpuBackend& backend) {
     return entries_.empty() && peer.valid() &&
+        global_.bound(lane_,pool_ ? pool_->journal_.get() : nullptr) &&
         (!pool_ || (!pool_->sealed() && pool_->permit_==global_.permit_)) &&
         backends_.emplace(peer.domain,std::make_pair(peer,&backend)).second;
 }
@@ -114,6 +118,10 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
         return e.receipt.status;
     }
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
+    if (!global_.bound(lane_,pool_ ? pool_->journal_.get() : nullptr)) return GpuStatus::Invalid;
+#ifdef __linux__
+    if (pool_ && pool_->journal_ && !pool_->journal_->can_accept(ticket)) return GpuStatus::Conflict;
+#endif
     if (permission==PermitState::Revoked) return GpuStatus::Isolated;
     if (pool_ && pool_->sealed()) return GpuStatus::Isolated;
     const auto lane = global_.lane(lane_);
@@ -157,9 +165,9 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
         throw;
     }
     for (const auto& use : ticket.buffers) {
-        auto pin = pool_->begin(use);
+        auto pin = pool_->begin_impl(use);
         if (!pin) {
-            for (const auto& held : stored.pins) pool_->end(held,AccessEnd::Complete);
+            for (const auto& held : stored.pins) pool_->end_impl(held,AccessEnd::Complete);
             dispatches_.erase(ticket.dispatch);
             entries_.erase(g.task);
             return GpuStatus::Invalid;
@@ -168,7 +176,19 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
     }
     // An output bound to a state update can only be published by its store.
     if (state!=state_tasks_.end()) pool_->slots_[ticket.buffers.back().ref.slot].linked = true;
+    if (!record(stored)) return finish(stored,GpuStatus::Isolated);
     return GpuStatus::Accepted;
+}
+
+bool GpuExec::record(const Entry& entry) {
+#ifdef __linux__
+    if (pool_ && pool_->journal_ && !pool_->journal_->record(entry.receipt,entry.pins,*pool_)) {
+        pool_->seal();
+        global_.seal(lane_);
+        return false;
+    }
+#endif
+    return true;
 }
 
 GpuExec::Entry* GpuExec::match(const GpuTicket& ticket) {
@@ -200,19 +220,21 @@ bool GpuExec::retire_unknown(Entry& e) {
     }
     if (!global_.retire_unknown(e.receipt.ticket.grant)) return false;
     for (const auto& pin : e.pins) {
-        pool_->end(pin,AccessEnd::Failed);
-        pool_->recover(pin.use,true,true);
+        pool_->end_impl(pin,AccessEnd::Failed);
+        pool_->recover_impl(pin.use,true,true);
     }
     e.pins.clear();
     e.receipt.status = GpuStatus::Drained;
-    return true;
+    return record(e);
 }
 GpuStatus GpuExec::finish(Entry& e,GpuStatus status) {
     const auto outcome = status == GpuStatus::Unknown ? AccessEnd::Unknown :
         status == GpuStatus::Completed ? AccessEnd::Complete : AccessEnd::Failed;
-    for (const auto& pin : e.pins) pool_->end(pin,outcome);
+    for (const auto& pin : e.pins) pool_->end_impl(pin,outcome);
+    e.receipt.status = status;
+    if (!record(e) && status!=GpuStatus::Unknown) e.receipt.status = GpuStatus::Isolated;
     if (status != GpuStatus::Unknown) e.pins.clear();
-    return e.receipt.status = status;
+    return e.receipt.status;
 }
 GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
     check_supervision();
@@ -240,7 +262,7 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
             global_.cancel(g);
             return finish(*e,GpuStatus::Isolated);
         }
-    switch (global_.consume(g)) {
+    switch (global_.consume_bound(g,pool_ ? pool_->journal_.get() : nullptr)) {
     case Decision::Early: return GpuStatus::Early;
     case Decision::Blocked: return GpuStatus::Blocked;
     case Decision::Isolated:
@@ -257,13 +279,18 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     // From this point even an exception may have left work on the device.
     try {
         r.consumed = global_.lookup(g.task)->consumed;
+        // An incomplete write must never reach the backend. After this
+        // point recovery treats the exact command and pins as unresolved.
+        if (!record(*e) || (pool_ && pool_->journal_ && !global_.still_current(g)))
+            return quarantine(*e);
         if (global_.permit_ && global_.permit_->state()!=PermitState::Active) return quarantine(*e);
         if (!e->backend->enqueue(r.ticket,e->snapshot) || !global_.submitted(g))
             return quarantine(*e);
     } catch (...) {
         return quarantine(*e);
     }
-    return r.status = GpuStatus::Submitted;
+    r.status = GpuStatus::Submitted;
+    return record(*e) ? r.status : quarantine(*e);
 }
 GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     check_supervision();

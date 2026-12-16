@@ -1,4 +1,7 @@
 #include "andormu/edge/pool.hpp"
+#ifdef __linux__
+#include "gpu_log.hpp"
+#endif
 
 #include <cstring>
 #include <limits>
@@ -63,6 +66,16 @@ BufferPool::~BufferPool() {
     ::operator delete(arena_,std::align_val_t{alignment});
 }
 
+bool BufferPool::save() {
+#ifdef __linux__
+    if (journal_ && !journal_->save(*this)) {
+        seal();
+        return false;
+    }
+#endif
+    return true;
+}
+
 std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
     const auto bytes = extent(layout,spec_.slot_bytes);
     if (!open() || !bytes || !producer.valid()) return {};
@@ -73,6 +86,7 @@ std::optional<BufferUse> BufferPool::acquire(Owner producer,Layout layout) {
         s.producer = {{producer,0},0,true,false};
         s.published = s.failed = s.linked = false;
         if (arena_) std::memset(arena_+s.ref.offset,0,spec_.slot_bytes);
+        if (!save()) return {};
         return BufferUse{s.ref,s.producer.reader};
     }
     return {};
@@ -114,7 +128,7 @@ bool BufferPool::publish_impl(const BufferUse& u,const std::vector<Reader>& reci
         readers_[u.ref.slot*spec_.readers_per_slot+j] = {recipients[j],0,true,false};
     s.readers = recipients.size();
     s.published = true;
-    return true;
+    return save();
 }
 bool BufferPool::quarantined(std::size_t i) const {
     if (slots_[i].producer.lost) return true;
@@ -142,10 +156,15 @@ bool BufferPool::release(const BufferUse& u) {
     auto* h = find(u);
     if (!h || h->lost || h->active) return false;
     retire(u.ref.slot,*h);
-    return true;
+    return save();
 }
 
 std::optional<DeviceUse> BufferPool::begin(const BufferUse& u) {
+    auto pin = begin_impl(u);
+    if (pin && !save()) return {};
+    return pin;
+}
+std::optional<DeviceUse> BufferPool::begin_impl(const BufferUse& u) {
     if (serial_ == UINT64_MAX || !accessible(u)) return {};
     find(u)->active = ++serial_;
     return DeviceUse{u,serial_};
@@ -155,6 +174,12 @@ bool BufferPool::active(const DeviceUse& token) const {
     return h && token.serial && token.serial == h->active && !quarantined(token.use.ref.slot);
 }
 bool BufferPool::end(const DeviceUse& token,AccessEnd outcome) {
+#ifdef __linux__
+    if (journal_ && journal_->pinned(token.serial)) return false;
+#endif
+    return end_impl(token,outcome) && save();
+}
+bool BufferPool::end_impl(const DeviceUse& token,AccessEnd outcome) {
     auto* h = find(token.use);
     if (!h || !token.serial || token.serial != h->active) return false;
     if (outcome != AccessEnd::Complete && outcome != AccessEnd::Failed) {
@@ -171,8 +196,18 @@ void BufferPool::disconnect(Owner owner) {
     auto lose = [&](Hold& h) { if (h.live && h.reader.owner == owner) h.lost = true; };
     for (auto& s : slots_) lose(s.producer);
     for (auto& h : readers_) lose(h);
+    save();
 }
 bool BufferPool::recover(const BufferUse& u,bool excluded,bool drained) {
+#ifdef __linux__
+    if (journal_) {
+        const auto* h = find(u);
+        if (h && journal_->pinned(h->active)) return false;
+    }
+#endif
+    return recover_impl(u,excluded,drained) && save();
+}
+bool BufferPool::recover_impl(const BufferUse& u,bool excluded,bool drained) {
     auto* h = find(u);
     if (!h || !h->lost || !excluded || !drained) return false;
     retire(u.ref.slot,*h);

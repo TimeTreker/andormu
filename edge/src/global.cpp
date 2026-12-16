@@ -137,11 +137,27 @@ std::optional<Time> GlobalScheduler::sample() {
 }
 
 Decision GlobalScheduler::consume(const Grant& g) {
+    return consume_bound(g,nullptr);
+}
+bool GlobalScheduler::bound(const std::string& name,const detail::GpuLog* journal) const {
+    std::lock_guard lock(mutex_);
+    auto it = lanes_.find(name);
+    return it!=lanes_.end() && it->second.journal.get()==journal;
+}
+bool GlobalScheduler::still_current(const Grant& g) {
+    std::lock_guard lock(mutex_);
+    auto* r = match(g);
+    if (!r || r->stage!=Stage::Submitting || lanes_.at(g.lane).isolated) return false;
+    const auto at = sample();
+    return at && *at<=g.latest && *at<g.expires && refresh_locked()==PermitState::Active;
+}
+Decision GlobalScheduler::consume_bound(const Grant& g,const detail::GpuLog* journal) {
     std::lock_guard lock(mutex_);
     auto* r = match(g);
     if (!r) return Decision::Stale;
     if (r->stage != Stage::Granted) return Decision::Closed;
     auto& lane = lanes_.at(g.lane);
+    if (lane.journal.get()!=journal) return Decision::Isolated;
     if (lane.isolated) return Decision::Isolated;
     if (lane.standby || refresh_locked()==PermitState::Waiting) return Decision::Blocked;
     if (revoked_) return Decision::Isolated;

@@ -96,6 +96,7 @@ private:
         GpuBackend* backend;
     };
     Entry* match(const GpuTicket& ticket);
+    bool record(const Entry& entry);
     GpuStatus quarantine(Entry& entry);
     bool retire_unknown(Entry& entry);
     GpuStatus finish(Entry& entry,GpuStatus status);

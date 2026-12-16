@@ -5,6 +5,7 @@
 #include <memory>
 
 namespace andormu::edge {
+namespace detail { class GpuLog; }
 struct PoolId {
     RunId run;
     std::uint64_t allocation, generation;
@@ -93,11 +94,16 @@ public:
     // Supervisor only. Requires external exclusion AND confirmed device drain.
     bool recover(const BufferUse& lost,bool excluded,bool drained);
 private:
+    friend class GpuRecovery;
     friend class StateStore;
     friend class GpuExec;
     friend class ModeManager;
     friend class RemoteGpu;
     bool publish_impl(const BufferUse& producer,const std::vector<Reader>& recipients,bool linked);
+    bool save();
+    std::optional<DeviceUse> begin_impl(const BufferUse& use);
+    bool end_impl(const DeviceUse& token,AccessEnd outcome);
+    bool recover_impl(const BufferUse& lost,bool excluded,bool drained);
     struct Hold {
         Reader reader{};
         std::uint64_t active = 0;
@@ -119,6 +125,7 @@ private:
     void retire(std::size_t i,Hold& hold);
     PoolSpec spec_;
     Permit permit_;
+    std::shared_ptr<detail::GpuLog> journal_;
     std::vector<Slot> slots_;
     std::vector<Hold> readers_;
     std::byte* arena_ = nullptr;
