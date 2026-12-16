@@ -149,15 +149,15 @@ void completion_burst(bool observed) {
     }
 }
 
-void staggered(bool adaptive) {
+void staggered(std::optional<AdaptiveWait> wait = {}) {
     Graph g{"staggered",{fixtures::source("cold","L",0,5000,10000),
                          fixtures::source("source","R",0,50000,130000),
                          fixtures::after("sink","source","L",1,50000,230000)}};
     g.tasks[1].release = 50000;
     g.tasks[2].release = 150000;
     CpuProgram p;
-    if (adaptive) g.cpu.adaptive_wait = AdaptiveWait{100,500,1};
-    else p.wake_ahead_us = 500;
+    g.cpu.adaptive_wait = wait;
+    if (!wait) p.wake_ahead_us = 500;
     p.cpu_lanes = {"L","R"};
     std::atomic<int> calls{0};
     p.callbacks["cold"] = [](const CpuCall&){ CHECK(false); return 0; };
@@ -227,8 +227,9 @@ void adaptive() {
 int main() {
     completion_burst(false);
     completion_burst(true);
-    staggered(false);
-    staggered(true);
+    staggered();
+    staggered(AdaptiveWait{100,500,1});
+    staggered(AdaptiveWait{80,250,0});
     simultaneous(8,0);
     simultaneous(8,500);
     simultaneous(9,0);
@@ -239,5 +240,6 @@ int main() {
     simultaneous(8,0,wait);
     simultaneous(8,0,AdaptiveWait{80,500,0});
     stop_waiters(wait);
+    stop_waiters(AdaptiveWait{80,250,0});
     revoke(wait);
 }

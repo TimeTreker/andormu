@@ -491,9 +491,11 @@ struct LocalScheduler::Impl {
                     } catch (...) {
                         dispatch_error = std::current_exception();
                     }
-                    // Future releases have their own absolute timers. Only
-                    // the final drain or an error needs a dispatcher wake.
-                    wake = (next==commands.size() && !in_flight) || dispatch_issue || dispatch_error;
+                    // With no early workers the adaptive dispatcher is the
+                    // only timer. Give it one recheck per drained burst.
+                    const bool sole_timer = early() && !worker_hints();
+                    wake = (!in_flight && (next==commands.size() || sole_timer)) ||
+                           dispatch_issue || dispatch_error;
                 } else {
                     wake = receipts.empty();
                     receipts.push_back(&lane);

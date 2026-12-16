@@ -162,6 +162,7 @@ with TemporaryDirectory() as folder:
         assert groups["order"](False, True, 0) == (*groups["MODES"], "alternate")
         assert groups["order"](True, False, 1) == (
             "candidate_fixed", "base_fixed", "adaptive", "base_adaptive", "candidate", "base")
+        assert groups["order"](True, True, 1, "alternate") == ("alternate", "base_alternate")
         args = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1",
                 "--workers", "1", "--raw", path, "--alternate", app / "deployment-shared.yaml", "--paired"]
         probe = subprocess.run(args, text=True, capture_output=True, timeout=15)
@@ -181,6 +182,13 @@ with TemporaryDirectory() as folder:
             assert row["voluntary"] >= 0 and row["involuntary"] >= 0
             assert len(row["retire"]) == 3
         assert subprocess.run(args + ["--workers", "9"], capture_output=True).returncode == 2
+        pair = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1", "--only", "alternate"]
+        assert subprocess.run(pair, capture_output=True).returncode == 2
+        assert subprocess.run(pair + ["--paired"], capture_output=True).returncode == 2
+        focused = subprocess.run(pair + ["--paired", "--alternate", app / "deployment-shared.yaml"],
+                                 capture_output=True, text=True, timeout=10)
+        assert focused.returncode == 0, focused.stderr
+        assert [r["mode"] for r in json.loads(focused.stdout)["runs"]] == ["base_alternate", "alternate"]
         try:
             groups["summarize"](path/"1-adaptive.jsonl", "candidate", 0, {})
         except ValueError:

@@ -39,15 +39,16 @@ def phases(rows):
     return result
 
 
-def order(paired, alternate, turn):
+def order(paired, alternate, turn, only=None):
     if not paired:
         modes = MODES + (("alternate",) if alternate else ())
         index = turn % len(modes)
         return modes[index:]+modes[:index]
-    pairs = [("base", "candidate"), ("base_fixed", "candidate_fixed"),
-             ("base_adaptive", "adaptive")]
+    profiles = {"default": ("base", "candidate"), "fixed": ("base_fixed", "candidate_fixed"),
+                "adaptive": ("base_adaptive", "adaptive")}
     if alternate:
-        pairs.append(("base_alternate", "alternate"))
+        profiles["alternate"] = ("base_alternate", "alternate")
+    pairs = [profiles[only]] if only else list(profiles.values())
     index = turn % len(pairs)
     return tuple(mode for pair in pairs[index:]+pairs[:index]
                  for mode in (pair[::-1] if turn % 2 else pair))
@@ -120,7 +121,7 @@ def compare(cfg, folder):
         adaptive["alternate"] = cfg.alternate
     with load["competition"](cfg.workers) as workers:
         for i in range(cfg.rounds):
-            for mode in order(cfg.paired, cfg.alternate, i):
+            for mode in order(cfg.paired, cfg.alternate, i, cfg.only):
                 exe = cfg.base if mode.startswith("base") else cfg.candidate
                 dep = adaptive.get(profile(mode), cfg.app / "deployment.yaml")
                 path = folder / f"{i+1}-{mode}.jsonl"
@@ -162,8 +163,12 @@ def main():
     parser.add_argument("--app", type=Path, default=ROOT / "applications" / "autodrive")
     parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
     parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
+    parser.add_argument("--only", choices=("default", "fixed", "adaptive", "alternate"),
+                        help="restrict a paired retest to one profile")
     parser.add_argument("--raw", type=Path)
     cfg = parser.parse_args()
+    if cfg.only and (not cfg.paired or (cfg.only == "alternate" and not cfg.alternate)):
+        parser.error("--only needs --paired and the selected deployment")
     if (not 0 <= cfg.workers <= min(8, len(os.sched_getaffinity(0))) or
             not 1 <= cfg.windows <= 1000 or not 1 <= cfg.rounds <= 20):
         parser.error("invalid workers, windows or rounds")
