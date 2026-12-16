@@ -1,6 +1,6 @@
 # Edge Mock 主机计时验证
 
-[自动驾驶配置与数据流](AUTODRIVE.zh-CN.md) · [测量入口](../tools/qualification.cpp) · [CPU 调度语义](CPU_EXEC.zh-CN.md) · [回归检查](../tests/dag_qualify.py)
+[自动驾驶配置与数据流](AUTODRIVE.zh-CN.md) · [测量入口](../tools/qualification.cpp) · [CPU 调度语义](CPU_EXEC.zh-CN.md) · [回归检查](../tests/dag_qualify.py) · [本机实测与下游影响](../review/MOCK_QUALIFICATION.zh-CN.md)
 
 ## 连续计时
 
