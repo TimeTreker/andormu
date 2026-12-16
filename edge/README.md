@@ -58,6 +58,17 @@ The [Linux platform guide](docs/PLATFORM.zh-CN.md) describes the read-only `edge
 
 On Linux, run `./build/edge_storage_probe inspect build` to check the direct PCIe NVMe and ext4 profile. Use `./build/edge_storage_probe run build/trial-01 128 16384` to measure saves and verify readback in a new, dedicated directory. The [platform guide](docs/PLATFORM.zh-CN.md) covers budgets and the independent `arm` and `verify` protocol for a power-cut bench. Keep the witness outside the tested failure domain. No test cuts power. Sample maxima do not establish deployment latency bounds.
 
+### Repeatable fault campaign
+
+The default static Linux test build includes a [fault campaign](tests/fault_campaign.cpp). CTest runs one round. To repeat the entire matrix with a specific seed, run the following from the Edge directory.
+
+```sh
+(cd build && ctest -L campaign --output-on-failure)
+./build/test_fault_campaign 43129 10
+```
+
+Each round covers 25 worker journal faults in shuffled order, one clean deployment, and 1,024 buffer reclamations under capacity pressure. The executable prints the seed, round, save number and injection point before each deployment. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and host buffers, with no GPU reset or physical power cut.
+
 ## Optional CUDA hardware tests
 
 The default build needs no CUDA installation. To enable [CUDA passes](docs/GPU_EXEC.zh-CN.md), use a host with CUDA driver headers, the driver library and a GPU capable of running the test PTX (sm_75 or later). The test uses the Driver API and JIT compilation, so the C++ compiler builds the entire project.
