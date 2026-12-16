@@ -16,7 +16,7 @@ NEW = "93a73265-d491-43ea-af6b-335c61f33fe1"
 
 
 def run(*args, refuse=False):
-    result = subprocess.run(args, cwd=root, capture_output=True, timeout=8)
+    result = subprocess.run(args, cwd=root, capture_output=True, timeout=25)
     if result.returncode != (1 if refuse else 0) or (refuse and b"Witness unavailable" not in result.stderr):
         raise RuntimeError((args, result.returncode, result.stdout, result.stderr))
     if result.stdout:
@@ -39,20 +39,24 @@ def certificates():
             "-CAcreateserial", "-days", "1", "-extfile", "extensions", "-out", name+".crt")
 
 
+def read_line(process):
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        if not selector.select(5):
+            raise RuntimeError("process handshake timed out")
+    return process.stdout.readline().decode().strip()
+
+
 @contextlib.contextmanager
 def serve(boot, minimum, port="0"):
     args = [SERVICE, "serve", "ledger", "scope", boot, str(minimum), HOST, port, "600",
             "ca.crt", "server.crt", "server.key", "client.crt"]
     with subprocess.Popen(args, cwd=root, stdout=subprocess.PIPE) as daemon:
         try:
-            with selectors.DefaultSelector() as selector:
-                selector.register(daemon.stdout, selectors.EVENT_READ)
-                if not selector.select(5):
-                    raise RuntimeError("service startup timed out")
-            ready = daemon.stdout.readline().split()
-            if len(ready) != 2 or ready[0] != b"ready":
+            ready = read_line(daemon).split()
+            if len(ready) != 2 or ready[0] != "ready":
                 raise RuntimeError("service failed to start")
-            yield ready[1].decode()
+            yield ready[1]
             if daemon.poll() is not None:
                 raise RuntimeError("service exited unexpectedly")
         finally:
@@ -101,8 +105,45 @@ def exercise():
         run(CLIENT, "timeout", str(stalled.getsockname()[1]))
 
 
+def recovery():
+    run(CLIENT, "manifest")
+    run(SERVICE, "provision", "ledger", "scope", OLD)
+    # Stop the actual service after acceptance and before submission intent.
+    with contextlib.ExitStack() as cleanup:
+        with serve(OLD, 0) as port:
+            writer = cleanup.enter_context(subprocess.Popen(
+                [CLIENT, port], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            cleanup.callback(writer.kill)
+            if read_line(writer) != "stop":
+                raise RuntimeError("no accepted ticket")
+        writer.stdin.write(b"continue\n")
+        writer.stdin.flush()
+        if read_line(writer) != "restart":
+            raise RuntimeError("writer did not quarantine the submission")
+        with serve(OLD, 3, port):
+            writer.stdin.write(b"continue\n")
+            writer.stdin.flush()
+            approval = read_line(writer).split()
+            if len(approval) != 2 or approval[0] != "authorize":
+                raise RuntimeError("missing historical receipt")
+        run(SERVICE, "authorize", "ledger", "scope", OLD, "4", approval[1], boot)
+        with serve(boot, 4, port):
+            writer.stdin.write(b"continue\n")
+            writer.stdin.flush()
+            if writer.wait(timeout=5):
+                raise RuntimeError("witnessed migration failed")
+
+
+def cuda():
+    run(CLIENT, "manifest")
+    run(SERVICE, "provision", "ledger", "scope", boot)
+    with serve(boot, 0) as port:
+        run(CLIENT, "--witness="+port)
+
+
 with tempfile.TemporaryDirectory(prefix="edge-witness-") as tmp:
     root = Path(tmp)
     (root/"ledger").mkdir(mode=0o700)
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     certificates()
-    exercise()
+    {"tls": exercise, "recovery": recovery, "cuda": cuda}[sys.argv[4]]()

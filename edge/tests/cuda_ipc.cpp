@@ -5,6 +5,9 @@
 #include "check.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
+#ifdef EDGE_TEST_WITNESS
+#include "witness_fixture.hpp"
+#endif
 
 #include <future>
 #include <sys/ioctl.h>
@@ -177,12 +180,13 @@ struct CpuFailure {
 };
 
 void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler& global,
-            ipc::Channel recovery,int gate,bool force,CpuFailure* failure,const std::string& journal) {
+            ipc::Channel recovery,int gate,bool force,CpuFailure* failure,const std::string& journal,
+            GpuJournalWitness witness) {
     Context ctx;
     auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(
         spec,StartMode::Active,failure ? failure->master.permit() : nullptr));
     auto& pool = arena->ledger();
-    if (!journal.empty()) CHECK(GpuRecovery::provision(journal,global,"gpu",pool));
+    if (!journal.empty()) CHECK(GpuRecovery::provision(journal,global,"gpu",pool,{},witness));
     void* result = nullptr;
     CHECK(cuMemHostAlloc(&result,sizeof(int),0)==CUDA_SUCCESS);
     auto producer = [](const CudaCall& c) {
@@ -330,13 +334,24 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
 }
 void recover_broker(const Directory& journal,const Directory& proof,const Graph& graph,
                     const Plan& plan,const std::map<std::string,Lease>& leases,pid_t broker_pid,
-                    bool reboot) {
+                    bool reboot,std::uint16_t port) {
     auto authority = std::get<std::unique_ptr<GlobalScheduler>>(
         GlobalScheduler::create(run,graph,plan,leases,[]{return 0;}));
     std::vector<Grant> manifest;
     for (const auto& slot : plan.slots()) manifest.push_back(authority->lookup(slot.task.id)->grant);
     joined(broker_pid);
     GpuJournalSource source{journal.path,spec,manifest,2,proof.path};
+#ifdef EDGE_TEST_WITNESS
+    std::optional<GpuWitnessClient> witness;
+    if (port) {
+        witness = witness_fixture::client({spec.id,"gpu",fingerprint(plan)},port);
+        source.witness = witness->callback();
+        source.minimum_revision = witness->query().value().revision;
+        CHECK(source.minimum_revision>2);
+    }
+#else
+    CHECK(!port);
+#endif
     const ColdStart cold{prior_boot,run,{72,13,10,46},0};
     auto check_old = [&](const GpuReport& r) {
         CHECK(r.mapping && r.mapping->broker==broker_pid);
@@ -363,7 +378,7 @@ void recover_broker(const Directory& journal,const Directory& proof,const Graph&
             });
         CHECK(log && log->report().cold && log->report().cold->importer_retired);
     } else {
-        log = GpuRecovery::recover(journal.path,spec,manifest,2);
+        log = GpuRecovery::recover(journal.path,spec,manifest,source.minimum_revision,{},source.witness);
         CHECK(log);
         check_old(log->report());
         CHECK(log->reconcile(proof.path));
@@ -377,8 +392,15 @@ void recover_broker(const Directory& journal,const Directory& proof,const Graph&
     source.minimum_revision = r.revision;
     log.reset();
     log = reboot ? GpuRecovery::resume_after_power_loss(source,cold) :
-        GpuRecovery::recover(journal.path,spec,manifest,source.minimum_revision);
+        GpuRecovery::recover(journal.path,spec,manifest,source.minimum_revision,{},source.witness);
     CHECK(log && log->report().drained());
+#ifdef EDGE_TEST_WITNESS
+    if (witness) {
+        const auto floor = witness->query().value();
+        CHECK(floor.revision==source.minimum_revision && floor.image_digest==log->report().witnessed_digest);
+        std::cout << "CUDA journal witnessed through revision " << floor.revision << '\n';
+    }
+#endif
     std::cout << "CUDA IPC recovered two device accesses and retained the diagnostic reader\n";
 }
 }  // namespace
@@ -386,12 +408,20 @@ void recover_broker(const Directory& journal,const Directory& proof,const Graph&
 int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
     const bool reboot = argc==2 && std::string(argv[1])=="--durable-power";
-    const bool durable = reboot || (argc==2 && std::string(argv[1])=="--durable");
+    std::uint16_t port = 0;
+    const bool manifest = argc==2 && std::string(argv[1])=="manifest";
+#ifdef EDGE_TEST_WITNESS
+    if (argc==2 && std::string(argv[1]).find("--witness=")==0)
+        port = static_cast<std::uint16_t>(std::stoul(argv[1]+10));
+#else
+    CHECK(!manifest);
+#endif
+    const bool durable = port || reboot || (argc==2 && std::string(argv[1])=="--durable");
     std::optional<CpuFailure> failure;
     if (argc==2 && std::string(argv[1])=="--supervision") failure.emplace();
     if (argc==2 && std::string(argv[1])=="--queued") failure.emplace().point = FailurePoint::Queued;
     if (argc==2 && std::string(argv[1])=="--completion") failure.emplace().point = FailurePoint::Completing;
-    CHECK(argc==1 || force || durable || failure || (argc==2 && std::string(argv[1])=="--retire"));
+    CHECK(argc==1 || force || durable || failure || manifest || (argc==2 && std::string(argv[1])=="--retire"));
     Graph g{"exchange",{fixtures::source("seed","gpu",0,100000,8000000)}};
     std::map<std::string,Lease> leases{{"seed",{local,8000000}}};
     for (const auto* id : {"double1","increment","double2","read"}) {
@@ -402,6 +432,13 @@ int main(int argc,char** argv) {
         leases[id] = {i%2 ? remote : local,8000000};
     }
     const auto plan = std::get<Plan>(compile(g));
+#ifdef EDGE_TEST_WITNESS
+    const GpuWitnessScope scope{spec.id,"gpu",fingerprint(plan)};
+    if (manifest) {
+        witness_fixture::manifest(scope);
+        return 0;
+    }
+#endif
     std::optional<Directory> journal,proof;
     if (durable) {
         journal.emplace();
@@ -410,7 +447,7 @@ int main(int argc,char** argv) {
         const auto writer = fork();
         CHECK(writer>=0);
         if (writer) {
-            recover_broker(*journal,*proof,g,plan,leases,writer,reboot);
+            recover_broker(*journal,*proof,g,plan,leases,writer,reboot,port);
             return 0;
         }
         CHECK(prctl(PR_SET_PDEATHSIG,SIGKILL)==0 && getppid()==supervisor);
@@ -458,8 +495,12 @@ int main(int argc,char** argv) {
     tx.close();
     if (gate[0]>=0) ::close(gate[0]);
     if (failure) failure->start(a,rx,gate[1]);
+    GpuJournalWitness witness;
+#ifdef EDGE_TEST_WITNESS
+    if (port) witness = witness_fixture::client(scope,port).callback();
+#endif
     broker(std::move(a),pid,peer,*global,std::move(rx),gate[1],force,failure ? &*failure : nullptr,
-           durable ? journal->path : std::string{});
+           durable ? journal->path : std::string{},witness);
     CHECK(!durable);
     if (gate[1]>=0) ::close(gate[1]);
     int status;

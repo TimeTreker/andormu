@@ -12,6 +12,8 @@ cmake --build build-witness --parallel
 
 Use OpenSSL 3 development files. Tests also use Python 3.8 or newer and the openssl command. A service-only installation can set BUILD_TESTING to OFF and build the edge_gpu_witness target. It needs no CUDA driver.
 
+The [service harness](../tests/witness_service.py) creates short-lived test credentials and kills only its own service processes. [witness_recovery](../tests/witness_recovery.cpp) stops the service at submission and simulates a GPU host reboot. Build with both ANDORMU_EDGE_CUDA and ANDORMU_EDGE_WITNESS enabled to run [cuda_witness](../tests/cuda_ipc.cpp) on a real GPU. It checks the final externally witnessed revision and digest after cross-process recovery.
+
 ## Trusted inputs
 
 * Provision a dedicated empty mode 0700 directory and persist its parent before provisioning the ledger. Keep the directory private throughout its life. Exclude competing writers, backups restored in place, replicas and cloned identities.
