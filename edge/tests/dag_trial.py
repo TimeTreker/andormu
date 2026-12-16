@@ -165,3 +165,11 @@ with TemporaryDirectory() as work:
             assert data["source/3"]["issue"] == "deadline" and data["source/3"]["output"] is None
             assert data["sink/4"]["outcome"] == "cancelled"
             assert data["source/4"]["outcome"] == ("cancelled" if action == "stop" else "completed")
+
+    if sys.platform.startswith("linux"):
+        deployment.write_text(deployment.read_text().replace("  lanes:",
+            "  cpu:\n    adaptive_wait: {min_us: 50, max_us: 500, max_polling_workers: 1}\n  lanes:"))
+        data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
+                           3, events=True, supervised=True, deadline_action="stop")
+        assert totals["cpu"]["adaptive_wait"]["samples"] > 0
+        assert totals["timing_stopped"] and data["source/4"]["outcome"] == "cancelled"

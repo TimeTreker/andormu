@@ -24,13 +24,31 @@ struct ThreadSchedule {
     }
 };
 
+struct AdaptiveWait {
+    int min_us = 0;
+    int max_us = 0;
+    int max_polling_workers = 0; // excludes the dispatcher's own wait
+
+    bool valid() const {
+        return 1<=min_us && min_us<=max_us && max_us<=1000 &&
+               0<=max_polling_workers && max_polling_workers<=1024;
+    }
+    bool operator==(const AdaptiveWait& other) const {
+        return min_us==other.min_us && max_us==other.max_us &&
+               max_polling_workers==other.max_polling_workers;
+    }
+};
+
 struct CpuSchedule {
     std::optional<ThreadSchedule> dispatcher{};
     std::map<std::string,ThreadSchedule> workers{}; // keyed by lane
     std::optional<int> timer_slack_ns{};            // dispatcher only
+    std::optional<AdaptiveWait> adaptive_wait{};
 
-    bool empty() const { return !dispatcher && workers.empty() && !timer_slack_ns; }
+    bool has_thread_settings() const { return dispatcher || !workers.empty() || timer_slack_ns; }
+    bool empty() const { return !has_thread_settings() && !adaptive_wait; }
     bool valid() const {
+        if (adaptive_wait && !adaptive_wait->valid()) return false;
         if (dispatcher && !dispatcher->valid()) return false;
         if (timer_slack_ns && (*timer_slack_ns<1 || *timer_slack_ns>1000000)) return false;
         for (const auto& [lane,params] : workers)
@@ -38,7 +56,8 @@ struct CpuSchedule {
         return true;
     }
     bool operator==(const CpuSchedule& other) const {
-        return dispatcher==other.dispatcher && workers==other.workers && timer_slack_ns==other.timer_slack_ns;
+        return dispatcher==other.dispatcher && workers==other.workers &&
+               timer_slack_ns==other.timer_slack_ns && adaptive_wait==other.adaptive_wait;
     }
 };
 }  // namespace andormu::edge

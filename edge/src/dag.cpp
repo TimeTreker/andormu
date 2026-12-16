@@ -85,8 +85,18 @@ ThreadSchedule thread_schedule(const Node& n) {
 }
 
 CpuSchedule schedule(const Node& n) {
-    fields(n,{"dispatcher","workers","timer_slack_ns"});
+    fields(n,{"dispatcher","workers","timer_slack_ns","adaptive_wait"});
     CpuSchedule cpu;
+    if (const auto wait = n["adaptive_wait"]) {
+        fields(wait,{"min_us","max_us","max_polling_workers"});
+        const auto low = number(wait,"min_us",1);
+        const auto high = number(wait,"max_us",1);
+        const auto workers = number(wait,"max_polling_workers",0);
+        if (low>high || high>1000 || workers>1024)
+            throw std::invalid_argument("adaptive_wait needs 1..1000 us and 0..1024 polling workers");
+        cpu.adaptive_wait = AdaptiveWait{static_cast<int>(low),static_cast<int>(high),
+                                         static_cast<int>(workers)};
+    }
     if (n["dispatcher"]) cpu.dispatcher = thread_schedule(n["dispatcher"]);
     if (const auto workers = n["workers"]) {
         fields(workers);

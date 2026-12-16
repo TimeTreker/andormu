@@ -244,6 +244,19 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
         }
         std::cout << '}';
         if (cpu.timer_slack_ns) std::cout << ",\"timer_slack_ns\":" << *cpu.timer_slack_ns;
+        if (const auto& wait = cpu.adaptive_wait) {
+            const auto& stats = run.waiting;
+            std::cout << ",\"adaptive_wait\":{\"min_us\":" << wait->min_us
+                      << ",\"max_us\":" << wait->max_us
+                      << ",\"max_polling_workers\":" << wait->max_polling_workers
+                      << ",\"samples\":" << stats.samples
+                      << ",\"increases\":" << stats.increases
+                      << ",\"decreases\":" << stats.decreases
+                      << ",\"worker_polls\":" << stats.worker_polls
+                      << ",\"worker_fallbacks\":" << stats.worker_fallbacks
+                      << ",\"min_lead_us\":" << stats.min_lead_us
+                      << ",\"max_lead_us\":" << stats.max_lead_us << '}';
+        }
         if (cpu.dispatcher) { std::cout << ",\"dispatcher\":"; describe(*cpu.dispatcher); }
         std::cout << '}';
     }

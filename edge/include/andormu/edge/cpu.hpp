@@ -54,12 +54,18 @@ struct CpuRecord {
     std::optional<Snapshot> snapshot;
     CpuValue output;
 };
+struct CpuWaitStats {
+    std::size_t samples = 0, increases = 0, decreases = 0;
+    std::size_t worker_polls = 0, worker_fallbacks = 0;
+    Time min_lead_us = 0, max_lead_us = 0;
+};
 struct CpuReport {
     std::string revision;
     std::vector<CpuRecord> records;
     bool supervision_stopped = false;
     bool degraded = false;
     bool timing_stopped = false;
+    CpuWaitStats waiting{}; // aggregated after workers have joined
 };
 
 enum class TimingOutput { Pending, Published, Suppressed };

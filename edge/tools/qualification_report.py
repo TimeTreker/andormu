@@ -19,6 +19,27 @@ def percentile(items, percent):
     return sorted(items)[(len(items)*percent-1)//100]
 
 
+def check_wait(summary):
+    cpu = summary.get("cpu", {})
+    require(isinstance(cpu, dict), "invalid CPU settings")
+    if "adaptive_wait" not in cpu:
+        return
+    a = cpu["adaptive_wait"]
+    fields = ("min_us", "max_us", "max_polling_workers", "min_lead_us", "max_lead_us",
+              "samples", "increases", "decreases", "worker_polls", "worker_fallbacks")
+    require(isinstance(a, dict) and all(type(a.get(k)) is int and a[k] >= 0 for k in fields),
+            "invalid adaptive wait fields")
+    require(summary.get("wake_ahead_us") == 0 and 1 <= a["min_us"] <= a["max_us"] <= 1000 and
+            a["max_polling_workers"] <= 1024, "invalid adaptive wait configuration")
+    polls = a["worker_polls"] + a["worker_fallbacks"]
+    require(a["increases"] + a["decreases"] <= a["samples"] and
+            polls <= summary["tasks"] and (a["max_polling_workers"] or not polls),
+            "invalid adaptive wait counts")
+    require((a["min_us"] <= a["min_lead_us"] <= a["max_lead_us"] == a["max_us"]) or
+            a["min_lead_us"] == a["max_lead_us"] == polls == a["samples"] == 0,
+            "invalid adaptive wait bounds")
+
+
 def measure(path):
     """Check a complete run, retaining only timing samples and compact dependency facts."""
     counts = Counter()
@@ -137,6 +158,7 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
+    check_wait(summary)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
@@ -226,6 +248,12 @@ def details(run, index):
             "节点 授权 完成 取消 授权过期 完成超期 失败 隔离 拒绝 消费到完成P99µs", gpu)
     duration = s["horizon_us"]/1000000
     lead = s.get("wake_ahead_us", 0)
+    waiting = f"提前唤醒 {int(lead)} µs"
+    if a := s.get("cpu", {}).get("adaptive_wait"):
+        waiting = (f'自适应 {a["min_us"]}–{a["max_us"]} µs · 工作线程轮询上限 {a["max_polling_workers"]}'
+                   f' · 定时样本 {a["samples"]} · 轮询 {a["worker_polls"]} · 回退 {a["worker_fallbacks"]}')
+        if a["max_lead_us"]:
+            waiting += f' · 实际提前量 {a["min_lead_us"]}–{a["max_lead_us"]} µs'
     mode = "跨进程监督" if s.get("supervised") else "本地调度"
     if s.get("degraded"):
         mode += " · 已降级"
@@ -233,7 +261,7 @@ def details(run, index):
         mode += " · 超时停止"
     return (f'<details id="run{index}" {"open" if index==0 else ""}><summary>{escape(run["name"])}'
             f' · {mode} · 计划 {duration:g} s · {show(c["affected"])} 个任务未完成或超预算</summary>'
-            f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · 提前唤醒 {int(lead)} µs · '
+            f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · {waiting} · '
             f'最后回收 {show(s["last_retired_us"])} µs</p>'
             + timeline(run) + "<h3>节点时延与终态 · µs</h3>" + body + extra + "</details>")
 

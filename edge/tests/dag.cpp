@@ -67,6 +67,26 @@ int main(int argc, char** argv) {
     CHECK(target.cpu.dispatcher->cpu==0 && target.cpu.dispatcher->policy==CpuPolicy::Fifo);
     CHECK(validate(target,std::get<Plan>(compiled))->code==Error::PlanMismatch);
     CHECK(fingerprint(std::get<Plan>(compile(target)))!=fingerprint(std::get<Plan>(compiled)));
+    auto waiting = std::get<Dag>(with_cpu(
+        "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4}}"));
+    auto adaptive = std::get<Graph>(expand(waiting.graph,{0,3*dag.window_us}));
+    const auto plan = std::get<Plan>(compile(adaptive));
+    CHECK((plan.cpu().adaptive_wait==AdaptiveWait{80,500,4}));
+    CHECK(fingerprint(plan)!=fingerprint(std::get<Plan>(compiled)));
+    for (const auto& changed : {AdaptiveWait{79,500,4},AdaptiveWait{80,501,4},AdaptiveWait{80,500,0}}) {
+        adaptive.cpu.adaptive_wait = changed;
+        CHECK(validate(adaptive,plan)->code==Error::PlanMismatch);
+        CHECK(fingerprint(std::get<Plan>(compile(adaptive)))!=fingerprint(plan));
+    }
+    for (const auto* bad : {"min_us: 0, max_us: 10, max_polling_workers: 0",
+                            "min_us: 2, max_us: 1, max_polling_workers: 1",
+                            "min_us: 1, max_us: 1001, max_polling_workers: 1",
+                            "min_us: 1, max_us: 10, max_polling_workers: -1",
+                            "min_us: 1, max_us: 10, max_polling_workers: 1025",
+                            "min_us: 1, max_us: 10",
+                            "min_us: 1, max_us: 10, max_polling_workers: 1, typo: 0",
+                            "min_us: 1, max_us: 10, max_polling_workers: 1, min_us: 3"})
+        CHECK(failed(with_cpu("{adaptive_wait: {"+std::string(bad)+"}}"),Error::InvalidGraph));
     for (const auto* bad : {"timer_slack_ns: 0","timer_slack_ns: 1000001","dispatcher: {cpu: -1}",
                             "dispatcher: {cpu: 1024}","dispatcher: {policy: rr}",
                             "dispatcher: {policy: fifo, priority: 100}","dispatcher: {policy: bad}",

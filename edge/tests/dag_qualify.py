@@ -11,8 +11,11 @@ exe, app = sys.argv[1], Path(sys.argv[2])
 command = [exe, "qualify", app / "dag.yaml", app / "deployment.yaml", app / "mock.yaml"]
 
 
-def run(*args, bad=False):
-    result = subprocess.run([*command, *args], capture_output=True, text=True, timeout=10)
+def run(*args, bad=False, adaptive=False):
+    cmd = command.copy()
+    if adaptive:
+        cmd[3] = app / "deployment-adaptive.yaml"
+    result = subprocess.run([*cmd, *args], capture_output=True, text=True, timeout=10)
     if bad:
         assert result.returncode in (1, 2) and not result.stdout and result.stderr, result
         return
@@ -77,6 +80,12 @@ _, baseline = run("--windows", "3")
 _, warm = run("--windows", "3", "--wake-ahead-us", "500")
 assert baseline["plan"] == warm["plan"] and warm["wake_ahead_us"] == 500
 assert baseline["wake_ahead_us"] == 0 and not baseline["progress"]
+timed, adaptive = run("--windows", "3", "--profile", app / "load.yaml", adaptive=True)
+assert adaptive["plan"] != baseline["plan"] and adaptive["wake_ahead_us"] == 0
+wait = adaptive["cpu"]["adaptive_wait"]
+assert wait["max_polling_workers"] == 6 and wait["samples"] > 0
+assert wait["min_us"] <= wait["min_lead_us"] <= wait["max_lead_us"] == wait["max_us"]
+run("--windows", "3", "--wake-ahead-us", "1", adaptive=True, bad=True)
 run("--windows", "3", "--wake-ahead-us", "1001", bad=True)
 samples, totals = run("--windows", "3", "--progress")
 assert totals["progress"]
@@ -92,6 +101,12 @@ with TemporaryDirectory() as folder:
                               capture_output=True, text=True, timeout=5)
         assert proc.returncode == expected, proc.stderr
 
+    render([*timed.values(), adaptive], 0)
+    assert "自适应" in html.read_text(encoding="utf-8")
+    for invalid in (dict(min_lead_us=0), dict(worker_polls=-1), dict(increases=wait["samples"]+1),
+                    dict(max_polling_workers=0, worker_fallbacks=1)):
+        corrupt = dict(adaptive, cpu=dict(adaptive_wait={**wait, **invalid}))
+        render([*timed.values(), corrupt], 1)
     entries = list(samples.values())
     render(entries + [totals], 0)
     handoff = runpy.run_path(str(script.parents[1] / "benchmarks/cadence/handoff.py"))

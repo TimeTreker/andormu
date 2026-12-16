@@ -1,6 +1,7 @@
 #include "andormu/edge/cpu.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
+#include "../src/cpu_wait.hpp"
 
 #include <atomic>
 #include <future>
@@ -11,8 +12,9 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
 namespace {
-void simultaneous(unsigned width,Time lead) {
+void simultaneous(unsigned width,Time lead,std::optional<AdaptiveWait> wait = {}) {
     Graph graph{"groups",{}};
+    graph.cpu.adaptive_wait = wait;
     CpuProgram program;
     program.wake_ahead_us = lead;
     std::atomic<unsigned> calls{0};
@@ -43,6 +45,12 @@ void simultaneous(unsigned width,Time lead) {
     LocalScheduler scheduler(graph,std::get<Plan>(compile(graph)),program);
     CHECK(scheduler.cancel("a0"));
     const auto result = std::get<CpuReport>(scheduler.run());
+    const auto& stats = result.waiting;
+    CHECK(stats.increases+stats.decreases<=stats.samples);
+    if (wait) {
+        CHECK(stats.min_lead_us>=wait->min_us && stats.max_lead_us<=wait->max_us);
+        if (!wait->max_polling_workers) CHECK(!stats.worker_polls && !stats.worker_fallbacks);
+    } else CHECK(!stats.samples && !stats.max_lead_us && !stats.worker_polls);
     CHECK(result.records.size()==width*2 && calls==2*(width-1));
     Time last = 0;
     for (const auto& r : result.records) {
@@ -54,10 +62,11 @@ void simultaneous(unsigned width,Time lead) {
     }
 }
 
-void stop_waiters() {
+void stop_waiters(std::optional<AdaptiveWait> wait = {}) {
     Graph g{"stop",{fixtures::source("a","A",0,10000,70000000),
                     fixtures::source("b","B",0,10000,70000000)}};
     g.tasks[0].release = g.tasks[1].release = 65000000;
+    g.cpu.adaptive_wait = wait;
     CpuProgram p;
     p.cpu_lanes = {"A","B"};
     p.callbacks["a"] = p.callbacks["b"] = [](const CpuCall&){CHECK(false); return 0;};
@@ -73,9 +82,10 @@ void stop_waiters() {
     for (const auto& r : report.records) CHECK(!r.dispatched && r.outcome==CpuOutcome::Cancelled);
 }
 
-void revoke() {
+void revoke(std::optional<AdaptiveWait> wait = {}) {
     Graph g{"lease",{fixtures::source("a","A",0,50000,100000),
                      fixtures::source("b","B",0,50000,100000)}};
+    g.cpu.adaptive_wait = wait;
     CpuProgram p;
     p.cpu_lanes = {"A","B"};
     p.callbacks["a"] = [](const CpuCall&){return 1;};
@@ -90,6 +100,46 @@ void revoke() {
     CHECK(r.supervision_stopped && r.records[0].outcome==CpuOutcome::Completed);
     CHECK(r.records[1].outcome==CpuOutcome::Cancelled && !r.records[1].dispatched);
 }
+
+void adaptive() {
+    detail::WaitWindow w;
+    w.configure({80,500,1});
+    CHECK(w.lead(10)==500);
+    w.observe(-1);
+    w.observe(0);
+    CHECK(w.stats.samples==1 && w.lead(10)==500 && w.lead(11)==484);
+    for (int i=0; i<100; ++i) w.observe(2);
+    CHECK(w.lead(12)==80);
+    w.observe(200);
+    CHECK(w.lead(13)==250);
+    w.observe(100000);
+    CHECK(w.lead(14)==500 && w.stats.increases==2);
+    detail::PollLimit tokens;
+    CHECK(!tokens.acquire(0) && tokens.acquire(1) && !tokens.acquire(1));
+    tokens.release();
+    CHECK(tokens.acquire(1));
+    tokens.release();
+
+    Graph g{"single",{fixtures::source("a","A",0,30000,60000),
+                      fixtures::source("b","A",1,30000,120000)}};
+    g.tasks[0].release = 10000;
+    g.tasks[1].release = 70000;
+    g.cpu.adaptive_wait = AdaptiveWait{80,500,0};
+    CpuProgram p;
+    p.cpu_lanes = {"A"};
+    p.callbacks["a"] = p.callbacks["b"] = [](const CpuCall&){return 1;};
+    auto plan = std::get<Plan>(compile(g));
+    CHECK(failed(LocalScheduler(g,plan,p,CpuClock::Manual).run(),Error::InvalidProgram));
+    p.wake_ahead_us = 1;
+    CHECK(failed(LocalScheduler(g,plan,p).run(),Error::InvalidProgram));
+    p.wake_ahead_us = 0;
+    auto report = std::get<CpuReport>(LocalScheduler(g,plan,p).run());
+    CHECK(report.waiting.max_lead_us==500 && !report.waiting.worker_polls);
+    for (const auto& r : report.records)
+        CHECK(r.outcome==CpuOutcome::Completed && r.started && *r.started>=r.planned);
+    g.cpu.adaptive_wait->max_us = 1001;
+    CHECK(failed(compile(g),Error::InvalidGraph));
+}
 }  // namespace
 
 int main() {
@@ -98,4 +148,10 @@ int main() {
     simultaneous(9,0);
     stop_waiters();
     revoke();
+    adaptive();
+    const AdaptiveWait wait{80,500,1};
+    simultaneous(8,0,wait);
+    simultaneous(8,0,AdaptiveWait{80,500,0});
+    stop_waiters(wait);
+    revoke(wait);
 }

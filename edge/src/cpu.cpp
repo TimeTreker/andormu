@@ -4,6 +4,7 @@
 #include "freeze.hpp"
 #include "cpu_timing.hpp"
 #include "cpu_schedule.hpp"
+#include "cpu_wait.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -52,6 +53,7 @@ struct Command {
     std::shared_ptr<std::any> storage{};
     detail::TimingFlags sent{};
     std::size_t batch = 1;
+    std::size_t group = SIZE_MAX;
 
     Result<Snapshot> freeze() {
         const auto& task = slot->task;
@@ -96,6 +98,7 @@ struct Lane {
     std::vector<std::size_t> simultaneous;
     bool armed = false;
     std::atomic<std::size_t> decided{0};
+    detail::WaitWindow waiting;
 };
 }  // namespace
 
@@ -111,6 +114,8 @@ struct LocalScheduler::Impl {
     std::condition_variable terminal_changed;
     bool used = false, stopping = false, shutdown = false;
     std::atomic<bool> interrupt_poll{false};
+    detail::WaitWindow dispatch_wait;
+    detail::PollLimit polling;
     bool monitor_policy = false;
     // A single local source lane can wait on the release itself. Reservation
     // assignment is revocable until dispatch, under the scheduler mutex.
@@ -155,12 +160,30 @@ struct LocalScheduler::Impl {
         return epoch+Micros(offset);
     }
 
-    void wait_release(Lock& lock,Time at,Steady::time_point check_at) {
+    bool early() const { return program.wake_ahead_us || plan.cpu().adaptive_wait; }
+
+    bool worker_hints() const {
+        const auto& config = plan.cpu().adaptive_wait;
+        return config ? config->max_polling_workers>0 : program.wake_ahead_us!=0;
+    }
+
+    Time lead_for(detail::WaitWindow& wait,Time at) const {
+        return plan.cpu().adaptive_wait ? wait.lead(at) : program.wake_ahead_us;
+    }
+
+    void sample(detail::WaitWindow& wait,Steady::time_point wake) const {
+        if (plan.cpu().adaptive_wait)
+            wait.observe(std::chrono::duration_cast<Micros>(Steady::now()-wake).count());
+    }
+
+    void wait_release(Lock& lock,Time at,Steady::time_point check_at,detail::WaitWindow& wait) {
         const auto wall = Steady::now();
         const auto due = release_time(at,wall);
-        const auto wake = std::min(due-Micros(program.wake_ahead_us),check_at);
+        const auto target = due-Micros(lead_for(wait,at));
+        const auto wake = std::min(target,check_at);
         if (wall<wake) {
-            changed.wait_until(lock,wake);
+            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target)
+                sample(wait,wake);
             return;
         }
         const auto until = std::min(due,check_at);
@@ -183,6 +206,11 @@ struct LocalScheduler::Impl {
         if (plan.slots().size() > program.max_tasks)
             return Diagnostic{Error::Capacity,{},"task capacity"};
         if (auto error = validate(graph,plan)) return error;
+        if (const auto& config = plan.cpu().adaptive_wait) {
+            if (program.wake_ahead_us)
+                return Diagnostic{Error::InvalidProgram,{},"choose adaptive or fixed wake-ahead"};
+            dispatch_wait.configure(*config);
+        }
         std::map<std::string,std::size_t> counts;
         std::vector<const Slot*> ordered;
         for (const auto& s : plan.slots()) {
@@ -210,12 +238,13 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
-        const bool local = clock==CpuClock::Steady && plan.cpu().empty() &&
+        const bool local = clock==CpuClock::Steady && !plan.cpu().has_thread_settings() &&
                            !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy;
         direct = local && counts.size()==1 &&
                  std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
+            if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config);
             lane.slots.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
@@ -249,8 +278,10 @@ struct LocalScheduler::Impl {
                 while (end<commands.size() && commands[end].slot->start==start) ++end;
                 if (end-i>1 && end-i<=8) {
                     commands[i].batch = end-i;
-                    if (!program.wake_ahead_us && start>plan.boundary().at)
+                    if (!early() && start>plan.boundary().at)
                         for (auto j=i; j<end; ++j) commands[j].lane->simultaneous.push_back(i);
+                    if (plan.cpu().adaptive_wait)
+                        for (auto j=i; j<end; ++j) commands[j].group = i;
                 }
                 i = end;
             }
@@ -269,14 +300,26 @@ struct LocalScheduler::Impl {
         return {};
     }
 
+    // Called without the inbox lock, only for prevalidated local groups.
+    // The cursor prevents duplicate claims. The mailbox is still mandatory.
+    void assist(std::size_t first) {
+        Lock schedule_lock(mutex,std::try_to_lock);
+        if (!schedule_lock || shutdown || stopping || next!=first || in_flight ||
+            !notifications.empty() || dispatch_error || dispatch_issue ||
+            now()<commands[first].slot->start) return;
+        try {
+            dispatch_due(Steady::time_point::max());
+        } catch (...) {
+            dispatch_error = std::current_exception();
+        }
+        if (dispatch_error || dispatch_issue) changed.notify_one();
+    }
+
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
-        const Time lead = program.wake_ahead_us;
-        if ((lead || !lane.simultaneous.empty()) && !lane.armed)
+        const auto& config = plan.cpu().adaptive_wait;
+        if ((worker_hints() || !lane.simultaneous.empty()) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
-        // An idle worker can help the dispatcher after a shared deadline.
-        // Drop the inbox before attempting the scheduler lock. The cursor
-        // prevents duplicate claims and the mailbox is still mandatory.
         while (!ready() && hint<lane.simultaneous.size()) {
             const auto first = lane.simultaneous[hint];
             const auto wall = Steady::now();
@@ -287,38 +330,46 @@ struct LocalScheduler::Impl {
             }
             ++hint;
             lock.unlock();
-            {
-                Lock schedule_lock(mutex,std::try_to_lock);
-                if (schedule_lock && !shutdown && !stopping && next==first && !in_flight &&
-                    notifications.empty() && !dispatch_error && !dispatch_issue) {
-                    try {
-                        dispatch_due(Steady::time_point::max());
-                    } catch (...) {
-                        dispatch_error = std::current_exception();
-                    }
-                    if (dispatch_error || dispatch_issue) changed.notify_one();
-                }
-            }
+            assist(first);
             lock.lock();
         }
-        while (lead && !ready() && hint<lane.slots.size()) {
+        while (worker_hints() && !ready() && hint<lane.slots.size()) {
             const auto decided = lane.decided.load(std::memory_order_relaxed);
             if (hint<decided) {
                 hint = decided;
                 continue;
             }
+            const auto* cmd = lane.slots[hint];
+            const auto at = cmd->slot->start;
+            const auto lead = lead_for(lane.waiting,at);
             const auto wall = Steady::now();
-            const auto due = release_time(lane.slots[hint]->slot->start,wall);
-            if (wall<due-Micros(lead)) {
-                lane.ready.wait_until(lock,due-Micros(lead),ready);
+            const auto due = release_time(at,wall);
+            const auto wake = due-Micros(lead);
+            if (wall<wake) {
+                if (!lane.ready.wait_until(lock,wake,ready)) sample(lane.waiting,wake);
                 continue;
             }
             ++hint;
-            const auto until = due+Micros(lead);
+            const auto until = due+Micros(config ? std::min<Time>(lead,50) : lead);
             if (wall>=until) continue;
+            if (config) {
+                if (!polling.acquire(config->max_polling_workers)) {
+                    ++lane.waiting.stats.worker_fallbacks;
+                    continue;
+                }
+                ++lane.waiting.stats.worker_polls;
+            }
             lock.unlock();
+            if (cmd->group!=SIZE_MAX) {
+                while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<due)
+                    pause_worker();
+                if (lane.decided.load(std::memory_order_relaxed)<hint) assist(cmd->group);
+            }
+            // A peer may already be dispatching the group. Keep the same
+            // permit briefly to avoid parking just before its handoff.
             while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<until)
                 pause_worker();
+            if (config) polling.release();
             lock.lock();
             // The dispatcher can be suspended beyond the hint. Block for a
             // command instead of polling again for this same reservation.
@@ -332,15 +383,17 @@ struct LocalScheduler::Impl {
         // is still retiring the receipt on wake we must await its decision.
         if (previous && previous<lane.slots.size() && !reservation && !stopping && !shutdown) {
             const auto wall = Steady::now();
-            const auto wake = release_time(lane.slots[previous]->slot->start,wall)-Micros(program.wake_ahead_us);
-            if (wall<wake) changed.wait_until(lock,wake);
+            const auto at = lane.slots[previous]->slot->start;
+            const auto wake = release_time(at,wall)-Micros(lead_for(lane.waiting,at));
+            if (wall<wake && changed.wait_until(lock,wake)==std::cv_status::timeout)
+                sample(lane.waiting,wake);
         }
         for (;;) {
             lane.ready.wait(lock,[&]{return reservation || shutdown;});
             if (shutdown) return nullptr;
             const auto at = reservation->slot->start;
             while (!stopping && !shutdown && now()<at)
-                wait_release(lock,at,Steady::time_point::max());
+                wait_release(lock,at,Steady::time_point::max(),lane.waiting);
             if (shutdown) return nullptr;
             auto* cmd = reservation;
             if (!dispatch(*cmd,Steady::time_point::max())) return nullptr;
@@ -414,7 +467,7 @@ struct LocalScheduler::Impl {
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
                 receipts.push_back(&lane);
-                if (program.wake_ahead_us) interrupt_poll.store(true,std::memory_order_relaxed);
+                if (early()) interrupt_poll.store(true,std::memory_order_relaxed);
             }
             changed.notify_one();
         }
@@ -501,14 +554,14 @@ struct LocalScheduler::Impl {
                     if (direct) return true;
                     lane.pending = &cmd;
                     lane.started.reset();
-                    if (program.wake_ahead_us) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                    if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
                     inbox.unlock();
                     lane.ready.notify_one();
                     return true;
                 }
             }
         }
-        if (program.wake_ahead_us && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
+        if (worker_hints() && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;
@@ -531,7 +584,7 @@ struct LocalScheduler::Impl {
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         if (!direct) {
             for (auto& [name,lane] : lanes) {
-                if (!program.wake_ahead_us && lane.simultaneous.empty()) continue;
+                if (!worker_hints() && lane.simultaneous.empty()) continue;
                 Lock inbox(lane.inbox);
                 lane.armed = true;
                 inbox.unlock();
@@ -627,7 +680,7 @@ struct LocalScheduler::Impl {
             const Time at = now();
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
-                else wait_release(lock,cmd.slot->start,check_at);
+                else wait_release(lock,cmd.slot->start,check_at,dispatch_wait);
                 continue;
             }
             dispatch_due(permit_until);
@@ -652,6 +705,10 @@ struct LocalScheduler::Impl {
         lock.unlock();
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();
+        if (plan.cpu().adaptive_wait) {
+            dispatch_wait.merge(report.waiting);
+            for (const auto& item : lanes) item.second.waiting.merge(report.waiting);
+        }
     }
 
     Result<CpuReport> run(const CpuHooks& hooks) {

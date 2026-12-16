@@ -71,7 +71,15 @@ python3 tools/qualification_report.py --html build/report.html --json build/repo
 
 ## 对照工作线程唤醒延迟
 
-在相同机器、相同进程亲和性、相同负载和相同计划下，对照默认模式与[提前唤醒](CPU_EXEC.zh-CN.md)。`--wake-ahead-us` 放在可选的 `--profile` 之后、`--progress` 之前。参数为 0 到 1000 的整数微秒，0 表示关闭。此项只改变线程等待方式，静态计划指纹应相同。
+在相同机器、相同进程亲和性、相同负载和相同计划下，对照默认模式与[提前唤醒](CPU_EXEC.zh-CN.md)。`--wake-ahead-us` 放在可选的 `--profile` 之后、`--progress` 之前。参数为 0 到 1000 的整数微秒，0 表示关闭固定提前量。此项只改变线程等待方式，静态计划指纹应相同。
+
+也可以改用[自适应部署示例](../applications/autodrive/deployment-adaptive.yaml)，省略固定提前量。此时指纹包含等待配置，比较时应核对各实例的计划时间、通道与绑定。摘要 `cpu.adaptive_wait` 中 samples 是定时迟醒采样次数，increases 与 decreases 是估计上调和下调次数，worker_polls 与 worker_fallbacks 是邮箱线程取得与未取得轮询名额的次数。min_lead_us 和 max_lead_us 是选用的提前量范围，均为零表示没有选择过等待窗口。退出码 3 仍表示存在未完成实例或超预算。
+
+```sh
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment-adaptive.yaml" "$app/mock.yaml" \
+  --windows 30 --profile "$app/load.yaml" > build/adaptive.jsonl
+python3 tools/qualification_report.py build/adaptive.jsonl --html build/adaptive.html
+```
 
 ```sh
 app=applications/autodrive
