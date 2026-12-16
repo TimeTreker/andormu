@@ -76,7 +76,7 @@ void CUDA_CB hold_stream(void* ptr) {
     CHECK(::read(*static_cast<int*>(ptr),&signal,1)==1 && signal=='g');
 }
 
-enum class FailurePoint { Queued, Submitted, Completing };
+enum class FailurePoint { Queued, Submitted, Completing, Witness };
 
 void worker(ipc::Channel channel,pid_t parent,const GpuPeer& peer,const Plan& plan,
             const std::vector<Grant>& grants,ipc::Channel recovery,int gate,FailurePoint point) {
@@ -100,6 +100,7 @@ struct CpuFailure {
     RuntimeMaster master{run};
     Watch unrelated = RuntimeMaster(run).gpu_watch();
     FailurePoint point = FailurePoint::Submitted;
+    std::uint64_t revoke_at = 0;
     bool during_completion = false;
     std::future<RuntimeReport> report;
     pid_t pid = -1;
@@ -186,6 +187,16 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
     auto arena = std::get<std::unique_ptr<CudaPool>>(CudaPool::create(
         spec,StartMode::Active,failure ? failure->master.permit() : nullptr));
     auto& pool = arena->ledger();
+    if (failure && failure->point==FailurePoint::Witness) {
+        CHECK(witness && !journal.empty());
+        witness = [failure,send=std::move(witness)](const GpuJournalReceipt& r) {
+            if (!send(r)) return false;
+            // Delay delivery to the broker after the service committed the
+            // remote submission. The importer still has a blocked CUDA stream.
+            if (r.revision==failure->revoke_at) failure->lose_worker();
+            return true;
+        };
+    }
     if (!journal.empty()) CHECK(GpuRecovery::provision(journal,global,"gpu",pool,{},witness));
     void* result = nullptr;
     CHECK(cuMemHostAlloc(&result,sizeof(int),0)==CUDA_SUCCESS);
@@ -246,8 +257,15 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
         std::this_thread::sleep_until(steady_clock::time_point(microseconds(peer.origin+slot.start)));
         const bool queued = i==1 && failure && failure->point==FailurePoint::Queued;
         const bool completing = i==1 && failure && failure->point==FailurePoint::Completing;
+        const bool witnessing = i==1 && failure && failure->point==FailurePoint::Witness;
         if (queued) failure->queue_then_revoke(gpu,t,child,socket);
-        else {
+        else if (witnessing) {
+            // Intent, remote launch identity, then Submitted.
+            failure->revoke_at = GpuRecovery::revision(pool)+3;
+            CHECK(gpu.submit(t)==S::Unknown && !failure->report.valid());
+            CHECK(gpu.receipt(t)->status==S::Unknown && pool.stats().quarantined==2);
+            CHECK(GpuRecovery::revision(pool)==failure->revoke_at+1);
+        } else {
             CHECK(gpu.submit(t)==S::Submitted);
             CHECK(gpu.submit(t)==S::Submitted);
         }
@@ -264,7 +282,7 @@ void broker(ipc::Channel channel,pid_t child,const GpuPeer& peer,GlobalScheduler
                     while (gpu.poll(t)==S::Submitted && steady_clock::now()<until)
                         std::this_thread::sleep_for(100us);
                     CHECK(!failure->during_completion);
-                } else if (!queued) failure->lose_worker();
+                } else if (!queued && !witnessing) failure->lose_worker();
                 CHECK(pool.sealed() && pool.exported() && !pool.stats().available);
                 CHECK(global.lookup("double1")->stage==Stage::Unknown);
                 CHECK(global.lookup("increment")->stage==Stage::Cancelled);
@@ -409,10 +427,13 @@ int main(int argc,char** argv) {
     const bool force = argc==2 && std::string(argv[1])=="--force";
     const bool reboot = argc==2 && std::string(argv[1])=="--durable-power";
     std::uint16_t port = 0;
+    bool revoke = false;
     const bool manifest = argc==2 && std::string(argv[1])=="manifest";
 #ifdef EDGE_TEST_WITNESS
-    if (argc==2 && std::string(argv[1]).find("--witness=")==0)
-        port = static_cast<std::uint16_t>(std::stoul(argv[1]+10));
+    const std::string arg = argc==2 ? argv[1] : "";
+    revoke = arg.find("--witness-revoke=")==0;
+    if (revoke || arg.find("--witness=")==0)
+        port = static_cast<std::uint16_t>(std::stoul(arg.substr(arg.find('=')+1)));
 #else
     CHECK(!manifest);
 #endif
@@ -452,6 +473,7 @@ int main(int argc,char** argv) {
         }
         CHECK(prctl(PR_SET_PDEATHSIG,SIGKILL)==0 && getppid()==supervisor);
         failure.emplace();
+        if (revoke) failure->point = FailurePoint::Witness;
     }
     const auto start = steady_clock::now();
     auto clock = [&] {

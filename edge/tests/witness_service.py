@@ -170,11 +170,11 @@ def recovery():
                 raise RuntimeError("witnessed migration failed")
 
 
-def cuda():
+def cuda(revoke=False):
     run(CLIENT, "manifest")
     run(SERVICE, "provision", "ledger", "scope", boot)
     with serve(boot, 0) as port:
-        run(CLIENT, "--witness="+port)
+        run(CLIENT, ("--witness-revoke=" if revoke else "--witness=")+port)
 
 
 def profile():
@@ -249,4 +249,5 @@ with tempfile.TemporaryDirectory(prefix="edge-witness-", dir=parent) as tmp:
     (root/"ledger").mkdir(mode=0o700)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     certificates()
-    {"tls": exercise, "recovery": recovery, "cuda": cuda, "profile": profile, "trial": trial}[mode]()
+    {"tls": exercise, "recovery": recovery, "cuda": cuda, "cuda_revoke": lambda: cuda(True),
+     "profile": profile, "trial": trial}[mode]()

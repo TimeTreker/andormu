@@ -14,6 +14,8 @@ Run the seeded campaign with a recorded seed and round count. Require zero repla
 
 Enable [the independent service](GPU_WITNESS.md) and run `ctest -V -R witness` in the build directory. Record the storage profile printed by witness_profile. The unguarded fallback exercises the network and ledger only. Check that exactly one of two conflicting first receipts succeeds. Retain the save, duplicate and query latencies, then repeat with the deployed network and storage under contention.
 
+Run `witness_supervision` to revoke the permit at each handoff and check the linked state deadline. With the CUDA backend and TLS enabled, run `cuda_witness_revoke` to hold back the submission acknowledgement until the CPU worker exits. Check that both pins stay quarantined through importer drain, the diagnostic reader returns separately and the replacement verifies the final revision and digest.
+
 ## Target acceptance evidence
 
 | Area | Required observation | Hold release if |
