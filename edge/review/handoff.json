@@ -1,0 +1,385 @@
+{
+  "plan": "8586802846396636042",
+  "windows": 30,
+  "metrics_us": [
+    "p50",
+    "p99",
+    "max"
+  ],
+  "base": "902fd3c",
+  "candidate": "4e672f7",
+  "runs": [
+    {
+      "tasks": 2392,
+      "completed": 2308,
+      "missed_slots": 6,
+      "overruns": 7,
+      "missing_inputs": 76,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2310,
+      "wake_ahead_us": 0,
+      "prepare": [
+        3,
+        36,
+        73
+      ],
+      "handoff": [
+        156,
+        273,
+        604
+      ],
+      "start": [
+        226,
+        426,
+        691
+      ],
+      "retire": [
+        22,
+        188,
+        323
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2392,
+      "missed_slots": 0,
+      "overruns": 0,
+      "missing_inputs": 0,
+      "timing_pass": true,
+      "version": "candidate",
+      "started": 2392,
+      "wake_ahead_us": 0,
+      "prepare": [
+        1,
+        4,
+        10
+      ],
+      "handoff": [
+        159,
+        225,
+        270
+      ],
+      "start": [
+        224,
+        347,
+        456
+      ],
+      "retire": [
+        19,
+        159,
+        284
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2341,
+      "missed_slots": 1,
+      "overruns": 5,
+      "missing_inputs": 49,
+      "timing_pass": false,
+      "version": "candidate",
+      "started": 2342,
+      "wake_ahead_us": 0,
+      "prepare": [
+        1,
+        5,
+        9
+      ],
+      "handoff": [
+        156,
+        225,
+        295
+      ],
+      "start": [
+        222,
+        340,
+        496
+      ],
+      "retire": [
+        19,
+        43,
+        254
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2174,
+      "missed_slots": 37,
+      "overruns": 7,
+      "missing_inputs": 180,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2174,
+      "wake_ahead_us": 0,
+      "prepare": [
+        3,
+        30,
+        108
+      ],
+      "handoff": [
+        163,
+        288,
+        329
+      ],
+      "start": [
+        234,
+        401,
+        544
+      ],
+      "retire": [
+        23,
+        189,
+        930
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2257,
+      "missed_slots": 13,
+      "overruns": 12,
+      "missing_inputs": 120,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2259,
+      "wake_ahead_us": 0,
+      "prepare": [
+        3,
+        39,
+        83
+      ],
+      "handoff": [
+        164,
+        299,
+        546
+      ],
+      "start": [
+        239,
+        450,
+        730
+      ],
+      "retire": [
+        24,
+        218,
+        315
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2342,
+      "missed_slots": 3,
+      "overruns": 7,
+      "missing_inputs": 47,
+      "timing_pass": false,
+      "version": "candidate",
+      "started": 2342,
+      "wake_ahead_us": 0,
+      "prepare": [
+        1,
+        6,
+        9
+      ],
+      "handoff": [
+        161,
+        228,
+        279
+      ],
+      "start": [
+        232,
+        369,
+        507
+      ],
+      "retire": [
+        20,
+        180,
+        249
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2392,
+      "missed_slots": 0,
+      "overruns": 19,
+      "missing_inputs": 0,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2392,
+      "wake_ahead_us": 500,
+      "prepare": [
+        4,
+        46,
+        76
+      ],
+      "handoff": [
+        1,
+        22,
+        575
+      ],
+      "start": [
+        80,
+        250,
+        622
+      ],
+      "retire": [
+        26,
+        296,
+        610
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2355,
+      "missed_slots": 0,
+      "overruns": 3,
+      "missing_inputs": 35,
+      "timing_pass": false,
+      "version": "candidate",
+      "started": 2357,
+      "wake_ahead_us": 500,
+      "prepare": [
+        1,
+        4,
+        10
+      ],
+      "handoff": [
+        1,
+        2,
+        189
+      ],
+      "start": [
+        67,
+        134,
+        315
+      ],
+      "retire": [
+        17,
+        28,
+        306
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2355,
+      "missed_slots": 0,
+      "overruns": 3,
+      "missing_inputs": 35,
+      "timing_pass": false,
+      "version": "candidate",
+      "started": 2357,
+      "wake_ahead_us": 500,
+      "prepare": [
+        1,
+        7,
+        11
+      ],
+      "handoff": [
+        1,
+        7,
+        330
+      ],
+      "start": [
+        71,
+        251,
+        385
+      ],
+      "retire": [
+        17,
+        236,
+        311
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2355,
+      "missed_slots": 0,
+      "overruns": 9,
+      "missing_inputs": 35,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2357,
+      "wake_ahead_us": 500,
+      "prepare": [
+        3,
+        35,
+        61
+      ],
+      "handoff": [
+        1,
+        12,
+        254
+      ],
+      "start": [
+        75,
+        151,
+        330
+      ],
+      "retire": [
+        22,
+        236,
+        341
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2376,
+      "missed_slots": 0,
+      "overruns": 4,
+      "missing_inputs": 15,
+      "timing_pass": false,
+      "version": "base",
+      "started": 2377,
+      "wake_ahead_us": 500,
+      "prepare": [
+        3,
+        13,
+        39
+      ],
+      "handoff": [
+        1,
+        8,
+        236
+      ],
+      "start": [
+        73,
+        141,
+        273
+      ],
+      "retire": [
+        21,
+        44,
+        240
+      ]
+    },
+    {
+      "tasks": 2392,
+      "completed": 2392,
+      "missed_slots": 0,
+      "overruns": 0,
+      "missing_inputs": 0,
+      "timing_pass": true,
+      "version": "candidate",
+      "started": 2392,
+      "wake_ahead_us": 500,
+      "prepare": [
+        1,
+        7,
+        9
+      ],
+      "handoff": [
+        2,
+        2,
+        198
+      ],
+      "start": [
+        68,
+        247,
+        315
+      ],
+      "retire": [
+        18,
+        269,
+        335
+      ]
+    }
+  ]
+}

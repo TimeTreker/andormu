@@ -1,6 +1,7 @@
 """Check the steady-clock trace without assuming a quiet CI host."""
 
 import json
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -93,6 +94,18 @@ with TemporaryDirectory() as folder:
 
     entries = list(samples.values())
     render(entries + [totals], 0)
+    handoff = runpy.run_path(str(script.parents[1] / "benchmarks/cadence/handoff.py"))
+    plan, row = handoff["summarize"](trace, "candidate", 0)
+    assert plan == totals["plan"] and row["completed"] == totals["completed"]
+    starts = [e for e in entries if e["started_us"] is not None]
+    assert row["started"] == len(starts)
+    assert row["handoff"][-1] == max(e["started_us"]-e["dispatched_us"] for e in starts)
+    try:
+        handoff["summarize"](trace, "candidate", 500)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("mixed wake-ahead profiles")
     run_data = json.loads(report.read_text())[0]
     assert run_data["summary"] == totals
     assert run_data["modules"]["control"]["tasks"] == 22

@@ -4,6 +4,8 @@
 
 [本机三框架实测与不绑核试验](../../review/CADENCE.zh-CN.md)记录了运行环境及每一轮的结果。
 
+[调度优化后的复测](../../review/HANDOFF.zh-CN.md)同时记录多通道交接时间、普通优先级周期误差、提前唤醒和一次独立的实时优先级试验。
+
 三个程序复用[采样代码](probe.hpp)。工作线程取得互斥锁后用单调时钟记录时间，执行指定轮数的无符号整数运算，排空后才输出。相同调用次数的校验和必须一致。Edge 通过[拓扑](dag.yaml)和[部署](deployment.yaml)加载一个周期源。ROS 2 采用 [rclcpp 的墙钟定时器](https://github.com/ros2/rclcpp/blob/jazzy/rclcpp/include/rclcpp/node.hpp)和单线程执行器。Apollo 采用 [Cyber RT Timer](https://github.com/ApolloAuto/apollo/blob/master/cyber/timer/timer.h) 的周期模式。
 
 ## 构建和运行
@@ -31,3 +33,16 @@ Cyber RT 需要能解析 cyber/timer/timer.h 的头文件根目录和 libcyber_c
 - 默认三轮，每轮顺序左移一位。每个进程请求 550 次回调，丢弃前 50 次实际调用，剩余 500 次得到 499 个间隔。每轮独立按最近秩计算绝对误差 P50、P99 和最大值。gaps 为超过目标的 1.5 倍的间隔数。drift_us 为观测总跨度减去理想跨度，保留正负号。
 - Edge 固定实例数，missed 统计未进入回调的实例，expired 统计已调用但未完成发布的实例，均包含预热阶段。另两个运行时收到指定回调数后停止，未取得对应的逻辑发布计数，这两项保留为空。长间隔不自动归因为丢帧。
 - 结果受主机负载、SDK 版本和调度参数影响。该实验不测绝对唤醒偏差、跨进程通信、整图尾延迟或 GPU 性能。固定相位偏移可能在间隔差分时抵消。整图时限应另看 [Mock 验证](../../docs/QUALIFICATION.zh-CN.md)。
+
+## 分离交接和周期误差
+
+使用 `compare.py --edge-wake-ahead-us 500` 可以单独测量 Edge 提前唤醒，会引入有界轮询。默认值为 0。报告包含 Edge 部署文件名与提前量。实时策略通过[单独的示例部署](deployment-rt.yaml)传入，仅供具有适当权限、执行时间有界的隔离测试进程使用。此配置将调度器设为 FIFO 1，timer 工作线程设为 RR 1，启动时逐线程设置并回读。常规三框架比较保持普通优先级。
+
+若要定位任务在哪个阶段变慢，先保存优化前后的两个 Release 版 edge_dag。在 edge 目录执行以下命令，输出目录应使用新路径。
+
+```bash
+python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
+  --windows 30 --lead 500 --raw build/handoff-samples > build/handoff.json
+```
+
+[交接脚本](handoff.py)默认使用自动驾驶 Mock，支持 `--app` 指向包含 dag.yaml、deployment.yaml 和 mock.yaml 的其他目录。对默认模式和提前唤醒分别按 ABBAAB 运行，先验证每条回执与汇总、计划指纹及实际提前量，再对已启动任务统计准备、交接、启动偏差和回收的 P50、P99、最大值。未启动数和超预算数必须一起看。严格时限失败的返回码 3 仍生成测量结果，程序错误会使对照终止。

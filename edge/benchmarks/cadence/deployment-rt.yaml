@@ -1,0 +1,13 @@
+apiVersion: andormu.edge/v1
+kind: Deployment
+name: cadence
+revision: 1
+spec:
+  window_us: 10000
+  clock_epoch: 1
+  calibration: 1
+  cpu:
+    dispatcher: {policy: fifo, priority: 1}
+    workers:
+      timer: {policy: rr, priority: 1}
+  lanes: {tick: timer}

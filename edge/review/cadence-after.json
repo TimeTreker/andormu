@@ -1,0 +1,307 @@
+{
+  "kernel": "7.0.0-48-generic",
+  "arch": "x86_64",
+  "period_ms": 10,
+  "warmup": 50,
+  "samples": 500,
+  "iterations": 2048,
+  "rounds": 3,
+  "edge_wake_ahead_us": 0,
+  "edge_deployment": "deployment.yaml",
+  "results": {
+    "edge": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 25.396,
+          "p99_us": 260.064,
+          "max_us": 321.892,
+          "gaps": 0,
+          "drift_us": -34.142
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 28.817,
+          "p99_us": 175.702,
+          "max_us": 239.841,
+          "gaps": 0,
+          "drift_us": -118.568
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 29.139,
+          "p99_us": 243.071,
+          "max_us": 401.712,
+          "gaps": 0,
+          "drift_us": 5.42
+        }
+      ]
+    },
+    "ros2": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 32.738,
+          "p99_us": 164.733,
+          "max_us": 200.637,
+          "gaps": 0,
+          "drift_us": -11.912
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 6.423,
+          "p99_us": 120.769,
+          "max_us": 162.643,
+          "gaps": 0,
+          "drift_us": 0.819
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 0.576,
+          "p99_us": 75.177,
+          "max_us": 122.849,
+          "gaps": 0,
+          "drift_us": 18.512
+        }
+      ]
+    },
+    "cyberrt": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 12.513,
+          "p99_us": 194.364,
+          "max_us": 241.108,
+          "gaps": 0,
+          "drift_us": 68.376
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 4.338,
+          "p99_us": 168.897,
+          "max_us": 189.002,
+          "gaps": 0,
+          "drift_us": -6.574
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 6.526,
+          "p99_us": 156.92,
+          "max_us": 232.777,
+          "gaps": 0,
+          "drift_us": 37.213
+        }
+      ]
+    }
+  },
+  "edge_revision": "4e672f7",
+  "additional_edge_runs": {
+    "base_902fd3c": [
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 26.544,
+        "p99_us": 177.353,
+        "max_us": 252.805,
+        "gaps": 0,
+        "drift_us": 71.207
+      },
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 35.967,
+        "p99_us": 242.82,
+        "max_us": 345.315,
+        "gaps": 0,
+        "drift_us": -160.404
+      },
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 48.92,
+        "p99_us": 206.277,
+        "max_us": 314.138,
+        "gaps": 0,
+        "drift_us": 42.603
+      }
+    ],
+    "wake_ahead_500_us": [
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 16.967,
+        "p99_us": 146.142,
+        "max_us": 169.404,
+        "gaps": 0,
+        "drift_us": 0.995
+      },
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 23.256,
+        "p99_us": 151.64,
+        "max_us": 193.408,
+        "gaps": 0,
+        "drift_us": -51.374
+      },
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 17.989,
+        "p99_us": 163.379,
+        "max_us": 184.931,
+        "gaps": 0,
+        "drift_us": 117.669
+      }
+    ],
+    "deployment-rt.yaml": [
+      {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 26.128,
+        "p99_us": 238.379,
+        "max_us": 330.918,
+        "gaps": 0,
+        "drift_us": 14.477
+      }
+    ]
+  },
+  "paired_edge": {
+    "a": "902fd3c",
+    "b": "4e672f7",
+    "runs": {
+      "a1": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 27.656,
+        "p99_us": 441.313,
+        "max_us": 529.256,
+        "gaps": 0,
+        "drift_us": -149.017
+      },
+      "b1": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 37.928,
+        "p99_us": 270.414,
+        "max_us": 321.615,
+        "gaps": 0,
+        "drift_us": -58.216
+      },
+      "b2": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 35.661,
+        "p99_us": 230.715,
+        "max_us": 301.471,
+        "gaps": 0,
+        "drift_us": -55.875
+      },
+      "a2": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 27.797,
+        "p99_us": 214.259,
+        "max_us": 278.144,
+        "gaps": 0,
+        "drift_us": 82.072
+      },
+      "a3": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 38.885,
+        "p99_us": 234.985,
+        "max_us": 327.61,
+        "gaps": 0,
+        "drift_us": 174.284
+      },
+      "b3": {
+        "callbacks": 550,
+        "digest": 13926893,
+        "missed": 0,
+        "expired": 0,
+        "intervals": 499,
+        "p50_us": 37.074,
+        "p99_us": 198.224,
+        "max_us": 252.228,
+        "gaps": 0,
+        "drift_us": 16.776
+      }
+    }
+  }
+}

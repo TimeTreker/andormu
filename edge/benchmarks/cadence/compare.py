@@ -64,6 +64,8 @@ def compare(cfg):
             cmd = [ready[name], str(cfg.period_ms), str(total), str(cfg.iterations)]
             if name == "edge":
                 cmd += [cfg.dag, cfg.deployment]
+                if cfg.edge_wake_ahead_us:
+                    cmd += ["--wake-ahead-us", str(cfg.edge_wake_ahead_us)]
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   timeout=15+2*total*cfg.period_ms/1000)
             if proc.returncode:
@@ -77,7 +79,8 @@ def compare(cfg):
                 (cfg.raw / f"{name}-{i+1}.txt").write_text(proc.stdout, encoding="utf-8")
     return dict(kernel=platform.release(), arch=platform.machine(), period_ms=cfg.period_ms,
                 warmup=cfg.warmup, samples=cfg.samples, iterations=cfg.iterations,
-                rounds=cfg.rounds, results=results)
+                rounds=cfg.rounds, edge_wake_ahead_us=cfg.edge_wake_ahead_us,
+                edge_deployment=cfg.deployment.name, results=results)
 
 
 def main():
@@ -87,6 +90,8 @@ def main():
     parser.add_argument("--cyberrt", default="cadence_cyberrt")
     parser.add_argument("--dag", default=HERE / "dag.yaml", type=Path)
     parser.add_argument("--deployment", default=HERE / "deployment.yaml", type=Path)
+    parser.add_argument("--edge-wake-ahead-us", type=int, default=0,
+                        help="Edge only, bounded worker polling before a release")
     parser.add_argument("--samples", type=int, default=500)
     parser.add_argument("--warmup", type=int, default=50)
     parser.add_argument("--rounds", type=int, default=3)
@@ -97,7 +102,7 @@ def main():
     cfg = parser.parse_args()
     if (cfg.samples < 3 or cfg.warmup < 0 or cfg.samples+cfg.warmup > 100000 or
             not 1 <= cfg.rounds <= 100 or not 1 <= cfg.period_ms <= 1000 or
-            not 0 <= cfg.iterations <= 1000000):
+            not 0 <= cfg.iterations <= 1000000 or not 0 <= cfg.edge_wake_ahead_us <= 1000):
         parser.error("invalid count, duration or workload")
     try:
         report = compare(cfg)

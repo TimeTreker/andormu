@@ -12,7 +12,7 @@ template<class T> T checked(Result<T> result) {
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=6) return 2;
+    if (argc!=6 && argc!=8) return 2;
     Probe probe(argv);
     std::ifstream topology(argv[4]),deployment(argv[5]);
     const auto dag = checked(load_dag(topology,deployment));
@@ -24,6 +24,13 @@ int main(int argc,char** argv) try {
     auto graph = checked(expand(dag.graph,{0,t.period*probe.count}));
     auto plan = checked(compile(graph));
     CpuProgram program;
+    if (argc==8) {
+        if (std::string_view(argv[6])!="--wake-ahead-us") return 2;
+        const std::string_view value(argv[7]);
+        const auto end = value.data()+value.size();
+        const auto parsed = std::from_chars(value.data(),end,program.wake_ahead_us);
+        if (parsed.ec!=std::errc{} || parsed.ptr!=end) return 2;
+    }
     program.cpu_lanes.insert(t.lane);
     for (const auto& task : graph.tasks)
         program.callbacks[task.id] = [&](const CpuCall&){return probe.tick();};

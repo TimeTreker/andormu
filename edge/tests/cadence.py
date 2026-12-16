@@ -32,3 +32,6 @@ with TemporaryDirectory() as tmp:
     assert runs["ros2"] == runs["cyberrt"] == {"status": "unavailable"}
     assert (Path(tmp) / "edge-1.txt").exists()
     assert subprocess.run(args + ["--period-ms", "20"], capture_output=True).returncode == 1
+    warm = subprocess.run(args + ["--edge-wake-ahead-us", "500"], capture_output=True, text=True)
+    assert warm.returncode == 3 and json.loads(warm.stdout)["edge_wake_ahead_us"] == 500
+    assert subprocess.run(args + ["--edge-wake-ahead-us", "1001"], capture_output=True).returncode == 2
