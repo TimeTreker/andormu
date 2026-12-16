@@ -56,3 +56,7 @@ During the full test matrix, a second Release sample of 64 saves reached 13,521 
 After adding abandoned approvals and witness-host rebind interruptions, the same seed completed 10 rounds of the expanded campaign. It checked 1,250 injected faults including 500 witness cases and 10,240 buffer reclamations. These process exits and simulated storage failures leave physical power-loss acceptance open.
 
 These measurements cannot establish a worst-case bound. Count every synchronous receipt on the critical path when checking the target budget. The loopback test shares a power domain. Off-host credentials, independent power interruption and a dedicated reset-capable GPU still need target evidence.
+
+### Combined journal and witness timing
+
+One Release [trial](GPU_WITNESS.md#measure-journal-and-witness-latency) ran eight scripted commands at 500 ms intervals with both directories bound to the inspected host volume. The local journal and loopback service agreed at revision 49 after reopening. The longest observed release-to-return cycle took 77,245 µs. The longest submission took 24,519 µs including two durable acknowledgements. A separate two-microsecond schedule expired before device handoff. These are host observations with an immediate scripted completion. Repeat the procedure on separate hosts at the target period and budget.

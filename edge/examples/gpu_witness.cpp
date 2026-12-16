@@ -1,5 +1,6 @@
 #include "../src/platform_io.hpp"
 #include "../src/witness_tls.hpp"
+#include "witness_trial.hpp"
 #include <iostream>
 
 using namespace andormu::edge;
@@ -15,6 +16,19 @@ bool endpoint(char** args,GpuWitnessEndpoint& ep) {
 bool run(int argc,char** argv) {
     if (argc<5) return false;
     const std::string op = argv[1];
+    if (op=="trial-manifest" || op=="trial") {
+        std::uint64_t trial_id = 0,volume = 0,budget = 0;
+        unsigned count = 0,period = 0;
+        if (op=="trial-manifest")
+            return argc==6 && detail::number(argv[2],trial_id) && detail::number(argv[3],count) &&
+                   detail::number(argv[4],period) && detail::number(argv[5],volume) &&
+                   trial::manifest(trial_id,count,period,volume);
+        GpuWitnessEndpoint ep{};
+        return argc==15 && detail::number(argv[3],trial_id) && detail::number(argv[4],count) &&
+               detail::number(argv[5],period) && detail::number(argv[6],volume) &&
+               detail::number(argv[7],budget) && endpoint(argv+8,ep) &&
+               trial::run(argv[2],trial_id,count,period,volume,budget,ep);
+    }
     GpuWitnessScope scope{};
     std::optional<std::uint64_t> volume;
     std::ifstream manifest(argv[op=="query" ? 2 : 3]);
@@ -70,6 +84,8 @@ bool run(int argc,char** argv) {
 int main(int argc,char** argv) {
     if (run(argc,argv)) return 0;
     std::cerr << "Witness unavailable or request refused. Expected one of\n"
+        "  trial-manifest ID COUNT PERIOD_US WITNESS_VOLUME\n"
+        "  trial DIR ID COUNT PERIOD_US LOCAL_VOLUME BUDGET_US IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT\n"
         "  query MANIFEST IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT\n"
         "  provision DIR MANIFEST GPU_BOOT\n"
         "  authorize DIR MANIFEST GPU_BOOT REV DIGEST NEXT_GPU_BOOT\n"

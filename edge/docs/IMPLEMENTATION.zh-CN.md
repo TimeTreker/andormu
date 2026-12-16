@@ -41,6 +41,7 @@
 | [GPU 跨启动核对与结清](RECOVERY.zh-CN.md) | [gpu_recovery.hpp](../include/andormu/edge/gpu_recovery.hpp) | [gpu_power](../tests/gpu_power.cpp) |
 | [独立 GPU 见证账本](RECOVERY.zh-CN.md) | [gpu_witness.cpp](../src/gpu_witness.cpp) | [gpu_witness](../tests/gpu_witness.cpp) |
 | [独立 GPU 见证服务](../review/GPU_WITNESS.md) | [gpu_witness_client.hpp](../include/andormu/edge/gpu_witness_client.hpp) · [gpu_witness.cpp](../examples/gpu_witness.cpp) | [witness_tls](../tests/witness_service.py) |
+| [双机账本时延试验](../review/GPU_WITNESS.md#measure-journal-and-witness-latency) | [witness_trial.cpp](../examples/witness_trial.cpp) | [witness_trial](../tests/witness_service.py) |
 | [跨进程持久化解除映射](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_crash](../tests/gpu_crash.cpp) |
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
 | [缓冲池](BUFFER_POOL.zh-CN.md) | [pool.cpp](../src/pool.cpp) | [pool](../tests/pool.cpp) |

@@ -16,9 +16,9 @@ NEW = "93a73265-d491-43ea-af6b-335c61f33fe1"
 WITNESS_BOOT = "cfd3a411-3545-43cf-a6d4-51d977bad436"
 
 
-def run(*args, refuse=False):
+def run(*args, refuse=False, error=b"Witness unavailable"):
     result = subprocess.run(args, cwd=root, capture_output=True, timeout=25)
-    if result.returncode != (1 if refuse else 0) or (refuse and b"Witness unavailable" not in result.stderr):
+    if result.returncode != (1 if refuse else 0) or (refuse and error not in result.stderr):
         raise RuntimeError((args, result.returncode, result.stdout, result.stderr))
     if result.stdout:
         print(result.stdout.decode().strip())
@@ -186,10 +186,67 @@ def profile():
         run(CLIENT, "reopen", port)
 
 
+def trial():
+    # CLIENT is the storage probe in this mode.
+    probe = subprocess.run([CLIENT, "inspect", "."], cwd=root, capture_output=True, timeout=5)
+    if probe.returncode not in (0, 1) or b"profile=ext4-pcie-nvme" not in probe.stdout:
+        raise RuntimeError((probe.returncode, probe.stdout, probe.stderr))
+    volume = probe.stdout.decode().split("volume=")[1].strip() if not probe.returncode else "0"
+    count, period = 8, "500000"
+    run(SERVICE, "trial-manifest", "42", "0", period, volume, refuse=True)
+    run(SERVICE, "trial-manifest", "42", "4097", period, volume, refuse=True)
+    run(SERVICE, "trial-manifest", "42", "1", "0", volume, refuse=True)
+    scope = run(SERVICE, "trial-manifest", "42", str(count), period, volume)
+    (root/"scope").write_text(scope+"\n")
+    (root/"journal").mkdir(mode=0o700)
+    run(SERVICE, "provision", "ledger", "scope", boot)
+    with serve(boot, 0) as port:
+        args = (HOST, port, "2000", "ca.crt", "client.crt", "client.key", "server.crt")
+        job = (SERVICE, "trial", "journal", "42", str(count), period)
+        run(*job, volume, "1", *args, refuse=True, error=b"status=over_budget operation=query")
+        run(*job, str(int(volume)+1), "0", *args, refuse=True, error=b"operation=provision")
+        run(SERVICE, "trial", "journal", "43", str(count), period, volume, "0", *args, refuse=True)
+        run(SERVICE, "trial", "journal", "42", str(count), "100000", volume, "0", *args, refuse=True)
+        if list((root/"journal").iterdir()):
+            raise RuntimeError("rejected trial created a journal")
+        query(port, boot, 0, 0, boot)
+        output = run(*job, volume, "5000000", *args)
+        lines = output.splitlines()
+        expected = {"query", "provision", "acquire", "accept", "submit", "complete", "release",
+                    "cycle", "readback"}
+        if {line.split()[0].split("=")[1] for line in lines[:-1]} != expected:
+            raise RuntimeError(output)
+        summary = dict(field.split("=") for field in lines[-1].split())
+        if (summary["status"] != "within_budget" or summary["local_volume"] != volume or
+                summary["backend"] != "scripted" or int(summary["revision"]) != 1+6*count):
+            raise RuntimeError(output)
+        (root/"fresh").mkdir(mode=0o700)
+        run(SERVICE, "trial", "fresh", "42", str(count), period, volume, "0", *args, refuse=True)
+        if list((root/"fresh").iterdir()):
+            raise RuntimeError("reused witness scope")
+    with serve(boot, 1+6*count) as port:
+        query(port, boot, 1+6*count, int(summary["image_digest"]), boot)
+    # A two-microsecond period expires during acquire and acceptance even in
+    # measurement mode. No submitted or completed receipt may be recorded.
+    (root/"ledger").rename(root/"completed")
+    (root/"ledger").mkdir(mode=0o700)
+    scope = run(SERVICE, "trial-manifest", "43", "1", "2", volume)
+    (root/"scope").write_text(scope+"\n")
+    run(SERVICE, "provision", "ledger", "scope", boot)
+    with serve(boot, 0) as port:
+        run(SERVICE, "trial", "fresh", "43", "1", "2", volume, "0", HOST, port, "2000",
+            "ca.crt", "client.crt", "client.key", "server.crt", refuse=True, error=b"operation=submit")
+        result = run(SERVICE, "query", "scope", HOST, port, "2000", "ca.crt", "client.crt",
+                     "client.key", "server.crt")
+        if " revision=4 " not in result:
+            raise RuntimeError(result)
+
+
 mode = sys.argv[4]
-with tempfile.TemporaryDirectory(prefix="edge-witness-", dir=Path.cwd() if mode=="profile" else None) as tmp:
+parent = Path.cwd() if mode in ("profile", "trial") else None
+with tempfile.TemporaryDirectory(prefix="edge-witness-", dir=parent) as tmp:
     root = Path(tmp)
     (root/"ledger").mkdir(mode=0o700)
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     certificates()
-    {"tls": exercise, "recovery": recovery, "cuda": cuda, "profile": profile}[mode]()
+    {"tls": exercise, "recovery": recovery, "cuda": cuda, "profile": profile, "trial": trial}[mode]()

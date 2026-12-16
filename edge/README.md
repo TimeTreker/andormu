@@ -103,6 +103,8 @@ The default static Linux test build includes a [fault campaign](tests/fault_camp
 
 Each round covers 25 CPU journal faults, 25 GPU journal faults, 25 GPU cold recovery faults, 25 witness receipt and boot authorization faults, 25 interrupted witness handoff faults, one clean deployment and 1,024 buffer reclamations under capacity pressure. The cold cases interrupt migration and holder return across two simulated reboots, then interrupt the arbiter write. The executable prints the seed, round, save number and injection point before each group of tests. Replay with the same binary, seed and round count. Only the test binary intercepts system calls. The campaign uses temporary logs and a simulated device, with no GPU reset or physical power cut.
 
+With the witness enabled, use `edge_gpu_witness trial-manifest` and `edge_gpu_witness trial` for the [two-host timing procedure](review/GPU_WITNESS.md#measure-journal-and-witness-latency). It exercises the real scheduler, pool and durable GPU journal with a scripted device and a dedicated witness scope. The local `witness_trial` test runs both processes on loopback.
+
 ## Optional CUDA hardware tests
 
 The default build needs no CUDA installation. To enable [CUDA passes](docs/GPU_EXEC.zh-CN.md), use a host with CUDA driver headers, the driver library and a GPU capable of running the test PTX (sm_75 or later). The test uses the Driver API and JIT compilation, so the C++ compiler builds the entire project.

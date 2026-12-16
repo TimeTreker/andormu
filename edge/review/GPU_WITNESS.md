@@ -51,6 +51,23 @@ On success the command prints `authorized_boot`, `revision`, `image_digest` and 
 
 Retain each checkpoint with its original manifest and independently obtained witness-host boot ID. A query only observes one instant. Freeze writers for planned handoff and refresh the checkpoint after a boot approval or revision change. For crash recovery require the retained evidence to agree with the exact surviving state.
 
+## Measure journal and witness latency
+
+Use a separate account, credential pair, private directories and listener for each lab scope. The [trial](../examples/witness_trial.cpp) exercises the real scheduler, pool, Linux journal and TLS witness. Its scripted backend returns immediate completion. It issues no CUDA calls. Use the hardware tests separately to measure driver and device costs.
+
+1. On each host inspect the intended directory with `edge_storage_probe inspect DIR`. Use its volume ID on that host. Zero selects unguarded development storage. The service host and GPU host may have different volume IDs.
+2. Choose a fresh positive trial ID, a command count from 1 to 4096 and a period from 2 to 60000000 microseconds. Generate and retain the trial manifest on the witness host. Use its normal provision and serve commands with the GPU host's independently obtained boot ID and an empty initial ledger. Use the same ID, count, period and build on both hosts.
+3. On the GPU host use a fresh private local directory with a durable parent and the client credentials. Supply a per-operation budget in microseconds. Zero disables this additional limit for measurement. The schedule, occupancy and network deadlines remain enforced.
+
+```text
+edge_gpu_witness trial-manifest ID COUNT PERIOD_US WITNESS_VOLUME
+edge_gpu_witness trial DIR ID COUNT PERIOD_US LOCAL_VOLUME BUDGET_US IP PORT TIMEOUT_MS CA CERT KEY SERVER_CERT
+```
+
+The client requires the correct scope, an empty ledger and approval of this kernel boot before provisioning. Timing starts separately for each operation. The cycle runs from planned release through return of the producer's buffer, including wakeup delay, acquisition, acceptance, submission and completion. Each command reserves half the period for device occupancy, rounded down. Submission includes both intent and submitted receipts. A missed grant, excessive occupancy, late cycle, bad receipt, failed readback or exceeded budget causes a nonzero exit. Budgets are checked after each operation and cannot interrupt a blocked filesystem call.
+
+On success retain the output with the manifest, both volume inspections and load conditions. Compare the final digest with the authenticated query after restarting the service. Expect one provision receipt plus six revisions per command. The trial reopens the local journal and checks every completion, the final digest and an empty inventory. A failed trial may have written durable records. Preserve both directories and use a fresh scope for the next run. A successful sample only covers the specified conditions.
+
 ## Master and recovery authority
 
 Link andormu_edge_witness. Construct the [client](../include/andormu/edge/gpu_witness_client.hpp) in the journal-owning process after forking. Use an independently pinned scope and endpoint. Fail closed if construction, query or provisioning fails. For a fresh scope check that the authorized boot equals the local kernel boot ID and the revision is zero. Retain the trusted grant manifest separately.
