@@ -27,12 +27,14 @@ public:
     NvidiaReset(const NvidiaReset&) = delete;
     NvidiaReset& operator=(const NvidiaReset&) = delete;
     ResetStatus reset_and_verify();
+    // Recheck the still-held device for one deployment. No reset or rebind.
+    ResetStatus check_isolation(const NvidiaFunction& expected);
     ipc::Status attest(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
                        pid_t worker,std::chrono::milliseconds wait);
 private:
     const NvidiaFunction expected_;
     const pid_t owner_;
-    bool attempted_ = false;
+    bool attempted_ = false, verified_ = false, checked_ = false;
     int container_ = -1, group_ = -1, device_ = -1;
 };
 }  // namespace andormu::edge

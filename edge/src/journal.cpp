@@ -27,19 +27,27 @@ wire::Writer deployment(const RuntimeReport& report) {
     return w;
 }
 
-Status ReceiptJournal::provision(const std::string& directory,Slice slice,const Plan& plan) {
+Status journal_capacity(Slice slice,const Plan& plan,std::size_t capacity) {
     // Reserve the maximum receipt size per occurrence plus both shutdown
     // notifications before the worker reports Ready.
     wire::Writer budget;
     header(budget,slice,0);
     const auto control = encode({slice,Kind::Drained,3,0});
-    std::size_t left = DurableFile::limit-budget.bytes.size()-2*(8+control.size());
+    const auto fixed = budget.bytes.size()+2*(8+control.size());
+    if (fixed>capacity) return Status::Full;
+    std::size_t left = capacity-fixed;
     for (const auto& slot : plan.slots()) {
         const auto n = receipt_size(slice,slot);
         if (!n) return Status::Invalid;
         if (n+8>left) return Status::Full;
         left -= n+8;
     }
+    return Status::Ok;
+}
+
+Status ReceiptJournal::provision(const std::string& directory,Slice slice,const Plan& plan) {
+    const auto status = journal_capacity(slice,plan,DurableFile::limit);
+    if (status!=Status::Ok) return status;
     file_ = DurableFile::open(directory,true);
     return file_ ? Status::Ok : Status::Lost;
 }

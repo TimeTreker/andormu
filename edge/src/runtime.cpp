@@ -2,10 +2,12 @@
 #include "andormu/edge/validator.hpp"
 #include "receipts.hpp"
 #include "journal.hpp"
+#include "admission.hpp"
 
 #include <cerrno>
 #include <climits>
 #include <poll.h>
+#include <unistd.h>
 
 namespace andormu::edge {
 namespace {
@@ -79,7 +81,7 @@ struct Peer {
 };
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
-                 milliseconds lead,detail::DurableFile* manifest) {
+                 milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate) {
     std::vector<pollfd> wait;
     for (const auto& p : peers) wait.push_back({p.link.channel.fd(),POLLIN,0});
     auto deadline = Clock::now()+timeout;
@@ -106,9 +108,21 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             if (status == Status::Duplicate) continue;
             deadline = Clock::now()+timeout;
             if (m.kind == Kind::Ready && ++ready == peers.size()) {
+                if (gate) {
+                    status = detail::qualify_storage(*gate,*manifest,result);
+                    if (status!=Status::Ok) return status;
+                    result.startup = StartupStage::Supervisor;
+                    const auto remaining = ceil<milliseconds>(deadline-Clock::now());
+                    if (remaining<=lead) return Status::Timeout;
+                    status = detail::request_startup(*gate,remaining-lead);
+                    if (status!=Status::Ok) return status;
+                    if (Clock::now()+lead>=deadline) return Status::Timeout;
+                }
                 result.activation = now()+duration_cast<microseconds>(lead).count();
                 if (manifest && !manifest->save(detail::deployment(result))) return Status::Lost;
+                if (gate && !detail::supervisor_connected(*gate)) return Status::Lost;
                 if (now()>=result.activation) return Status::Timeout;
+                if (gate) result.startup = StartupStage::Admitted;
                 for (auto& target : peers) {
                     status = target.link.send(Kind::Activate,result.activation);
                     if (status != Status::Ok) return status;
@@ -124,9 +138,13 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
                                  milliseconds lead,const std::string& activation_directory) {
     RuntimeReport result;
-    if (used_ || !run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
-        lead.count() <= 0 || timeout <= lead) return result;
+    if (gate_) result.startup = StartupStage::Policy;
+    if (used_) return result;
     used_ = true;
+    // Consume the private channel on every outcome, including policy denial.
+    auto gate = std::move(gate_);
+    if (!run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
+        lead.count() <= 0 || timeout <= lead) return result;
     std::vector<Peer> peers;
     std::set<std::string> tasks,lanes;
     std::set<pid_t> pids;
@@ -146,12 +164,44 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         lanes.insert(local.begin(),local.end());
         peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan)});
     }
+    if (gate) {
+        const auto& policy = gate->policy;
+        if (activation_directory.empty() || gate->trial_directory.empty() ||
+            gate->supervisor<=0 || gate->supervisor==getpid() || pids.count(gate->supervisor) ||
+            gate->channel.fd()<0 || policy.slices.size()!=peers.size() ||
+            detail::startup_scope(policy).empty()) return result;
+        for (const auto& slice : policy.slices) {
+            const auto found = result.domains.find(slice.local.domain);
+            if (found==result.domains.end() || !(found->second.slice==slice)) {
+                result.status = Status::Stale;
+                return result;
+            }
+        }
+        // An undersized storage trial cannot qualify the largest atomic
+        // replacement the admitted slices may need, including shutdown.
+        if (detail::deployment(result).bytes.size()>policy.witness.bytes) {
+            result.status = Status::Full;
+            return result;
+        }
+        for (std::size_t i=0; i<peers.size(); ++i) {
+            const auto status = detail::journal_capacity(peers[i].link.slice,domains[i].plan,
+                                                        policy.witness.bytes);
+            if (status!=Status::Ok) { result.status = status; return result; }
+            peers[i].link.volume = policy.witness.volume;
+        }
+        result.startup = StartupStage::Storage;
+    }
     std::unique_ptr<detail::DurableFile> manifest;
     if (!activation_directory.empty()) {
         manifest = detail::DurableFile::open(activation_directory,true);
         if (!manifest) { result.status = Status::Lost; return result; }
     }
-    result.status = supervise(peers,result,timeout,lead,manifest.get());
+    if (gate) {
+        result.status = detail::qualify_storage(*gate,*manifest,result);
+        if (result.status!=Status::Ok) return result;
+        result.startup = StartupStage::Workers;
+    }
+    result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr);
     return result;
 }
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ipc.hpp"
+#include "admission.hpp"
 
 namespace andormu::edge {
 struct CpuDomain {
@@ -23,6 +23,8 @@ struct RuntimeReport {
     Time activation = 0;
     std::map<std::uint64_t,DomainReport> domains;
     std::string historical_boot{}; // nonempty times belong to a prior Linux boot
+    StartupStage startup = StartupStage::Reference;
+    std::optional<StorageStatus> storage{};
 };
 
 // Single use. Owns the channels, not process creation or waitpid.
@@ -30,11 +32,13 @@ struct RuntimeReport {
 class RuntimeMaster {
 public:
     explicit RuntimeMaster(RunId run) : run_(run) {}
+    RuntimeMaster(RunId run,StartupGate gate) : run_(run),gate_(std::move(gate)) {}
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
                       const std::string& activation_directory = {});
 private:
     RunId run_;
+    std::optional<StartupGate> gate_;
     bool used_ = false;
 };
 

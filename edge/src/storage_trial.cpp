@@ -15,10 +15,6 @@ constexpr unsigned magic = 0x53545201; // STR v1
 bool valid(unsigned count,unsigned bytes) {
     return count && count<=65536 && bytes>=64 && bytes<=DurableFile::limit;
 }
-bool valid(const StorageReceipt& r) {
-    return valid(r.count,r.bytes) && r.generation && r.generation<=r.count &&
-        r.boot.size()==36 && r.nonce;
-}
 S same_volume(const DurableFile& file,std::uint64_t expected) {
     const auto now = detail::inspect_volume(file.directory_fd());
     if (now.status!=S::Ok) return now.status;
@@ -44,9 +40,14 @@ std::uint64_t micros(nanoseconds elapsed) {
 }
 }  // namespace
 
+bool detail::valid_receipt(const StorageReceipt& r) {
+    return valid(r.count,r.bytes) && r.generation && r.generation<=r.count &&
+        r.boot.size()==36 && r.nonce;
+}
+
 ipc::wire::Writer detail::trial_record(const StorageReceipt& r) {
     ipc::wire::Writer w(DurableFile::limit);
-    if (!valid(r)) {
+    if (!valid_receipt(r)) {
         w.valid = false;
         return w;
     }
@@ -71,7 +72,7 @@ ipc::wire::Writer detail::trial_record(const StorageReceipt& r) {
 
 StorageReport detail::check_trial(const DurableFile& file,const StorageReceipt& floor,
                                    std::uint64_t volume,bool cold) {
-    if (!valid(floor)) return {S::Invalid};
+    if (!valid_receipt(floor)) return {S::Invalid};
     if (floor.volume!=volume) return {S::Changed};
     if (cold && floor.boot==file.boot()) return {S::SameBoot};
     if (!cold && floor.boot!=file.boot()) return {S::Readback};
@@ -90,7 +91,7 @@ StorageReport detail::check_trial(const DurableFile& file,const StorageReceipt& 
 }
 
 StorageReport verify_storage(const std::string& directory,const StorageReceipt& floor) {
-    if (!valid(floor)) return {S::Invalid};
+    if (!detail::valid_receipt(floor)) return {S::Invalid};
     auto file = DurableFile::inspect(directory);
     if (!file) return {S::Directory};
     const auto profile = detail::inspect_volume(file->directory_fd());

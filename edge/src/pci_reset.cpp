@@ -37,11 +37,18 @@ struct Vfio {
             ioctl(container,VFIO_SET_IOMMU,VFIO_TYPE1v2_IOMMU)) return false;
         // The new container has no DMA mappings. Never attach another device.
         device = ioctl(group,VFIO_GROUP_GET_DEVICE_FD,gpu.bdf.c_str());
+        return device>=0 && fcntl(device,F_SETFD,FD_CLOEXEC)==0 && held();
+    }
+    bool held() const {
+        vfio_group_status status{};
+        status.argsz = sizeof(status);
+        constexpr unsigned attached = VFIO_GROUP_FLAGS_VIABLE|VFIO_GROUP_FLAGS_CONTAINER_SET;
+        if (ioctl(group,VFIO_GROUP_GET_STATUS,&status) || (status.flags&attached)!=attached)
+            return false;
         vfio_device_info info{};
         info.argsz = sizeof(info);
         constexpr unsigned required = VFIO_DEVICE_FLAGS_PCI|VFIO_DEVICE_FLAGS_RESET;
-        return device>=0 && fcntl(device,F_SETFD,FD_CLOEXEC)==0 &&
-            !ioctl(device,VFIO_DEVICE_GET_INFO,&info) && (info.flags&required)==required;
+        return !ioctl(device,VFIO_DEVICE_GET_INFO,&info) && (info.flags&required)==required;
     }
     bool reset() const { return ioctl(device,VFIO_DEVICE_RESET)==0; }
     bool healthy() const {
@@ -58,10 +65,13 @@ struct Vfio {
 };
 }  // namespace
 
+bool detail::valid_function(const NvidiaFunction& gpu) {
+    return valid_bdf(gpu.bdf) && gpu.bdf[11]=='0' && gpu.device && gpu.device<0xffff &&
+        gpu.subsystem_vendor && gpu.subsystem_vendor<0xffff && gpu.subsystem_device<0xffff;
+}
+
 S detail::inspect_function(const NvidiaFunction& gpu,const fs::path& root) {
-    if (!valid_bdf(gpu.bdf) || gpu.bdf[11]!='0' || !gpu.device || gpu.device>=0xffff ||
-        !gpu.subsystem_vendor || gpu.subsystem_vendor>=0xffff ||
-        gpu.subsystem_device>=0xffff) return S::Invalid;
+    if (!valid_function(gpu)) return S::Invalid;
     const auto path = root/gpu.bdf;
     unsigned vendor,device,subvendor,subdevice,type,group;
     if (!number(attribute(path/"vendor"),vendor,16) ||
@@ -139,7 +149,23 @@ S NvidiaReset::reset_and_verify() {
     if (attempted_) return S::AlreadyTried;
     attempted_ = true;
     Vfio device{expected_,container_,group_,device_};
-    return detail::verify_function(device);
+    const auto result = detail::verify_function(device);
+    verified_ = result==S::Verified;
+    return result;
+}
+S NvidiaReset::check_isolation(const NvidiaFunction& expected) {
+    if (owner_!=getpid() || !verified_) return S::Invalid;
+    if (checked_) return S::AlreadyTried;
+    checked_ = true;
+    if (expected_.bdf!=expected.bdf || expected_.device!=expected.device ||
+        expected_.subsystem_vendor!=expected.subsystem_vendor ||
+        expected_.subsystem_device!=expected.subsystem_device || expected_.group!=expected.group)
+        return S::WrongDevice;
+    Vfio device{expected_,container_,group_,device_};
+    if (!device.held()) return S::ClaimFailed;
+    const auto status = device.inspect();
+    if (status!=S::Eligible) return status;
+    return device.healthy() ? S::Verified : S::Unhealthy;
 }
 ipc::Status NvidiaReset::attest(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
                                 pid_t worker,std::chrono::milliseconds wait) {

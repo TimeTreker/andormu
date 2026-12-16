@@ -6,6 +6,7 @@
 
 namespace andormu::edge::detail {
 using PciConfig = std::array<unsigned char,256>;
+bool valid_function(const NvidiaFunction& gpu);
 ResetStatus inspect_function(const NvidiaFunction&,const std::filesystem::path& devices);
 bool healthy_config(const NvidiaFunction&,const PciConfig&);
 

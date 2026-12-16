@@ -5,6 +5,7 @@
 
 namespace andormu::edge::detail {
 ipc::wire::Writer deployment(const RuntimeReport& report);
+ipc::Status journal_capacity(ipc::Slice slice,const Plan& plan,std::size_t capacity);
 
 class ReceiptJournal {
 public:

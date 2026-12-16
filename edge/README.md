@@ -48,6 +48,8 @@ The [periodic example](examples/periodic.cpp) expands two trajectory producers a
 
 ### Linux process recovery
 
+For [guarded startup](docs/RUNTIME.zh-CN.md), construct `RuntimeMaster(run, StartupGate{policy, trial_directory, supervisor_pid, std::move(channel)})` and pass the activation directory to `run`. Each worker supplies its own receipt directory and the independently pinned `policy.witness.volume` to `serve_cpu`. The [supervisor](include/andormu/edge/admission.hpp) validates a fresh challenge against its own policy and a verified, still-held NVIDIA reset guard. Startup never issues a reset. This profile starts CPU slices while the old GPU domain remains isolated. The original one-argument constructor retains the unguarded CPU reference path.
+
 Recovery is opt-in. Use separate, pre-created private directories for the Master activation record, each worker receipt log, the arbiter and each retired GPU lane. The [process tests](tests/recovery.cpp) show the complete CPU setup. Supply the original run identity, complete set of domain plans and trusted minimum sequence numbers when reopening. Only an intact report with every worker stopped returns Ok. A report never grants permission to reissue work.
 
 For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/andormu/edge/power.hpp) with the trusted previous Linux boot ID, original authority, minimum transition and a fresh session at a higher epoch. The independent arbiter checks platform exclusion before persisting its permitted target. Standby installation and a new decision are still required. A sealed checkpoint may supply state. Missing state requires an approved reset of every partition. Pass the prior boot ID to `recover_runtime` to inspect historical CPU evidence.
