@@ -51,6 +51,41 @@ int main() {
     }
     CHECK(encode({id,Kind::Renew,3,500,0,{},47}).empty());
 
+    Message alert{id,Kind::Timing,1,456};
+    CHECK(encode(alert).empty());
+    alert.timing = TimingEvent{"task","cpu","in",TimingLimit::Cutoff,75,75,false,
+                                TimingOutput::Suppressed,TimeoutAction::Degrade};
+    const auto packet = encode(alert);
+    CHECK(!packet.empty() && packet[3]==4 && encode(*decode(packet))==packet);
+    for (std::size_t i=0; i<packet.size(); ++i)
+        CHECK(!decode(Packet(packet.begin(),packet.begin()+i)));
+    for (std::size_t i : {3u,4u,88u,89u,90u,91u}) {
+        auto corrupted = packet;
+        corrupted[i] = 255;
+        CHECK(!decode(corrupted));
+    }
+    auto legacy = packet;
+    legacy[3] = 1;
+    CHECK(!decode(legacy));
+    legacy = packet;
+    legacy.push_back(0);
+    CHECK(!decode(legacy));
+    alert.timing->action = TimeoutAction::Warn;
+    CHECK(encode(alert).empty());
+    alert.timing->action = TimeoutAction::Stop;
+    alert.timing->in_flight = true;
+    CHECK(encode(alert).empty());
+    alert.timing->port.clear();
+    alert.timing->constraint = TimingLimit::Deadline;
+    CHECK(encode(alert).empty());
+    ++alert.timing->observed;
+    CHECK(!encode(alert).empty());
+    alert.kind = Kind::Ready;
+    CHECK(encode(alert).empty());
+    alert.kind = Kind::Timing;
+    alert.volume = 34;
+    CHECK(encode(alert).empty());
+
     Message m{id,Kind::Progress,1,456,0,
         Progress{"control","ctrl",1,80,80,81,CpuOutcome::Completed,{{"in","plan"}}}};
     auto bytes = encode(m);

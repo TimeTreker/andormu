@@ -6,7 +6,8 @@
 
 namespace andormu::edge::ipc {
 enum class Kind : std::uint8_t {
-    Register=1, Load=2, Ready=3, Activate=4, Progress=5, Drained=6, Stop=7, Stopped=8, Renew=9
+    Register=1, Load=2, Ready=3, Activate=4, Progress=5, Drained=6, Stop=7, Stopped=8, Renew=9,
+    Timing=10
 };
 struct Slice {
     RunId run;
@@ -35,6 +36,9 @@ struct Message {
     std::optional<Progress> progress{};
     std::uint64_t volume = 0; // nonzero only in volume-bound startup and renewal messages
     Time valid_until = 0; // guarded Activate and Renew, exclusive steady-clock us
+    // Live AND v4 notifications use their own sequence starting at 1.
+    // Never part of the journaled progress prefix or a lease renewal.
+    std::optional<TimingEvent> timing{};
 };
 
 constexpr std::size_t max_packet = 16384;

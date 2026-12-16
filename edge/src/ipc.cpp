@@ -15,6 +15,7 @@ namespace {
 constexpr std::uint64_t magic = 0x414e4401; // AND, version 1
 constexpr std::uint64_t bound_magic = 0x414e4402; // startup only
 constexpr std::uint64_t lease_magic = 0x414e4403;
+constexpr std::uint64_t timing_magic = 0x414e4404;
 constexpr std::size_t max_inputs = 256;
 constexpr std::size_t replay_window = 64;
 constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
@@ -24,12 +25,40 @@ constexpr Error failures[] = {Error::Blocked,Error::MissingInput,Error::Overflow
     Error::InvalidPort,Error::InvalidTime,Error::Calibration,Error::NotVisible,Error::Age,
     Error::ClockEpoch,Error::Skew,Error::Cutoff,Error::MissedSlot,Error::CallbackFailed,
     Error::Deadline,Error::Budget};
+constexpr TimingLimit limits[] = {TimingLimit::Start,TimingLimit::Budget,TimingLimit::Deadline,
+    TimingLimit::Cutoff,TimingLimit::Visibility,TimingLimit::Age,TimingLimit::Skew};
+constexpr TimeoutAction actions[] = {TimeoutAction::Warn,TimeoutAction::Drop,
+    TimeoutAction::Degrade,TimeoutAction::Stop};
+constexpr TimingOutput outputs[] = {TimingOutput::Pending,TimingOutput::Published,TimingOutput::Suppressed};
 
 using wire::Writer;
 using wire::Reader;
+template<typename T,std::size_t N>
+bool put_code(Writer& w,const T (&table)[N],T value) {
+    auto it = std::find(std::begin(table),std::end(table),value);
+    if (it==std::end(table)) return false;
+    w.put(static_cast<std::size_t>(it-table),1);
+    return true;
+}
+
+bool valid_event(const TimingEvent& e) {
+    const bool port = e.constraint==TimingLimit::Cutoff || e.constraint==TimingLimit::Visibility ||
+                      e.constraint==TimingLimit::Age;
+    const bool exclusive = e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Cutoff;
+    if (port==e.port.empty() || e.observed<e.limit || (!exclusive && e.observed==e.limit))
+        return false;
+    if (e.in_flight && (port || e.constraint==TimingLimit::Skew)) return false;
+    if (e.constraint!=TimingLimit::Budget)
+        return e.action!=TimeoutAction::Warn && e.output==TimingOutput::Suppressed;
+    if (e.action!=TimeoutAction::Warn) return e.output==TimingOutput::Suppressed;
+    return e.in_flight ? e.output!=TimingOutput::Published : e.output!=TimingOutput::Pending;
+}
+
 bool valid_header(const Message& m) {
     return m.slice.run.valid() && m.slice.local.valid() && m.seq &&
-           m.kind >= Kind::Register && m.kind <= Kind::Renew &&
+           m.kind >= Kind::Register && m.kind <= Kind::Timing &&
+           (m.kind==Kind::Timing)==m.timing.has_value() &&
+           (!m.timing || valid_event(*m.timing)) &&
            (!m.volume || m.kind<=Kind::Activate || m.kind==Kind::Renew) &&
            (m.kind!=Kind::Renew || m.valid_until>0) &&
            (!m.valid_until || (m.volume && (m.kind==Kind::Activate || m.kind==Kind::Renew) &&
@@ -43,7 +72,7 @@ Packet encode(const Message& m) {
     if (!valid_header(m)) return {};
     Writer w;
     const auto& s = m.slice;
-    w.put(m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
+    w.put(m.timing ? timing_magic : m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
     w.put(static_cast<std::uint8_t>(m.kind),1);
     w.put(s.run.session); w.put(s.run.master_boot); w.put(s.run.epoch); w.put(s.run.version);
     w.put(s.local.domain); w.put(s.local.boot); w.put(s.digest);
@@ -51,6 +80,15 @@ Packet encode(const Message& m) {
     if (m.volume) w.put(m.volume);
     if (m.valid_until) w.time(m.valid_until);
     if (m.kind == Kind::Activate) w.time(m.activate_at);
+    if (m.timing) {
+        const auto& e = *m.timing;
+        w.string(e.task); w.string(e.lane);
+        if (!put_code(w,limits,e.constraint) || !put_code(w,actions,e.action) ||
+            !put_code(w,outputs,e.output)) return {};
+        w.put((e.in_flight ? 1 : 0) | (!e.port.empty() ? 2 : 0),1);
+        if (!e.port.empty()) w.string(e.port);
+        w.time(e.limit); w.time(e.observed);
+    }
     if (m.progress) {
         const auto& p = *m.progress;
         if (!p.slot || p.inputs.size() > max_inputs) return {};
@@ -76,14 +114,27 @@ Packet encode(const Message& m) {
 std::optional<Message> decode(const Packet& packet) {
     Reader r{packet};
     const auto version = r.get(4);
-    if (packet.size()>max_packet || (version!=magic && version!=bound_magic && version!=lease_magic)) return {};
+    if (packet.size()>max_packet || (version!=magic && version!=bound_magic &&
+        version!=lease_magic && version!=timing_magic)) return {};
     Message m{};
     m.kind = static_cast<Kind>(r.get(1));
+    if ((m.kind==Kind::Timing)!=(version==timing_magic)) return {};
     m.slice = {{r.get(),r.get(),r.get(),r.get()},{r.get(),r.get()},r.get()};
     m.seq = r.get(); m.sent_at = r.time();
-    if (version!=magic && !(m.volume=r.get())) return {};
+    if ((version==bound_magic || version==lease_magic) && !(m.volume=r.get())) return {};
     if (version==lease_magic && !(m.valid_until=r.time())) return {};
     if (m.kind == Kind::Activate) m.activate_at = r.time();
+    if (m.kind==Kind::Timing) {
+        auto& e = m.timing.emplace();
+        e.task = r.string(); e.lane = r.string();
+        const auto limit = r.get(1), action = r.get(1), output = r.get(1), flags = r.get(1);
+        if (limit>=std::size(limits) || action>=std::size(actions) ||
+            output>=std::size(outputs) || flags>3) return {};
+        e.constraint = limits[limit]; e.action = actions[action]; e.output = outputs[output];
+        e.in_flight = (flags & 1)!=0;
+        if (flags & 2) e.port = r.string();
+        e.limit = r.time(); e.observed = r.time();
+    }
     if (m.kind == Kind::Progress) {
         auto& p = m.progress.emplace();
         p.task = r.string(); p.lane = r.string(); p.slot = r.get(); p.planned = r.time();

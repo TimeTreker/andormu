@@ -86,7 +86,7 @@ spec:
 | Visibility | 实际登记晚于冻结时刻 | 拒绝整组输入 |
 | Age、Skew | 冻结时计算的年龄或偏差大于允许值 | 拒绝整组输入 |
 
-事件包含任务、通道、相关端口、边界值和首次观测值。年龄和偏差为时长，其余值为会话内绝对时间，均以微秒为单位。in_flight 表示交接后未收到回执。Pending 需要查阅后续终态，Published 表示已在调度器发布，Suppressed 表示当前结果不能发布。缺少输入与资源阻塞仍分别记录 MissingInput 和 Blocked。该接口适用于单进程调度器，未改变 IPC 消息格式。
+事件包含任务、通道、相关端口、动作、边界值和首次观测值。年龄和偏差为时长，其余值为会话内绝对时间，均以微秒为单位。in_flight 表示交接后未收到回执。Pending 需要查阅后续终态，Published 表示已在调度器发布，Suppressed 表示当前结果不能发布。缺少输入与资源阻塞仍分别记录 MissingInput 和 Blocked。serve_cpu 通过[跨进程时间事件](RUNTIME.zh-CN.md#跨进程时间事件)接入 Runtime Master。
 
 [回归测试](../tests/timing_events.cpp)令工作线程等待硬期限告警才返回，检查预算警告、期限错误、截止相等、启动边界、截止后抑制输出和去重。
 

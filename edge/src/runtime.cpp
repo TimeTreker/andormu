@@ -177,6 +177,7 @@ struct Peer {
     Link link;
     DomainReport& report;
     detail::ReceiptState receipts;
+    Inbox timing_inbox;
     Time deadline = 0;
 
     Status apply(const Message& m,Time activation) {
@@ -190,6 +191,7 @@ struct Peer {
             return Status::Ok;
         }
         if (m.kind==Kind::Stopped && !report.drained) return Status::Invalid;
+        if (m.progress && !receipts.matches_timing(*m.progress,report)) return Status::Invalid;
         auto status = receipts.apply(m,activation,report);
         if (status!=Status::Ok) return status;
         if (m.kind==Kind::Drained) return link.send(Kind::Stop);
@@ -200,7 +202,7 @@ struct Peer {
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
-                 detail::PermitWriter& permit) {
+                 detail::PermitWriter& permit,const TimingObserver& timing) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -287,6 +289,21 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             Message m{};
             auto status = p.link.channel.receive(p.link.peer,m,milliseconds(0));
             if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
+            if (m.kind==Kind::Timing) {
+                // Diagnostics cannot renew a lease, reset a progress timeout,
+                // advance a receipt sequence or stand in for completion.
+                status = p.timing_inbox.accept(m);
+                if (status==Status::Ok)
+                    status = m.sent_at>now() ? Status::Invalid :
+                             p.receipts.observe(m,result.activation,p.report);
+                if (status==Status::Duplicate) continue;
+                if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
+                const bool stop = m.timing->action==TimeoutAction::Stop;
+                if (stop) permit.close();
+                if (timing) timing(p.report.slice,*m.timing);
+                if (stop) return fault(Status::Timeout,SupervisionFault::TimingStop,domain);
+                continue;
+            }
             status = p.link.inbox.accept(m);
             if (status==Status::Duplicate) continue;
             if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
@@ -336,7 +353,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 }  // namespace
 
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
-                                 milliseconds lead,const std::string& activation_directory) {
+                                 milliseconds lead,const std::string& activation_directory,
+                                 TimingObserver timing) {
     RuntimeReport result;
     if (gate_) result.startup = StartupStage::Policy;
     if (used_ || !permit_ || permit_->owner_!=getpid()) return result;
@@ -363,7 +381,8 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
             local.insert(slot.task.lane);
         }
         lanes.insert(local.begin(),local.end());
-        peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan)});
+        peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan),
+                         Inbox(report.slice)});
     }
     if (gate) {
         const auto& policy = gate->policy;
@@ -402,7 +421,8 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         if (result.status!=Status::Ok) return result;
         result.startup = StartupStage::Workers;
     }
-    result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,permit);
+    result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
+                              permit,timing);
     return result;
 }
 
@@ -481,6 +501,16 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         }
         ++link.seq;
         if (status==Status::Ok) status = channel.send_packet(packet);
+    };
+    std::uint64_t timing_seq = 0;
+    hooks.timing = [&](const TimingEvent& e) {
+        if (status!=Status::Ok) return;
+        Message alert{link.slice,Kind::Timing,++timing_seq,now()};
+        alert.timing = e;
+        status = channel.send(alert);
+        // Signal loss even if the offending callback never returns. The
+        // dispatcher still drains and journals already accepted work.
+        if (status!=Status::Ok) channel.close();
     };
     hooks.terminal = [&](const CpuRecord& r) {
         notify(Kind::Progress,progress(r));

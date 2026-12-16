@@ -47,6 +47,25 @@
 4. timeout 是等待新增进展的上限，须覆盖本次工作负载的静默期。重复包不重置该期限。激活后工作进程在每次派发前检查控制通道，静默等待期间以 10 ms 为最长计划检查间隔。控制通道失联、非法消息或发送满时停止新增交接，保留本地报告并排空已交接工作。实际检查延迟受操作系统调度和同步写入影响。部分激活、超时或退出都不能证明未决工作已释放。当前版本不自动恢复、重发或接管。
 5. 需要事后对账时，为 Master 和每个工作进程分别配置独立持久目录。Master 发 Activate 前同步激活清单。工作进程发回执前同步本域原包。同步耗时计入启动提前量和运行预算。通道中断后可从落盘回执重建历史，不能重新执行回调。
 
+## 跨进程时间事件
+
+[工作进程与 Master](../src/runtime.cpp)共同使用展开后各实例的[超时策略](CPU_EXEC.zh-CN.md#超时策略)。在 Linux 上同时升级两端。serve_cpu 自动启用时间事件。RuntimeMaster::run 的第五个参数为可选的 TimingObserver。即使省略观察者，Master 仍会校验事件并执行策略。观察者在监督线程上同步调用，只应将事件复制到有界缓冲区，不得阻塞或抛出异常。
+
+```cpp
+auto report = master.run(std::move(domains), timeout, lead, activation_directory,
+    [&](const ipc::Slice& slice, const TimingEvent& event) {
+        // Record the domain, boot identity and first observation together.
+        record_timing(slice, event);
+    });
+```
+
+1. AND v4 的 Timing 包只从工作域发往 Master，沿用同一有序通道和内核凭据。头部保留 v1 的九个整数。事件有独立的连续序号和去重窗口，从 1 开始。载荷为任务与通道名、约束、动作、输出状态、标志、可选端口名、边界与首次观测值。标志最低两位依次表示工作尚未回执、含端口。枚举及标志各一字节，时间为大端 64 位微秒。见[编码](../src/ipc.cpp)。
+2. [核验](../src/runtime_timing.cpp)先检查激活区间、切片、任务、通道、动作与边界。需要输入时按已确认的上游输出重做冻结。禁止跨代、缺号、越界枚举、冲突重发、错误端口、终态后的新告警或未来的工作时间。跨过两条完成边界时必须先报告预算。Master 把核验通过的事件按任务存到 `DomainReport::timing`，同一约束只通知一次。最终 Progress 必须与观察到的越界、完成时刻和发布状态一致。
+3. warn 和 drop 保持监督。degrade 设置触发域的 degraded 标记，跳过该域明确可省略的后续任务。stop 使 Master 在通知观察者前撤销本次运行许可，返回 `Status::Timeout`、`SupervisionFault::TimingStop` 和 failed_domain，并关闭本次部署的全部工作通道。其他域检测到失联后不再派发。已交接工作仍须排空，未收到的终态保持未确认。上层仍需回收子进程，设备操作仍需独立的完成或隔离证据。
+4. 时间事件不推进 confirmed 和资源水位，不延长进度期限或租期。重复事件不构成进展。队列满或时间事件发送失败时工作域关闭通道并停止新增交接。事件不等待回执日志写盘，独立序号不占用原有的持久回执序号。重启后仅按已有日志核对终态，不重建在途告警、首次观测时间或实时降级状态。历史回执不能证明本次监督成功。
+
+[真实进程测试](../tests/runtime_timing.cpp)覆盖阻塞回调、跨域停止、端口截止、输出丢弃、恢复、重复、缺号、策略不符及回执冲突。
+
 ## 启动准入
 
 [StartupGate](../include/andormu/edge/admission.hpp) 用于旧 GPU 域保持独占隔离时启动 CPU 工作。普通 RuntimeMaster(run) 继续提供不带平台校验的 CPU 参考模式。部署必须选择受控构造函数，拒绝后不得自动改用普通模式。

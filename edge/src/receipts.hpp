@@ -15,10 +15,15 @@ struct ObservedLane {
 class ReceiptState {
 public:
     explicit ReceiptState(const Plan& plan);
+    // Live-only checks against the same immutable slots and proven outputs
+    // used by receipt reconciliation. Never consume a lane or publish a value.
+    ipc::Status observe(const ipc::Message& m,Time activation,DomainReport& report);
+    bool matches_timing(const ipc::Progress& p,const DomainReport& report) const;
     ipc::Status apply(const ipc::Message& m,Time activation,DomainReport& report);
 private:
     bool reconcile(const ipc::Progress& p,const Slot& slot);
     Time boundary;
+    std::optional<Time> degraded_after{};
     std::map<std::string,const Slot*> slots;
     Outputs outputs;
     std::map<std::string,ObservedLane> lanes;

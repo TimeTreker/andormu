@@ -18,8 +18,12 @@ struct DomainReport {
     std::map<std::string,ipc::Progress> records;
     std::vector<Time> delivery_us;
     std::map<std::string,std::size_t> released; // contiguous terminal slots by lane
+    // Live diagnostics only. At most a budget and deadline per occurrence.
+    std::map<std::string,std::vector<TimingEvent>> timing{};
+    bool degraded = false;
 };
-enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout };
+enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop };
+using TimingObserver = std::function<void(const ipc::Slice&, const TimingEvent&)>;
 struct RuntimeReport {
     ipc::Status status = ipc::Status::Invalid;
     Time activation = 0;
@@ -44,9 +48,10 @@ public:
     Permit permit() const { return permit_; }
     // Configure once before threads and fork. A null result denies GPU sharing.
     Watch gpu_watch();
+    // The optional observer runs on the supervision thread. Do not block or throw.
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
-                      const std::string& activation_directory = {});
+                      const std::string& activation_directory = {}, TimingObserver timing = {});
 private:
     RunId run_;
     std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};
