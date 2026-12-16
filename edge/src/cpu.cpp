@@ -51,6 +51,7 @@ struct Command {
     std::vector<Arrival> arrivals{};
     std::shared_ptr<std::any> storage{};
     detail::TimingFlags sent{};
+    std::size_t batch = 1;
 
     Result<Snapshot> freeze() {
         const auto& task = slot->task;
@@ -92,6 +93,7 @@ struct Lane {
     // Immutable assignment order for worker setup and wake hints.
     // Presence here never authorizes execution.
     std::vector<Command*> slots;
+    std::vector<std::size_t> simultaneous;
     bool armed = false;
     std::atomic<std::size_t> decided{0};
 };
@@ -115,6 +117,7 @@ struct LocalScheduler::Impl {
     bool direct = false;
     Command* reservation = nullptr;
     std::exception_ptr dispatch_error;
+    std::optional<Diagnostic> dispatch_issue;
     std::map<std::string,State> states;
     std::map<std::string,Lane> lanes;
     std::vector<Command> commands;
@@ -126,6 +129,7 @@ struct LocalScheduler::Impl {
     std::vector<TimingEvent> events;
     std::size_t in_flight = 0;
     std::size_t ready_workers = 0;
+    std::size_t next = 0; // Ordered dispatch cursor, protected by mutex.
 
     Impl(Graph g, Plan p, CpuProgram registry, CpuClock mode)
         : graph(std::move(g)), plan(std::move(p)), program(std::move(registry)),
@@ -206,8 +210,9 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
-        direct = clock==CpuClock::Steady && counts.size()==1 && plan.cpu().empty() &&
-                 !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy &&
+        const bool local = clock==CpuClock::Steady && plan.cpu().empty() &&
+                           !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy;
+        direct = local && counts.size()==1 &&
                  std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
@@ -235,6 +240,21 @@ struct LocalScheduler::Impl {
                                 &lanes.at(r.lane),&metadata});
             commands.back().lane->slots.push_back(&commands.back());
         }
+        if (local && !direct) {
+            // Bound work under one lock. Large releases retain individual
+            // decisions, as do supervised or observed plans.
+            for (std::size_t i=0; i<commands.size();) {
+                const Time start = commands[i].slot->start;
+                auto end = i+1;
+                while (end<commands.size() && commands[end].slot->start==start) ++end;
+                if (end-i>1 && end-i<=8) {
+                    commands[i].batch = end-i;
+                    if (!program.wake_ahead_us && start>plan.boundary().at)
+                        for (auto j=i; j<end; ++j) commands[j].lane->simultaneous.push_back(i);
+                }
+                i = end;
+            }
+        }
         // No record or map node moves between binding and worker join.
         for (auto& cmd : commands) {
             const auto& inputs = cmd.slot->task.inputs;
@@ -252,8 +272,35 @@ struct LocalScheduler::Impl {
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
         const Time lead = program.wake_ahead_us;
-        if (lead && !lane.armed)
+        if ((lead || !lane.simultaneous.empty()) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
+        // An idle worker can help the dispatcher after a shared deadline.
+        // Drop the inbox before attempting the scheduler lock. The cursor
+        // prevents duplicate claims and the mailbox is still mandatory.
+        while (!ready() && hint<lane.simultaneous.size()) {
+            const auto first = lane.simultaneous[hint];
+            const auto wall = Steady::now();
+            const auto due = release_time(commands[first].slot->start,wall);
+            if (wall<due) {
+                lane.ready.wait_until(lock,due,ready);
+                continue;
+            }
+            ++hint;
+            lock.unlock();
+            {
+                Lock schedule_lock(mutex,std::try_to_lock);
+                if (schedule_lock && !shutdown && !stopping && next==first && !in_flight &&
+                    notifications.empty() && !dispatch_error && !dispatch_issue) {
+                    try {
+                        dispatch_due(Steady::time_point::max());
+                    } catch (...) {
+                        dispatch_error = std::current_exception();
+                    }
+                    if (dispatch_error || dispatch_issue) changed.notify_one();
+                }
+            }
+            lock.lock();
+        }
         while (lead && !ready() && hint<lane.slots.size()) {
             const auto decided = lane.decided.load(std::memory_order_relaxed);
             if (hint<decided) {
@@ -467,10 +514,24 @@ struct LocalScheduler::Impl {
         return true;
     }
 
+    void dispatch_due(Steady::time_point permit_until) {
+        // With no active producer, no earlier output can arrive between
+        // equal-start decisions. Each slot still freezes and claims separately.
+        const auto count = in_flight || stopping ? 1 : commands[next].batch;
+        const auto end = next+count;
+        while (next<end) {
+            if (!dispatch(commands[next],permit_until)) {
+                dispatch_issue = Diagnostic{Error::Invariant,commands[next].slot->task.id,"invalid CPU handoff"};
+                return;
+            }
+            ++next;
+        }
+    }
+
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
-        std::size_t next = 0;
-        if (program.wake_ahead_us && !direct) {
+        if (!direct) {
             for (auto& [name,lane] : lanes) {
+                if (!program.wake_ahead_us && lane.simultaneous.empty()) continue;
                 Lock inbox(lane.inbox);
                 lane.armed = true;
                 inbox.unlock();
@@ -479,6 +540,8 @@ struct LocalScheduler::Impl {
         }
         const bool observe = hooks.timing || monitor_policy;
         while (next < commands.size() || in_flight || !notifications.empty()) {
+            if (dispatch_error) std::rethrow_exception(dispatch_error);
+            if (dispatch_issue) return dispatch_issue;
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
             if (!stopping && hooks.supervise) {
@@ -545,7 +608,6 @@ struct LocalScheduler::Impl {
             }
             auto& cmd = commands[next];
             if (direct && !in_flight && !stopping) {
-                if (dispatch_error) std::rethrow_exception(dispatch_error);
                 reservation = &cmd;
                 cmd.lane->ready.notify_one();
                 // Keep wake syscalls out of callback entry. A receipt or
@@ -568,10 +630,8 @@ struct LocalScheduler::Impl {
                 else wait_release(lock,cmd.slot->start,check_at);
                 continue;
             }
-            if (!dispatch(cmd,permit_until))
-                return Diagnostic{Error::Invariant,cmd.slot->task.id,"invalid CPU handoff"};
-            ++next;
-            // Allow workers, stop and cancellation to linearize between decisions.
+            dispatch_due(permit_until);
+            // Give receipt, stop and cancellation callers a turn between batches.
             lock.unlock();
             lock.lock();
         }
