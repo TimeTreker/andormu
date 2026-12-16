@@ -12,6 +12,7 @@ struct GpuPeer {
     std::chrono::milliseconds timeout;
     std::string reset_pci{}; // optional independently provisioned physical reset scope
     Watch watch{}; // required on both ends for a permit-bound pool, installed before fork
+    std::string retirement_directory{}; // dedicated importer-owned log for a journaled export
 };
 enum class WorkerControl { Cooperative, ManagedChild };
 
@@ -45,6 +46,7 @@ private:
     bool enqueue(const GpuTicket& ticket,const Snapshot& snapshot) override;
     DeviceSignal query(const GpuTicket& ticket) override;
     bool fail(ipc::Status status);
+    bool record_unmap();
     ipc::Status seal(GpuExec& exec);
     ipc::Channel channel_;
     pid_t worker_;

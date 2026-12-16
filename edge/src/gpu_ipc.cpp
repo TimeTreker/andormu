@@ -1,4 +1,5 @@
 #include "andormu/edge/gpu_ipc.hpp"
+#include "gpu_log.hpp"
 #include "pci_address.hpp"
 #include "wire.hpp"
 
@@ -25,17 +26,19 @@ enum class Op : std::uint8_t {
     CheckReset, ResetVerified
 };
 constexpr std::size_t max_inputs = 64;
+constexpr unsigned durable_protocol = 0x47505503;
 
 Time now_us() { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); }
 
 // The fixed deadline belongs to this exchange. A renewal may permit the
 // next launch but cannot extend a packet already sitting in the socket.
 Status authorize(const GpuPeer& peer,const ipc::Channel& channel,Time until) {
-    if (!peer.watch) return Status::Ok;
-    if (until<=0) return Status::Invalid;
+    if (!peer.watch && peer.retirement_directory.empty()) return Status::Ok;
     // The broker may have exited with a valid launch still queued.
     pollfd fd{channel.fd(),POLLRDHUP,0};
     if (fd.fd<0 || ::poll(&fd,1,0)!=0) return Status::Lost;
+    if (!peer.watch) return Status::Ok;
+    if (until<=0) return Status::Invalid;
     const auto live = peer.watch->valid_until();
     if (!live) return Status::Lost;
     if (until>live) return Status::Stale;
@@ -76,13 +79,15 @@ Writer header(const GpuPeer& p,Op op,std::uint64_t seq) {
     const auto& s = p.slice;
     // Reset evidence uses its own post-exit challenge, independent of liveness.
     const bool supervised = p.watch && op!=Op::CheckReset;
-    w.put(supervised ? 0x47505502 : 0x47505501,4);
+    const bool durable = !p.retirement_directory.empty() && op!=Op::CheckReset;
+    w.put(durable ? durable_protocol : supervised ? 0x47505502 : 0x47505501,4);
     w.put(static_cast<std::uint8_t>(op),1); w.put(seq);
     w.put(s.run.session); w.put(s.run.master_boot); w.put(s.run.epoch); w.put(s.run.version);
     w.put(s.local.domain); w.put(s.local.boot); w.put(s.digest); w.string(p.lane);
     w.put(p.pool.id.allocation); w.put(p.pool.id.generation);
     w.put(p.pool.slots); w.put(p.pool.slot_bytes); w.put(p.pool.readers_per_slot);
     w.time(p.origin);
+    if (durable) w.put(supervised,1);
     if (supervised) for (auto byte : p.watch->tag()) w.put(byte,1);
     return w;
 }
@@ -153,40 +158,76 @@ struct Permission {
     bool used = false;
 };
 using Registry = std::map<std::string,Permission>;
-std::optional<Job> decode_job(const GpuPeer& peer,const Packet& packet,std::size_t offset,
+std::optional<Job> decode_job(const PoolSpec& pool,const Packet& packet,std::size_t offset,
                               const Registry& allowed) {
     Reader r{packet,offset};
     const auto it = allowed.find(r.string());
     if (it==allowed.end() || it->second.used) return {};
     const auto& g = *it->second.grant;
-    const auto& slot = *it->second.slot;
+    const auto* slot = it->second.slot;
     if (r.get()!=g.generation) return {};
     GpuTicket t{g,r.get(),r.get()};
     if (!t.attempt || !t.dispatch || r.time()!=g.earliest || r.time()!=g.latest ||
         r.time()!=g.expires || r.time()!=g.tail) return {};
     const auto count = r.get(1);
-    if (count>max_inputs || count!=slot.task.inputs.size()) return {};
+    if (count>max_inputs || (slot && count!=slot->task.inputs.size())) return {};
     std::vector<Arrival> inputs;
     for (std::size_t i=0; i<count; ++i)
         inputs.push_back({r.string(),r.string(),r.time(),{r.time(),r.get(),r.get()}});
     const auto uses = r.get(1);
     if (!uses || uses<count || uses>count+1) return {};
     for (std::size_t i=0; i<uses; ++i) {
-        BufferRef ref{peer.pool.id,r.get(),r.get(),r.get(),r.get(),
+        BufferRef ref{pool.id,r.get(),r.get(),r.get(),r.get(),
             {static_cast<Element>(r.get(1)),r.get(),r.get(),r.get()}};
         const auto delivery = r.get();
-        if (!valid_buffer(peer.pool,ref) || (delivery!=0)!=(i<count)) return {};
+        if (!valid_buffer(pool,ref) || (delivery!=0)!=(i<count)) return {};
         for (const auto& previous : t.buffers)
             if (previous.ref.slot==ref.slot && (!delivery || previous.holder.delivery==delivery))
                 return {};
-        t.buffers.push_back({ref,{peer.slice.local,delivery}});
+        t.buffers.push_back({ref,{g.owner,delivery}});
     }
     if (!r.valid || r.pos!=packet.size()) return {};
-    auto frozen = resolve(slot.task,slot.start,std::move(inputs));
+    // Historical evidence has no executable slot. The live registry always
+    // requires a matching slot and independently resolves the snapshot.
+    if (!slot) return Job{std::move(t),{}};
+    auto frozen = resolve(slot->task,slot->start,std::move(inputs));
     if (!std::holds_alternative<Snapshot>(frozen)) return {};
     return Job{std::move(t),std::get<Snapshot>(std::move(frozen))};
 }
 }  // namespace
+
+bool detail::valid_retirement(const GpuReport& report,const GpuMapping& m) {
+    const auto& pool = report.pool;
+    const auto cmd = std::find_if(report.commands.begin(),report.commands.end(),[&](const auto& c){
+        return c.grant.owner==m.owner && (!m.dispatch || c.dispatch==m.dispatch);
+    });
+    if (cmd==report.commands.end()) return false;
+    const auto& g = cmd->grant;
+    ipc::wire::Reader r{m.expected};
+    if (r.get(4)!=durable_protocol || r.get(1)!=static_cast<unsigned>(Op::Retired)) return false;
+    const auto seq = r.get();
+    if (!(get_run(r)==g.run) || r.get()!=g.owner.domain || r.get()!=g.owner.boot ||
+        r.get()!=g.digest || r.string()!=g.lane || r.get()!=pool.id.allocation ||
+        r.get()!=pool.id.generation || r.get()!=pool.slots || r.get()!=pool.slot_bytes ||
+        r.get()!=pool.readers_per_slot) return false;
+    r.time(); // origin
+    const auto supervised = r.get(1);
+    if (supervised>1) return false;
+    if (supervised) {
+        // The exact tag is also covered by the byte-for-byte proof.
+        for (std::size_t i=0; i<GpuWatch::Tag{}.size(); ++i) r.get(1);
+    }
+    if (!m.dispatch) return seq==1 && r.done();
+    if (supervised && !r.time()) return false;
+    if (!r.valid || seq<2 || !cmd->consumed || (m.unmapped && cmd->recovered()==Stage::Unknown))
+        return false;
+    const auto job = decode_job(pool,m.expected,r.pos,{{g.task,{&g,nullptr}}});
+    if (!job || job->ticket.attempt!=cmd->attempt || job->ticket.dispatch!=cmd->dispatch ||
+        job->ticket.buffers.size()!=cmd->pins.size()) return false;
+    for (std::size_t i=0; i<cmd->pins.size(); ++i)
+        if (!(job->ticket.buffers[i]==cmd->pins[i].use)) return false;
+    return true;
+}
 
 RemoteGpu::RemoteGpu(ipc::Channel channel,pid_t worker,GpuPeer peer,GpuExport& memory,
                      std::optional<ipc::Channel> recovery)
@@ -212,10 +253,13 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
                                                       WorkerControl control) {
     const auto& actual = memory.ledger().spec();
     const auto& permit = memory.ledger().permit_;
+    const auto& journal = memory.ledger().journal_;
+    const bool durable = !peer.retirement_directory.empty();
     if (!valid(peer) || worker<=0 || worker==getpid() ||
         (!peer.reset_pci.empty() && peer.reset_pci!=memory.pci_address()) ||
         (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
-        memory.ledger().sealed() || memory.ledger().exported() || memory.ledger().journal_ ||
+        memory.ledger().sealed() || memory.ledger().exported() ||
+        (static_cast<bool>(journal)!=durable) ||
         (permit ? (!peer.watch || permit->watch_!=peer.watch || permit->state()!=PermitState::Active)
                 : static_cast<bool>(peer.watch)) ||
         !(actual.id==peer.pool.id) ||
@@ -239,6 +283,19 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
         return Diagnostic{Error::WorkerUnavailable,{},"pidfd support required"};
 #endif
     }
+    GpuMapping mapping;
+    if (journal) {
+        mapping.owner = link->peer_.slice.local;
+        mapping.broker = getpid();
+        mapping.worker = worker;
+        mapping.expected = link->expected_retirement_;
+        if (journal->failed || !journal->file->owned() ||
+            (journal->report.mapping && !journal->report.mapping->unmapped) ||
+            getrandom(mapping.nonce.data(),mapping.nonce.size(),0)!=ssize_t(mapping.nonce.size()))
+            return Diagnostic{Error::WorkerUnavailable,{},"GPU mapping journal"};
+        if (!detail::valid_retirement(journal->report,mapping))
+            return Diagnostic{Error::InvalidProgram,{},"GPU mapping grant scope"};
+    }
     GpuHandle handle{};
     if (!memory.expose(link->peer_.slice.local,handle))
         return Diagnostic{Error::WorkerUnavailable,{},"GPU export"};
@@ -250,6 +307,15 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
     if (link->peer_.watch) {
         request.time(until);
         ready.time(until);
+    }
+    if (journal) {
+        for (auto b : mapping.nonce) {
+            request.put(b,1);
+            ready.put(b,1);
+        }
+        journal->report.mapping = std::move(mapping);
+        if (!memory.ledger().save())
+            return Diagnostic{Error::WorkerUnavailable,{},"GPU mapping persistence"};
     }
     request.bytes.insert(request.bytes.end(),handle.begin(),handle.end());
     if (authorize(link->peer_,link->channel_,until)!=Status::Ok ||
@@ -277,7 +343,19 @@ bool RemoteGpu::enqueue(const GpuTicket& t,const Snapshot& snapshot) {
     auto packet = launch(peer_,++sequence_,t,snapshot,launch_until_);
     if (packet.empty()) return fail(Status::Invalid);
     reported_.reset();
-    if (recovery_) expected_retirement_ = retirement(packet);
+    auto& journal = memory_.ledger().journal_;
+    if (journal) {
+        auto m = *journal->report.mapping;
+        if (m.unmapped || m.worker!=worker_ || m.broker!=getpid()) return fail(Status::Conflict);
+        m.dispatch = t.dispatch;
+        m.expected = retirement(packet);
+        if (!detail::valid_retirement(journal->report,m)) return fail(Status::Conflict);
+        expected_retirement_ = m.expected;
+        journal->report.mapping = std::move(m);
+        if (!memory_.ledger().save()) return fail(Status::Lost);
+        const auto at = now_us()-peer_.origin;
+        if (at<g.earliest || at>g.latest || at>=g.expires) return fail(Status::Stale);
+    } else if (recovery_) expected_retirement_ = retirement(packet);
     if (memory_.ledger().sealed() || authorize(peer_,channel_,launch_until_)!=Status::Ok)
         return fail(Status::Lost);
     active_ = t;
@@ -305,6 +383,16 @@ DeviceSignal RemoteGpu::query(const GpuTicket& t) {
     fail(status);
     return DeviceSignal::Unknown;
 }
+bool RemoteGpu::record_unmap() {
+    auto& pool = memory_.ledger();
+    if (pool.journal_) {
+        pool.journal_->report.mapping->unmapped = true;
+        if (!pool.save()) return false;
+    }
+    pool.exported_ = false;
+    exposed_ = false;
+    return true;
+}
 bool RemoteGpu::close() {
     if (active_ || !exposed_ || status_!=Status::Ok || memory_.ledger().stats().device_uses)
         return false;
@@ -313,8 +401,7 @@ bool RemoteGpu::close() {
         status = expect(channel_,worker_,header(peer_,Op::Closed,sequence_).bytes,peer_.timeout);
     if (status!=Status::Ok) return fail(status);
     if (!memory_.unmapped(peer_.slice.local)) return fail(Status::Conflict);
-    memory_.ledger().exported_ = false;
-    exposed_ = false;
+    if (!record_unmap()) return fail(Status::Lost);
     channel_.close();
     return true;
 }
@@ -393,9 +480,8 @@ Status RemoteGpu::reconcile(GpuExec& exec,milliseconds wait) {
     if (result!=Status::Ok) return result;
     if (entry && !exec.retire_unknown(*entry)) return Status::Conflict;
     if (!memory_.unmapped(peer)) return Status::Conflict;
-    memory_.ledger().exported_ = false;
+    if (!record_unmap()) return Status::Lost;
     active_.reset();
-    exposed_ = false;
     return Status::Ok;
 }
 
@@ -439,7 +525,7 @@ Status RemoteGpu::confirm_reset(GpuExec& exec,const ipc::Channel& channel,pid_t 
     if (result!=Status::Ok) return result;
     if (!memory_.discard_after_reset(peer_.slice.local)) return Status::Conflict;
     if (entry && !exec.retire_unknown(*entry)) return Status::Conflict;
-    pool.exported_ = exposed_ = false;
+    if (!record_unmap()) return Status::Lost;
     active_.reset();
     return Status::Ok;
 }
@@ -493,19 +579,36 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
     if (!prefix(packet,open)) return Status::Stale;
     ipc::wire::Reader reader{packet,open.size()};
     const auto open_until = peer.watch ? reader.time() : 0;
+    GpuMapping mapping;
+    std::unique_ptr<detail::DurableFile> journal;
+    if (!peer.retirement_directory.empty()) {
+        mapping.broker = broker;
+        mapping.worker = getpid();
+        for (auto& b : mapping.nonce) b = static_cast<std::uint8_t>(reader.get(1));
+    }
     if (!reader.valid || packet.size()!=reader.pos+handle.size()) return Status::Stale;
     std::copy(packet.begin()+reader.pos,packet.end(),handle.begin());
     auto ready = header(peer,Op::Ready,1);
     if (peer.watch) ready.time(open_until);
+    if (!peer.retirement_directory.empty()) {
+        for (auto b : mapping.nonce) ready.put(b,1);
+        journal = detail::DurableFile::open(peer.retirement_directory,true);
+        if (!journal) return Status::Lost;
+    }
     status = authorize(peer,channel,open_until);
     if (status!=Status::Ok) return status;
     if (!backend.open_import(peer.pool,handle)) return Status::Invalid;
-    auto last = header(peer,Op::Retired,1).bytes;
+    auto& last = mapping.expected;
+    last = header(peer,Op::Retired,1).bytes;
+    auto unmap = [&] {
+        return backend.close_import() &&
+            (!journal || journal->save(detail::retirement_proof(mapping)));
+    };
     // Only reachable before a launch or after a matching all-stream drain.
     auto retire = [&](Status cause) {
         channel.close();
-        if (!recovery && !peer.watch) return cause;
-        if (!backend.close_import()) return Status::Lost;
+        if (!recovery && !peer.watch && !journal) return cause;
+        if (!unmap()) return Status::Lost;
         if (!recovery) return cause;
         const auto sent = recovery->send_packet(last);
         return sent==Status::Ok ? cause : sent;
@@ -518,7 +621,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
         status = receive_live(peer,channel,broker,packet);
         if (status!=Status::Ok) return retire(status);
         if (packet==header(peer,Op::Close,seq).bytes) {
-            if (!backend.close_import()) return Status::Lost;
+            if (!unmap()) return Status::Lost;
             status = channel.send_packet(header(peer,Op::Closed,seq).bytes);
             channel.close();
             if (recovery) recovery->send_packet(last);
@@ -529,7 +632,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
         ipc::wire::Reader command{packet,start.size()};
         const auto until = peer.watch ? command.time() : 0;
         if (!command.valid || (peer.watch && !until)) return Status::Invalid;
-        auto job = decode_job(peer,packet,command.pos,allowed);
+        auto job = decode_job(peer.pool,packet,command.pos,allowed);
         if (!job || !dispatches.insert(job->ticket.dispatch).second) return Status::Invalid;
         const auto& t = job->ticket;
         const auto& g = t.grant;
@@ -540,7 +643,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
         const Time now = now_us()-peer.origin;
         if (now<g.earliest || now>g.latest || now>=g.expires) status = Status::Stale;
         if (status!=Status::Ok) {
-            if (!peer.watch) return status;
+            if (!peer.watch && !journal) return status;
             // A fully decoded but denied launch never reached the backend.
             // Prove unmapping against that exact packet, never against a guess.
             last = retirement(std::move(packet));
@@ -549,7 +652,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
         try {
             if (!backend.enqueue(t,job->snapshot)) return Status::Lost;
             status = channel.send_packet(receipt(peer,Op::Submitted,seq,t,until));
-            if (status!=Status::Ok && !recovery && !peer.watch) return status;
+            if (status!=Status::Ok && !recovery && !peer.watch && !journal) return status;
             const auto deadline = steady_clock::now()+peer.timeout;
             DeviceSignal signal;
             while ((signal=backend.query(t))==DeviceSignal::Pending) {
@@ -558,7 +661,7 @@ Status serve_gpu(ipc::Channel channel,pid_t broker,const GpuPeer& peer,
             }
             if (signal!=DeviceSignal::Complete && signal!=DeviceSignal::FailedAndDrained)
                 return Status::Lost;
-            if (recovery) last = retirement(std::move(packet));
+            if (recovery || journal) last = retirement(std::move(packet));
             if (status!=Status::Ok) return retire(status);
             // In-flight work may drain after the launch window. A revoked
             // runtime can receive retirement evidence, never a fresh result.

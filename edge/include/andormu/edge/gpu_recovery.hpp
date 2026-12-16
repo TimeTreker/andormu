@@ -15,11 +15,21 @@ struct GpuRecord {
     Stage recovered() const;
 };
 
+struct GpuMapping {
+    Owner owner{};
+    int broker = 0, worker = 0;
+    std::uint64_t dispatch = 0; // zero until the first remote launch
+    bool unmapped = false;
+    std::array<std::uint8_t,16> nonce{};
+    std::vector<std::uint8_t> expected; // Retired frame, never the exported handle
+};
+
 struct GpuReport {
     PoolSpec pool{};
     std::uint64_t revision = 0;
     std::vector<GpuRecord> commands; // original generation order
     std::vector<HeldBuffer> holds;
+    std::optional<GpuMapping> mapping;
     std::size_t released() const;
     bool drained() const;
 };
@@ -35,6 +45,8 @@ public:
         const std::vector<Grant>& grants,std::uint64_t minimum_revision);
     GpuRecovery(const GpuRecovery&) = delete;
     const GpuReport& report() const;
+    // Accept only the original importer's durable drain and unmap evidence.
+    bool reconcile(const std::string& retirement_directory);
     // Independent supervisor must verify exclusion and drain of the entire
     // old device domain, including invalidation of every mapping.
     bool retire(const std::function<bool(const GpuReport&)>& verify);

@@ -4,6 +4,9 @@
 #include "durable.hpp"
 
 namespace andormu::edge::detail {
+bool valid_retirement(const GpuReport& report,const GpuMapping& mapping);
+ipc::wire::Writer retirement_proof(const GpuMapping& mapping);
+
 class GpuLog {
 public:
     std::unique_ptr<DurableFile> file;

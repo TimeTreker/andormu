@@ -1,6 +1,7 @@
 #include "gpu_log.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <set>
 
 namespace andormu::edge {
@@ -58,6 +59,14 @@ void encode(Writer& w,const GpuReport& report) {
     for (const auto& h : report.holds) {
         put_pin(w,h.use,h.active);
         w.put(h.published,1);
+    }
+    if (report.mapping) {
+        const auto& m = *report.mapping;
+        w.put(m.owner.domain); w.put(m.owner.boot);
+        w.put(m.broker); w.put(m.worker); w.put(m.dispatch);
+        w.put(m.unmapped,1);
+        for (auto b : m.nonce) w.put(b,1);
+        w.blob(m.expected);
     }
 }
 
@@ -149,7 +158,22 @@ bool decode(Decoder& r,GpuReport& report,std::uint64_t floor) {
             }
         }
     }
-    return r.done();
+    if (!r.done()) {
+        auto& m = report.mapping.emplace();
+        m.owner = {r.get(),r.get()};
+        const auto broker = r.get(), worker = r.get();
+        if (!broker || !worker || broker==worker || broker>INT_MAX || worker>INT_MAX) return false;
+        m.broker = static_cast<int>(broker);
+        m.worker = static_cast<int>(worker);
+        m.dispatch = r.get();
+        const auto unmapped = r.get(1);
+        if (unmapped>1) return false;
+        m.unmapped = unmapped;
+        for (auto& b : m.nonce) b = static_cast<std::uint8_t>(r.get(1));
+        m.expected = r.blob(ipc::max_packet);
+        if (!r.done() || !detail::valid_retirement(report,m)) return false;
+    }
+    return true;
 }
 } // namespace
 
@@ -167,7 +191,16 @@ std::size_t GpuReport::released() const {
     return n;
 }
 bool GpuReport::drained() const {
-    return holds.empty() && released()==commands.size();
+    return (!mapping || mapping->unmapped) && holds.empty() && released()==commands.size();
+}
+
+Writer detail::retirement_proof(const GpuMapping& m) {
+    Writer w(ipc::max_packet+64);
+    w.put(0x47525401,4); // GRT v1
+    w.put(m.broker); w.put(m.worker);
+    for (auto b : m.nonce) w.put(b,1);
+    w.blob(m.expected);
+    return w;
 }
 
 bool detail::GpuLog::can_accept(const GpuTicket& ticket) const {
@@ -239,8 +272,9 @@ bool GpuRecovery::provision(const std::string& directory,GlobalScheduler& schedu
     report.pool = pool.spec();
     // Reserve all potential pins and holds before issuing any device work.
     const auto holders = pool.slots_.size()+pool.readers_.size();
-    if (holders>DurableFile::limit/hold_bytes) return false;
-    auto remaining = DurableFile::limit-holders*hold_bytes;
+    constexpr auto available = DurableFile::limit-ipc::max_packet-128;
+    if (holders>available/hold_bytes) return false;
+    auto remaining = available-holders*hold_bytes;
     for (const auto& slot : scheduler.plan_.slots()) {
         if (slot.task.lane!=name) continue;
         const auto& r = scheduler.reservations_.at(slot.task.id);
@@ -285,15 +319,41 @@ std::unique_ptr<GpuRecovery> GpuRecovery::recover(const std::string& directory,P
 
 const GpuReport& GpuRecovery::report() const { return log_->report; }
 
+bool GpuRecovery::reconcile(const std::string& directory) {
+    if (!log_->file->owned() || log_->failed || !report().mapping || report().mapping->unmapped)
+        return false;
+    auto proof = DurableFile::open(directory,false);
+    const auto expected = detail::retirement_proof(*report().mapping);
+    if (!proof || !expected.valid || proof->load(expected.capacity)!=expected.bytes) return false;
+    auto next = report();
+    auto& m = *next.mapping;
+    m.unmapped = true;
+    for (auto& cmd : next.commands) {
+        if (!m.dispatch || cmd.dispatch!=m.dispatch || cmd.recovered()!=Stage::Unknown) continue;
+        for (const auto& pin : cmd.pins) {
+            const auto it = std::find_if(next.holds.begin(),next.holds.end(),[&](const HeldBuffer& h){
+                return h.active==pin.serial && h.use==pin.use;
+            });
+            if (it==next.holds.end()) return false;
+            next.holds.erase(it);
+        }
+        cmd.observed = GpuStatus::Drained;
+    }
+    if (!log_->commit(next)) return false;
+    log_->report = std::move(next);
+    return true;
+}
+
 bool GpuRecovery::retire(const std::function<bool(const GpuReport&)>& verify) {
     if (!verify || !log_->file->owned() || log_->failed) return false;
     auto next = report();
-    if (next.released()==next.commands.size() &&
+    if ((!next.mapping || next.mapping->unmapped) && next.released()==next.commands.size() &&
         std::none_of(next.holds.begin(),next.holds.end(),[](const HeldBuffer& h){ return h.active; }))
         return false;
     try {
         if (!verify(next) || next.revision!=report().revision) return false;
     } catch (...) { return false; }
+    if (next.mapping) next.mapping->unmapped = true;
     for (auto& cmd : next.commands)
         if (cmd.recovered()==Stage::Unknown) cmd.observed = GpuStatus::Drained;
     next.holds.erase(std::remove_if(next.holds.begin(),next.holds.end(),
@@ -304,6 +364,7 @@ bool GpuRecovery::retire(const std::function<bool(const GpuReport&)>& verify) {
 }
 bool GpuRecovery::release(const BufferUse& use,const std::function<bool(const BufferUse&)>& verify) {
     if (!verify || !log_->file->owned() || log_->failed) return false;
+    if (report().mapping && !report().mapping->unmapped) return false;
     auto next = report();
     auto it = std::find_if(next.holds.begin(),next.holds.end(),[&](const HeldBuffer& h) {
         return h.use==use && !h.active;
