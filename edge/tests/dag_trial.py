@@ -37,10 +37,11 @@ with TemporaryDirectory() as work:
     consume: {result: in.id}
 """)
 
-    def run(profile, code, events=False):
+    def run(profile, code, events=False, supervised=False, deadline_action="drop"):
         file = write("Qualification", profile)
         proc = subprocess.run([exe, "qualify", dag, deployment, mock, "--windows", "5",
-                               "--profile", file, *(["--events"] if events else [])],
+                               "--profile", file, *(["--events"] if events else []),
+                               *(["--supervised"] if supervised else [])],
                               capture_output=True, text=True, timeout=20)
         assert proc.returncode == code, (proc.stderr, proc.stdout)
         if code == 1:
@@ -49,13 +50,16 @@ with TemporaryDirectory() as work:
         records = [json.loads(line) for line in proc.stdout.splitlines()]
         summary = records.pop()
         assert summary["tasks"] == len(records) == 10
-        assert summary["clock"] == "steady"
+        assert summary["clock"] == "steady" and summary["supervised"] == supervised
         if events:
             stream = [json.loads(line) for line in proc.stderr.splitlines()]
             assert summary["events"] and len(stream) == 2, stream
             assert [e["constraint"] for e in stream] == ["budget", "deadline"]
             assert [e["severity"] for e in stream] == ["warning", "error"]
-            assert [e["action"] for e in stream] == ["warn", "drop"]
+            assert [e["action"] for e in stream] == ["warn", deadline_action]
+            if supervised:
+                assert all(e[key] == summary[key] for e in stream for key in ("domain", "session", "boot"))
+                assert all(e["domain"] == 1 and int(e["boot"]) and int(e["session"]) for e in stream)
             assert stream[1]["output"] == "suppressed" and stream[1]["limit_us"] == 330000
             for event in stream:
                 assert event["task"] == "source/3" and event["lane"] == "producer"
@@ -69,9 +73,15 @@ with TemporaryDirectory() as work:
         assert load["gpu_bytes"] == 65536 and load["gpu_passes"] == 8
         assert load["runs"] == 5 and load["gpu_errors"] == 0
         assert data["sink/4"]["output"] == {"result": 4}
+        if sys.platform.startswith("linux"):
+            data, summary = run(gpu, 0, supervised=True)
+            assert summary["workloads"]["source"]["runs"] == 5
+            assert data["sink/4"]["output"] == {"result": 4}
         sys.exit(0)
     if mode == "cpu":
         run(gpu, 1)
+        if sys.platform.startswith("linux"):
+            run(gpu, 1, supervised=True)
 
     for bad in ("workloads: {absent: {cpu_iterations: 1}}", "workloads: {sink: {gpu_bytes: 4}}",
                 "workloads: {sink: {cpu_iterations: 0}}", "workloads: {sink: {memory_bytes: 16777217}}",
@@ -119,3 +129,11 @@ with TemporaryDirectory() as work:
         trace.write_text("".join(json.dumps(r)+"\n" for r in [*data.values(), totals]))
         script = Path(__file__).resolve().parents[1] / "tools" / "qualification_report.py"
         subprocess.run([sys.executable, script, "--html", root / "report.html", trace], check=True)
+        if sys.platform.startswith("linux"):
+            data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
+                               3, events=True, supervised=True, deadline_action=action)
+            assert totals["degraded"] == (action == "degrade")
+            assert totals["timing_stopped"] == (action == "stop")
+            assert data["source/3"]["issue"] == "deadline" and data["source/3"]["output"] is None
+            assert data["sink/4"]["outcome"] == "cancelled"
+            assert data["source/4"]["outcome"] == ("cancelled" if action == "stop" else "completed")

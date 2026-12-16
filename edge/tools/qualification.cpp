@@ -13,14 +13,21 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#ifdef __linux__
+#include "andormu/edge/runtime.hpp"
+#include <cerrno>
+#include <sys/random.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace andormu::edge;
 
 namespace {
-void emit_timing(const TimingEvent& e) {
+void emit_timing(const TimingEvent& e, const std::string& origin) {
     std::ostringstream line;
     const bool exclusive = e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Cutoff;
-    line << "{\"kind\":\"timing\",\"severity\":\""
+    line << "{\"kind\":\"timing\"" << origin << ",\"severity\":\""
          << (e.action==TimeoutAction::Warn ? "warning" : "error")
          << "\",\"action\":\"" << action_names.at(static_cast<std::size_t>(e.action))
          << "\",\"constraint\":\"" << timing_names.at(static_cast<std::size_t>(e.constraint))
@@ -45,7 +52,8 @@ class Progress {
     std::thread observer_;
     std::vector<TimingEvent> pending_;
 public:
-    void observe(CpuHooks& hooks, std::size_t total, bool progress, bool events) {
+    void observe(CpuHooks& hooks, std::size_t total, bool progress, bool events,
+                 const std::string& origin = {}) {
         if (progress) hooks.terminal = [this](const CpuRecord& r) {
             const bool affected = r.outcome!=CpuOutcome::Completed || r.overrun;
             counts_.fetch_add((std::uint64_t{1}<<32)+affected,std::memory_order_relaxed);
@@ -58,7 +66,7 @@ public:
             }
             changed_.notify_one();
         };
-        observer_ = std::thread([this,total,progress,events]{
+        observer_ = std::thread([this,total,progress,events,origin]{
             using Clock = std::chrono::steady_clock;
             auto next = Clock::now()+std::chrono::seconds(1);
             std::vector<TimingEvent> batch;
@@ -70,7 +78,7 @@ public:
                 const bool last = done_;
                 batch.swap(pending_);
                 lock.unlock();
-                for (const auto& e : batch) emit_timing(e);
+                for (const auto& e : batch) emit_timing(e,origin);
                 batch.clear();
                 if (progress && (last || Clock::now()>=next)) {
                     const auto counts = counts_.load(std::memory_order_relaxed);
@@ -173,7 +181,7 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
 }
 
 int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Work& work,
-           Time lead, bool monitor, bool events) {
+           Time lead, bool monitor, bool events, const std::string& origin = {}) {
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
@@ -199,6 +207,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
               << run.revision << "\",\"plan\":\"" << fingerprint(plan)
               << "\",\"wake_ahead_us\":" << lead << ",\"progress\":" << (monitor ? "true" : "false")
               << ",\"events\":" << (events ? "true" : "false")
+              << ",\"supervised\":" << (origin.empty() ? "false" : "true") << origin
               << ",\"degraded\":" << (run.degraded ? "true" : "false")
               << ",\"timing_stopped\":" << (run.timing_stopped ? "true" : "false")
               << ",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
@@ -216,14 +225,100 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
     if (events && !std::cerr) return reject({Error::InvalidProgram,{},"event write failed"});
     return pass ? 0 : 3;
 }
+
+CpuProgram bind_program(const Graph& graph,const MockOperators& mocks,trial::Work& work,Time lead) {
+    CpuProgram program;
+    program.wake_ahead_us = lead;
+    for (const auto& t : graph.tasks) {
+        program.cpu_lanes.insert(t.lane);
+        const auto node = t.id.substr(0,t.id.find('/'));
+        program.callbacks.emplace(t.id,work.bind(node,t.id,mocks.at(node)));
+    }
+    return program;
+}
+
+#ifdef __linux__
+// One complete YAML slice per worker. Fork before starting any observer or
+// loading a CUDA context. Only the worker ever owns the mock payloads.
+int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const TrialProfile& profile,
+               Time horizon,Time lead,bool events) {
+    using namespace std::chrono_literals;
+    constexpr auto timeout = 10s;
+    std::uint64_t ids[3]{};
+    if (getrandom(ids,sizeof(ids),0)!=sizeof(ids) || !ids[0] || !ids[1] || !ids[2])
+        return reject({Error::WorkerUnavailable,{},"cannot allocate runtime identities"});
+    const RunId run{ids[0],ids[1],1,1};
+    const Owner owner{1,ids[2]};
+    const auto origin = ",\"domain\":" + std::to_string(owner.domain) +
+        ",\"boot\":\"" + std::to_string(owner.boot) + "\",\"session\":\"" +
+        std::to_string(run.session) + "\"";
+    auto [parent,worker] = ipc::Channel::pair();
+    // A separate, single-use acknowledgement gates the trace. A worker
+    // cannot print a passing summary if its Master rejected the final packet.
+    auto [verdict,approval] = ipc::Channel::pair();
+    const auto master = getpid();
+    const auto pid = fork();
+    if (pid<0) return reject({Error::WorkerUnavailable,{},"fork failed"});
+    if (!pid) {
+        parent.close();
+        verdict.close();
+        auto execute = [&](ipc::Channel channel,const ipc::Channel& gate) -> int {
+            trial::Work work;
+            if (auto d = work.prepare(profile)) return reject(*d);
+            auto program = bind_program(graph,mocks,work,lead);
+            auto local = serve_cpu(std::move(channel),master,run,owner,std::move(graph),plan,
+                                   std::move(program),timeout);
+            if (!local.execution) return 1;
+            if (auto* d = std::get_if<Diagnostic>(&*local.execution)) return reject(*d);
+            const auto& result = std::get<CpuReport>(*local.execution);
+            ipc::Packet ack;
+            if (gate.receive_packet(master,ack,timeout)!=ipc::Status::Ok ||
+                ack!=ipc::Packet{static_cast<std::uint8_t>(result.timing_stopped)} ||
+                (!result.timing_stopped && local.status!=ipc::Status::Ok)) return 1;
+            return report(plan,result,horizon,work,lead,false,events,origin);
+        };
+        _exit(execute(std::move(worker),approval));
+    }
+    worker.close();
+    approval.close();
+    bool accepted = false;
+    try {
+        std::vector<CpuDomain> domains;
+        domains.push_back({owner,pid,std::move(parent),std::move(graph),plan});
+        Progress progress;
+        CpuHooks hooks;
+        TimingObserver notify;
+        if (events) {
+            progress.observe(hooks,plan.slots().size(),false,true,origin);
+            notify = [&](const ipc::Slice&,const TimingEvent& e){hooks.timing(e);};
+        }
+        const auto result = RuntimeMaster(run).run(std::move(domains),timeout,50ms,{},notify);
+        const bool stop = result.fault==SupervisionFault::TimingStop;
+        if (result.status==ipc::Status::Ok || stop)
+            accepted = verdict.send_packet({static_cast<std::uint8_t>(stop)})==ipc::Status::Ok;
+        else
+            std::cerr << "Master rejected worker, status=" << static_cast<int>(result.status)
+                      << " fault=" << static_cast<int>(result.fault) << '\n';
+    } catch (const std::system_error& e) {
+        std::cerr << "Supervisor unavailable: " << e.what() << '\n';
+    }
+    verdict.close();
+    int status = 0;
+    pid_t joined;
+    do { joined = waitpid(pid,&status,0); } while (joined<0 && errno==EINTR);
+    if (!accepted || joined!=pid || !WIFEXITED(status) || (events && !std::cerr)) return 1;
+    return WEXITSTATUS(status);
+}
+#endif
 }  // namespace
 
 int qualify(const Dag& dag, int argc, char** argv) {
-    bool monitor = false, events = false;
+    bool monitor = false, events = false, supervisor = false;
     while (argc>7) {
         const std::string arg = argv[argc-1];
         if (arg=="--progress" && !monitor) monitor = true;
         else if (arg=="--events" && !events) events = true;
+        else if (arg=="--supervised" && !supervisor) supervisor = true;
         else break;
         --argc;
     }
@@ -238,9 +333,9 @@ int qualify(const Dag& dag, int argc, char** argv) {
         }
         argc-=2;
     }
-    if ((argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
+    if ((monitor && supervisor) || (argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
         std::string(argv[5])!="--windows") {
-        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--events] [--progress]\n";
+        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--events] [--progress|--supervised]\n";
         return 2;
     }
     Time windows = 0;
@@ -266,22 +361,28 @@ int qualify(const Dag& dag, int argc, char** argv) {
     auto compiled = compile(graph);
     if (const auto* d = std::get_if<Diagnostic>(&compiled)) return reject(*d);
     const auto& plan = std::get<Plan>(compiled);
-    trial::Work work;
+    TrialProfile settings;
     if (argc==9) {
         std::ifstream file(argv[8]);
         if (!file) return reject({Error::InvalidProgram,argv[8],"cannot open trial profile"});
         auto trial = load_trial(dag,graph,file);
         if (const auto* d = std::get_if<Diagnostic>(&trial)) return reject(*d);
-        if (auto d = work.prepare(std::get<TrialProfile>(trial))) return reject(*d);
+        settings = std::get<TrialProfile>(std::move(trial));
     }
-    CpuProgram program;
-    program.wake_ahead_us = lead;
-    for (const auto& t : graph.tasks) {
-        program.cpu_lanes.insert(t.lane);
-        const auto node = t.id.substr(0,t.id.find('/'));
-        const auto& op = std::get<MockOperators>(mocks).at(node);
-        program.callbacks.emplace(t.id,work.bind(node,t.id,op));
+    if (supervisor) {
+#ifdef __linux__
+        try {
+            return supervised(std::move(graph),plan,std::get<MockOperators>(mocks),settings,horizon,lead,events);
+        } catch (const std::system_error& e) {
+            return reject({Error::WorkerUnavailable,{},e.what()});
+        }
+#else
+        return reject({Error::WorkerUnavailable,{},"--supervised requires Linux"});
+#endif
     }
+    trial::Work work;
+    if (auto d = work.prepare(settings)) return reject(*d);
+    auto program = bind_program(graph,std::get<MockOperators>(mocks),work,lead);
     LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
     auto execute = [&]() -> Result<CpuReport> {
         if (!monitor && !events) return engine.run();

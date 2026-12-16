@@ -30,6 +30,8 @@ Append `--progress` to the qualification command for live retirement and failure
 
 Use `--events` on `edge_dag qualify` for live JSONL timing warnings and errors on stderr. The [CPU timing observer](docs/CPU_EXEC.zh-CN.md) can flag an overdue callback while it is still running. The scheduler drains the callback and discards its expired output.
 
+On Linux, add `--supervised --events` to run the configured DAG in a separate CPU worker and receive verified timing events from [Runtime Master](docs/RUNTIME.zh-CN.md). Set `spec.timeout_policy` in the DAG YAML and override individual limits per node. The [qualification guide](docs/QUALIFICATION.zh-CN.md) covers the fault injection command and how to interpret a policy stop.
+
 From this directory, use CMake 3.16 or later and a C++17 toolchain.
 
 ```sh

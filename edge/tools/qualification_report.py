@@ -84,6 +84,7 @@ def measure(path):
             if event:
                 faults.append(dict(task=task, issue=row["issue"], **event))
             fields = dict(tasks=1, completed=int(completed), started=int(start is not None),
+                          cancelled=int(cancelled), early_cancel=int(cancelled and decision < planned),
                           missed_slots=int(missed), worker_misses=int(missed and dispatch is not None),
                           missing_inputs=int(row["issue"] == "missing_input"), overruns=int(overrun),
                           deadline_misses=int(start is not None and finish > deadline),
@@ -95,6 +96,10 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
+    require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
+            "early cancellation without a timing stop")
+    require(not counts["cancelled"] or summary.get("timing_stopped") is True or
+            summary.get("degraded") is True, "cancellation without policy action")
     for key in ("tasks", "completed", "missed_slots", "missing_inputs", "overruns", "deadline_misses"):
         require(summary[key] == counts[key], f"inconsistent {key}")
     require(summary["timing_pass"] is (counts["affected"] == 0), "inconsistent timing verdict")
@@ -168,8 +173,13 @@ def details(run, index):
         extra += "<h3>附加负载</h3>" + table("节点 CPU轮数 内存字节 GPU字节 GPU轮数 完成负载 设备错误", work)
     duration = s["horizon_us"]/1000000
     lead = s.get("wake_ahead_us", 0)
+    mode = "跨进程监督" if s.get("supervised") else "本地调度"
+    if s.get("degraded"):
+        mode += " · 已降级"
+    if s.get("timing_stopped"):
+        mode += " · 超时停止"
     return (f'<details id="run{index}" {"open" if index==0 else ""}><summary>{escape(run["name"])}'
-            f' · {duration:g} s · {show(c["affected"])} 个任务未完成或超预算</summary>'
+            f' · {mode} · 计划 {duration:g} s · {show(c["affected"])} 个任务未完成或超预算</summary>'
             f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · 提前唤醒 {int(lead)} µs · '
             f'最后回收 {show(s["last_retired_us"])} µs</p>'
             + timeline(run) + "<h3>节点时延与终态 · µs</h3>" + body + extra + "</details>")
@@ -183,7 +193,8 @@ def render(runs):
         overview.append([escape(run["name"]), f'{s["horizon_us"]/1000000:g}', show(c["tasks"]),
                          show(c["completed"]), f'{c["completed"]/c["tasks"]:.2%}',
                          show(c["missed_slots"]), show(c["overruns"]), show(c["deadline_misses"]),
-                         show(c["missing_inputs"]), f'{s["applied_events"]}/{s["fault_events"]}', verdict])
+                         show(c["missing_inputs"]), show(c["cancelled"]),
+                         f'{s["applied_events"]}/{s["fault_events"]}', verdict])
     return """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Andormu Edge · Mock 计时报告</title>
@@ -204,7 +215,7 @@ tr:hover{background:#f5f9fc}strong{color:#ab3823}.ok{color:#126451}
 </style>
 <header>ANDORMU EDGE / MOCK</header><h1>主机计时报告</h1>
 <p>单调时钟 · 严格检查要求全部实例完成且未超预算。故障注入可能有意造成拒绝。结果只代表本次主机测量。</p>
-<section>""" + table("测量 秒 任务 完成 完成率 错槽 超预算 超期 缺输入 已注入/配置 计时检查", overview) + """
+<section>""" + table("测量 秒 任务 完成 完成率 错槽 超预算 超期 缺输入 取消 已注入/配置 计时检查", overview) + """
 </section><p>点击测量名称展开详情。超期与超预算可能重叠。交接、启动及执行时延仅统计实际启动的回调，错槽单列。P99 采用升序第 ⌈0.99 × 样本数⌉ 项。</p>""" + "".join(
         details(run, i) for i, run in enumerate(runs)) + "</html>"
 
