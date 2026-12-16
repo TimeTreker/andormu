@@ -63,6 +63,16 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
     if (!count) return Diagnostic{Error::InvalidGraph,{},"no releases in window"};
 
     Graph result{graph.revision,{}};
+    if (!graph.cpu.valid()) return Diagnostic{Error::InvalidGraph,{},"invalid CPU schedule"};
+    result.cpu = graph.cpu;
+    for (const auto& t : graph.tasks) result.cpu.workers.erase(t.lane);
+    if (!result.cpu.workers.empty())
+        return Diagnostic{Error::InvalidGraph,result.cpu.workers.begin()->first,"unknown worker lane"};
+    for (const auto& t : graph.tasks) {
+        const auto& range = ranges.at(t.path);
+        const auto it = graph.cpu.workers.find(t.lane);
+        if (range.first<range.end && it!=graph.cpu.workers.end()) result.cpu.workers.insert(*it);
+    }
     result.boundary.at = w.begin;
     result.boundary.revision = state.revision;
     result.boundary.available = state.available;

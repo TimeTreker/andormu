@@ -54,6 +54,21 @@ int main(int argc, char** argv) {
     auto compiled = compile(graph);
     CHECK(std::holds_alternative<Plan>(compiled) && !validate(graph,std::get<Plan>(compiled)));
     CHECK(graph.tasks.size()==232);
+    auto with_cpu = [&](const std::string& cpu) {
+        return parse(topology,change(deployment,"  lanes:","  cpu: "+cpu+"\n  lanes:"));
+    };
+    auto pinned = std::get<Dag>(with_cpu("{dispatcher: {cpu: 0, policy: fifo, priority: 1}, "
+        "workers: {imu_io: {policy: rr, priority: 99}}, timer_slack_ns: 1}"));
+    auto target = std::get<Graph>(expand(pinned.graph,{0,3*dag.window_us}));
+    CHECK(target.cpu.workers.at("imu_io").policy==CpuPolicy::RoundRobin);
+    CHECK(target.cpu.dispatcher->cpu==0 && target.cpu.dispatcher->policy==CpuPolicy::Fifo);
+    CHECK(validate(target,std::get<Plan>(compiled))->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(target)))!=fingerprint(std::get<Plan>(compiled)));
+    for (const auto* bad : {"timer_slack_ns: 0","timer_slack_ns: 1000001","dispatcher: {cpu: -1}",
+                            "dispatcher: {cpu: 1024}","dispatcher: {policy: rr}",
+                            "dispatcher: {policy: fifo, priority: 100}","dispatcher: {policy: bad}",
+                            "dispatcher: {priority: 1}","workers: {unused: {cpu: 0}}"})
+        CHECK(failed(with_cpu("{"+std::string(bad)+"}"),Error::InvalidGraph));
     const auto configured = change(change(topology,"budget: warn","budget: drop"),
         "control:\n","control:\n      timeout_policy: {deadline: stop, budget: degrade}\n"
                        "      skip_on_degrade: true\n");

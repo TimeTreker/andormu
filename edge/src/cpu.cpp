@@ -3,6 +3,7 @@
 #include "andormu/edge/validator.hpp"
 #include "freeze.hpp"
 #include "cpu_timing.hpp"
+#include "cpu_schedule.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -96,6 +97,8 @@ struct LocalScheduler::Impl {
     }
 
     std::optional<Diagnostic> prepare() {
+        if (!plan.cpu().empty() && clock!=CpuClock::Steady)
+            return Diagnostic{Error::InvalidProgram,{},"CPU schedule requires steady clock"};
         if (program.wake_ahead_us<0 || program.wake_ahead_us>1000 ||
             (program.wake_ahead_us && clock!=CpuClock::Steady))
             return Diagnostic{Error::InvalidProgram,{},"worker wake-ahead needs steady clock and 0..1000 us"};
@@ -414,7 +417,12 @@ struct LocalScheduler::Impl {
                 }
                 // Thread creation and initial scheduling do not consume the first slot.
                 changed.wait(lock,[&] { return ready_workers == lanes.size(); });
-                if (hooks.arm) {
+                for (const auto& [name,params] : plan.cpu().workers) {
+                    issue = detail::configure_thread(params,name,&lanes.at(name).worker);
+                    if (issue) break;
+                }
+                if (!issue) issue = detail::configure_dispatcher(plan.cpu());
+                if (!issue && hooks.arm) {
                     lock.unlock();
                     const auto activation = hooks.arm();
                     lock.lock();
@@ -445,7 +453,24 @@ struct LocalScheduler::Impl {
 LocalScheduler::LocalScheduler(Graph g,Plan p,CpuProgram program,CpuClock clock)
     : impl_(std::make_unique<Impl>(std::move(g),std::move(p),std::move(program),clock)) {}
 LocalScheduler::~LocalScheduler() = default;
-Result<CpuReport> LocalScheduler::run(CpuHooks hooks) { return impl_->run(hooks); }
+Result<CpuReport> LocalScheduler::run(CpuHooks hooks) {
+    const auto& cpu = impl_->plan.cpu();
+    if (!cpu.dispatcher && !cpu.timer_slack_ns) return impl_->run(hooks);
+    // Never change affinity, priority or timer slack on a caller-owned thread.
+    std::optional<Result<CpuReport>> result;
+    std::exception_ptr error;
+    try {
+        std::thread dispatcher([&] {
+            try { result = impl_->run(hooks); }
+            catch (...) { error = std::current_exception(); }
+        });
+        dispatcher.join();
+    } catch (const std::system_error&) {
+        return Diagnostic{Error::WorkerUnavailable,"dispatcher","cannot launch CPU dispatcher"};
+    }
+    if (error) std::rethrow_exception(error);
+    return std::move(*result);
+}
 
 bool LocalScheduler::cancel(const std::string& task) {
     Lock lock(impl_->mutex);

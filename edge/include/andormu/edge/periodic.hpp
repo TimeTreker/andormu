@@ -34,6 +34,7 @@ struct PeriodicTask {
 struct TemplateGraph {
     std::string revision;
     std::vector<PeriodicTask> tasks;
+    CpuSchedule cpu{};
 };
 
 struct Window {

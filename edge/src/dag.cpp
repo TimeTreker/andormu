@@ -61,6 +61,46 @@ Node document(std::istream& in, const std::string& kind) {
 
 using namespace yaml_detail;
 namespace {
+ThreadSchedule thread_schedule(const Node& n) {
+    fields(n,{"cpu","policy","priority"});
+    ThreadSchedule t;
+    if (n["cpu"]) {
+        const auto cpu = number(n,"cpu");
+        if (cpu>=1024) throw std::invalid_argument("CPU index outside 0..1023");
+        t.cpu = static_cast<int>(cpu);
+    }
+    if (n["policy"]) {
+        const auto key = name(n["policy"]);
+        const auto it = std::find(cpu_policy_names.begin(),cpu_policy_names.end(),key);
+        if (it==cpu_policy_names.end()) throw std::invalid_argument("unknown CPU policy: "+key);
+        t.policy = static_cast<CpuPolicy>(it-cpu_policy_names.begin());
+    }
+    if (n["priority"]) {
+        const auto priority = number(n,"priority");
+        if (priority>99) throw std::invalid_argument("CPU priority outside 0..99");
+        t.priority = static_cast<int>(priority);
+    }
+    if (!t.valid()) throw std::invalid_argument("expected priority 0 for other, 1..99 for fifo or rr");
+    return t;
+}
+
+CpuSchedule schedule(const Node& n) {
+    fields(n,{"dispatcher","workers","timer_slack_ns"});
+    CpuSchedule cpu;
+    if (n["dispatcher"]) cpu.dispatcher = thread_schedule(n["dispatcher"]);
+    if (const auto workers = n["workers"]) {
+        fields(workers);
+        for (const auto& item : workers)
+            cpu.workers.emplace(name(item.first),thread_schedule(item.second));
+    }
+    if (n["timer_slack_ns"]) {
+        const auto slack = number(n,"timer_slack_ns",1);
+        if (slack>1000000) throw std::invalid_argument("timer_slack_ns outside 1..1000000");
+        cpu.timer_slack_ns = static_cast<int>(slack);
+    }
+    return cpu;
+}
+
 TimeoutPolicy policy(const Node& spec, TimeoutPolicy base = {}) {
     const auto rules = spec["timeout_policy"];
     if (!rules) return base;
@@ -136,7 +176,7 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
         const auto defaults = policy(doc["spec"]);
         const auto nodes = doc["spec"]["nodes"];
         const auto spec = target["spec"];
-        fields(spec,{"lanes","window_us","clock_epoch","calibration"});
+        fields(spec,{"lanes","window_us","clock_epoch","calibration","cpu"});
         const auto lanes = spec["lanes"];
         fields(nodes);
         fields(lanes);
@@ -144,6 +184,7 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
         const SourceClock clock{static_cast<std::uint64_t>(number(spec,"clock_epoch",1)),
                                 static_cast<std::uint64_t>(number(spec,"calibration",1))};
         Dag dag{{id+"@"+rev,{}},{},number(spec,"window_us",1)};
+        if (spec["cpu"]) dag.graph.cpu = schedule(spec["cpu"]);
         for (const auto& item : nodes) {
             path = name(item.first);
             const Node n = item.second;

@@ -17,6 +17,7 @@ class Plan {
 public:
     const std::string& revision() const noexcept { return revision_; }
     const BoundaryState& boundary() const noexcept { return boundary_; }
+    const CpuSchedule& cpu() const noexcept { return cpu_; }
     const std::vector<Slot>& slots() const noexcept { return slots_; }
 
 private:
@@ -24,6 +25,7 @@ private:
     Plan(std::string revision, BoundaryState boundary)
         : boundary_(std::move(boundary)), revision_(std::move(revision)) {}
     BoundaryState boundary_;
+    CpuSchedule cpu_;
     std::string revision_;
     std::vector<Slot> slots_;
 };

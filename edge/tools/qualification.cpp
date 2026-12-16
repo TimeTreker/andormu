@@ -216,6 +216,27 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
               << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
               << ",\"fault_events\":" << work.events.size() << ",\"applied_events\":" << injected
               << ",\"timing_pass\":" << (pass ? "true" : "false");
+    const auto& cpu = plan.cpu();
+    if (!cpu.empty()) {
+        auto describe = [](const ThreadSchedule& thread) {
+            std::cout << "{\"policy\":\"" << cpu_policy_names[static_cast<unsigned>(thread.policy)]
+                      << "\",\"priority\":" << thread.priority;
+            if (thread.cpu) std::cout << ",\"cpu\":" << *thread.cpu;
+            std::cout << '}';
+        };
+        std::cout << ",\"cpu\":{\"workers\":{";
+        bool first = true;
+        for (const auto& [lane,thread] : cpu.workers) {
+            if (!first) std::cout << ',';
+            first = false;
+            std::cout << '"' << lane << "\":";
+            describe(thread);
+        }
+        std::cout << '}';
+        if (cpu.timer_slack_ns) std::cout << ",\"timer_slack_ns\":" << *cpu.timer_slack_ns;
+        if (cpu.dispatcher) { std::cout << ",\"dispatcher\":"; describe(*cpu.dispatcher); }
+        std::cout << '}';
+    }
     work.write_loads(std::cout);
     std::cout << "}\n";
     if (!std::cout.flush()) return reject({Error::InvalidProgram,{},"trace write failed"});

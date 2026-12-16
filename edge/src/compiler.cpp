@@ -114,6 +114,10 @@ Result<Plan> compile(Graph graph) {
 
     constexpr auto limit = std::numeric_limits<Time>::max();
     Plan plan(std::move(graph.revision), std::move(graph.boundary));
+    if (!graph.cpu.valid()) return Diagnostic{Error::InvalidGraph,{},"invalid CPU schedule"};
+    for (const auto& item : graph.cpu.workers)
+        if (!lanes.count(item.first)) return Diagnostic{Error::InvalidGraph,item.first,"unknown worker lane"};
+    plan.cpu_ = std::move(graph.cpu);
     for (const auto& id : order) {
         auto& n = nodes.at(id);
         Task& t = *tasks.at(id);

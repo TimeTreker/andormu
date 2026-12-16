@@ -91,7 +91,8 @@ public:
     LocalScheduler(const LocalScheduler&) = delete;
     LocalScheduler& operator=(const LocalScheduler&) = delete;
 
-    // Single use. The calling thread dispatches and joins all workers before returning.
+    // Single use. An explicit dispatcher configuration runs on a private thread.
+    // All scheduler threads are joined before returning.
     Result<CpuReport> run(CpuHooks hooks = {});
     // Thread-safe controls. A successful handoff is irrevocable, including during stop.
     bool cancel(const std::string& task);

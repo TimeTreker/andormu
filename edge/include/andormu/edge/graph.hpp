@@ -1,5 +1,7 @@
 #pragma once
 
+#include "scheduling.hpp"
+
 #include <array>
 #include <cstdint>
 #include <map>
@@ -95,6 +97,7 @@ struct Graph {
     std::string revision;
     std::vector<Task> tasks;
     BoundaryState boundary{};
+    CpuSchedule cpu{};
 };
 
 enum class Error {

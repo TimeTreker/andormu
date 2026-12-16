@@ -39,6 +39,20 @@ std::uint64_t fingerprint(const Plan& plan) {
         for (auto action : policy.actions) h.byte(static_cast<unsigned char>(action));
         h.byte(policy.skip_on_degrade);
     }
+    const auto& cpu = plan.cpu();
+    if (!cpu.empty()) {
+        h.add("cpu-v1");
+        auto thread = [&](const ThreadSchedule& t) {
+            h.optional(t.cpu);
+            h.byte(static_cast<unsigned char>(t.policy));
+            h.add(static_cast<std::uint64_t>(t.priority));
+        };
+        h.optional(cpu.timer_slack_ns);
+        h.byte(cpu.dispatcher.has_value());
+        if (cpu.dispatcher) thread(*cpu.dispatcher);
+        h.add(cpu.workers.size());
+        for (const auto& [lane,t] : cpu.workers) { h.add(lane); thread(t); }
+    }
     return h.value;
 }
 }  // namespace andormu::edge

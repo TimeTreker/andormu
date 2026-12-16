@@ -9,6 +9,7 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
                                          const BoundaryState& boundary,
                                          const std::vector<Slot>& slots);
 inline std::optional<Diagnostic> validate(const Graph& graph, const Plan& plan) {
+    if (!(graph.cpu==plan.cpu())) return Diagnostic{Error::PlanMismatch,{},"CPU schedule"};
     return validate_slots(graph,plan.revision(),plan.boundary(),plan.slots());
 }
 }  // namespace andormu::edge
