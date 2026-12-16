@@ -278,11 +278,14 @@ struct LocalScheduler::Impl {
                 const Time start = commands[i].slot->start;
                 auto end = i+1;
                 while (end<commands.size() && commands[end].slot->start==start) ++end;
-                if (end-i>1 && end-i<=8) {
+                // Only add timers for simultaneous releases. A worker
+                // already waiting early can also cover a singleton if
+                // the dispatcher is preempted at the release boundary.
+                if (end-i<=8 && (end-i>1 || worker_hints())) {
                     commands[i].batch = end-i;
                     if (!early() && start>plan.boundary().at)
                         for (auto j=i; j<end; ++j) commands[j].lane->simultaneous.push_back(i);
-                    if (plan.cpu().adaptive_wait)
+                    if (worker_hints())
                         for (auto j=i; j<end; ++j) commands[j].group = i;
                 }
                 i = end;
@@ -302,7 +305,7 @@ struct LocalScheduler::Impl {
         return {};
     }
 
-    // Called without the inbox lock, only for prevalidated local groups.
+    // Called without the inbox lock, only for prevalidated local releases.
     // The cursor prevents duplicate claims. The mailbox is still mandatory.
     void assist(std::size_t first) {
         Lock schedule_lock(mutex,std::try_to_lock);
@@ -352,8 +355,17 @@ struct LocalScheduler::Impl {
                 continue;
             }
             ++hint;
-            const auto until = due+Micros(config ? std::min<Time>(lead,50) : lead);
-            if (wall>=until) continue;
+            const auto grace = (config || cmd->group!=SIZE_MAX) ? std::min<Time>(lead,50) : lead;
+            const auto until = due+Micros(grace);
+            if (wall>=until) {
+                // A late timer can still assist, but never spin again.
+                if (cmd->group!=SIZE_MAX) {
+                    lock.unlock();
+                    assist(cmd->group);
+                    lock.lock();
+                }
+                continue;
+            }
             if (config) {
                 if (!polling.acquire(config->max_polling_workers)) {
                     ++lane.waiting.stats.worker_fallbacks;

@@ -149,6 +149,40 @@ void completion_burst(bool observed) {
     }
 }
 
+void staggered(bool adaptive) {
+    Graph g{"staggered",{fixtures::source("cold","L",0,5000,10000),
+                         fixtures::source("source","R",0,50000,130000),
+                         fixtures::after("sink","source","L",1,50000,230000)}};
+    g.tasks[1].release = 50000;
+    g.tasks[2].release = 150000;
+    CpuProgram p;
+    if (adaptive) g.cpu.adaptive_wait = AdaptiveWait{100,500,1};
+    else p.wake_ahead_us = 500;
+    p.cpu_lanes = {"L","R"};
+    std::atomic<int> calls{0};
+    p.callbacks["cold"] = [](const CpuCall&){ CHECK(false); return 0; };
+    p.callbacks["source"] = [&](const CpuCall& call) {
+        CHECK(call.epoch && Clock::now()>=*call.epoch+50ms);
+        CHECK(++calls==1);
+        return 41;
+    };
+    p.callbacks["sink"] = [&](const CpuCall& call) {
+        CHECK(call.epoch && Clock::now()>=*call.epoch+150ms);
+        CHECK(++calls==2);
+        return std::any_cast<int>(*call.inputs.at("in"))+1;
+    };
+    CpuHooks hooks;
+    // Simulate a late activation. The expired release cannot authorize
+    // execution or prevent either later singleton from making progress.
+    hooks.arm = [] {return Clock::now()-20ms;};
+    auto result = std::get<CpuReport>(LocalScheduler(g,std::get<Plan>(compile(g)),p).run(hooks));
+    CHECK(calls==2 && result.records.size()==3);
+    CHECK(!result.records[0].dispatched && result.records[0].issue->code==Error::MissedSlot);
+    CHECK(result.records[1].outcome==CpuOutcome::Completed);
+    CHECK(result.records[2].released==2 && result.records[2].outcome==CpuOutcome::Completed);
+    CHECK(std::any_cast<int>(*result.records[2].output)==42);
+}
+
 void adaptive() {
     detail::WaitWindow w;
     w.configure({80,500,1});
@@ -193,6 +227,8 @@ void adaptive() {
 int main() {
     completion_burst(false);
     completion_burst(true);
+    staggered(false);
+    staggered(true);
     simultaneous(8,0);
     simultaneous(8,500);
     simultaneous(9,0);
