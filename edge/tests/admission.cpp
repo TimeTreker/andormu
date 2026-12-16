@@ -104,8 +104,10 @@ void deployment(Case mode,StorageProfile profile) {
     CHECK(supervisor>=0);
     if (!supervisor) {
         client.close();
-        if (mode==Case::Deny || mode==Case::Pass)
-            service(server,master,expected,mode==Case::Deny ? Reply::Unverified : Reply::Approve);
+        if (mode==Case::Pass)
+            CHECK(detail::serve_monitor(server,master,expected,2s,[](bool){return true;})==Status::Ok);
+        else if (mode==Case::Deny)
+            service(server,master,expected,Reply::Unverified);
         else {
             Packet unused;
             CHECK(server.receive_packet(master,unused,4s)==Status::Lost);

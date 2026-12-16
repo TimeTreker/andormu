@@ -37,6 +37,19 @@ int main() {
         CHECK(!decode(packet));
     }
     CHECK(encode({id,Kind::Stopped,3,456,0,{},47}).empty());
+    for (auto kind : {Kind::Activate,Kind::Renew}) {
+        Message lease{id,kind,2,500,kind==Kind::Activate ? 550 : 0,{},47,600};
+        auto packet = encode(lease);
+        CHECK(!packet.empty() && packet[3]==3 && decode(packet)->valid_until==600);
+        packet[3] = 2;
+        CHECK(!decode(packet));
+        lease.valid_until = 500;
+        CHECK(encode(lease).empty());
+        lease.valid_until = 600;
+        lease.volume = 0;
+        CHECK(encode(lease).empty());
+    }
+    CHECK(encode({id,Kind::Renew,3,500,0,{},47}).empty());
 
     Message m{id,Kind::Progress,1,456,0,
         Progress{"control","ctrl",1,80,80,81,CpuOutcome::Completed,{{"in","plan"}}}};

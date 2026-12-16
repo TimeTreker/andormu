@@ -14,6 +14,7 @@ namespace andormu::edge::ipc {
 namespace {
 constexpr std::uint64_t magic = 0x414e4401; // AND, version 1
 constexpr std::uint64_t bound_magic = 0x414e4402; // startup only
+constexpr std::uint64_t lease_magic = 0x414e4403;
 constexpr std::size_t max_inputs = 256;
 constexpr std::size_t replay_window = 64;
 constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
@@ -28,8 +29,11 @@ using wire::Writer;
 using wire::Reader;
 bool valid_header(const Message& m) {
     return m.slice.run.valid() && m.slice.local.valid() && m.seq &&
-           m.kind >= Kind::Register && m.kind <= Kind::Stopped &&
-           (!m.volume || m.kind<=Kind::Activate) &&
+           m.kind >= Kind::Register && m.kind <= Kind::Renew &&
+           (!m.volume || m.kind<=Kind::Activate || m.kind==Kind::Renew) &&
+           (m.kind!=Kind::Renew || m.valid_until>0) &&
+           (!m.valid_until || (m.volume && (m.kind==Kind::Activate || m.kind==Kind::Renew) &&
+              m.valid_until>m.sent_at && m.valid_until>m.activate_at)) &&
            (m.kind == Kind::Activate ? m.activate_at > 0 : m.activate_at == 0) &&
            (m.kind == Kind::Progress) == m.progress.has_value();
 }
@@ -39,11 +43,13 @@ Packet encode(const Message& m) {
     if (!valid_header(m)) return {};
     Writer w;
     const auto& s = m.slice;
-    w.put(m.volume ? bound_magic : magic,4); w.put(static_cast<std::uint8_t>(m.kind),1);
+    w.put(m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
+    w.put(static_cast<std::uint8_t>(m.kind),1);
     w.put(s.run.session); w.put(s.run.master_boot); w.put(s.run.epoch); w.put(s.run.version);
     w.put(s.local.domain); w.put(s.local.boot); w.put(s.digest);
     w.put(m.seq); w.time(m.sent_at);
     if (m.volume) w.put(m.volume);
+    if (m.valid_until) w.time(m.valid_until);
     if (m.kind == Kind::Activate) w.time(m.activate_at);
     if (m.progress) {
         const auto& p = *m.progress;
@@ -70,12 +76,13 @@ Packet encode(const Message& m) {
 std::optional<Message> decode(const Packet& packet) {
     Reader r{packet};
     const auto version = r.get(4);
-    if (packet.size()>max_packet || (version!=magic && version!=bound_magic)) return {};
+    if (packet.size()>max_packet || (version!=magic && version!=bound_magic && version!=lease_magic)) return {};
     Message m{};
     m.kind = static_cast<Kind>(r.get(1));
     m.slice = {{r.get(),r.get(),r.get(),r.get()},{r.get(),r.get()},r.get()};
     m.seq = r.get(); m.sent_at = r.time();
-    if (version==bound_magic && !(m.volume=r.get())) return {};
+    if (version!=magic && !(m.volume=r.get())) return {};
+    if (version==lease_magic && !(m.valid_until=r.time())) return {};
     if (m.kind == Kind::Activate) m.activate_at = r.time();
     if (m.kind == Kind::Progress) {
         auto& p = m.progress.emplace();

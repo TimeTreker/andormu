@@ -161,11 +161,19 @@ S NvidiaReset::check_isolation(const NvidiaFunction& expected) {
         expected_.subsystem_vendor!=expected.subsystem_vendor ||
         expected_.subsystem_device!=expected.subsystem_device || expected_.group!=expected.group)
         return S::WrongDevice;
+    admitted_ = true;
+    return recheck_isolation();
+}
+S NvidiaReset::recheck_isolation() {
+    if (owner_!=getpid() || !admitted_) return S::Invalid;
+    admitted_ = false;
     Vfio device{expected_,container_,group_,device_};
     if (!device.held()) return S::ClaimFailed;
     const auto status = device.inspect();
     if (status!=S::Eligible) return status;
-    return device.healthy() ? S::Verified : S::Unhealthy;
+    if (!device.healthy()) return S::Unhealthy;
+    admitted_ = true;
+    return S::Verified;
 }
 ipc::Status NvidiaReset::attest(const ipc::Channel& channel,pid_t broker,const GpuPeer& peer,
                                 pid_t worker,std::chrono::milliseconds wait) {

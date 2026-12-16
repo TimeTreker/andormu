@@ -37,7 +37,7 @@
 
 ## Runtime Master 与 CPU 域
 
-部署要求固定存储卷时，serve_cpu 的 required_volume 取自独立见证记录，禁止为零，必须同时提供回执目录。工作进程在 Register、Ready 和处理 Activate 时用已加锁的目录描述符核对[卷配置与身份](PLATFORM.zh-CN.md)。四条启动消息改用 AND v2，在发送时刻后新增 64 位大端卷标识，Activate 的绝对时刻排在其后。任何一端未绑定、卷不一致或启动时降级都不能继续。Progress、Drained、Stop、Stopped 和历史回执仍是 v1。未配置的普通 CPU 模式保持原有协议。
+部署要求固定存储卷时，serve_cpu 的 required_volume 取自独立见证记录，禁止为零，必须同时提供回执目录。工作进程在 Register、Ready、处理 Activate 和续期时用已加锁的目录描述符核对[卷配置与身份](PLATFORM.zh-CN.md)。Register、Load、Ready 使用 AND v2，在发送时刻后新增 64 位大端卷标识。受控 Activate 和 Renew 使用 AND v3，在卷标识后增加独占截止时刻 valid_until，Activate 另带绝对激活时刻。两端须一起升级，受控工作进程拒绝没有期限的激活。Progress、Drained、Stop、Stopped 和历史回执仍是 v1。未配置的普通 CPU 模式保持原有协议。
 
 [入口](../include/andormu/edge/runtime.hpp) · [实现](../src/runtime.cpp) · [双进程与多域测试](../tests/runtime.cpp)
 
@@ -53,6 +53,13 @@
 
 1. 分别给 Master 与独立监督进程预置 StartupPolicy，含唯一的 NVIDIA 功能清单、[独立保存的存储试验回执](PLATFORM.zh-CN.md)和完整切片集合。每个切片指定 RunId、域号、启动号与计划指纹。只支持同一已验证卷上的独立日志目录。试验正文须覆盖激活清单和每个域最大回执镜像，含排空和停止消息。试验条件与延迟预算由部署方单独批准。
 2. 创建独立私有通道，关闭多余端点。用 `RuntimeMaster(run, StartupGate{policy, trial_directory, supervisor_pid, std::move(channel)})` 构造一次性实例。run 必须指定激活目录。各 serve_cpu 必须指定独立回执目录和 required_volume。Master 在 Load 前核对计划、实际激活目录卷标识和跨启动试验读回。收齐绑定同卷的 Ready 后再次验证存储。任一处失败均不派发 Activate。
-3. 监督进程在完成经批准的[复位验证](PLATFORM.zh-CN.md)且仍持有独占权时调用 `authorize_startup(channel, master_pid, expected, guard, timeout)`。ADM v1 请求包含完整作用域与 16 字节新随机数，双方核对内核凭据。按域号排序，拒绝缺失、重复、混合代次和超出单包的清单。监督端再次检查同一实例的进程归属、组和设备描述符、硬件身份与配置空间。只允许一次复核，不触发新复位。Master 只接受原通道中匹配全部字段和挑战的应答。
-4. 核准后才选择未来时刻并持久化激活清单，发令前再检查监督通道。监督端须保持通道和 guard 至受控移交，超时或失联不得重发。多进程派发可能部分到达。启动检查只覆盖启动边界，无法代替运行期监督、GPU 重新安装或换代仲裁。启动线程执行的同步 I/O 无法通过 IPC 超时中断。
+3. 监督进程在完成经批准的[复位验证](PLATFORM.zh-CN.md)且仍持有独占权时调用 `supervise_runtime(channel, master_pid, expected, guard, timeout)`。ADM v2 请求包含完整作用域、租期与 16 字节新随机数，双方核对内核凭据。按域号排序，拒绝缺失、重复、混合代次和超出单包的清单。监督端检查同一实例的进程归属、组和设备描述符、硬件身份与配置空间。每个 guard 只准入一次，后续复核不触发复位。原 authorize_startup 只处理首包，不能独立完成受控会话。
+4. 核准后才选择未来时刻并持久化激活清单，发令前再检查监督通道。监督端函数返回时关闭专用通道，但须保持 guard 至受控移交。超时或失联不得重发。多进程派发可能部分到达。同步 I/O 无法通过 IPC 超时中断。
 5. 查看 RuntimeReport 的 startup、storage 和 status。Policy、Storage、Workers、Supervisor 分别定位配置、介质、工作进程握手和监督核验。Admitted 只表示通过准入，仍需检查最终状态和各域回执。历史恢复仅重建已经记录的执行事实，不生成新的准入许可。
+
+## 持续监督
+
+1. StartupPolicy::lease 与工作进程 max_lease 默认 1 秒。由部署方独立配置，须覆盖激活提前量及验证成本。租期使用同一主机 steady_clock。首期从请求发出时起算。Master 在半个租期后发送下一个挑战，最多一个在途，优先处理监督通道事件。每次核对原随机数、单调序号、操作和发出时间以及发送者。监督端重新检查仍持有的独占设备，失败后不能再次开放。
+2. 旧期限到达前收齐应答，Master 复查激活目录卷配置，再把新的绝对期限发给尚未排空的域。等待应答的耗时计入新租期。工作进程校验卷、连续序号、本地许可上限及旧期限。重复包不能延长期限。Master 暂停时，工作进程仍独立执行截止检查。已经交接的任务允许排空，未交接的任务取消。
+3. 每域单独计时。timeout 须覆盖该域最长正常静默期，含启动等待。续期、重复回执及其它域的进度均不能延长本域期限。失联、无效证据或超时使 Master 关闭本次部署的工作通道。失败原因见 fault 与 failed_domain，renewals 只统计已向工作域下发的续期。
+4. 收齐 Stopped 后再核对最终挑战。最终核验失败时即使历史日志完整，实时结果仍失败。停止回执只证明本地工作结束，不能证明设备排空、换代成功或重新取得准入。实际检测延迟受调度、同步存储和驱动阻塞影响，不能把租期当作硬件排空上界。

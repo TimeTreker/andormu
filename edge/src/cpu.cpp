@@ -201,7 +201,7 @@ struct LocalScheduler::Impl {
         return true;
     }
 
-    bool dispatch(Command& cmd) {
+    bool dispatch(Command& cmd,Steady::time_point permit_until) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
         auto& state = states.at(r.task);
@@ -220,13 +220,21 @@ struct LocalScheduler::Impl {
                 r.snapshot = std::get<Snapshot>(std::move(frozen));
                 for (const auto& input : r.snapshot->inputs)
                     cmd.inputs.emplace(input.port,values.at(input.producer));
-                if (lane.active || lane.receipt || !lane.timeline.start(s.sequence)) return false;
-                state = State::HandedOff;
-                ++in_flight;
-                r.dispatched = now();
-                lane.active = &cmd;
-                lane.ready.notify_one();
-                return true;
+                // Freezing a large snapshot or a suspended dispatcher can
+                // consume the remaining lease after the control check.
+                if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
+                    stopping = report.supervision_stopped = true;
+                    r.snapshot.reset();
+                    r.outcome = CpuOutcome::Cancelled;
+                } else {
+                    if (lane.active || lane.receipt || !lane.timeline.start(s.sequence)) return false;
+                    state = State::HandedOff;
+                    ++in_flight;
+                    r.dispatched = now();
+                    lane.active = &cmd;
+                    lane.ready.notify_one();
+                    return true;
+                }
             }
         }
         if (!lane.timeline.cancel(s.sequence)) return false;
@@ -238,12 +246,16 @@ struct LocalScheduler::Impl {
         std::size_t next = 0;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
+            auto permit_until = check_at;
             if (!stopping && hooks.supervise) {
                 lock.unlock();
                 const auto deadline = hooks.supervise();
                 lock.lock();
                 if (!deadline || *deadline<=Steady::now()) stopping = report.supervision_stopped = true;
-                else check_at = *deadline;
+                else {
+                    permit_until = *deadline;
+                    check_at = std::min(*deadline,Steady::now()+std::chrono::milliseconds(10));
+                }
             }
             for (auto& [name,lane] : lanes)
                 if (lane.receipt && !collect(lane))
@@ -279,7 +291,7 @@ struct LocalScheduler::Impl {
                 }
                 continue;
             }
-            if (!dispatch(cmd))
+            if (!dispatch(cmd,permit_until))
                 return Diagnostic{Error::Invariant,cmd.slot->task.id,"invalid CPU handoff"};
             ++next;
             // Allow workers, stop and cancellation to linearize between decisions.

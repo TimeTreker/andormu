@@ -1,0 +1,243 @@
+#include "../src/admission.hpp"
+#include "../src/storage.hpp"
+#include "andormu/edge/reconciliation.hpp"
+#include "fixtures.hpp"
+#include "recovery_fixture.hpp"
+#include <thread>
+
+using namespace andormu::edge;
+using namespace andormu::edge::ipc;
+using namespace std::chrono;
+
+namespace {
+constexpr RunId run{45,10,8,2};
+constexpr Owner owner{3,7};
+Time now() { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); }
+Graph delayed() {
+    Graph g{"watch",{fixtures::source("later","lane",0,150000,1000000)}};
+    g.tasks[0].release = 450000;
+    return g;
+}
+const auto graph = delayed();
+const auto plan = std::get<Plan>(compile(graph));
+StartupPolicy policy(std::uint64_t volume) {
+    return {{"0000:01:00.0",0x2b85,0x10de,0x2059,7},
+            {prior_boot,volume,55,4,5,512},{{run,owner,fingerprint(plan)}},200ms};
+}
+void image(const Directory& trial,const StorageReceipt& receipt) {
+    auto file = detail::DurableFile::open(trial.path,true);
+    CHECK(file && file->save(detail::trial_record(receipt)));
+    file.reset();
+    trial.previous();
+}
+
+enum class Fault { None, Unhealthy, Silent, Replay, Last, WorkerStall };
+void monitor(Channel& server,pid_t master,const StartupPolicy& expected,Fault mode) {
+    if (mode==Fault::Replay || mode==Fault::Silent) {
+        Packet packet;
+        CHECK(server.receive_packet(master,packet,3s)==Status::Ok);
+        packet[4] = 2;
+        CHECK(server.send_packet(packet)==Status::Ok);
+        CHECK(server.receive_packet(master,packet,2s)==Status::Ok && packet[4]==3);
+        if (mode==Fault::Replay) {
+            packet[4] = 4;
+            CHECK(server.send_packet(packet)==Status::Ok);
+            Packet next;
+            CHECK(server.receive_packet(master,next,2s)==Status::Ok && next!=packet);
+            CHECK(server.send_packet(packet)==Status::Ok);
+        }
+        CHECK(server.receive_packet(master,packet,2s)==Status::Lost);
+        return;
+    }
+    unsigned checks = 0;
+    auto status = detail::serve_monitor(server,master,expected,3s,[&](bool initial) {
+        CHECK(initial==(checks==0));
+        ++checks;
+        return initial || (mode!=Fault::Unhealthy && mode!=Fault::Last);
+    });
+    if (mode==Fault::None) CHECK(status==Status::Ok && checks>=4);
+    else if (mode==Fault::WorkerStall) CHECK(status==Status::Lost && checks>=2);
+    else CHECK(status==Status::Lost && checks==2);
+}
+
+// Exercise the real request/response driver even on hosts with no NVMe.
+void protocol() {
+    const auto parent = getpid();
+    auto expected = policy(9);
+    expected.lease = 1s;
+    for (bool gap : {false,true}) {
+        auto [client,server] = Channel::pair();
+        const auto child = fork();
+        CHECK(child>=0);
+        if (!child) {
+            client.close();
+            unsigned checks = 0;
+            auto status = detail::serve_monitor(server,parent,expected,2s,[&](bool initial) {
+                CHECK(initial==(checks==0));
+                ++checks;
+                return true;
+            });
+            CHECK(status==(gap ? Status::Conflict : Status::Ok));
+            CHECK(checks==(gap ? 1u : 4u));
+            _exit(0);
+        }
+        server.close();
+        StartupGate gate{expected,"",child,std::move(client)};
+        detail::Monitor watch;
+        CHECK(detail::request_startup(gate,2s,&watch)==Status::Ok);
+        if (gap) ++watch.sequence;
+        CHECK(watch.send(gate)==Status::Ok);
+        CHECK(watch.send(gate)==Status::Invalid);
+        CHECK(watch.accept(gate,1s)==(gap ? Status::Lost : Status::Ok));
+        if (!gap) {
+            CHECK(watch.accept(gate,0ms)==Status::Conflict);
+            CHECK(watch.send(gate)==Status::Ok);
+            CHECK(watch.finish(gate)==Status::Ok);
+        }
+        joined(child);
+    }
+}
+
+void exercise(Fault mode,std::uint64_t volume) {
+    Directory activation("."),receipts("."),trial(".");
+    auto expected = policy(volume);
+    if (mode==Fault::Last) expected.lease = 2s;
+    image(trial,expected.witness);
+    const auto parent = getpid();
+    auto [client,server] = Channel::pair();
+    const auto supervisor = fork();
+    CHECK(supervisor>=0);
+    if (!supervisor) {
+        client.close();
+        monitor(server,parent,expected,mode);
+        _exit(0);
+    }
+    server.close();
+    auto [a,b] = Channel::pair();
+    const auto worker = fork();
+    CHECK(worker>=0);
+    const bool done = mode==Fault::None || mode==Fault::Last;
+    if (!worker) {
+        client.close();
+        a.close();
+        CpuProgram p;
+        p.cpu_lanes = {"lane"};
+        p.callbacks["later"] = [done](const CpuCall&) { CHECK(done); return 1; };
+        auto local = serve_cpu(std::move(b),parent,run,owner,graph,plan,p,3s,receipts.path,
+                               volume,expected.lease);
+        CHECK(local.execution);
+        const auto& cpu = std::get<CpuReport>(*local.execution);
+        CHECK(cpu.records.front().outcome==(done ? CpuOutcome::Completed : CpuOutcome::Cancelled));
+        CHECK(done ? local.status==Status::Ok :
+              (local.status==Status::Lost || local.status==Status::Timeout) && cpu.supervision_stopped);
+        _exit(0);
+    }
+    b.close();
+    std::vector<CpuDomain> domains;
+    domains.push_back({owner,worker,std::move(a),graph,plan});
+    RuntimeMaster runtime(run,{expected,trial.path,supervisor,std::move(client)});
+    auto report = runtime.run(std::move(domains),mode==Fault::WorkerStall ? 320ms : 3s,
+                              50ms,activation.path);
+    joined(worker);
+    joined(supervisor);
+    CHECK(report.startup==StartupStage::Admitted && report.activation>0);
+    CHECK(report.domains.at(owner.domain).stopped==done);
+    if (mode==Fault::None) {
+        CHECK(report.status==Status::Ok && report.renewals>=2 && report.fault==SupervisionFault::None);
+    } else if (mode==Fault::WorkerStall) {
+        CHECK(report.status==Status::Timeout && report.fault==SupervisionFault::ProgressTimeout);
+        CHECK(report.failed_domain==owner.domain && report.renewals>=1);
+    } else {
+        CHECK(report.fault==SupervisionFault::Supervisor);
+        CHECK(report.status==(mode==Fault::Silent ? Status::Timeout :
+            mode==Fault::Replay ? Status::Conflict : Status::Lost));
+    }
+    auto recovered = recover_runtime(activation.path,run,{{owner,graph,plan,receipts.path}});
+    CHECK(recovered.status==(done ? Status::Ok : Status::Gap));
+    const auto& d = recovered.domains.at(owner.domain);
+    CHECK(d.drained && d.stopped==done && d.records.size()==1);
+    CHECK(d.records.at("later").outcome==(done ? CpuOutcome::Completed : CpuOutcome::Cancelled));
+}
+
+// Keep the descriptor open without renewing. No disconnect can help the
+// worker enforce its own deadline. An identical replay cannot refresh it.
+void stalled_master(std::uint64_t volume) {
+    Directory receipts(".");
+    const auto parent = getpid();
+    auto [a,b] = Channel::pair();
+    const auto worker = fork();
+    CHECK(worker>=0);
+    if (!worker) {
+        a.close();
+        CpuProgram p;
+        p.cpu_lanes = {"lane"};
+        p.callbacks["later"] = [](const CpuCall&) { CHECK(false); return 1; };
+        auto local = serve_cpu(std::move(b),parent,run,owner,graph,plan,p,3s,receipts.path,volume);
+        CHECK(local.status==Status::Timeout && local.execution);
+        CHECK(std::get<CpuReport>(*local.execution).records[0].outcome==CpuOutcome::Cancelled);
+        _exit(0);
+    }
+    b.close();
+    Message m{};
+    CHECK(a.receive(worker,m,2s)==Status::Ok && m.kind==Kind::Register);
+    CHECK(a.send({m.slice,Kind::Load,1,now(),0,{},volume})==Status::Ok);
+    CHECK(a.receive(worker,m,2s)==Status::Ok && m.kind==Kind::Ready);
+    const auto at = now();
+    Message active{m.slice,Kind::Activate,2,at,at+50000,{},volume,at+200000};
+    CHECK(a.send(active)==Status::Ok && a.send(active)==Status::Ok);
+    joined(worker);
+    CHECK(read_receipts(receipts.path)->packets.size()==2);
+}
+
+void independent_progress() {
+    std::vector<CpuDomain> domains;
+    const auto parent = getpid();
+    for (unsigned i=0; i<2; ++i) {
+        const Owner who{i+1,6};
+        const std::string id = i ? "busy" : "stuck";
+        Graph g{id,{fixtures::source(id,id,0,50000,1000000)}};
+        auto p = std::get<Plan>(compile(g));
+        auto [a,b] = Channel::pair();
+        const auto child = fork();
+        CHECK(child>=0);
+        if (!child) {
+            domains.clear();
+            a.close();
+            Slice slice{run,who,fingerprint(p)};
+            CHECK(b.send({slice,Kind::Register,1,now()})==Status::Ok);
+            Message m{};
+            CHECK(b.receive(parent,m,1s)==Status::Ok && m.kind==Kind::Load);
+            CHECK(b.send({slice,Kind::Ready,2,now()})==Status::Ok);
+            CHECK(b.receive(parent,m,1s)==Status::Ok && m.kind==Kind::Activate);
+            if (i) {
+                std::this_thread::sleep_until(steady_clock::time_point(microseconds(m.activate_at))+150ms);
+                Progress one{id,id,1,0,0,50000,CpuOutcome::Completed,{}};
+                CHECK(b.send({slice,Kind::Progress,3,now(),0,one})==Status::Ok);
+            }
+            CHECK(b.receive(parent,m,2s)==Status::Lost);
+            _exit(0);
+        }
+        b.close();
+        domains.push_back({who,child,std::move(a),g,p});
+    }
+    auto a = domains[0].pid,b = domains[1].pid;
+    auto report = RuntimeMaster(run).run(std::move(domains),400ms);
+    joined(a);
+    joined(b);
+    CHECK(report.status==Status::Timeout && report.fault==SupervisionFault::ProgressTimeout);
+    CHECK(report.failed_domain==1 && report.domains.at(2).records.size()==1);
+}
+}  // namespace
+
+int main() {
+    protocol();
+    independent_progress();
+    auto storage = inspect_storage(".");
+    if (storage.status!=StorageStatus::Ok) {
+        std::cout << "Live storage unavailable: " << describe(storage.status) << '\n';
+        return 0;
+    }
+    stalled_master(storage.volume);
+    for (auto mode : {Fault::None,Fault::Unhealthy,Fault::Silent,Fault::Replay,Fault::Last,Fault::WorkerStall})
+        exercise(mode,storage.volume);
+}

@@ -18,6 +18,7 @@ struct DomainReport {
     std::vector<Time> delivery_us;
     std::map<std::string,std::size_t> released; // contiguous terminal slots by lane
 };
+enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout };
 struct RuntimeReport {
     ipc::Status status = ipc::Status::Invalid;
     Time activation = 0;
@@ -25,10 +26,12 @@ struct RuntimeReport {
     std::string historical_boot{}; // nonempty times belong to a prior Linux boot
     StartupStage startup = StartupStage::Reference;
     std::optional<StorageStatus> storage{};
+    SupervisionFault fault = SupervisionFault::None;
+    std::uint64_t failed_domain = 0, renewals = 0;
 };
 
 // Single use. Owns the channels, not process creation or waitpid.
-// timeout bounds each interval without new progress across the deployment.
+// timeout bounds each worker's interval without new progress.
 class RuntimeMaster {
 public:
     explicit RuntimeMaster(RunId run) : run_(run) {}
@@ -51,5 +54,6 @@ struct LocalReport {
 LocalReport serve_cpu(ipc::Channel channel, pid_t master, RunId run, Owner owner,
                       Graph graph, Plan plan, CpuProgram program,
                       std::chrono::milliseconds timeout,const std::string& receipt_directory = {},
-                      std::optional<std::uint64_t> required_volume = {});
+                      std::optional<std::uint64_t> required_volume = {},
+                      std::chrono::milliseconds max_lease = std::chrono::seconds(1));
 }  // namespace andormu::edge

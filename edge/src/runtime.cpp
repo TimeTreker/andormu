@@ -3,7 +3,9 @@
 #include "receipts.hpp"
 #include "journal.hpp"
 #include "admission.hpp"
+#include "storage.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <poll.h>
@@ -23,32 +25,53 @@ struct Link {
     Inbox inbox;
     std::uint64_t seq = 0;
     std::uint64_t volume = 0;
+    Time expires = 0, max_lease = 0;
 
     Link(const Channel& c,pid_t pid,Slice s) : channel(c), peer(pid), slice(s), inbox(s) {}
-    Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {}) {
+    Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {},Time until = 0) {
         auto status = channel.send({slice,kind,seq+1,now(),activation,std::move(p),
-                                    kind<=Kind::Activate ? volume : 0});
+                                    kind<=Kind::Activate || kind==Kind::Renew ? volume : 0,until});
         if (status == Status::Ok) ++seq;
         return status;
+    }
+    Status extend(const Message& m) {
+        const auto at = now();
+        if (!volume || m.volume!=volume || !m.valid_until || m.sent_at>at ||
+            m.valid_until-m.sent_at>max_lease || m.valid_until<=expires) return Status::Stale;
+        if (at>=m.valid_until || (expires && at>=expires)) return Status::Timeout;
+        expires = m.valid_until;
+        return Status::Ok;
     }
     Status expect(Kind kind,Message& m,milliseconds timeout) {
         const auto deadline = Clock::now()+timeout;
         while (Clock::now() < deadline) {
             auto left = ceil<milliseconds>(deadline-Clock::now());
+            if (expires) {
+                const auto budget = expires-now();
+                if (budget<=0) return Status::Timeout;
+                left = std::min(left,ceil<milliseconds>(microseconds(budget)));
+            }
             auto status = channel.receive(peer,m,left);
             if (status != Status::Ok) return status;
             status = inbox.accept(m);
             if (status == Status::Duplicate) continue;
             if (status != Status::Ok) return status;
+            if (m.kind==Kind::Renew && kind==Kind::Stop) {
+                status = extend(m);
+                if (status!=Status::Ok) return status;
+                continue;
+            }
+            if (expires && now()>=expires) return Status::Timeout;
             if (m.volume!=(kind<=Kind::Activate ? volume : 0)) return Status::Stale;
+            if (volume && kind==Kind::Activate && m.kind==kind) return extend(m);
             return m.kind == kind ? Status::Ok : Status::Invalid;
         }
         return Status::Timeout;
     }
-    // Only byte-identical retransmissions are legal between Activate and
-    // Drained. Bound the work even if a peer keeps replaying control frames.
+    // Bound control work even if a peer keeps replaying control frames.
     Status check_control() {
         for (unsigned i=0; i<8; ++i) {
+            if (expires && now()>=expires) return Status::Timeout;
             pollfd fd{channel.fd(),POLLIN,0};
             const auto rc = ::poll(&fd,1,0);
             if (!rc) return Status::Ok;
@@ -58,6 +81,11 @@ struct Link {
             if (status!=Status::Ok) return status;
             status = inbox.accept(m);
             if (status==Status::Duplicate) continue;
+            if (status==Status::Ok && m.kind==Kind::Renew) {
+                status = extend(m);
+                if (status!=Status::Ok) return status;
+                continue;
+            }
             return status==Status::Ok ? Status::Invalid : status;
         }
         return Status::Full;
@@ -77,6 +105,7 @@ struct Peer {
     Link link;
     DomainReport& report;
     detail::ReceiptState receipts;
+    Time deadline = 0;
 
     Status apply(const Message& m,Time activation) {
         const auto received = now();
@@ -88,7 +117,7 @@ struct Peer {
             report.ready = true;
             return Status::Ok;
         }
-        if (m.kind==Kind::Stopped && link.seq!=3) return Status::Invalid;
+        if (m.kind==Kind::Stopped && !report.drained) return Status::Invalid;
         auto status = receipts.apply(m,activation,report);
         if (status!=Status::Ok) return status;
         if (m.kind==Kind::Drained) return link.send(Kind::Stop);
@@ -99,54 +128,122 @@ struct Peer {
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate) {
+    const Time budget = duration_cast<microseconds>(timeout).count();
+    const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
-    for (const auto& p : peers) wait.push_back({p.link.channel.fd(),POLLIN,0});
-    auto deadline = Clock::now()+timeout;
+    for (auto& p : peers) {
+        p.deadline = now()+budget;
+        wait.push_back({p.link.channel.fd(),POLLIN,0});
+    }
+    if (gate) wait.push_back({gate->channel.fd(),POLLIN,0});
+    detail::Monitor monitor;
+    auto fault = [&](Status status,SupervisionFault cause,std::uint64_t domain=0) {
+        result.fault = cause;
+        result.failed_domain = domain;
+        return status;
+    };
+    auto renew = [&]() -> Status {
+        auto status = monitor.accept(*gate,milliseconds(0));
+        if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
+        const auto profile = detail::inspect_volume(manifest->directory_fd());
+        result.storage = profile.status;
+        if (profile.status!=StorageStatus::Ok || profile.volume!=gate->policy.witness.volume) {
+            if (profile.status==StorageStatus::Ok) result.storage = StorageStatus::Changed;
+            return fault(Status::Lost,SupervisionFault::Storage);
+        }
+        if (!detail::supervisor_connected(*gate)) return fault(Status::Lost,SupervisionFault::Supervisor);
+        for (auto& p : peers) {
+            if (p.report.drained) continue;
+            status = p.link.send(Kind::Renew,0,{},monitor.expires);
+            if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,p.report.slice.local.domain);
+        }
+        ++result.renewals;
+        return Status::Ok;
+    };
     std::size_t ready = 0, stopped = 0;
     while (stopped < peers.size()) {
-        const auto left = ceil<milliseconds>(deadline-Clock::now()).count();
-        if (left <= 0) return Status::Timeout;
+        const auto at = now();
+        Time deadline = INT64_MAX;
+        for (const auto& p : peers) {
+            if (p.report.stopped) continue;
+            if (at>=p.deadline)
+                return fault(Status::Timeout,SupervisionFault::ProgressTimeout,p.report.slice.local.domain);
+            deadline = std::min(deadline,p.deadline);
+        }
+        if (monitor.expires) {
+            if (at>=monitor.expires) return fault(Status::Timeout,SupervisionFault::Supervisor);
+            if (at>=monitor.next()) {
+                const auto status = monitor.send(*gate);
+                if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
+            }
+            deadline = std::min(deadline,monitor.next());
+        }
+        const auto left = ceil<milliseconds>(microseconds(deadline-now())).count();
+        if (left<=0) continue;
         const int n = ::poll(wait.data(),wait.size(),static_cast<int>(left));
         if (n < 0 && errno == EINTR) continue;
-        if (n < 0) return Status::Lost;
-        if (!n) return Status::Timeout;
-        for (std::size_t i=0; i<wait.size(); ++i) {
+        if (n < 0) return fault(Status::Lost,SupervisionFault::Worker);
+        if (!n) continue;
+        // Supervision wins ties with progress. No worker or monitor traffic
+        // can extend another worker's deadline.
+        if (gate && wait.back().revents) {
+            if (!monitor.expires || (wait.back().revents&(POLLHUP|POLLERR|POLLNVAL)))
+                return fault(Status::Lost,SupervisionFault::Supervisor);
+            const auto status = renew();
+            if (status!=Status::Ok) return status;
+        }
+        for (std::size_t i=0; i<peers.size(); ++i) {
             if (!wait[i].revents) continue;
             auto& p = peers[i];
+            const auto domain = p.report.slice.local.domain;
+            if (monitor.expires && now()>=monitor.expires)
+                return fault(Status::Timeout,SupervisionFault::Supervisor);
+            if (now()>=p.deadline) return fault(Status::Timeout,SupervisionFault::ProgressTimeout,domain);
             Message m{};
             auto status = p.link.channel.receive(p.link.peer,m,milliseconds(0));
-            if (status != Status::Ok) return status;
+            if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
             status = p.link.inbox.accept(m);
-            if (status == Status::Duplicate) continue;
-            if (status != Status::Ok) return status;
+            if (status==Status::Duplicate) continue;
+            if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
             status = p.apply(m,result.activation);
-            if (status != Status::Ok && status != Status::Duplicate) return status;
+            if (status!=Status::Ok && status!=Status::Duplicate)
+                return fault(status,SupervisionFault::Worker,domain);
             p.report.confirmed = m.seq;
-            if (status == Status::Duplicate) continue;
-            deadline = Clock::now()+timeout;
+            if (status==Status::Duplicate) continue;
+            p.deadline = now()+budget;
             if (m.kind == Kind::Ready && ++ready == peers.size()) {
                 if (gate) {
                     status = detail::qualify_storage(*gate,*manifest,result);
-                    if (status!=Status::Ok) return status;
+                    if (status!=Status::Ok) return fault(status,SupervisionFault::Storage);
                     result.startup = StartupStage::Supervisor;
-                    const auto remaining = ceil<milliseconds>(deadline-Clock::now());
-                    if (remaining<=lead) return Status::Timeout;
-                    status = detail::request_startup(*gate,remaining-lead);
-                    if (status!=Status::Ok) return status;
-                    if (Clock::now()+lead>=deadline) return Status::Timeout;
+                    Time earliest = p.deadline;
+                    for (const auto& worker : peers) earliest = std::min(earliest,worker.deadline);
+                    const auto remaining = ceil<milliseconds>(microseconds(earliest-now()-advance));
+                    if (remaining.count()<=0) return fault(Status::Timeout,SupervisionFault::ProgressTimeout);
+                    status = detail::request_startup(*gate,remaining,&monitor);
+                    if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
+                    if (now()+advance>=monitor.expires || now()+advance>=earliest)
+                        return fault(Status::Timeout,SupervisionFault::Supervisor);
                 }
-                result.activation = now()+duration_cast<microseconds>(lead).count();
-                if (manifest && !manifest->save(detail::deployment(result))) return Status::Lost;
-                if (gate && !detail::supervisor_connected(*gate)) return Status::Lost;
-                if (now()>=result.activation) return Status::Timeout;
+                result.activation = now()+advance;
+                if (manifest && !manifest->save(detail::deployment(result)))
+                    return fault(Status::Lost,SupervisionFault::Storage);
+                if (gate && !detail::supervisor_connected(*gate))
+                    return fault(Status::Lost,SupervisionFault::Supervisor);
+                if (now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
                 if (gate) result.startup = StartupStage::Admitted;
                 for (auto& target : peers) {
-                    status = target.link.send(Kind::Activate,result.activation);
-                    if (status != Status::Ok) return status;
+                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires);
+                    if (status!=Status::Ok)
+                        return fault(status,SupervisionFault::Worker,target.report.slice.local.domain);
                 }
             }
             if (p.report.stopped) { wait[i].fd = -1; ++stopped; }
         }
+    }
+    if (gate) {
+        const auto status = monitor.finish(*gate);
+        if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
     }
     return Status::Ok;
 }
@@ -224,9 +321,10 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
 
 LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
                       Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory,
-                      std::optional<std::uint64_t> required_volume) {
+                      std::optional<std::uint64_t> required_volume,milliseconds max_lease) {
     if (timeout.count() <= 0 || timeout.count() > INT_MAX) return {Status::Invalid,{}};
-    if (required_volume && (!*required_volume || receipt_directory.empty())) return {Status::Invalid,{}};
+    if (required_volume && (!*required_volume || receipt_directory.empty() || max_lease.count()<=0 ||
+        max_lease.count()>INT_MAX)) return {Status::Invalid,{}};
     Link link(channel,master,{run,owner,fingerprint(plan)});
     std::optional<detail::ReceiptJournal> journal;
     if (!receipt_directory.empty()) {
@@ -236,6 +334,7 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             const auto checked = journal->check_volume(*required_volume);
             if (checked!=Status::Ok) return {checked,{}};
             link.volume = *required_volume;
+            link.max_lease = duration_cast<microseconds>(max_lease).count();
         }
     } else {
         for (const auto& slot : plan.slots())
@@ -273,9 +372,12 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     // Continue journaling completions and cancellations after channel loss.
     // Failed storage stops the stream permanently at its last intact prefix.
     hooks.supervise = [&]() -> std::optional<Clock::time_point> {
+        const auto previous = link.expires;
         if (status==Status::Ok) status = link.check_control();
+        if (status==Status::Ok && previous!=link.expires)
+            status = journal->check_volume(link.volume);
         if (status!=Status::Ok) return {};
-        return Clock::now()+milliseconds(10);
+        return link.expires ? Clock::time_point(microseconds(link.expires)) : Clock::time_point::max();
     };
     bool failed = false;
     auto notify = [&](Kind kind,std::optional<Progress> p = {}) {

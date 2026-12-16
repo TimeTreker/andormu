@@ -6,7 +6,7 @@
 
 namespace andormu::edge::ipc {
 enum class Kind : std::uint8_t {
-    Register=1, Load=2, Ready=3, Activate=4, Progress=5, Drained=6, Stop=7, Stopped=8
+    Register=1, Load=2, Ready=3, Activate=4, Progress=5, Drained=6, Stop=7, Stopped=8, Renew=9
 };
 struct Slice {
     RunId run;
@@ -33,7 +33,8 @@ struct Message {
     Time sent_at;  // steady-clock microseconds on this host
     Time activate_at = 0;
     std::optional<Progress> progress{};
-    std::uint64_t volume = 0; // nonzero only in the volume-bound startup handshake
+    std::uint64_t volume = 0; // nonzero only in volume-bound startup and renewal messages
+    Time valid_until = 0; // guarded Activate and Renew, exclusive steady-clock us
 };
 
 constexpr std::size_t max_packet = 16384;

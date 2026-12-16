@@ -32,6 +32,7 @@
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
 | [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
 | [启动准入](RUNTIME.zh-CN.md) | [admission.cpp](../src/admission.cpp) | [admission](../tests/admission.cpp) |
+| [持续监督](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [admission.cpp](../src/admission.cpp) | [supervision](../tests/supervision.cpp) |
 | [运行时回执对账](RECOVERY.zh-CN.md) | [receipts.cpp](../src/receipts.cpp) · [reconciliation.cpp](../src/reconciliation.cpp) | [reconciliation](../tests/reconciliation.cpp) |
 | [进程退出与回执恢复](RECOVERY.zh-CN.md) | [journal.cpp](../src/journal.cpp) | [recovery](../tests/recovery.cpp) |
 | [全局授权](RESOURCE_EXECUTION.zh-CN.md) | [global.cpp](../src/global.cpp) | [global](../tests/global.cpp) |
