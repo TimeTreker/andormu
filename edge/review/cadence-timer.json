@@ -1,0 +1,80 @@
+{
+  "period_ms": 10,
+  "samples": 500,
+  "iterations": 2048,
+  "warmup": 50,
+  "runs": {
+    "a1": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 47.544,
+      "p99_us": 221.666,
+      "max_us": 284.993,
+      "gaps": 0,
+      "drift_us": 239.224
+    },
+    "b1": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 28.189,
+      "p99_us": 260.719,
+      "max_us": 308.974,
+      "gaps": 0,
+      "drift_us": 36.918
+    },
+    "b2": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 46.15,
+      "p99_us": 246.047,
+      "max_us": 464.005,
+      "gaps": 0,
+      "drift_us": 1.233
+    },
+    "a2": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 46.448,
+      "p99_us": 241.092,
+      "max_us": 364.08,
+      "gaps": 0,
+      "drift_us": 48.233
+    },
+    "a3": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 49.349,
+      "p99_us": 233.661,
+      "max_us": 281.246,
+      "gaps": 0,
+      "drift_us": -4.192
+    },
+    "b3": {
+      "callbacks": 550,
+      "digest": 13926893,
+      "missed": 0,
+      "expired": 0,
+      "intervals": 499,
+      "p50_us": 20.132,
+      "p99_us": 208.572,
+      "max_us": 249.423,
+      "gaps": 0,
+      "drift_us": -84.104
+    }
+  }
+}

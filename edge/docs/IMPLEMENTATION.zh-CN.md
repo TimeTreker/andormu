@@ -29,7 +29,10 @@
 | 静态执行 | [simulator.cpp](../src/simulator.cpp) | [simulator](../tests/simulator.cpp) · [multirate](../tests/multirate.cpp) |
 | 周期展开 | [periodic.cpp](../src/periodic.cpp) | [periodic](../tests/periodic.cpp) · [multirate](../tests/multirate.cpp) |
 | 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
-| [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) |
+| [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) · [线程启动校验](../src/cpu_schedule.hpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) · [cpu_schedule](../tests/cpu_schedule.cpp) |
+| [端到端时限与监督](RUNTIME.zh-CN.md#跨进程时间事件) | [时限事件](../src/cpu_timing.hpp) · [Master 复核](../src/runtime_timing.cpp) | [timing_events](../tests/timing_events.cpp) · [runtime_timing](../tests/runtime_timing.cpp) |
+| [YAML GPU 负载](QUALIFICATION.zh-CN.md) | [CUDA 与 GPU Exec](../tools/cuda_workload.cpp) | [dag_trial](../tests/dag_trial.py) |
+| [跨框架周期测量](../benchmarks/cadence/README.zh-CN.md) | [依次运行](../benchmarks/cadence/compare.py) | [cadence](../tests/cadence.py) |
 | [进程与 IPC](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [ipc.cpp](../src/ipc.cpp) | [runtime](../tests/runtime.cpp) · [ipc](../tests/ipc.cpp) |
 | [启动准入](RUNTIME.zh-CN.md) | [admission.cpp](../src/admission.cpp) | [admission](../tests/admission.cpp) |
 | [持续监督](RUNTIME.zh-CN.md) | [runtime.cpp](../src/runtime.cpp) · [admission.cpp](../src/admission.cpp) | [supervision](../tests/supervision.cpp) |

@@ -1,0 +1,13 @@
+apiVersion: andormu.edge/v1
+kind: DAG
+name: cadence
+revision: 1
+spec:
+  nodes:
+    tick:
+      operator: cadence.measure
+      source: true
+      output: Checksum
+      period: 10000
+      budget: 9000
+      deadline: 10000

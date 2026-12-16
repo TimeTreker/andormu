@@ -1,0 +1,134 @@
+{
+  "kernel": "7.0.0-48-generic",
+  "arch": "x86_64",
+  "period_ms": 10,
+  "warmup": 50,
+  "samples": 500,
+  "iterations": 2048,
+  "rounds": 3,
+  "results": {
+    "edge": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 47.868,
+          "p99_us": 254.306,
+          "max_us": 308.58,
+          "gaps": 0,
+          "drift_us": -39.366
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 26.363,
+          "p99_us": 201.529,
+          "max_us": 233.128,
+          "gaps": 0,
+          "drift_us": 202.931
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": 0,
+          "expired": 0,
+          "intervals": 499,
+          "p50_us": 32.21,
+          "p99_us": 219.623,
+          "max_us": 322.068,
+          "gaps": 0,
+          "drift_us": -140.68
+        }
+      ]
+    },
+    "ros2": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 21.735,
+          "p99_us": 169.455,
+          "max_us": 249.004,
+          "gaps": 0,
+          "drift_us": -62.434
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 14.468,
+          "p99_us": 164.317,
+          "max_us": 218.475,
+          "gaps": 0,
+          "drift_us": 60.2
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 14.549,
+          "p99_us": 196.033,
+          "max_us": 297.853,
+          "gaps": 0,
+          "drift_us": 24.475
+        }
+      ]
+    },
+    "cyberrt": {
+      "status": "measured",
+      "runs": [
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 6.432,
+          "p99_us": 193.835,
+          "max_us": 635.391,
+          "gaps": 0,
+          "drift_us": -6.314
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 5.948,
+          "p99_us": 219.832,
+          "max_us": 273.265,
+          "gaps": 0,
+          "drift_us": 4.84
+        },
+        {
+          "callbacks": 550,
+          "digest": 13926893,
+          "missed": null,
+          "expired": null,
+          "intervals": 499,
+          "p50_us": 7.521,
+          "p99_us": 130.965,
+          "max_us": 347.718,
+          "gaps": 0,
+          "drift_us": -55.112
+        }
+      ]
+    }
+  }
+}
