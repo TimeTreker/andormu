@@ -36,6 +36,18 @@ python3 tools/qualification_report.py --html build/report.html --json build/repo
 
 工具检查任务顺序、回执时间、输入发布、统计和结论的一致性，拒绝缺少汇总或计数不符的记录。工具返回 0 仅表示报告生成成功，计时结论以每次测量的 `timing_pass` 为准。需要在原测试环境中结合配置审阅，本地追踪文件没有签名。
 
+## 对照工作线程唤醒延迟
+
+在相同机器、相同进程亲和性、相同负载和相同计划下，对照默认模式与[提前唤醒](CPU_EXEC.zh-CN.md)。`--wake-ahead-us` 放在可选的 `--profile` 之后、`--progress` 之前。参数为 0 到 1000 的整数微秒，0 表示关闭。此项只改变线程等待方式，静态计划指纹应相同。
+
+```sh
+app=applications/autodrive
+./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 --wake-ahead-us 500 > build/ahead.jsonl
+python3 tools/qualification_report.py --html build/compare.html build/steady.jsonl build/ahead.jsonl
+```
+
+同时查看错槽、超预算、决策和线程交接分布。提示会占用 CPU，改善交接延迟时也可能推迟其他工作。一次观测不能证明稳定改进，不能忽略启动时刻和缺失的下游输出。
+
 ## 独立的负载与故障配置
 
 `--profile` 选择与 DAG 同名同版本的 `Qualification` 文档。同一份拓扑、部署和 Mock 数据可配多种测量条件。每次命令单独运行。使用额外启用 `ANDORMU_EDGE_CUDA` 的构建才能运行第三条命令。

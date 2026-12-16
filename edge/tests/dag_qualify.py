@@ -54,8 +54,13 @@ def run(*args, bad=False):
     return seen, summary
 
 
-run("--windows", "3")
+_, baseline = run("--windows", "3")
+_, warm = run("--windows", "3", "--wake-ahead-us", "500")
+assert baseline["plan"] == warm["plan"] and warm["wake_ahead_us"] == 500
+assert baseline["wake_ahead_us"] == 0 and not baseline["progress"]
+run("--windows", "3", "--wake-ahead-us", "1001", bad=True)
 samples, totals = run("--windows", "3", "--progress")
+assert totals["progress"]
 with TemporaryDirectory() as folder:
     path = Path(folder)
     trace, report, html = path/"test.jsonl", path/"report.json", path/"report.html"

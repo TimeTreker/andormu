@@ -162,9 +162,10 @@ def details(run, index):
                 for name, w in s["workloads"].items()]
         extra += "<h3>附加负载</h3>" + table("节点 CPU轮数 内存字节 GPU字节 GPU轮数 完成负载 设备错误", work)
     duration = s["horizon_us"]/1000000
+    lead = s.get("wake_ahead_us", 0)
     return (f'<details id="run{index}" {"open" if index==0 else ""}><summary>{escape(run["name"])}'
             f' · {duration:g} s · {show(c["affected"])} 个任务未完成或超预算</summary>'
-            f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · '
+            f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · 提前唤醒 {int(lead)} µs · '
             f'最后回收 {show(s["last_retired_us"])} µs</p>'
             + timeline(run) + "<h3>节点时延与终态 · µs</h3>" + body + extra + "</details>")
 

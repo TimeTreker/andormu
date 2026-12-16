@@ -4,12 +4,16 @@
 #include "freeze.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <limits>
 #include <mutex>
 #include <system_error>
 #include <thread>
 #include <tuple>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace andormu::edge {
 namespace {
@@ -17,6 +21,14 @@ using Steady = std::chrono::steady_clock;
 using Micros = std::chrono::microseconds;
 using Lock = std::unique_lock<std::mutex>;
 enum class State { Pending, Cancelled, HandedOff, Terminal };
+
+void pause_worker() {
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_pause();
+#else
+    std::this_thread::yield();
+#endif
+}
 
 struct Command {
     const Slot* slot;
@@ -36,6 +48,8 @@ struct Lane {
     Time free_at = 0;
     std::condition_variable ready;
     std::thread worker;
+    std::atomic<bool> warming{false};
+    Steady::time_point warm_until{};
     // Each lane owns exactly one handoff and one preallocated receipt slot.
     const Command* active = nullptr;
     std::optional<Receipt> receipt;
@@ -79,6 +93,9 @@ struct LocalScheduler::Impl {
     }
 
     std::optional<Diagnostic> prepare() {
+        if (program.wake_ahead_us<0 || program.wake_ahead_us>1000 ||
+            (program.wake_ahead_us && clock!=CpuClock::Steady))
+            return Diagnostic{Error::InvalidProgram,{},"worker wake-ahead needs steady clock and 0..1000 us"};
         if (plan.slots().size() > program.max_tasks)
             return Diagnostic{Error::Capacity,{},"task capacity"};
         if (auto error = validate(graph,plan)) return error;
@@ -127,14 +144,28 @@ struct LocalScheduler::Impl {
         return {};
     }
 
-    // The only code that runs outside the shared lock is the user callback
-    // and construction of its immutable result. Workers never mutate a timeline.
+    // Workers never mutate a timeline. The hint only interrupts a short polling
+    // loop. The mutex still protects every command, receipt and stop decision.
     void execute(Lane& lane) {
         Lock lock(mutex);
         ++ready_workers;
         changed.notify_all();
         for (;;) {
-            lane.ready.wait(lock,[&] { return shutdown || (lane.active && !lane.receipt); });
+            lane.ready.wait(lock,[&] {
+                return shutdown || (lane.active && !lane.receipt) ||
+                    lane.warming.load(std::memory_order_relaxed);
+            });
+            if (!shutdown && (!lane.active || lane.receipt)) {
+                const auto until = lane.warm_until;
+                lock.unlock();
+                while (Steady::now()<until) {
+                    if (!lane.warming.load(std::memory_order_relaxed) && lock.try_lock()) break;
+                    pause_worker();
+                }
+                if (!lock.owns_lock()) lock.lock();
+                if (lane.warm_until==until) lane.warming.store(false,std::memory_order_relaxed);
+                continue;
+            }
             if (!lane.active || lane.receipt) return;
             const Command* cmd = lane.active;
             const Time start = now();
@@ -206,6 +237,7 @@ struct LocalScheduler::Impl {
         auto& r = *cmd.record;
         auto& state = states.at(r.task);
         Lane& lane = lanes.at(r.lane);
+        if (program.wake_ahead_us) lane.warming.store(false,std::memory_order_relaxed);
         r.decision = now();
         if (stopping || state == State::Cancelled) {
             r.outcome = CpuOutcome::Cancelled;
@@ -243,7 +275,7 @@ struct LocalScheduler::Impl {
     }
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
-        std::size_t next = 0;
+        std::size_t next = 0, hinted = 0;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
@@ -286,7 +318,26 @@ struct LocalScheduler::Impl {
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
                 else {
-                    const auto due = Steady::now()+Micros(std::min<Time>(cmd.slot->start-at,60000000));
+                    Time delay = cmd.slot->start-at;
+                    const Time lead = program.wake_ahead_us;
+                    if (lead && next>=hinted) {
+                        if (delay>lead) delay-=lead;
+                        else {
+                            // Hint once per equal-start group. No timeline claim,
+                            // callback, or authorization before normal dispatch.
+                            const auto until = Steady::now()+Micros(delay+lead);
+                            hinted = next;
+                            while (hinted<commands.size() && commands[hinted].slot->start==cmd.slot->start) {
+                                auto& lane = lanes.at(commands[hinted++].slot->task.lane);
+                                if (lane.active) continue;
+                                lane.warm_until = until;
+                                lane.warming.store(true,std::memory_order_relaxed);
+                                lane.ready.notify_one();
+                            }
+                            continue; // Refresh the clock and supervision lease.
+                        }
+                    }
+                    const auto due = Steady::now()+Micros(std::min<Time>(delay,60000000));
                     changed.wait_until(lock,std::min(check_at,due));
                 }
                 continue;
@@ -304,7 +355,10 @@ struct LocalScheduler::Impl {
     void finish(Lock& lock) {
         shutdown = true;
         changed.notify_all();
-        for (auto& item : lanes) item.second.ready.notify_one();
+        for (auto& item : lanes) {
+            item.second.warming.store(false,std::memory_order_relaxed);
+            item.second.ready.notify_one();
+        }
         lock.unlock();
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();

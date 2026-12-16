@@ -90,4 +90,32 @@ int main() {
     hooks.supervise = []{ return Clock::now()-1s; };
     auto denied = std::get<CpuReport>(LocalScheduler(guarded,schedule,jobs).run(hooks));
     CHECK(denied.supervision_stopped && !denied.records[0].dispatched && !denied.records[1].dispatched);
+
+    // A wake hint never authorizes a callback or revives a cancelled command.
+    Graph warm{"warm",{source("one","A",0,50000,100000),source("two","B",0,50000,100000),
+                       source("three","A",1,50000,200000)}};
+    warm.tasks[0].release = warm.tasks[1].release = 20000;
+    warm.tasks[2].release = 100000;
+    const auto warmed = std::get<Plan>(compile(warm));
+    CpuProgram probe;
+    probe.cpu_lanes = {"A","B"};
+    probe.callbacks["one"] = probe.callbacks["three"] = [](const CpuCall&){ return 1; };
+    probe.callbacks["two"] = [](const CpuCall&){ CHECK(false); return 0; };
+    probe.wake_ahead_us = 1001;
+    CHECK(failed(LocalScheduler(warm,warmed,probe).run(),Error::InvalidProgram));
+    probe.wake_ahead_us = 1000;
+    CHECK(failed(LocalScheduler(warm,warmed,probe,CpuClock::Manual).run(),Error::InvalidProgram));
+    CHECK(std::get<CpuReport>(LocalScheduler(warm,warmed,probe).run(hooks)).supervision_stopped);
+    LocalScheduler early(warm,warmed,probe);
+    CHECK(early.cancel("two"));
+    auto results = std::get<CpuReport>(early.run());
+    CHECK(results.records[2].outcome==CpuOutcome::Completed);
+    for (const auto& record : results.records) {
+        if (record.task=="two") {
+            CHECK(record.outcome==CpuOutcome::Cancelled && !record.dispatched && !record.started);
+        } else {
+            CHECK(record.outcome==CpuOutcome::Completed && record.decision>=record.planned);
+            CHECK(record.started && *record.started>=record.planned);
+        }
+    }
 }

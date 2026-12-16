@@ -124,7 +124,8 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
     std::cout << "}\n";
 }
 
-int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Work& work) {
+int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Work& work,
+           Time lead, bool monitor) {
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
@@ -148,7 +149,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
         [](const auto& entry){ return entry.second.applied; });
     std::cout << "{\"kind\":\"summary\",\"clock\":\"steady\",\"mock\":true,\"revision\":\""
               << run.revision << "\",\"plan\":\"" << fingerprint(plan)
-              << "\",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
+              << "\",\"wake_ahead_us\":" << lead << ",\"progress\":" << (monitor ? "true" : "false")
+              << ",\"horizon_us\":" << horizon << ",\"last_retired_us\":" << last
               << ",\"tasks\":" << run.records.size() << ",\"completed\":" << completed
               << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
               << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
@@ -164,9 +166,20 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
 int qualify(const Dag& dag, int argc, char** argv) {
     const bool monitor = std::string(argv[argc-1])=="--progress";
     if (monitor) --argc;
+    Time lead = 0;
+    if (argc>=9 && std::string(argv[argc-2])=="--wake-ahead-us") {
+        const std::string value = argv[argc-1];
+        const auto end = value.data()+value.size();
+        auto parsed = std::from_chars(value.data(),end,lead);
+        if (parsed.ec!=std::errc{} || parsed.ptr!=end || lead<0 || lead>1000) {
+            std::cerr << "Expected --wake-ahead-us in 0..1000\n";
+            return 2;
+        }
+        argc-=2;
+    }
     if ((argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
         std::string(argv[5])!="--windows") {
-        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--progress]\n";
+        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--progress]\n";
         return 2;
     }
     Time windows = 0;
@@ -201,6 +214,7 @@ int qualify(const Dag& dag, int argc, char** argv) {
         if (auto d = work.prepare(std::get<TrialProfile>(trial))) return reject(*d);
     }
     CpuProgram program;
+    program.wake_ahead_us = lead;
     for (const auto& t : graph.tasks) {
         program.cpu_lanes.insert(t.lane);
         const auto node = t.id.substr(0,t.id.find('/'));
@@ -221,5 +235,5 @@ int qualify(const Dag& dag, int argc, char** argv) {
     };
     auto run = execute();
     if (const auto* d = std::get_if<Diagnostic>(&run)) return reject(*d);
-    return report(plan,std::get<CpuReport>(run),horizon,work);
+    return report(plan,std::get<CpuReport>(run),horizon,work,lead,monitor);
 }

@@ -26,6 +26,9 @@ struct CpuProgram {
     CpuValues imports{};  // keyed by prior producer ID
     std::size_t max_workers = 16;
     std::size_t max_tasks = 100000;
+    // Opt-in steady-clock experiment. Wake idle workers before a future
+    // reservation, without handing off a command or freezing any inputs.
+    Time wake_ahead_us = 0;
 };
 
 enum class CpuClock { Steady, Manual };
