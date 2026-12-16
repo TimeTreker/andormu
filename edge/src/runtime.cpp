@@ -12,6 +12,28 @@
 #include <unistd.h>
 
 namespace andormu::edge {
+RunPermit::RunPermit(RunId run) : run_(run),owner_(getpid()) {}
+
+namespace detail {
+// Owned by the Runtime Master only. Readers may irrevocably expire a
+// deadline if the Master stalls. A delayed renewal must never reopen it.
+class PermitWriter {
+public:
+    explicit PermitWriter(RunPermit& permit) : permit_(permit) {}
+    ~PermitWriter() { close(); }
+    void close() { permit_.until_.store(-1); }
+    bool update(Time activation,Time deadline) {
+        auto old = permit_.until_.load();
+        if (old<0 || deadline<=activation || permit_.state()==PermitState::Revoked) return false;
+        if (old==deadline) return true;
+        if (!old) permit_.from_ = activation;
+        return permit_.until_.compare_exchange_strong(old,deadline);
+    }
+private:
+    RunPermit& permit_;
+};
+}  // namespace detail
+
 namespace {
 using namespace ipc;
 using namespace std::chrono;
@@ -127,7 +149,8 @@ struct Peer {
 };
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
-                 milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate) {
+                 milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
+                 detail::PermitWriter& permit) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -138,11 +161,13 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
     if (gate) wait.push_back({gate->channel.fd(),POLLIN,0});
     detail::Monitor monitor;
     auto fault = [&](Status status,SupervisionFault cause,std::uint64_t domain=0) {
+        permit.close();
         result.fault = cause;
         result.failed_domain = domain;
         return status;
     };
     auto renew = [&]() -> Status {
+        const auto previous = monitor.expires;
         auto status = monitor.accept(*gate,milliseconds(0));
         if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
         const auto profile = detail::inspect_volume(manifest->directory_fd());
@@ -152,6 +177,13 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             return fault(Status::Lost,SupervisionFault::Storage);
         }
         if (!detail::supervisor_connected(*gate)) return fault(Status::Lost,SupervisionFault::Supervisor);
+        // A slow volume check must not bridge a gap in supervision or
+        // renew healthy peers after another worker has already timed out.
+        const auto checked = now();
+        if (checked>=previous) return fault(Status::Timeout,SupervisionFault::Supervisor);
+        for (const auto& p : peers)
+            if (!p.report.stopped && checked>=p.deadline)
+                return fault(Status::Timeout,SupervisionFault::ProgressTimeout,p.report.slice.local.domain);
         for (auto& p : peers) {
             if (p.report.drained) continue;
             status = p.link.send(Kind::Renew,0,{},monitor.expires);
@@ -170,6 +202,9 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 return fault(Status::Timeout,SupervisionFault::ProgressTimeout,p.report.slice.local.domain);
             deadline = std::min(deadline,p.deadline);
         }
+        if (result.activation && !permit.update(result.activation,monitor.expires ?
+                std::min(deadline,monitor.expires) : deadline))
+            return fault(Status::Timeout,gate ? SupervisionFault::Supervisor : SupervisionFault::ProgressTimeout);
         if (monitor.expires) {
             if (at>=monitor.expires) return fault(Status::Timeout,SupervisionFault::Supervisor);
             if (at>=monitor.next()) {
@@ -241,6 +276,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             if (p.report.stopped) { wait[i].fd = -1; ++stopped; }
         }
     }
+    permit.close();
     if (gate) {
         const auto status = monitor.finish(*gate);
         if (status!=Status::Ok) return fault(status,SupervisionFault::Supervisor);
@@ -253,8 +289,9 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
                                  milliseconds lead,const std::string& activation_directory) {
     RuntimeReport result;
     if (gate_) result.startup = StartupStage::Policy;
-    if (used_) return result;
+    if (used_ || !permit_ || permit_->owner_!=getpid()) return result;
     used_ = true;
+    detail::PermitWriter permit(*permit_);
     // Consume the private channel on every outcome, including policy denial.
     auto gate = std::move(gate_);
     if (!run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
@@ -315,7 +352,7 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         if (result.status!=Status::Ok) return result;
         result.startup = StartupStage::Workers;
     }
-    result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr);
+    result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,permit);
     return result;
 }
 

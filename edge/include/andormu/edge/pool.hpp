@@ -1,6 +1,6 @@
 #pragma once
 
-#include "identity.hpp"
+#include "permit.hpp"
 #include <cstddef>
 #include <memory>
 
@@ -66,7 +66,7 @@ bool valid_buffer(const PoolSpec& spec,const BufferRef& ref);
 class BufferPool {
 public:
     static Result<std::unique_ptr<BufferPool>> create(PoolSpec spec,Storage storage=Storage::Host,
-                                                       StartMode start=StartMode::Active);
+                                                       StartMode start=StartMode::Active,Permit permit={});
     ~BufferPool();
     BufferPool(const BufferPool&) = delete;
     BufferPool& operator=(const BufferPool&) = delete;
@@ -74,7 +74,7 @@ public:
     PoolStats stats() const;
     // One-way shutdown. Existing tokens can still drain and holders can return.
     void seal() { sealed_ = true; }
-    bool sealed() const { return sealed_; }
+    bool sealed() const { return sealed_ || (permit_ && permit_->state()==PermitState::Revoked); }
     bool standby() const { return standby_; }
     bool exported() const { return exported_; }
     std::vector<HeldBuffer> inventory() const;
@@ -113,8 +113,12 @@ private:
     Hold* find(const BufferUse& use);
     const Hold* find(const BufferUse& use) const;
     bool quarantined(std::size_t i) const;
+    bool open() const {
+        return !sealed_ && !standby_ && (!permit_ || permit_->state()==PermitState::Active);
+    }
     void retire(std::size_t i,Hold& hold);
     PoolSpec spec_;
+    Permit permit_;
     std::vector<Slot> slots_;
     std::vector<Hold> readers_;
     std::byte* arena_ = nullptr;

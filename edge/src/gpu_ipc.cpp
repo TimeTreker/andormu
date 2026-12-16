@@ -164,6 +164,7 @@ Result<std::unique_ptr<RemoteGpu>> RemoteGpu::connect(ipc::Channel channel,pid_t
         (!peer.reset_pci.empty() && peer.reset_pci!=memory.pci_address()) ||
         (control!=WorkerControl::Cooperative && control!=WorkerControl::ManagedChild) ||
         memory.ledger().sealed() || memory.ledger().exported() ||
+        (memory.ledger().permit_ && memory.ledger().permit_->state()!=PermitState::Active) ||
         !(actual.id==peer.pool.id) ||
         actual.slots!=peer.pool.slots || actual.slot_bytes!=peer.pool.slot_bytes ||
         actual.readers_per_slot!=peer.pool.readers_per_slot)
@@ -216,6 +217,7 @@ bool RemoteGpu::enqueue(const GpuTicket& t,const Snapshot& snapshot) {
     auto packet = launch(peer_,++sequence_,t,snapshot);
     if (packet.empty()) return fail(Status::Invalid);
     if (recovery_) expected_retirement_ = retirement(packet);
+    if (memory_.ledger().sealed()) return fail(Status::Lost);
     active_ = t;
     auto status = channel_.send_packet(packet);
     if (status==Status::Ok)

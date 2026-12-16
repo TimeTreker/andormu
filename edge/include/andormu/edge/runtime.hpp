@@ -1,6 +1,7 @@
 #pragma once
 
 #include "admission.hpp"
+#include "permit.hpp"
 
 namespace andormu::edge {
 struct CpuDomain {
@@ -36,11 +37,14 @@ class RuntimeMaster {
 public:
     explicit RuntimeMaster(RunId run) : run_(run) {}
     RuntimeMaster(RunId run,StartupGate gate) : run_(run),gate_(std::move(gate)) {}
+    // Bind the same handle at construction of local grant and buffer owners.
+    Permit permit() const { return permit_; }
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
                       const std::string& activation_directory = {});
 private:
     RunId run_;
+    std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};
     std::optional<StartupGate> gate_;
     bool used_ = false;
 };

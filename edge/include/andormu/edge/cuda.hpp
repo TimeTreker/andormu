@@ -7,7 +7,8 @@ namespace andormu::edge {
 // A dedicated device allocation. Private algorithm workspace is always separate.
 class CudaPool final : public GpuExport {
 public:
-    static Result<std::unique_ptr<CudaPool>> create(PoolSpec spec,StartMode start=StartMode::Active);
+    static Result<std::unique_ptr<CudaPool>> create(PoolSpec spec,StartMode start=StartMode::Active,
+                                                    Permit permit={});
     ~CudaPool() override;
     CudaPool(const CudaPool&) = delete;
     CudaPool& operator=(const CudaPool&) = delete;

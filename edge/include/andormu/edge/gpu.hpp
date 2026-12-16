@@ -72,6 +72,9 @@ public:
     bool bind_peer(Owner peer,GpuBackend& backend);
     // Permanently close this lane and its dedicated pool. Keep polling in-flight work.
     bool seal();
+    // Owner thread only. Apply a revoked run to the local receipt and pin
+    // tables even if no more commands arrive. Never infer device drain.
+    PermitState check_supervision();
 
     // Input registration facts come from the trusted local data path.
     GpuStatus accept(const GpuTicket& ticket,std::vector<Arrival> inputs);
@@ -106,6 +109,7 @@ private:
     std::map<std::string,Entry> entries_;
     std::map<std::uint64_t,std::string> dispatches_;
     bool state_bound_ = false;
+    bool revoked_ = false;
     std::map<std::string,bool> state_tasks_; // true after the parent state is committed
 };
 }  // namespace andormu::edge

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "identity.hpp"
+#include "permit.hpp"
 #include "timeline.hpp"
 #include <functional>
 #include <memory>
@@ -45,7 +45,7 @@ public:
     using Clock = std::function<Time()>; // monotonic session us, synchronous, no reentry
     static Result<std::unique_ptr<GlobalScheduler>> create(
         RunId run, const Graph& graph, Plan plan, const std::map<std::string,Lease>& leases,
-        Clock clock,StartMode start=StartMode::Active);
+        Clock clock,StartMode start=StartMode::Active,Permit permit={});
 
     const Plan& plan() const { return plan_; }
     std::optional<Reservation> lookup(const std::string& task) const;
@@ -77,13 +77,18 @@ private:
     };
     GlobalScheduler(Plan plan,Clock clock) : plan_(std::move(plan)),clock_(std::move(clock)) {}
     Reservation* match(const Grant& grant);
+    PermitState refresh_locked() const;
     std::optional<Time> sample();
 
     Plan plan_;
     Clock clock_;
     mutable std::mutex mutex_;
-    std::map<std::string,Reservation> reservations_;
-    std::map<std::string,Lane> lanes_;
+    Permit permit_;
+    // Any observer can be first to detect expiry. Apply the whole cut
+    // once under the same lock used to consume grants and commit results.
+    mutable bool revoked_ = false;
+    mutable std::map<std::string,Reservation> reservations_;
+    mutable std::map<std::string,Lane> lanes_;
     Time last_ = 0;
 };
 }  // namespace andormu::edge

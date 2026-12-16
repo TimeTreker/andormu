@@ -2,8 +2,26 @@
 #include "andormu/edge/validator.hpp"
 
 #include <algorithm>
+#include <chrono>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 namespace andormu::edge {
+PermitState RunPermit::state() const {
+#ifdef __linux__
+    if (getpid()!=owner_) return PermitState::Revoked;
+#endif
+    using namespace std::chrono;
+    auto deadline = until_.load();
+    while (deadline>0) {
+        const auto at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+        if (at<deadline) return at<from_ ? PermitState::Waiting : PermitState::Active;
+        if (until_.compare_exchange_strong(deadline,-1)) return PermitState::Revoked;
+    }
+    return deadline==0 ? PermitState::Waiting : PermitState::Revoked;
+}
+
 bool Grant::operator==(const Grant& g) const {
     return run == g.run && owner == g.owner &&
         std::tie(digest,task,lane,generation,earliest,latest,expires,tail) ==
@@ -12,14 +30,15 @@ bool Grant::operator==(const Grant& g) const {
 
 Result<std::unique_ptr<GlobalScheduler>> GlobalScheduler::create(
         RunId run,const Graph& graph,Plan plan,const std::map<std::string,Lease>& leases,
-        Clock clock,StartMode start) {
-    if (!run.valid() || leases.empty() || !clock ||
+        Clock clock,StartMode start,Permit permit) {
+    if (!run.valid() || (permit && !(permit->run()==run)) || leases.empty() || !clock ||
         (start!=StartMode::Active && start!=StartMode::Standby))
         return Diagnostic{Error::InvalidProgram,{},"run, leases or clock"};
     if (auto error = validate(graph,plan)) return *error;
     const auto digest = fingerprint(plan);
     auto scheduler = std::unique_ptr<GlobalScheduler>(
         new GlobalScheduler(std::move(plan),std::move(clock)));
+    scheduler->permit_ = std::move(permit);
     const auto& slots = scheduler->plan_.slots();
     std::map<std::string,std::size_t> counts;
     std::map<std::string,Time> next,finish_by;
@@ -67,19 +86,41 @@ Result<std::unique_ptr<GlobalScheduler>> GlobalScheduler::create(
     return scheduler;
 }
 
+PermitState GlobalScheduler::refresh_locked() const {
+    if (!permit_) return PermitState::Active;
+    if (revoked_) return PermitState::Revoked;
+    const auto state = permit_->state();
+    if (state!=PermitState::Revoked) return state;
+    revoked_ = true;
+    for (auto& item : lanes_) item.second.isolated = true;
+    for (auto& item : reservations_) {
+        auto& r = item.second;
+        if (r.stage==Stage::Granted) {
+            auto& lane = lanes_.at(r.grant.lane);
+            if (lane.timeline.cancel(r.grant.generation)) r.stage = Stage::Cancelled;
+        } else if (r.stage==Stage::Submitting || r.stage==Stage::Submitted) {
+            r.stage = Stage::Unknown;
+        }
+    }
+    return state;
+}
+
 std::optional<Reservation> GlobalScheduler::lookup(const std::string& task) const {
     std::lock_guard lock(mutex_);
+    refresh_locked();
     const auto it = reservations_.find(task);
     if (it == reservations_.end()) return {};
     return it->second;
 }
 std::optional<LaneState> GlobalScheduler::lane(const std::string& name) const {
     std::lock_guard lock(mutex_);
+    refresh_locked();
     auto it = lanes_.find(name);
     if (it == lanes_.end()) return {};
     return LaneState{it->second.timeline.released(),it->second.isolated,it->second.standby};
 }
 Reservation* GlobalScheduler::match(const Grant& g) {
+    refresh_locked();
     auto it = reservations_.find(g.task);
     if (it == reservations_.end() || !(it->second.grant == g)) return nullptr;
     return &it->second;
@@ -102,9 +143,13 @@ Decision GlobalScheduler::consume(const Grant& g) {
     if (r->stage != Stage::Granted) return Decision::Closed;
     auto& lane = lanes_.at(g.lane);
     if (lane.isolated) return Decision::Isolated;
-    if (lane.standby) return Decision::Blocked;
+    if (lane.standby || refresh_locked()==PermitState::Waiting) return Decision::Blocked;
+    if (revoked_) return Decision::Isolated;
     auto at = sample();
     if (!at) return Decision::Isolated;
+    const auto permission = refresh_locked();
+    if (permission==PermitState::Waiting) return Decision::Blocked;
+    if (permission==PermitState::Revoked) return Decision::Isolated;
     if (*at < g.earliest) return Decision::Early;
     if (*at > g.latest || *at >= g.expires) {
         lane.timeline.cancel(g.generation);
@@ -126,6 +171,7 @@ bool GlobalScheduler::cancel(const Grant& g) {
 }
 bool GlobalScheduler::cancelled(const Grant& g) const {
     std::lock_guard lock(mutex_);
+    refresh_locked();
     auto it = reservations_.find(g.task);
     return it != reservations_.end() && it->second.grant == g &&
            it->second.stage == Stage::Cancelled;
@@ -142,7 +188,8 @@ bool GlobalScheduler::complete(const Grant& g) {
     auto* r = match(g);
     if (!r || r->stage != Stage::Submitted) return false;
     const auto at = sample();
-    if (!at || !lanes_.at(g.lane).timeline.complete(g.generation)) return false;
+    if (!at || refresh_locked()!=PermitState::Active ||
+        !lanes_.at(g.lane).timeline.complete(g.generation)) return false;
     r->stage = Stage::Completed;
     r->completed = *at;
     return true;
@@ -173,6 +220,7 @@ bool GlobalScheduler::isolate(const std::string& name) {
 }
 bool GlobalScheduler::seal(const std::string& name) {
     std::lock_guard lock(mutex_);
+    refresh_locked();
     auto it = lanes_.find(name);
     if (it == lanes_.end()) return false;
     auto& lane = it->second;
@@ -187,6 +235,7 @@ bool GlobalScheduler::seal(const std::string& name) {
 }
 std::optional<LaneReport> GlobalScheduler::inventory(const std::string& name) const {
     std::lock_guard lock(mutex_);
+    refresh_locked();
     auto it = lanes_.find(name);
     if (it == lanes_.end()) return {};
     LaneReport report{{it->second.timeline.released(),it->second.isolated,it->second.standby},{}};

@@ -3,8 +3,8 @@
 #include <cstring>
 
 namespace andormu::edge {
-Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec,StartMode start) {
-    auto ledger = BufferPool::create(spec,Storage::External,start);
+Result<std::unique_ptr<CudaPool>> CudaPool::create(PoolSpec spec,StartMode start,Permit permit) {
+    auto ledger = BufferPool::create(spec,Storage::External,start,std::move(permit));
     if (auto* error = std::get_if<Diagnostic>(&ledger)) return *error;
     auto pool = std::unique_ptr<CudaPool>(new CudaPool);
     pool->ledger_ = std::get<std::unique_ptr<BufferPool>>(std::move(ledger));
@@ -142,6 +142,7 @@ bool CudaBackend::enqueue(const GpuTicket& ticket,const Snapshot& snapshot) {
         addresses_.push_back(base+use.ref.offset);
     }
     const auto& pass = passes_.at(ticket.grant.task);
+    if (pool_ && pool_->ledger().sealed()) return false;
     if (pass({ticket,snapshot,streams_,workspace_,bytes_,addresses_}) != CUDA_SUCCESS) return false;
     // Root waits on all children. Never expose an unrecorded or partially
     // joined event, even if querying such an event would return success.

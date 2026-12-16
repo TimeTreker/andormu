@@ -3,6 +3,7 @@
 #include "andormu/edge/reconciliation.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
+#include <future>
 #include <thread>
 
 using namespace andormu::edge;
@@ -98,6 +99,77 @@ void protocol() {
     }
 }
 
+struct Device final : GpuBackend {
+    unsigned submitted = 0;
+    bool supports(const std::string&) const override { return true; }
+    bool supports_pool(const BufferPool&) const override { return true; }
+    bool enqueue(const GpuTicket&,const Snapshot&) override { ++submitted; return true; }
+    DeviceSignal query(const GpuTicket&) override { CHECK(false); return DeviceSignal::Complete; }
+};
+
+// Drive an independent, scripted lane on its owning thread while the
+// Master supervises CPU processes. No CUDA calls or real DMA are involved.
+RuntimeReport with_pending(RuntimeMaster& runtime,std::vector<CpuDomain> domains,
+                           milliseconds timeout,milliseconds lead,const std::string& activation) {
+    auto permit = runtime.permit();
+    CHECK(permit->state()==PermitState::Waiting);
+    Graph g{"device",{fixtures::source("running","gpu",0,2),fixtures::source("queued","gpu",1,2),
+                      fixtures::source("unused","other",0,2)}};
+    auto p = std::get<Plan>(compile(g));
+    const std::map<std::string,Lease> leases{{"running",{owner,50}},{"queued",{owner,50}},
+                                            {"unused",{owner,50}}};
+    using Authority = std::unique_ptr<GlobalScheduler>;
+    auto global = std::get<Authority>(GlobalScheduler::create(run,g,p,leases,[]{return 0;},
+                                                              StartMode::Active,permit));
+    auto stale = run;
+    ++stale.epoch;
+    CHECK(failed(GlobalScheduler::create(stale,g,p,leases,[]{return 0;},StartMode::Active,permit),
+                 Error::InvalidProgram));
+    CHECK(failed(BufferPool::create({{stale,1,1},2,64,1},Storage::Host,StartMode::Active,permit),
+                 Error::InvalidProgram));
+    auto pool = std::get<std::unique_ptr<BufferPool>>(
+        BufferPool::create({{run,1,1},3,64,1},Storage::External,StartMode::Active,permit));
+    Device backend;
+    RuntimeMaster other(run);
+    auto wrong = std::get<std::unique_ptr<BufferPool>>(
+        BufferPool::create({{run,2,1},1,64,1},Storage::Host,StartMode::Active,other.permit()));
+    GpuExec mismatch(*global,owner,"gpu",backend,wrong.get());
+    CHECK(!mismatch.bind_peer({42,1},backend) && !mismatch.seal());
+    CHECK(mismatch.check_supervision()==PermitState::Revoked && !wrong->sealed());
+    GpuExec exec(*global,owner,"gpu",backend,pool.get());
+    GpuTicket a{global->lookup("running")->grant,1,1}, b{global->lookup("queued")->grant,1,2};
+    const Layout layout{Element::U8,1,64,64};
+    CHECK(global->consume(a.grant)==Decision::Blocked && exec.accept(a,{})==GpuStatus::Blocked);
+    CHECK(!pool->acquire(owner,layout) && !pool->stats().available);
+    auto live = std::async(std::launch::async,[&] {
+        return runtime.run(std::move(domains),timeout,lead,activation);
+    });
+    const auto until = steady_clock::now()+2s;
+    while (permit->state()==PermitState::Waiting && steady_clock::now()<until)
+        std::this_thread::sleep_for(1ms);
+    CHECK(permit->state()==PermitState::Active);
+    a.buffers = {pool->acquire(owner,layout).value()};
+    b.buffers = {pool->acquire(owner,layout).value()};
+    const auto held = pool->acquire(owner,layout).value();
+    CHECK(exec.accept(a,{})==GpuStatus::Accepted && exec.accept(b,{})==GpuStatus::Accepted);
+    CHECK(exec.submit(a)==GpuStatus::Submitted);
+    auto result = live.get();
+    CHECK(permit->state()==PermitState::Revoked && pool->sealed());
+    CHECK(!pool->publish(held,{{owner,1}}) && !pool->begin(held));
+    CHECK(global->lookup("running")->stage==Stage::Unknown);
+    CHECK(!global->complete(a.grant) && global->cancelled(b.grant));
+    CHECK(global->lane("gpu")->isolated && !global->lane("gpu")->released);
+    CHECK(global->lane("other")->isolated && global->lane("other")->released==1);
+    CHECK(global->lookup("unused")->stage==Stage::Cancelled);
+    CHECK(exec.poll(a)==GpuStatus::Unknown && exec.submit(b)==GpuStatus::Cancelled);
+    CHECK(exec.check_supervision()==PermitState::Revoked && exec.seal());
+    CHECK(!exec.receipt(a)->completed && backend.submitted==1);
+    CHECK(pool->stats().device_uses==1 && pool->stats().quarantined==1);
+    CHECK(pool->release(held) && pool->release(b.buffers[0]) && !pool->release(a.buffers[0]));
+    CHECK(!pool->recover(a.buffers[0],true,false) && !pool->recover(a.buffers[0],false,true));
+    return result;
+}
+
 void exercise(Fault mode,std::uint64_t volume) {
     Directory activation("."),receipts("."),trial(".");
     auto expected = policy(volume);
@@ -136,8 +208,9 @@ void exercise(Fault mode,std::uint64_t volume) {
     std::vector<CpuDomain> domains;
     domains.push_back({owner,worker,std::move(a),graph,plan});
     RuntimeMaster runtime(run,{expected,trial.path,supervisor,std::move(client)});
-    auto report = runtime.run(std::move(domains),mode==Fault::WorkerStall ? 320ms : 3s,
-                              50ms,activation.path);
+    auto report = mode==Fault::Replay ? with_pending(runtime,std::move(domains),3s,50ms,activation.path)
+        : runtime.run(std::move(domains),mode==Fault::WorkerStall ? 320ms : 3s,50ms,activation.path);
+    CHECK(runtime.permit()->state()==PermitState::Revoked);
     joined(worker);
     joined(supervisor);
     CHECK(report.startup==StartupStage::Admitted && report.activation>0);
@@ -221,7 +294,8 @@ void independent_progress() {
         domains.push_back({who,child,std::move(a),g,p});
     }
     auto a = domains[0].pid,b = domains[1].pid;
-    auto report = RuntimeMaster(run).run(std::move(domains),400ms);
+    RuntimeMaster runtime(run);
+    auto report = with_pending(runtime,std::move(domains),400ms,20ms,"");
     joined(a);
     joined(b);
     CHECK(report.status==Status::Timeout && report.fault==SupervisionFault::ProgressTimeout);

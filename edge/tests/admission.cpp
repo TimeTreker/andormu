@@ -146,7 +146,9 @@ void deployment(Case mode,StorageProfile profile) {
     std::vector<CpuDomain> domains;
     domains.push_back({owner,worker,std::move(a),graph,plan});
     RuntimeMaster runtime(run,{expected,trial.path,supervisor,std::move(client)});
+    CHECK(runtime.permit()->state()==PermitState::Waiting);
     auto report = runtime.run(std::move(domains),3s,150ms,activation.path);
+    CHECK(runtime.permit()->state()==PermitState::Revoked);
     joined(worker);
     joined(supervisor);
     if (mode==Case::Pass) {

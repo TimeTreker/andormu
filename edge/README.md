@@ -52,6 +52,17 @@ For [guarded execution](docs/RUNTIME.zh-CN.md), construct `RuntimeMaster(run, St
 
 The default lease is one second. Choose a duration longer than startup lead and allow for scheduling, storage and renewal latency. The Master requests renewal halfway through each lease and checks each worker's progress independently. A closed channel, stale reply, expired lease or failed health check stops new dispatch. Workers preserve in-flight receipts. Supervisor approval is also required at orderly shutdown. Inspect `RuntimeReport::fault`, `failed_domain` and `renewals`. The original one-argument constructor keeps the CPU reference path without an external supervisor.
 
+To supervise local GPU resources for the same run, obtain [one permit](include/andormu/edge/permit.hpp) before starting the Master. Pass it to both owners.
+
+```cpp
+auto permit = master.permit();
+auto authority = GlobalScheduler::create(run, graph, plan, leases, clock, StartMode::Active, permit);
+auto pool = CudaPool::create(spec, StartMode::Active, permit);
+// For host buffers use BufferPool::create(spec, Storage::Host, StartMode::Active, permit).
+```
+
+Run the Master on a separate thread in the same process. Call `GpuExec::check_supervision()` on the device owner thread even when idle. Admission opens at activation and closes permanently at the earliest missed deadline, a fault or shutdown. The next scheduler access cancels unused grants across all lanes. The device owner quarantines unresolved submissions and retains their pins for verified drain. A permit cannot revoke an existing mapping or stop a kernel. Use a separate available device while the guarded endpoint remains isolated. Resources created without a permit remain independent.
+
 Recovery is opt-in. Use separate, pre-created private directories for the Master activation record, each worker receipt log, the arbiter and each retired GPU lane. The [process tests](tests/recovery.cpp) show the complete CPU setup. Supply the original run identity, complete set of domain plans and trusted minimum sequence numbers when reopening. Only an intact report with every worker stopped returns Ok. A report never grants permission to reissue work.
 
 For [power-loss recovery](docs/RECOVERY.zh-CN.md), use a [ColdStart](include/andormu/edge/power.hpp) with the trusted previous Linux boot ID, original authority, minimum transition and a fresh session at a higher epoch. The independent arbiter checks platform exclusion before persisting its permitted target. Standby installation and a new decision are still required. A sealed checkpoint may supply state. Missing state requires an approved reset of every partition. Pass the prior boot ID to `recover_runtime` to inspect historical CPU evidence.

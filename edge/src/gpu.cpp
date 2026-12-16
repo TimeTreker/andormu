@@ -36,10 +36,30 @@ GpuExec::~GpuExec() {
 }
 
 bool GpuExec::bind_peer(Owner peer,GpuBackend& backend) {
-    return entries_.empty() && peer.valid() && (!pool_ || !pool_->sealed()) &&
+    return entries_.empty() && peer.valid() &&
+        (!pool_ || (!pool_->sealed() && pool_->permit_==global_.permit_)) &&
         backends_.emplace(peer.domain,std::make_pair(peer,&backend)).second;
 }
+PermitState GpuExec::check_supervision() {
+    if (revoked_) return PermitState::Revoked;
+    if (pool_ && pool_->permit_!=global_.permit_) return PermitState::Revoked;
+    const auto state = global_.permit_ ? global_.permit_->state() : PermitState::Active;
+    if (state!=PermitState::Revoked) return state;
+    revoked_ = true;
+    global_.seal(lane_);
+    if (pool_) pool_->seal();
+    for (auto& item : entries_) {
+        auto& entry = item.second;
+        if (entry.receipt.status==GpuStatus::Accepted) {
+            if (global_.cancelled(entry.receipt.ticket.grant)) finish(entry,GpuStatus::Cancelled);
+            else quarantine(entry);
+        } else if (entry.receipt.status==GpuStatus::Submitted) quarantine(entry);
+    }
+    return state;
+}
 bool GpuExec::seal() {
+    if (pool_ && pool_->permit_!=global_.permit_) return false;
+    check_supervision();
     if (!global_.seal(lane_)) return false;
     if (pool_) pool_->seal();
     for (auto& item : entries_) {
@@ -75,6 +95,8 @@ bool GpuExec::valid_bindings(const GpuTicket& t,const Snapshot& snapshot,
 }
 
 GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
+    const auto permission = check_supervision();
+    if (permission==PermitState::Waiting) return GpuStatus::Blocked;
     const auto& g = ticket.grant;
     const auto slot = slots_.find(g.task);
     const auto target = backends_.find(g.owner.domain);
@@ -92,6 +114,7 @@ GpuStatus GpuExec::accept(const GpuTicket& ticket,std::vector<Arrival> inputs) {
         return e.receipt.status;
     }
     if (dispatches_.count(ticket.dispatch)) return GpuStatus::Conflict;
+    if (permission==PermitState::Revoked) return GpuStatus::Isolated;
     if (pool_ && pool_->sealed()) return GpuStatus::Isolated;
     const auto lane = global_.lane(lane_);
     if (!lane) return GpuStatus::Invalid;
@@ -192,6 +215,7 @@ GpuStatus GpuExec::finish(Entry& e,GpuStatus status) {
     return e.receipt.status = status;
 }
 GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
+    check_supervision();
     auto* e = match(ticket);
     if (!e) return GpuStatus::Invalid;
     auto& state = e->receipt.status;
@@ -201,6 +225,7 @@ GpuStatus GpuExec::cancel(const GpuTicket& ticket) {
     return state;
 }
 GpuStatus GpuExec::submit(const GpuTicket& ticket) {
+    check_supervision();
     auto* e = match(ticket);
     if (!e) return GpuStatus::Invalid;
     auto& r = e->receipt;
@@ -232,6 +257,7 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     // From this point even an exception may have left work on the device.
     try {
         r.consumed = global_.lookup(g.task)->consumed;
+        if (global_.permit_ && global_.permit_->state()!=PermitState::Active) return quarantine(*e);
         if (!e->backend->enqueue(r.ticket,e->snapshot) || !global_.submitted(g))
             return quarantine(*e);
     } catch (...) {
@@ -240,6 +266,7 @@ GpuStatus GpuExec::submit(const GpuTicket& ticket) {
     return r.status = GpuStatus::Submitted;
 }
 GpuStatus GpuExec::poll(const GpuTicket& ticket) {
+    check_supervision();
     auto* e = match(ticket);
     if (!e) return GpuStatus::Invalid;
     auto& r = e->receipt;
@@ -251,7 +278,10 @@ GpuStatus GpuExec::poll(const GpuTicket& ticket) {
     } catch (...) {
         return quarantine(*e);
     }
-    if (signal == DeviceSignal::Pending) return r.status;
+    if (signal == DeviceSignal::Pending) {
+        check_supervision();
+        return r.status;
+    }
     if (signal != DeviceSignal::Complete && signal != DeviceSignal::FailedAndDrained)
         return quarantine(*e);
     if (!global_.complete(g)) return quarantine(*e);
