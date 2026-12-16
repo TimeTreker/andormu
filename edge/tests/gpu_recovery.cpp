@@ -148,6 +148,17 @@ void exercise(Cut cut) {
     dir.corrupt();
     dir.previous();
     CHECK(!GpuRecovery::recover(dir.path,spec,grants,1));
+    const GpuJournalSource source{dir.path,spec,grants,floor};
+    const auto prior = GpuRecovery::inspect_after_power_loss(source,prior_boot);
+    CHECK(prior && prior->boot==prior_boot && prior->report.drained() && !prior->importer_retired);
+    CHECK(!GpuRecovery::inspect_after_power_loss(source,{}));
+    CHECK(!GpuRecovery::inspect_after_power_loss(source,"66666666-0000-1111-2222-333333333333"));
+    CHECK(!GpuRecovery::inspect_after_power_loss({dir.path,spec,wrong,1},prior_boot));
+    CHECK(!GpuRecovery::inspect_after_power_loss({dir.path,stale,grants,1},prior_boot));
+    CHECK(!GpuRecovery::inspect_after_power_loss({dir.path,spec,grants,0},prior_boot));
+    CHECK(!GpuRecovery::inspect_after_power_loss({dir.path,spec,grants,100},prior_boot));
+    dir.corrupt();
+    CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
 }
 } // namespace
 

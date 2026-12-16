@@ -16,7 +16,7 @@ constexpr RunId run{11,32,5,8};
 constexpr Owner worker{2,16}, reader{3,1}, cpu{4,2};
 constexpr PoolSpec spec{{run,3,1},2,64,2};
 constexpr Layout layout{Element::U8,1,64,64};
-enum class Cut { Idle, Running, WorkerLost, UnmapFailed, ProofFailed, Closed };
+enum class Cut { Idle, Running, WorkerLost, UnmapFailed, ProofFailed, Closed, Reboot };
 
 Time now() { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); }
 struct Memory final : GpuExport {
@@ -155,6 +155,30 @@ void exercise(Cut cut) {
     close(gate[1]);
     joined(child);
     const auto before = report.revision;
+    if (cut==Cut::Reboot) {
+        GpuJournalSource source{dir.path,spec,{grant},before};
+        CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
+        log.reset();
+        const auto boot = detail::DurableFile::inspect(dir.path)->boot();
+        CHECK(!GpuRecovery::inspect_after_power_loss(source,boot));
+        dir.previous();
+        std::ofstream(dir.path+"/pending")<<"torn";
+        const auto historical = GpuRecovery::inspect_after_power_loss(source,prior_boot);
+        CHECK(historical && !historical->importer_retired && historical->report.holds.size()==2);
+        source.retirement_directory = evidence.path;
+        CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot)); // mixed boots
+        evidence.previous();
+        std::ofstream(evidence.path+"/pending")<<"torn";
+        auto prior = GpuRecovery::inspect_after_power_loss(source,prior_boot);
+        CHECK(prior && prior->importer_retired && !prior->report.mapping->unmapped);
+        CHECK(prior->report.commands[0].recovered()==Stage::Unknown && !prior->report.drained());
+        CHECK(prior->report.revision==before && prior->report.holds[1].active);
+        CHECK(std::filesystem::exists(dir.path+"/pending"));
+        CHECK(std::filesystem::exists(evidence.path+"/pending"));
+        evidence.corrupt();
+        CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
+        return;
+    }
     if (cut==Cut::WorkerLost || cut==Cut::UnmapFailed || cut==Cut::ProofFailed) {
         CHECK(!log->reconcile(evidence.path) && !report.mapping->unmapped);
         CHECK(report.revision==before && report.holds.size()==2 && !report.released());
@@ -203,5 +227,5 @@ void exercise(Cut cut) {
 int main() {
     CHECK(prctl(PR_SET_CHILD_SUBREAPER,1)==0);
     for (auto cut : {Cut::Running,Cut::Idle,Cut::Closed,Cut::WorkerLost,Cut::UnmapFailed,
-                     Cut::ProofFailed}) exercise(cut);
+                     Cut::ProofFailed,Cut::Reboot}) exercise(cut);
 }

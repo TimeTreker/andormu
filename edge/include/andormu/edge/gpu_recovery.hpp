@@ -34,6 +34,22 @@ struct GpuReport {
     bool drained() const;
 };
 
+// Independently retained inventory. The optional importer directory, when
+// supplied, must contain the exact retirement receipt for this mapping.
+struct GpuJournalSource {
+    std::string directory;
+    PoolSpec pool;
+    std::vector<Grant> grants;
+    std::uint64_t minimum_revision;
+    std::string retirement_directory{};
+};
+
+struct GpuHistory {
+    std::string boot;
+    GpuReport report;
+    bool importer_retired = false; // matched historical receipt only
+};
+
 // Linux, one private directory per dedicated pool and lane. Provision before
 // use. On replacement supply the original independently trusted grant list.
 class GpuRecovery {
@@ -43,6 +59,10 @@ public:
     static std::uint64_t revision(const BufferPool& pool);
     static std::unique_ptr<GpuRecovery> recover(const std::string& directory,PoolSpec pool,
         const std::vector<Grant>& grants,std::uint64_t minimum_revision);
+    // Shared, read-only inspection of a specified different Linux boot.
+    // Neither a matching receipt nor a clean report proves current exclusion.
+    static std::optional<GpuHistory> inspect_after_power_loss(
+        const GpuJournalSource& source,const std::string& previous_boot);
     GpuRecovery(const GpuRecovery&) = delete;
     const GpuReport& report() const;
     // Accept only the original importer's durable drain and unmap evidence.
