@@ -1,5 +1,6 @@
 #include "andormu/edge/dag.hpp"
 #include "andormu/edge/validator.hpp"
+#include "demo.hpp"
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -15,8 +16,10 @@ int fail(const Diagnostic& d) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc!=4 || (std::string(argv[1])!="check" && std::string(argv[1])!="diagram")) {
-        std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n";
+    const std::string mode = argc>1 ? argv[1] : "";
+    if (!(argc==4 && (mode=="check" || mode=="diagram")) && !(argc>=5 && mode=="demo")) {
+        std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
+                     "       edge_dag demo DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--slowdown N]\n";
         return 2;
     }
     std::ifstream topology(argv[2]), deployment(argv[3]);
@@ -26,8 +29,9 @@ int main(int argc, char** argv) {
     }
     auto config = load_dag(topology,deployment);
     if (auto* d = std::get_if<Diagnostic>(&config)) return fail(*d);
-    const auto& dag = std::get<Dag>(config);
-    if (std::string(argv[1])=="diagram") {
+    auto& dag = std::get<Dag>(config);
+    if (mode=="demo") return run_demo(std::move(dag),argc,argv);
+    if (mode=="diagram") {
         write_mermaid(dag,std::cout);
         return 0;
     }

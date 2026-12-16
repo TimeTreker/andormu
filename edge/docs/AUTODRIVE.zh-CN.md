@@ -1,6 +1,6 @@
 # 自动驾驶应用 DAG
 
-审阅入口为 [dag.yaml](../applications/autodrive/dag.yaml) 和 [deployment.yaml](../applications/autodrive/deployment.yaml)。前者声明模块、数据和周期，后者把模块映射到主机执行通道。所有频率和预算均为演示假设。应用以周期任务持续接收输入，控制链终点是进程内的请求值，未接车辆执行器。
+审阅入口为 [dag.yaml](../applications/autodrive/dag.yaml)、[deployment.yaml](../applications/autodrive/deployment.yaml) 和 [mock.yaml](../applications/autodrive/mock.yaml)。三份文件分别声明数据流、主机执行通道和各模块的测试数据。当前 15 个模块全部使用 Mock。控制链终点是进程内的测试请求，未接车辆执行器。
 
 ## 数据流
 
@@ -55,7 +55,7 @@ flowchart TD
 
 ## 在 Edge 目录检查配置
 
-需要 C++17、CMake 和提供 `yaml-cpp::yaml-cpp` 的 yaml-cpp。可用 `-Dyaml-cpp_DIR=...` 指向其 CMake 包目录。默认构建不依赖 YAML。
+需要 C++17、CMake 和提供 `yaml-cpp::yaml-cpp` 的 yaml-cpp。可用 `-Dyaml-cpp_DIR=...` 指向其 CMake 包目录。测试还需要 Python 3.8 或更高版本。默认构建不依赖 YAML。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DANDORMU_EDGE_YAML=ON
@@ -67,6 +67,31 @@ app=applications/autodrive
 ```
 
 `check` 调用 [expand](PERIODIC.zh-CN.md)、[compile](GRAPH_COMPILER.zh-CN.md) 和独立的 validate。三个连续窗口从零开始，共 300 ms、232 个实例，覆盖启动和两次轨迹交接。这项检查只证明指定范围内的静态计划可行。
+
+## 运行全链路 Mock
+
+在 `edge/` 下运行以下命令。每个窗口结束后，标准输出按计划顺序给出每次调用的 JSON 记录。省略 `--windows 3` 可持续运行，按 Ctrl+C 结束当前窗口后退出。`--slowdown 10` 可以把显示速度降为十分之一，逻辑时间和数据不变。
+
+```sh
+app=applications/autodrive
+./build/edge_dag demo "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 3
+```
+
+例如，80 ms 的第一条模拟控制请求为
+
+```json
+{"mock":true,"task":"control/8","type":"ControlRequest.v1","planned_us":80000,"oldest_sample_us":0,"inputs":{"chassis":"vehicle_status/7","ego":"localization/15","trajectory":"planning/0"},"output":{"plan_id":0,"pose_id":15,"request_id":8,"speed_mm_s":10010,"steering_mdeg":110,"target_speed_mm_s":10000,"test_only":1,"yaw_rate_mrad_s":1}}
+```
+
+沿 `inputs` 找到 `localization/15`，它读取 `imu/15`、`gnss/0` 和 `vehicle_status/7`。把 Mock 中的 `imu.measure.yaw_rate_mrad_s` 改为 `[-9]` 后，三条记录中对应的角速度都会变为 −9。摄像头和激光雷达只产生帧号、尺寸或点数等元数据。检测数、轨迹点数和请求字段均为测试值，不包含图像推理、真实定位、轨迹求解或底盘控制算法。
+
+### 配置测试数据
+
+`Mock` 文档与应用的名称和版本必须匹配。`spec.operators` 以 DAG 中的 `operator` 为键。每个输出字段可选整数常量、全局节点序号 `tick`、按序号循环取值的非空整数列表或 `端口.字段`。字段名不得包含点。每条输入边都必须贡献至少一个字段。缺少算子、引用不存在的字段、漏读端口或额外的算子会在启动前报错。修改字段值无需重新编译。
+
+[演示程序](../tools/demo.cpp)使用 [LocalScheduler](CPU_EXEC.zh-CN.md) 的受控时钟和 CPU 工作线程。相同开始时刻的回调可以并发运行，收到该组全部终态后才推进逻辑时间。跨窗口只保留上一窗口实际完成的回调值和采样来源，逻辑发布时间取预约结束时刻。预约越过窗口末尾、所需历史不可用或回调失败时停止，不输出该窗口的结果。当前演示最多支持 16 条活跃 CPU 通道。
+
+配置中的频率、预算和发布时间均为演示假设，JSON 中的时刻是逻辑时间。主机时钟仅控制演示速度，不能据此评估实车延迟或实时性。[端到端测试](../tests/dag_demo.py)核对跨窗值、输入来源、修改 IMU 测试值后的传递以及一个独立的双节点图。
 
 ## 通用配置约定
 

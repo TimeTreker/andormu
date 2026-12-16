@@ -4,7 +4,18 @@
 
 Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one exclusive GPU lane, including a Linux worker in a separate process. This reference sends no vehicle commands.
 
-The [autonomous driving DAG](docs/AUTODRIVE.zh-CN.md) uses separate [topology](applications/autodrive/dag.yaml) and [deployment](applications/autodrive/deployment.yaml) files. Enable `ANDORMU_EDGE_YAML` to check the plan and generate its Mermaid diagram. See the [DAG review and diagrams](review/DAG.zh-CN.md) for the original C++ test graphs, CPU input bindings, CUDA process assignments and the recovery path when supervision ends mid-submission.
+The [autonomous driving DAG](docs/AUTODRIVE.zh-CN.md) separates [topology](applications/autodrive/dag.yaml), [deployment](applications/autodrive/deployment.yaml) and [mock data](applications/autodrive/mock.yaml). All 15 modules use test data. Each JSON line identifies the task, upstream instances, logical time and output fields. See the [DAG review and diagrams](review/DAG.zh-CN.md) for the original C++ test graphs and CUDA process assignments.
+
+With yaml-cpp providing `yaml-cpp::yaml-cpp` and Python 3.8+ for tests, run the following from `edge/`. Omit `--windows 3` to run until Ctrl+C. The demo uses the controlled CPU clock. The results do not measure real-time performance.
+
+```sh
+cmake -S . -B build -DANDORMU_EDGE_YAML=ON
+cmake --build build --parallel --target edge_dag
+app=applications/autodrive
+./build/edge_dag check "$app/dag.yaml" "$app/deployment.yaml"
+./build/edge_dag diagram "$app/dag.yaml" "$app/deployment.yaml"
+./build/edge_dag demo "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 3
+```
 
 ## Build and run
 

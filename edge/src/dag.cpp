@@ -1,4 +1,5 @@
 #include "andormu/edge/dag.hpp"
+#include "andormu/edge/mock.hpp"
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -66,6 +67,39 @@ PeriodicInput input(const std::string& port, const Node& spec) {
     }
     return {std::move(b)};
 }
+
+struct MockField {
+    std::string port, field;
+    std::vector<std::int64_t> samples;
+};
+
+std::int64_t sample(const Node& n) {
+    if (n.IsScalar()) {
+        const auto& s = n.Scalar();
+        std::int64_t value = 0;
+        const auto end = s.data()+s.size();
+        auto result = std::from_chars(s.data(),end,value);
+        if (result.ec==std::errc{} && result.ptr==end) return value;
+    }
+    throw std::invalid_argument("expected integer mock sample");
+}
+
+MockField mock_field(const Node& value) {
+    MockField f;
+    if (value.IsSequence()) {
+        if (!value.size()) throw std::invalid_argument("empty mock cycle");
+        for (const auto& n : value) f.samples.push_back(sample(n));
+    } else if (value.IsScalar() && value.Scalar().find('.')!=std::string::npos) {
+        const auto& ref = value.Scalar();
+        const auto dot = ref.rfind('.');
+        f.port = ref.substr(0,dot);
+        f.field = ref.substr(dot+1);
+        if (f.port.empty() || f.field.empty()) throw std::invalid_argument("invalid mock reference");
+    } else if (!value.IsScalar() || value.Scalar()!="tick") {
+        f.samples.push_back(sample(value));
+    }
+    return f;
+}
 }  // namespace
 
 Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
@@ -122,6 +156,70 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
         return Diagnostic{Error::InvalidGraph,path,ex.what()};
     } catch (const std::invalid_argument& ex) {
         return Diagnostic{Error::InvalidGraph,path,ex.what()};
+    }
+}
+
+Result<MockOperators> load_mocks(const Dag& dag, std::istream& profile) {
+    std::string path;
+    try {
+        const auto doc = document(profile,"Mock");
+        if (name(doc["name"])+"@"+name(doc["revision"])!=dag.graph.revision)
+            throw std::invalid_argument("mock name or revision mismatch");
+        fields(doc["spec"],{"operators"});
+        const auto ops = doc["spec"]["operators"];
+        fields(ops);
+        std::map<std::string,std::map<std::string,MockField>> templates;
+        for (const auto& op : ops) {
+            path = name(op.first);
+            fields(op.second);
+            for (const auto& entry : op.second) {
+                auto key = name(entry.first);
+                if (key.find('.')!=std::string::npos)
+                    throw std::invalid_argument("dot in mock field name");
+                templates[path].emplace(key,mock_field(entry.second));
+            }
+        }
+        std::set<std::string> used;
+        MockOperators result;
+        for (const auto& t : dag.graph.tasks) {
+            path = t.path;
+            const auto& op = dag.operators.at(path);
+            if (!templates.count(op)) throw std::invalid_argument("missing mock: "+op);
+            used.insert(op);
+            std::map<std::string,std::string> ports;
+            for (const auto& input : t.inputs)
+                ports.emplace(input.edge.port,dag.operators.at(input.edge.producer));
+            std::set<std::string> read;
+            for (const auto& [key,f] : templates.at(op)) {
+                if (f.port.empty()) continue;
+                auto source = ports.find(f.port);
+                if (source==ports.end() || !templates.count(source->second) ||
+                    !templates.at(source->second).count(f.field))
+                    throw std::invalid_argument("unknown mock input for "+key+": "+f.port+"."+f.field);
+                read.insert(f.port);
+            }
+            if (read.size()!=ports.size()) throw std::invalid_argument("unused mock input port");
+            result.emplace(path,[outputs=templates.at(op)](const CpuCall& call) {
+                const auto& id = call.slot.task.id;
+                const auto tick = std::stoll(id.substr(id.rfind('/')+1));
+                MockData data;
+                for (const auto& [key,f] : outputs) {
+                    if (!f.port.empty()) {
+                        const auto& input = std::any_cast<const MockData&>(*call.inputs.at(f.port));
+                        data.emplace(key,input.at(f.field));
+                    } else if (!f.samples.empty()) {
+                        data.emplace(key,f.samples[static_cast<std::uint64_t>(tick)%f.samples.size()]);
+                    } else data.emplace(key,tick);
+                }
+                return data;
+            });
+        }
+        if (used.size()!=templates.size()) throw std::invalid_argument("unused mock operator");
+        return result;
+    } catch (const YAML::Exception& ex) {
+        return Diagnostic{Error::InvalidProgram,path,ex.what()};
+    } catch (const std::invalid_argument& ex) {
+        return Diagnostic{Error::InvalidProgram,path,ex.what()};
     }
 }
 

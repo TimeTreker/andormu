@@ -1,0 +1,83 @@
+apiVersion: andormu.edge/v1
+kind: Mock
+name: autodrive
+revision: 1
+spec:
+  # Each key selects an operator in dag.yaml. Values are integers, tick,
+  # cycling integer samples, or a field read from the named input port.
+  operators:
+    camera.capture:
+      frame_id: tick
+      width: 1920
+      height: 1080
+    lidar.capture:
+      scan_id: tick
+      points: [64000, 63840, 64128]
+    imu.measure:
+      sample_id: tick
+      accel_x_mm_s2: [10, 12, 11, 9]
+      yaw_rate_mrad_s: [2, 3, 2, 1]
+    gnss.fix:
+      fix_id: tick
+      lat_e7: 312304000
+      lon_e7: [1214737000, 1214737105, 1214737210]
+      speed_mm_s: 10000
+      quality: 4
+    chassis.read_status:
+      status_id: tick
+      speed_mm_s: [10000, 10010, 9990]
+      steering_mdeg: [100, 110, 120, 110]
+      brake_pct: 0
+      gear: 1
+
+    localization.estimate:
+      pose_id: tick
+      yaw_rate_mrad_s: inertial.yaw_rate_mrad_s
+      lat_e7: fix.lat_e7
+      lon_e7: fix.lon_e7
+      quality: fix.quality
+      speed_mm_s: chassis.speed_mm_s
+    vision.prepare:
+      frame_id: frame.frame_id
+      tensor_width: 640
+      tensor_height: 384
+    lidar.prepare:
+      scan_id: cloud.scan_id
+      raw_points: cloud.points
+      voxels: [8400, 8350]
+    vision.objects:
+      frame_id: image.frame_id
+      objects: [3, 4, 3]
+    vision.lanes:
+      frame_id: image.frame_id
+      lanes: 2
+    lidar.objects:
+      scan_id: cloud.scan_id
+      obstacles: [2, 3, 2]
+    perception.fuse:
+      scene_id: tick
+      frame_id: objects.frame_id
+      objects: objects.objects
+      lanes: lanes.lanes
+      scan_id: obstacles.scan_id
+      obstacles: obstacles.obstacles
+      pose_id: ego.pose_id
+    prediction.forecast:
+      scene_id: scene.scene_id
+      tracks: scene.obstacles
+      horizon_ms: 3000
+    planning.trajectory:
+      plan_id: tick
+      tracks: forecast.tracks
+      pose_id: ego.pose_id
+      target_speed_mm_s: chassis.speed_mm_s
+      waypoints: 30
+    control.track:
+      request_id: tick
+      plan_id: trajectory.plan_id
+      target_speed_mm_s: trajectory.target_speed_mm_s
+      pose_id: ego.pose_id
+      yaw_rate_mrad_s: ego.yaw_rate_mrad_s
+      speed_mm_s: chassis.speed_mm_s
+      steering_mdeg: chassis.steering_mdeg
+      test_only: 1
