@@ -74,17 +74,25 @@ Publish StateStore::commit(const std::string& name,std::uint64_t tick,std::uint6
     const auto deadline = exec_.slots_.at(ticket.grant.task)->task.deadline;
     auto successor = h.count+1<h.records.size() ?
         exec_.state_tasks_.find(h.spec.writers[h.count+1]) : exec_.state_tasks_.end();
-    // Serialize with the scheduler's isolation decision. After publish_impl
-    // succeeds only no-throw operations remain before exposing the new state.
+    // Serialize with isolation. The single writer keeps staged readers
+    // private through persistence and the final clock and permit checks.
     auto& global = exec_.global_;
+    auto& pool = *exec_.pool_;
+    const auto& output = ticket.buffers.back();
     std::lock_guard lock(global.mutex_);
-    if (exec_.pool_->sealed() || global.lanes_.at(exec_.lane_).isolated) return Publish::Closed;
+    if (pool.sealed() || global.lanes_.at(exec_.lane_).isolated) return Publish::Closed;
     auto at = global.sample();
     if (!at) return Publish::Closed;
     if (*at>deadline) return Publish::Expired;
+    if (!pool.publish_impl(output,staged->readers,true))
+        return pool.sealed() ? Publish::Closed : Publish::Invalid;
+    at = global.sample();
+    if (!at || *at>deadline || pool.sealed()) {
+        pool.withdraw_publication(output.ref.slot);
+        if (!pool.save() || !at || pool.sealed()) return Publish::Closed;
+        return Publish::Expired;
+    }
     staged->published = *at;
-    if (!exec_.pool_->publish_impl(ticket.buffers.back(),staged->readers,true))
-        return exec_.pool_->sealed() ? Publish::Closed : Publish::Invalid;
     h.records[h.count++] = std::move(staged);
     if (successor!=exec_.state_tasks_.end()) successor->second = true;
     return Publish::Committed;

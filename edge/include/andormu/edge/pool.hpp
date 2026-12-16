@@ -100,6 +100,7 @@ private:
     friend class ModeManager;
     friend class RemoteGpu;
     bool publish_impl(const BufferUse& producer,const std::vector<Reader>& recipients,bool linked);
+    void withdraw_publication(std::size_t slot);
     bool save();
     template<class Undo> bool save_handoff(Undo undo);
     std::optional<DeviceUse> begin_impl(const BufferUse& use);

@@ -37,6 +37,8 @@ struct Trial {
     std::unique_ptr<GpuWitnessLedger> ledger;
     std::uint64_t revoke_at = 0;
     Reply fault = Reply::Ok;
+    Time logical = 0;
+    std::optional<Time> advance;
     std::unique_ptr<GlobalScheduler> global;
     std::unique_ptr<BufferPool> pool;
     Grant grant, next;
@@ -61,7 +63,7 @@ struct Trial {
 
         Graph g{"test",{fixtures::source("a","gpu",0,1),fixtures::source("b","gpu",1,1)}};
         global = std::get<std::unique_ptr<GlobalScheduler>>(GlobalScheduler::create(
-            run,g,std::get<Plan>(compile(g)),{{"a",{worker,50}},{"b",{worker,50}}},[]{return 0;},
+            run,g,std::get<Plan>(compile(g)),{{"a",{worker,50}},{"b",{worker,50}}},[this]{return logical;},
             StartMode::Active,master.permit()));
         grant = global->lookup("a")->grant;
         next = global->lookup("b")->grant;
@@ -80,15 +82,23 @@ struct Trial {
         fault = reply;
     }
 
+    void revoke() {
+        channels.second.close();
+        CHECK(result.get().fault==SupervisionFault::Worker);
+        CHECK(master.permit()->state()==PermitState::Revoked);
+    }
+
     bool acknowledge(const GpuJournalReceipt& receipt) {
         const bool correcting = revoke_at && receipt.revision==revoke_at+1;
         if (correcting && fault==Reply::RejectCorrection) return false;
         CHECK(ledger->acknowledge(receipt));
+        if (advance) {
+            logical = *advance;
+            advance.reset();
+        }
         if (receipt.revision==revoke_at) {
             // Hold back the ACK until the independent Master has revoked the run.
-            channels.second.close();
-            CHECK(result.get().fault==SupervisionFault::Worker);
-            CHECK(master.permit()->state()==PermitState::Revoked);
+            revoke();
             return fault!=Reply::LoseOriginal;
         }
         return !correcting || fault!=Reply::LoseCorrection;
@@ -149,9 +159,10 @@ void pin() {
     CHECK(t.reopen()->report().drained());
 }
 
-void publication(bool linked) {
+void publication(bool linked,std::optional<Time> at_reply={},Publish expected=Publish::Closed) {
     Trial t;
     auto out = t.pool->acquire(worker,layout).value();
+    const bool published = expected==Publish::Committed;
     if (linked) {
         Device device;
         GpuExec exec(*t.global,worker,"gpu",device,t.pool.get());
@@ -161,18 +172,32 @@ void publication(bool linked) {
         GpuTicket ticket{t.grant,1,7,{out}};
         CHECK(exec.accept(ticket,{})==GpuStatus::Accepted);
         CHECK(exec.submit(ticket)==GpuStatus::Submitted && exec.poll(ticket)==GpuStatus::Completed);
-        t.arm();
-        CHECK(store->commit("p",100,99,ticket,{9},readers)==Publish::Closed);
-        CHECK(!store->record("p",100) && store->checkpoint()==before);
+        if (at_reply) t.advance = at_reply;
+        else t.arm();
+        CHECK(store->commit("p",100,99,ticket,{9},readers)==expected);
+        if (published) {
+            const auto* record = store->record("p",100);
+            CHECK(record && record->published==at_reply);
+            const auto revision = GpuRecovery::revision(*t.pool);
+            CHECK(store->commit("p",100,99,ticket,{9},readers)==Publish::Duplicate);
+            CHECK(revision==GpuRecovery::revision(*t.pool));
+            for (const auto& reader : readers) {
+                CHECK(t.pool->read({out.ref,reader}) && t.pool->release({out.ref,reader}));
+            }
+        } else {
+            CHECK(!store->record("p",100) && store->checkpoint()==before);
+            CHECK(!t.pool->read({out.ref,readers.front()}));
+        }
+        if (at_reply) t.revoke();
     } else {
         t.arm();
         CHECK(!t.pool->publish(out,readers));
     }
-    CHECK(t.pool->stats().holders==1 && !t.pool->inventory().front().published);
+    CHECK(t.pool->stats().holders==1 && t.pool->inventory().front().published==published);
     CHECK(!t.pool->release({out.ref,readers.front()}));
     auto recovered = t.reopen();
     const auto& holds = recovered->report().holds;
-    CHECK(holds.size()==1 && holds.front().use==out && !holds.front().published);
+    CHECK(holds.size()==1 && holds.front().use==out && holds.front().published==published);
     CHECK(recovered->release(out,[](const auto&){ return true; }) && recovered->report().drained());
 }
 
@@ -240,5 +265,8 @@ int main() {
     pin();
     publication(false);
     publication(true);
+    publication(true,51,Publish::Expired);
+    publication(true,50,Publish::Committed);
+    publication(true,-1,Publish::Closed);
     for (auto cut : {Cut::Acceptance,Cut::Intent,Cut::Submission,Cut::Completion}) command(cut);
 }

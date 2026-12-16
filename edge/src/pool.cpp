@@ -140,11 +140,15 @@ bool BufferPool::publish_impl(const BufferUse& u,const std::vector<Reader>& reci
         readers_[u.ref.slot*spec_.readers_per_slot+j] = {recipients[j],0,true,false};
     s.readers = recipients.size();
     s.published = true;
-    return save_handoff([&] {
-        for (std::size_t j=0; j<recipients.size(); ++j)
-            retire(u.ref.slot,readers_[u.ref.slot*spec_.readers_per_slot+j]);
-        s.published = false;
-    });
+    return save_handoff([&] { withdraw_publication(u.ref.slot); });
+}
+void BufferPool::withdraw_publication(std::size_t i) {
+    // Only for the contiguous, freshly staged list before any delivery.
+    auto& s = slots_[i];
+    const auto count = s.readers;
+    for (std::size_t j=0; j<count; ++j)
+        retire(i,readers_[i*spec_.readers_per_slot+j]);
+    s.published = false;
 }
 bool BufferPool::quarantined(std::size_t i) const {
     if (slots_[i].producer.lost) return true;
