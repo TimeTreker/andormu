@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu.hpp"
+#include "power.hpp"
 
 namespace andormu::edge {
 namespace detail { class GpuLog; }
@@ -24,12 +25,20 @@ struct GpuMapping {
     std::vector<std::uint8_t> expected; // Retired frame, never the exported handle
 };
 
+struct GpuColdFence {
+    std::string origin_boot; // clock, PID and importer evidence belong to this boot
+    ColdStart restart;       // last verified migration, never an activation grant
+    std::uint64_t source_revision;
+    bool importer_retired;   // original receipt verified during migration
+};
+
 struct GpuReport {
     PoolSpec pool{};
     std::uint64_t revision = 0;
     std::vector<GpuRecord> commands; // original generation order
     std::vector<HeldBuffer> holds;
     std::optional<GpuMapping> mapping;
+    std::optional<GpuColdFence> cold;
     std::size_t released() const;
     bool drained() const;
 };
@@ -63,6 +72,15 @@ public:
     // Neither a matching receipt nor a clean report proves current exclusion.
     static std::optional<GpuHistory> inspect_after_power_loss(
         const GpuJournalSource& source,const std::string& previous_boot);
+    // Require fresh independent proof of exclusion, device drain or reset,
+    // and invalidation of every old mapping, even for a clean journal.
+    using ColdVerifier = std::function<bool(const ColdStart&,const GpuHistory&)>;
+    static std::unique_ptr<GpuRecovery> recover_after_power_loss(
+        const GpuJournalSource& source,const ColdStart& restart,const ColdVerifier& verify);
+    // Reopen an already committed migration in the same Linux boot. The exact
+    // target and transition floor are mandatory. Never repeat the device action.
+    static std::unique_ptr<GpuRecovery> resume_after_power_loss(
+        const GpuJournalSource& source,const ColdStart& restart);
     GpuRecovery(const GpuRecovery&) = delete;
     const GpuReport& report() const;
     // Accept only the original importer's durable drain and unmap evidence.

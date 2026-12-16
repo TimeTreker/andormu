@@ -38,6 +38,7 @@
 | [全局授权](RESOURCE_EXECUTION.zh-CN.md) | [global.cpp](../src/global.cpp) | [global](../tests/global.cpp) |
 | [GPU 执行](GPU_EXEC.zh-CN.md) | [gpu.cpp](../src/gpu.cpp) | [gpu](../tests/gpu.cpp) |
 | [GPU 崩溃对账](RECOVERY.zh-CN.md) | [gpu_recovery.cpp](../src/gpu_recovery.cpp) | [gpu_recovery](../tests/gpu_recovery.cpp) |
+| [GPU 跨启动核对与结清](RECOVERY.zh-CN.md) | [gpu_recovery.hpp](../include/andormu/edge/gpu_recovery.hpp) | [gpu_power](../tests/gpu_power.cpp) |
 | [跨进程持久化解除映射](GPU_IPC.zh-CN.md) | [gpu_ipc.cpp](../src/gpu_ipc.cpp) | [gpu_crash](../tests/gpu_crash.cpp) |
 | [可选 CUDA](GPU_EXEC.zh-CN.md) | [cuda.cpp](../src/cuda.cpp) | [cuda](../tests/cuda.cpp) |
 | [缓冲池](BUFFER_POOL.zh-CN.md) | [pool.cpp](../src/pool.cpp) | [pool](../tests/pool.cpp) |

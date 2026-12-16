@@ -9,7 +9,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     src/durable.cpp src/checkpoint.cpp src/receipts.cpp src/reconciliation.cpp src/journal.cpp
     src/pci_reset.cpp src/storage.cpp src/storage_trial.cpp src/admission.cpp src/gpu_recovery.cpp)
   set(linux_tests ipc runtime gpu_ipc arbiter durable checkpoint reconciliation recovery power pci_reset storage
-    admission supervision gpu_supervision gpu_recovery gpu_crash)
+    admission supervision gpu_supervision gpu_recovery gpu_crash gpu_power)
   add_executable(edge_gpu_probe examples/gpu_probe.cpp)
   target_link_libraries(edge_gpu_probe PRIVATE andormu_edge)
   add_executable(edge_storage_probe examples/storage_probe.cpp)

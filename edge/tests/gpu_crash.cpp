@@ -177,6 +177,26 @@ void exercise(Cut cut) {
         CHECK(std::filesystem::exists(evidence.path+"/pending"));
         evidence.corrupt();
         CHECK(!GpuRecovery::inspect_after_power_loss(source,prior_boot));
+        const ColdStart restart{prior_boot,run,{12,33,6,9},14};
+        auto verify = [&](const ColdStart& s,const GpuHistory& h) {
+            return s.target==restart.target && h.importer_retired && h.report.mapping &&
+                h.report.mapping->dispatch==37 && !h.report.mapping->unmapped;
+        };
+        CHECK(!GpuRecovery::recover_after_power_loss(source,restart,verify));
+        evidence.corrupt();
+        CHECK(!GpuRecovery::recover_after_power_loss(source,restart,
+            [](const auto&,const auto&){return false;}));
+        log = GpuRecovery::recover_after_power_loss(source,restart,verify);
+        CHECK(log && log->report().cold && log->report().cold->importer_retired);
+        CHECK(log->report().mapping->unmapped && log->report().holds.size()==1);
+        CHECK(log->report().commands[0].recovered()==Stage::Drained && !log->report().drained());
+        CHECK(!log->reconcile(evidence.path));
+        log.reset();
+        log = GpuRecovery::resume_after_power_loss(source,restart);
+        CHECK(log && log->report().revision==before+1);
+        CHECK(log->release(log->report().holds.front().use,
+            [](const auto& u){return u.holder.owner==reader;}));
+        CHECK(log->report().drained());
         return;
     }
     if (cut==Cut::WorkerLost || cut==Cut::UnmapFailed || cut==Cut::ProofFailed) {
