@@ -110,6 +110,11 @@ struct LocalScheduler::Impl {
     bool used = false, stopping = false, shutdown = false;
     std::atomic<bool> interrupt_poll{false};
     bool monitor_policy = false;
+    // A single local source lane can wait on the release itself. Reservation
+    // assignment is revocable until dispatch, under the scheduler mutex.
+    bool direct = false;
+    Command* reservation = nullptr;
+    std::exception_ptr dispatch_error;
     std::map<std::string,State> states;
     std::map<std::string,Lane> lanes;
     std::vector<Command> commands;
@@ -165,7 +170,7 @@ struct LocalScheduler::Impl {
         lock.lock();
     }
 
-    std::optional<Diagnostic> prepare() {
+    std::optional<Diagnostic> prepare(const CpuHooks& hooks) {
         if (!plan.cpu().empty() && clock!=CpuClock::Steady)
             return Diagnostic{Error::InvalidProgram,{},"CPU schedule requires steady clock"};
         if (program.wake_ahead_us<0 || program.wake_ahead_us>1000 ||
@@ -201,9 +206,12 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
+        direct = clock==CpuClock::Steady && counts.size()==1 && plan.cpu().empty() &&
+                 !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy &&
+                 std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
-            if (program.wake_ahead_us) lane.starts.reserve(count);
+            if (program.wake_ahead_us && !direct) lane.starts.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
             return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
@@ -225,7 +233,7 @@ struct LocalScheduler::Impl {
             publications.emplace(r.task,&r.output);
             commands.push_back({slot,&r,&program.callbacks.at(r.task),&states.at(r.task),
                                 &lanes.at(r.lane),&metadata});
-            if (program.wake_ahead_us) commands.back().lane->starts.push_back(slot->start);
+            if (program.wake_ahead_us && !direct) commands.back().lane->starts.push_back(slot->start);
         }
         // No record or map node moves between binding and worker join.
         for (auto& cmd : commands) {
@@ -271,8 +279,22 @@ struct LocalScheduler::Impl {
         lane.ready.wait(lock,ready);
     }
 
-    // An armed worker may start as soon as its own command is visible, even
-    // while the dispatcher is freezing another lane's inputs.
+    Command* await_reservation(Lane& lane,Lock& lock) {
+        for (;;) {
+            lane.ready.wait(lock,[&]{return reservation || shutdown;});
+            if (shutdown) return nullptr;
+            const auto at = reservation->slot->start;
+            while (!stopping && !shutdown && now()<at)
+                wait_release(lock,at,Steady::time_point::max());
+            if (shutdown) return nullptr;
+            auto* cmd = reservation;
+            if (!dispatch(*cmd,Steady::time_point::max())) return nullptr;
+            reservation = nullptr;
+            if (lane.active) return cmd;
+            changed.notify_one(); // Rejected or cancelled, no receipt will follow.
+        }
+    }
+
     void execute(Lane& lane) {
         {
             Lock lock(mutex);
@@ -281,13 +303,29 @@ struct LocalScheduler::Impl {
         }
         std::size_t hint = 0;
         for (;;) {
-            Lock lock(lane.inbox);
-            await_command(lane,lock,hint);
-            if (!lane.pending) return;
+            Lock lock(direct ? mutex : lane.inbox);
+            Command* cmd = nullptr;
+            if (direct) {
+                try {
+                    cmd = await_reservation(lane,lock);
+                } catch (...) {
+                    dispatch_error = std::current_exception();
+                }
+                if (!cmd) {
+                    if (!shutdown) {
+                        reservation = nullptr;
+                        changed.notify_one();
+                    }
+                    return;
+                }
+            } else {
+                await_command(lane,lock,hint);
+                if (!lane.pending) return;
+                cmd = lane.pending;
+                lane.pending = nullptr;
+            }
             // Close cannot retract a command. Publish the start under the
-            // inbox lock so the observer cannot report a false missed slot.
-            Command* cmd = lane.pending;
-            lane.pending = nullptr;
+            // same lock as the claim to avoid reporting a false missed slot.
             const Time start = now();
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->finish) lane.started = receipt.started = start;
@@ -379,7 +417,8 @@ struct LocalScheduler::Impl {
             if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
             else {
                 r.snapshot = std::get<Snapshot>(std::move(frozen));
-                Lock inbox(lane.inbox);
+                Lock inbox(lane.inbox,std::defer_lock);
+                if (!direct) inbox.lock();
                 // Freezing a large snapshot or a suspended dispatcher can
                 // consume the remaining lease after the control check.
                 if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
@@ -393,6 +432,7 @@ struct LocalScheduler::Impl {
                     ++in_flight;
                     r.dispatched = now();
                     lane.active = &cmd;
+                    if (direct) return true;
                     lane.pending = &cmd;
                     lane.started.reset();
                     if (program.wake_ahead_us) lane.decided.store(s.sequence,std::memory_order_relaxed);
@@ -402,7 +442,7 @@ struct LocalScheduler::Impl {
                 }
             }
         }
-        if (program.wake_ahead_us) lane.decided.store(s.sequence,std::memory_order_relaxed);
+        if (program.wake_ahead_us && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;
@@ -410,7 +450,7 @@ struct LocalScheduler::Impl {
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         std::size_t next = 0;
-        if (program.wake_ahead_us) {
+        if (program.wake_ahead_us && !direct) {
             for (auto& [name,lane] : lanes) {
                 Lock inbox(lane.inbox);
                 lane.armed = true;
@@ -485,6 +525,24 @@ struct LocalScheduler::Impl {
                 continue;
             }
             auto& cmd = commands[next];
+            if (direct && !in_flight && !stopping) {
+                if (dispatch_error) std::rethrow_exception(dispatch_error);
+                reservation = &cmd;
+                cmd.lane->ready.notify_one();
+                // Keep wake syscalls out of callback entry. A receipt or
+                // stop wakes us. If the call stalls the next release still
+                // needs an independent decision about the occupied lane.
+                while (reservation) {
+                    if (next+1<commands.size() && now()<commands[next+1].slot->start)
+                        changed.wait_until(lock,release_time(commands[next+1].slot->start,Steady::now()));
+                    else changed.wait(lock);
+                }
+                if (dispatch_error) std::rethrow_exception(dispatch_error);
+                if (*cmd.state!=State::HandedOff && *cmd.state!=State::Terminal)
+                    return Diagnostic{Error::Invariant,cmd.slot->task.id,"invalid direct dispatch"};
+                ++next;
+                continue;
+            }
             const Time at = now();
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
@@ -503,6 +561,7 @@ struct LocalScheduler::Impl {
 
     void finish(Lock& lock) {
         shutdown = true;
+        if (direct) changed.notify_all();
         terminal_changed.notify_all();
         for (auto& item : lanes) {
             Lock inbox(item.second.inbox);
@@ -524,7 +583,7 @@ struct LocalScheduler::Impl {
             return Diagnostic{Error::InvalidProgram,{},"supervision requires a steady clock"};
         std::optional<Diagnostic> issue;
         try {
-            issue = prepare();
+            issue = prepare(hooks);
             if (!issue) {
                 if (hooks.timing || monitor_policy) events.reserve(3*lanes.size()+3);
                 for (auto& item : lanes) {
@@ -600,7 +659,7 @@ void LocalScheduler::request_stop() {
     Lock lock(impl_->mutex);
     impl_->stopping = true;
     impl_->interrupt_poll.store(true,std::memory_order_relaxed);
-    impl_->changed.notify_one();
+    impl_->changed.notify_all();
 }
 bool LocalScheduler::advance_to(Time at) {
     Lock lock(impl_->mutex);
