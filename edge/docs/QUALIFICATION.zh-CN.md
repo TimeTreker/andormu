@@ -24,6 +24,18 @@ app=applications/autodrive
 
 每次运行受 [expand](PERIODIC.zh-CN.md) 的 10 万实例及 100 万条边上限约束。主机保留本次全部结果。运行通过只说明该次指定条件下的表现，无法证明最坏延迟或实车负载。
 
+## 观察进度并对比报告
+
+将 `--progress` 放在命令末尾可启用进度观察。调度线程只在收到终态后更新计数，观察线程约每秒向标准错误输出一次，在结束时输出最后一条。retired 表示已关闭的槽，affected 是未完成或超预算的任务并集。观察钩子有成本，比较两种方案时应保持观察开关一致。默认关闭。
+
+```sh
+python3 tools/qualification_report.py --html build/report.html --json build/report.json build/steady.jsonl build/load.jsonl build/faults.jsonl
+```
+
+[报告工具](../tools/qualification_report.py)只用 Python 标准库。按输入文件比较，并可展开各节点的决策、交接、启动及执行时延。P99 取升序第 ⌈0.99 × 样本数⌉ 项。启动延迟从计划开始算起，包含交接等待。交接、启动和执行时延只统计实际启动的回调，需同时检查未能启动的错槽计数。柱形图按计划开始时间分组，一个任务至多计一次。文件名用作测量名称。
+
+工具检查任务顺序、回执时间、输入发布、统计和结论的一致性，拒绝缺少汇总或计数不符的记录。工具返回 0 仅表示报告生成成功，计时结论以每次测量的 `timing_pass` 为准。需要在原测试环境中结合配置审阅，本地追踪文件没有签名。
+
 ## 独立的负载与故障配置
 
 `--profile` 选择与 DAG 同名同版本的 `Qualification` 文档。同一份拓扑、部署和 Mock 数据可配多种测量条件。每次命令单独运行。使用额外启用 `ANDORMU_EDGE_CUDA` 的构建才能运行第三条命令。

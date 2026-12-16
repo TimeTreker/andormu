@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 exe, app = sys.argv[1], Path(sys.argv[2])
 command = [exe, "qualify", app / "dag.yaml", app / "deployment.yaml", app / "mock.yaml"]
@@ -28,6 +29,9 @@ def run(*args, bad=False):
         r["started_us"] is not None and r["finished_us"] > r["deadline_us"] for r in rows)
     clean = summary["completed"] == len(rows) and summary["overruns"] == 0
     assert summary["timing_pass"] == clean == (result.returncode == 0)
+    if "--progress" in args:
+        affected = sum(r["outcome"] != "completed" or r["overrun"] for r in rows)
+        assert f"retired=232/232 affected={affected}" in result.stderr
     seen = {}
     for r in rows:
         assert r["kind"] == "receipt" and r["task"] not in seen
@@ -51,6 +55,30 @@ def run(*args, bad=False):
 
 
 run("--windows", "3")
+samples, totals = run("--windows", "3", "--progress")
+with TemporaryDirectory() as folder:
+    path = Path(folder)
+    trace, report, html = path/"test.jsonl", path/"report.json", path/"report.html"
+    script = Path(__file__).resolve().parents[1]/"tools"/"qualification_report.py"
+
+    def render(entries, expected):
+        trace.write_text("".join(json.dumps(entry)+"\n" for entry in entries))
+        proc = subprocess.run([sys.executable, script, "--json", report, "--html", html, trace],
+                              capture_output=True, text=True, timeout=5)
+        assert proc.returncode == expected, proc.stderr
+
+    entries = list(samples.values())
+    render(entries + [totals], 0)
+    run_data = json.loads(report.read_text())[0]
+    assert run_data["summary"] == totals
+    assert run_data["modules"]["control"]["tasks"] == 22
+    assert run_data["counts"]["affected"] == sum(run_data["bins"].values())
+    assert "imu" in html.read_text(encoding="utf-8") and totals["plan"] in html.read_text(encoding="utf-8")
+    render(entries, 1)
+    render(entries + [totals, totals], 1)
+    render(entries + [dict(totals, timing_pass=not totals["timing_pass"])], 1)
+    render(entries[1:] + [totals], 1)
+    render([entries[0], *entries, totals], 1)
 for args in ((), ("--windows", "0"), ("--windows", "3ms"), ("--slowdown", "2"),
              ("--windows", "9223372036854775807"), ("--windows", "2000")):
     run(*args, bad=True)

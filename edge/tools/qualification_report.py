@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Validate Edge steady-clock JSONL and render an offline comparison."""
+import argparse
+from collections import Counter, defaultdict
+from html import escape
+import json
+from pathlib import Path
+import sys
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def percentile(items, percent):
+    if not items:
+        return None
+    return sorted(items)[(len(items)*percent-1)//100]
+
+
+def measure(path):
+    """Check a complete run, retaining only timing samples and compact dependency facts."""
+    counts = Counter()
+    modules = defaultdict(Counter)
+    samples = defaultdict(lambda: defaultdict(list))
+    terminal = {}
+    faults = []
+    bins = Counter()
+    summary = None
+    last = 0
+    order = (-1, "")
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            row = json.loads(line)
+            require(summary is None, "record after summary")
+            if row["kind"] == "summary":
+                summary = row
+                continue
+            require(row["kind"] == "receipt", "unexpected record")
+            task = row["task"]
+            node, tick = task.rsplit("/", 1)
+            require(node and tick.isdigit() and task not in terminal, f"duplicate or invalid ID {task}")
+            planned, slot_end = row["planned_us"], row["slot_end_us"]
+            decision, dispatch = row["decision_us"], row["dispatched_us"]
+            start, finish, retired = row["started_us"], row["finished_us"], row["retired_us"]
+            deadline = row["deadline_us"]
+            require(order < (planned, task) and 0 <= row["release_us"] <= planned < slot_end <= deadline,
+                    f"invalid plan order or reservation at {task}")
+            order = planned, task
+            require(planned <= decision <= retired, f"invalid decision at {task}")
+            if dispatch is not None:
+                require(decision <= dispatch <= finish <= retired, f"invalid receipt at {task}")
+            else:
+                require(start is None and finish is None, f"unissued callback at {task}")
+            last = max(last, retired)
+            completed = row["outcome"] == "completed"
+            require(completed == (row["output"] is not None) == (row["issue"] is None),
+                    f"contradictory publication at {task}")
+            if completed:
+                require(start is not None and finish <= deadline, f"expired publication at {task}")
+            metrics = samples[node]
+            metrics["decision"].append(decision-planned)
+            if start is not None:
+                require(dispatch <= start <= finish and start < slot_end, f"invalid start at {task}")
+                metrics["start"].append(start-planned)
+                metrics["handoff"].append(start-dispatch)
+                metrics["callback"].append(finish-start)
+            for parent in row["bindings"].values():
+                require(parent in terminal, f"unknown input {parent} at {task}")
+                if start is not None:
+                    published = terminal[parent]
+                    require(published is not None and published <= planned, f"invalid input {parent} at {task}")
+            terminal[task] = finish if completed else None
+            overrun = start is not None and finish > slot_end
+            require(row["overrun"] is overrun, f"inconsistent overrun at {task}")
+            missed = row["issue"] == "missed_slot"
+            event = row.get("fault")
+            if event:
+                faults.append(dict(task=task, issue=row["issue"], **event))
+            fields = dict(tasks=1, completed=int(completed), started=int(start is not None),
+                          missed_slots=int(missed), worker_misses=int(missed and dispatch is not None),
+                          missing_inputs=int(row["issue"] == "missing_input"), overruns=int(overrun),
+                          deadline_misses=int(start is not None and finish > deadline),
+                          affected=int(not completed or overrun))
+            counts.update(fields)
+            modules[node].update(fields)
+            if fields["affected"]:
+                bins[planned//100000] += 1
+    require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
+            "missing or incompatible summary")
+    require(summary["last_retired_us"] == last, "incorrect retirement time")
+    for key in ("tasks", "completed", "missed_slots", "missing_inputs", "overruns", "deadline_misses"):
+        require(summary[key] == counts[key], f"inconsistent {key}")
+    require(summary["timing_pass"] is (counts["affected"] == 0), "inconsistent timing verdict")
+    require(summary["fault_events"] == len(faults) and
+            summary["applied_events"] == sum(f["applied"] for f in faults), "inconsistent fault totals")
+    for node, workload in summary["workloads"].items():
+        require(node in modules and workload["runs"] + workload["gpu_errors"] == modules[node]["started"],
+                f"inconsistent work count at {node}")
+    for node, metrics in samples.items():
+        for key in ("decision", "start", "handoff", "callback"):
+            values = metrics[key]
+            modules[node][key+"_p99"] = percentile(values, 99)
+            modules[node][key+"_max"] = max(values, default=None)
+    return dict(name=path.stem, summary=summary, counts=dict(counts), modules=dict(modules),
+                faults=faults, bins=dict(bins))
+
+
+
+def show(value):
+    return "—" if value is None else f"{value:,}"
+
+
+def table(headers, rows):
+    parts = ['<div class="scroll"><table><thead><tr>']
+    parts.extend(f"<th>{s}</th>" for s in headers.split())
+    parts.append("</tr></thead><tbody>")
+    for row in rows:
+        parts.append("<tr>")
+        parts.extend(f"<td>{x}</td>" for x in row)
+        parts.append("</tr>")
+    return "".join(parts) + "</tbody></table></div>"
+
+
+def timeline(run):
+    # Start with 100 ms intervals. Retain all affected receipts, including
+    # those issued beyond the release horizon while draining the last slot.
+    bins = run["bins"]
+    n = max((run["summary"]["horizon_us"]+99999)//100000, max(bins, default=0)+1)
+    size = (n+99)//100
+    bars = [0]*((n+size-1)//size)
+    for index, count in bins.items():
+        bars[index//size] += count
+    peak = max(bars)
+    marks = []
+    for i, count in enumerate(bars):
+        height = 100*count/(peak or 1)
+        tip = f"{i*size*100}–{(i+1)*size*100} ms · {count}"
+        marks.append(f'<span title="{tip}"><i style="height:{height:.2f}%"></i></span>')
+    return (f'<h3>未完成或超预算的任务 · 每格 {size*100} ms · 峰值 {peak}</h3>'
+            '<div class="bars">' + "".join(marks) + '</div>')
+
+
+def details(run, index):
+    s = run["summary"]
+    c = run["counts"]
+    rows = []
+    for name, m in sorted(run["modules"].items(), key=lambda item: (-item[1]["affected"], item[0])):
+        rows.append([escape(name)] + [show(m[key]) for key in (
+            "tasks", "completed", "missed_slots", "worker_misses", "overruns", "deadline_misses",
+            "missing_inputs", "decision_p99", "handoff_p99", "start_p99", "start_max", "callback_p99")])
+    body = table("节点 总计 完成 错槽 其中线程错槽 超预算 超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99", rows)
+    extra = ""
+    if run["faults"]:
+        events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",
+                   show(f["delay_us"]), escape(f["issue"] or "—")] for f in run["faults"]]
+        extra += "<h3>注入事件</h3>" + table("任务 操作 注入状态 延时µs 运行诊断", events)
+    if s["workloads"]:
+        work = [[escape(name)] + [show(w[key]) for key in (
+            "cpu_iterations", "memory_bytes", "gpu_bytes", "gpu_passes", "runs", "gpu_errors")]
+                for name, w in s["workloads"].items()]
+        extra += "<h3>附加负载</h3>" + table("节点 CPU轮数 内存字节 GPU字节 GPU轮数 完成负载 设备错误", work)
+    duration = s["horizon_us"]/1000000
+    return (f'<details id="run{index}" {"open" if index==0 else ""}><summary>{escape(run["name"])}'
+            f' · {duration:g} s · {show(c["affected"])} 个任务未完成或超预算</summary>'
+            f'<p>{escape(s["revision"])} · 计划 {escape(s["plan"])} · '
+            f'最后回收 {show(s["last_retired_us"])} µs</p>'
+            + timeline(run) + "<h3>节点时延与终态 · µs</h3>" + body + extra + "</details>")
+
+
+def render(runs):
+    overview = []
+    for run in runs:
+        s, c = run["summary"], run["counts"]
+        verdict = '<strong class="ok">通过</strong>' if s["timing_pass"] else '<strong>未通过</strong>'
+        overview.append([escape(run["name"]), f'{s["horizon_us"]/1000000:g}', show(c["tasks"]),
+                         show(c["completed"]), f'{c["completed"]/c["tasks"]:.2%}',
+                         show(c["missed_slots"]), show(c["overruns"]), show(c["deadline_misses"]),
+                         show(c["missing_inputs"]), f'{s["applied_events"]}/{s["fault_events"]}', verdict])
+    return """<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Andormu Edge · Mock 计时报告</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:3vw;max-width:1450px;background:#f4f6f9;color:#142c3c;
+font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(22px,3vw,34px);margin:6px 0}h3{font-size:15px;margin:22px 0 6px}
+header{color:#17675f;font-weight:700;letter-spacing:2px}p{color:#48616f;margin:6px 0 16px}
+section,details{background:white;border-radius:12px;padding:16px;margin:16px 0}
+summary{cursor:pointer;font-size:17px;font-weight:600}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+td,th{text-align:right;padding:7px 9px;border-bottom:1px solid #e6edf2}
+th{background:#edf4f6}td:first-child,th:first-child{text-align:left;font-weight:600}
+tr:hover{background:#f5f9fc}strong{color:#ab3823}.ok{color:#126451}
+.bars{display:flex;align-items:end;height:70px;background:#f6f8fa;border-bottom:1px solid #b0bec7;gap:1px}
+.bars span{height:100%;flex:1;display:flex;align-items:end}.bars i{width:100%;background:#cc6330}
+.bars span:hover{background:#e3eaee}
+</style>
+<header>ANDORMU EDGE / MOCK</header><h1>主机计时报告</h1>
+<p>单调时钟 · 严格检查要求全部实例完成且未超预算。故障注入可能有意造成拒绝。结果只代表本次主机测量。</p>
+<section>""" + table("测量 秒 任务 完成 完成率 错槽 超预算 超期 缺输入 已注入/配置 计时检查", overview) + """
+</section><p>点击测量名称展开详情。超期与超预算可能重叠。交接、启动及执行时延仅统计实际启动的回调，错槽单列。P99 采用升序第 ⌈0.99 × 样本数⌉ 项。</p>""" + "".join(
+        details(run, i) for i, run in enumerate(runs)) + "</html>"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("traces", type=Path, nargs="+")
+    parser.add_argument("--html", type=Path)
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+    outputs = [p.resolve() for p in (args.html, args.json) if p]
+    if len(outputs) != len(set(outputs)) or set(outputs).intersection(p.resolve() for p in args.traces):
+        parser.error("output paths must be distinct from each other and all inputs")
+    try:
+        runs = [measure(path) for path in args.traces]
+        for run in runs:
+            s = run["summary"]
+            print(f'{run["name"]}: completed={s["completed"]}/{s["tasks"]} '
+                  f'missed={s["missed_slots"]} overrun={s["overruns"]} timing_pass={s["timing_pass"]}')
+        if args.html:
+            args.html.write_text(render(runs), encoding="utf-8")
+        if args.json:
+            args.json.write_text(json.dumps(runs, indent=2), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"Invalid measurement or output: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

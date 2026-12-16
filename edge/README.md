@@ -21,7 +21,10 @@ Use [steady-clock qualification](docs/QUALIFICATION.zh-CN.md) to measure host ti
 
 ```sh
 ./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 100 > build/steady.jsonl
+python3 tools/qualification_report.py --html build/report.html build/steady.jsonl
 ```
+
+Append `--progress` to the qualification command for live retirement and failure counts on stderr. Add `--profile` before it to select [CPU and memory work](applications/autodrive/load.yaml), [additional CUDA work](applications/autodrive/cuda-load.yaml) or [sensor faults](applications/autodrive/faults.yaml). Pass multiple traces to the report tool for side-by-side measurements.
 
 ## Build and run
 

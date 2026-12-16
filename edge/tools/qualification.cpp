@@ -4,14 +4,54 @@
 #include "andormu/edge/mock.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
+#include <condition_variable>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <mutex>
+#include <thread>
 
 using namespace andormu::edge;
 
 namespace {
+// Only enabled on request. The dispatcher publishes a single consistent pair
+// of counters. Formatting and any blocking terminal writes stay off its path.
+class Progress {
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool done_ = false;
+    std::atomic<std::uint64_t> counts_{0};
+    std::thread observer_;
+public:
+    void observe(CpuHooks& hooks, std::size_t total) {
+        hooks.terminal = [this](const CpuRecord& r) {
+            const bool affected = r.outcome!=CpuOutcome::Completed || r.overrun;
+            counts_.fetch_add((std::uint64_t{1}<<32)+affected,std::memory_order_relaxed);
+            return true;
+        };
+        observer_ = std::thread([this,total]{
+            std::unique_lock<std::mutex> lock(mutex_);
+            do {
+                changed_.wait_for(lock,std::chrono::seconds(1),[this]{return done_;});
+                const auto counts = counts_.load(std::memory_order_relaxed);
+                std::cerr << "steady mock retired=" << (counts>>32) << '/' << total
+                          << " affected=" << static_cast<std::uint32_t>(counts) << '\n';
+            } while (!done_);
+        });
+    }
+    ~Progress() {
+        if (!observer_.joinable()) return;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            done_ = true;
+        }
+        changed_.notify_one();
+        observer_.join();
+    }
+};
+
 int reject(const Diagnostic& d) {
     std::cerr << "Qualification stopped at " << d.task << ": " << d.detail << '\n';
     return 1;
@@ -122,9 +162,11 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, const trial::Wo
 }  // namespace
 
 int qualify(const Dag& dag, int argc, char** argv) {
+    const bool monitor = std::string(argv[argc-1])=="--progress";
+    if (monitor) --argc;
     if ((argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
         std::string(argv[5])!="--windows") {
-        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml]\n";
+        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--progress]\n";
         return 2;
     }
     Time windows = 0;
@@ -166,7 +208,18 @@ int qualify(const Dag& dag, int argc, char** argv) {
         program.callbacks.emplace(t.id,work.bind(node,t.id,op));
     }
     LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
-    auto run = engine.run();
+    auto execute = [&]() -> Result<CpuReport> {
+        if (!monitor) return engine.run();
+        Progress progress;
+        CpuHooks hooks;
+        try {
+            progress.observe(hooks,plan.slots().size());
+        } catch (const std::system_error&) {
+            return Diagnostic{Error::WorkerUnavailable,{},"progress observer unavailable"};
+        }
+        return engine.run(hooks);
+    };
+    auto run = execute();
     if (const auto* d = std::get_if<Diagnostic>(&run)) return reject(*d);
     return report(plan,std::get<CpuReport>(run),horizon,work);
 }
