@@ -1,5 +1,7 @@
 # Andormu Edge 详细设计与实现顺序
 
+[交付清单与验收进度](DELIVERY.zh-CN.md)
+
 [架构](DESIGN.zh-CN.md) · [协议场景](TRACES.zh-CN.md) · [参考实现决策](../adr/0003-static-reference.md) · [GPU 跨启动恢复决策](../adr/0004-gpu-cold-recovery.md)
 
 ## 首个可运行目标
