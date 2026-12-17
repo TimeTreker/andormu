@@ -102,6 +102,32 @@ int main(int argc, char** argv) {
     CHECK((separate.cpu().adaptive_wait==AdaptiveWait{80,500,4,WorkerLead{10,70}}));
     CHECK(validate(adaptive,separate)->code==Error::PlanMismatch);
     CHECK(fingerprint(plan)!=fingerprint(separate));
+    const std::string pressure_yaml = "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
+        "worker_lead: {min_us: 10, max_us: 70}, pressure: {window: 64, late_us: 200, enter: 3, "
+        "exit: 1, dispatcher_min_us: 300, worker_max_us: 50}}}";
+    auto pressure_dag = std::get<Dag>(with_cpu(pressure_yaml));
+    auto pressure_graph = std::get<Graph>(expand(pressure_dag.graph,{0,3*dag.window_us}));
+    const auto controlled = std::get<Plan>(compile(pressure_graph));
+    CHECK((controlled.cpu().adaptive_wait->pressure==WakePressure{64,200,3,1,300,50}));
+    CHECK(fingerprint(controlled)!=fingerprint(separate));
+    CHECK(validate(split_graph,controlled)->code==Error::PlanMismatch);
+    for (const auto field : {&WakePressure::window,&WakePressure::late_us,&WakePressure::enter,
+                             &WakePressure::exit,&WakePressure::dispatcher_min_us,&WakePressure::worker_max_us}) {
+        auto changed = pressure_graph;
+        ++((*changed.cpu.adaptive_wait->pressure).*field);
+        CHECK(validate(changed,controlled)->code==Error::PlanMismatch);
+        CHECK(fingerprint(std::get<Plan>(compile(changed)))!=fingerprint(controlled));
+    }
+    for (const auto& [before,after] : std::vector<std::pair<std::string,std::string>>{
+             {"window: 64","window: 2"},{"window: 64","window: 100001"},{"exit: 1","exit: 3"},
+             {"exit: 1","exit: -1"},{"enter: 3","enter: 0"},{"late_us: 200","late_us: 0"},
+             {"late_us: 200","late_us: 9223372036854775808"},{"late_us: 200, ",""},
+             {"exit: 1","exit: 1, exit: 1"},{"exit: 1","exit: 1, typo: 1"},
+             {"300","79"},{"300","501"},{"worker_max_us: 50","worker_max_us: 71"},
+             {"worker_max_us: 50","worker_max_us: 9"},{"worker_max_us: 50","worker_max_us: 4294967346"}})
+        CHECK(failed(with_cpu(change(pressure_yaml,before,after)),Error::InvalidGraph));
+    pressure_graph.cpu.adaptive_wait->pressure->window = 0;
+    CHECK(failed(compile(pressure_graph),Error::InvalidGraph));
     for (const auto& changed : {AdaptiveWait{79,500,4},AdaptiveWait{80,501,4},AdaptiveWait{80,500,0},
                                 AdaptiveWait{80,500,4,WorkerLead{11,70}},
                                 AdaptiveWait{80,500,4,WorkerLead{10,71}}}) {

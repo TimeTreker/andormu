@@ -32,20 +32,40 @@ struct WorkerLead {
     }
 };
 
+struct WakePressure {
+    std::int64_t window = 0, late_us = 0, enter = 0, exit = 0;
+    std::int64_t dispatcher_min_us = 0, worker_max_us = 0;
+
+    bool operator==(const WakePressure& other) const {
+        return window==other.window && late_us==other.late_us && enter==other.enter &&
+               exit==other.exit && dispatcher_min_us==other.dispatcher_min_us &&
+               worker_max_us==other.worker_max_us;
+    }
+};
+
 struct AdaptiveWait {
     int min_us = 0;
     int max_us = 0;
     int max_polling_workers = 0; // excludes the dispatcher's own wait
     std::optional<WorkerLead> worker_lead{}; // mailbox workers only
+    std::optional<WakePressure> pressure{};
 
     bool valid() const {
+        if (pressure) {
+            const auto& p = *pressure;
+            const auto worker = worker_lead.value_or(WorkerLead{min_us,max_us});
+            if (!(0<=p.exit && p.exit<p.enter && p.enter<=p.window && p.window<=100000 &&
+                  p.late_us>0 && min_us<=p.dispatcher_min_us && p.dispatcher_min_us<=max_us &&
+                  worker.min_us<=p.worker_max_us && p.worker_max_us<=worker.max_us)) return false;
+        }
         return 1<=min_us && min_us<=max_us && max_us<=1000 &&
                0<=max_polling_workers && max_polling_workers<=1024 &&
                (!worker_lead || (max_polling_workers && worker_lead->valid()));
     }
     bool operator==(const AdaptiveWait& other) const {
         return min_us==other.min_us && max_us==other.max_us &&
-               max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead;
+               max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead &&
+               pressure==other.pressure;
     }
 };
 

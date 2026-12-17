@@ -82,6 +82,11 @@ std::uint64_t fingerprint(const Plan& plan) {
                 h.add(lead->min_us);
                 h.add(lead->max_us);
             }
+            if (const auto& p = wait->pressure) {
+                h.add("wake-pressure-v1");
+                h.add(p->window); h.add(p->late_us); h.add(p->enter); h.add(p->exit);
+                h.add(p->dispatcher_min_us); h.add(p->worker_max_us);
+            }
         }
     }
     return h.value;

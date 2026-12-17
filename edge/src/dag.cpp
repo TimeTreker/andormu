@@ -96,7 +96,7 @@ CpuSchedule schedule(const Node& n) {
         cpu.admission = CpuAdmission{static_cast<int>(cap),static_cast<int>(reserve)};
     }
     if (const auto wait = n["adaptive_wait"]) {
-        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead"});
+        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead","pressure"});
         const auto low = number(wait,"min_us",1);
         const auto high = number(wait,"max_us",1);
         const auto workers = number(wait,"max_polling_workers",0);
@@ -111,6 +111,14 @@ CpuSchedule schedule(const Node& n) {
             if (!workers || first>last || last>1000)
                 throw std::invalid_argument("worker_lead needs 1..1000 us and a polling worker");
             cpu.adaptive_wait->worker_lead = WorkerLead{static_cast<int>(first),static_cast<int>(last)};
+        }
+        if (const auto p = wait["pressure"]) {
+            fields(p,{"window","late_us","enter","exit","dispatcher_min_us","worker_max_us"});
+            cpu.adaptive_wait->pressure = WakePressure{
+                number(p,"window",1),number(p,"late_us",1),number(p,"enter",1),number(p,"exit",0),
+                number(p,"dispatcher_min_us",1),number(p,"worker_max_us",1)};
+            if (!cpu.adaptive_wait->valid())
+                throw std::invalid_argument("invalid pressure thresholds or lead outside adaptive range");
         }
     }
     if (n["dispatcher"]) cpu.dispatcher = thread_schedule(n["dispatcher"]);

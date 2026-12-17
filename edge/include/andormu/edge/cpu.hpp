@@ -66,6 +66,10 @@ struct CpuRecord {
     std::optional<Diagnostic> issue;
     std::optional<Snapshot> snapshot;
     CpuValue output;
+    std::size_t pressure_order = 0; // 1-based receipt order when sampling is enabled
+};
+struct CpuPressureStats {
+    std::size_t samples = 0, late = 0, active_samples = 0, entries = 0, exits = 0;
 };
 struct CpuWaitStats {
     std::size_t samples = 0, increases = 0, decreases = 0;
@@ -73,6 +77,7 @@ struct CpuWaitStats {
     Time min_lead_us = 0, max_lead_us = 0;
     Time dispatcher_min_us = 0, dispatcher_max_us = 0;
     Time worker_min_us = 0, worker_max_us = 0;
+    std::size_t pressure_selections = 0, pressure_adjustments = 0;
 };
 struct CpuReceiptStats {
     std::size_t inline_retired = 0;
@@ -89,6 +94,7 @@ struct CpuReport {
     CpuWaitStats waiting{}; // aggregated after workers have joined
     std::size_t peak_in_flight = 0;
     CpuReceiptStats receipts{};
+    CpuPressureStats pressure{};
 };
 
 enum class TimingOutput { Pending, Published, Suppressed };

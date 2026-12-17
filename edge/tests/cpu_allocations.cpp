@@ -69,6 +69,8 @@ int main() {
     run(false,0);   // local retirement, blocking waits
     run(false,500);
     run(false,0,AdaptiveWait{200,500,2});
+    for (bool observed : {false,true})
+        run(observed,0,AdaptiveWait{200,500,2,{},WakePressure{1,1,1,0,300,300}});
     run(false,0,AdaptiveWait{300,500,2,WorkerLead{100,200}});
     run(false,0,AdaptiveWait{80,250,0});
     graph.cpu.adaptive_wait.reset();

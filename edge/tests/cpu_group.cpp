@@ -58,10 +58,16 @@ void simultaneous(unsigned width,Time lead,std::optional<AdaptiveWait> wait = {}
     } else CHECK(!stats.samples && !stats.max_lead_us && !stats.worker_polls);
     CHECK(result.records.size()==width*2 && calls==2*(width-1));
     CHECK(result.receipts.inline_retired==2*(width-1));
+    const bool sampling = wait && wait->pressure;
+    CHECK(result.pressure.samples==(sampling ? result.receipts.inline_retired : 0));
+    std::vector<bool> seen(result.pressure.samples+1);
     if (!wait || wait->max_polling_workers)
         CHECK(result.receipts.scheduler_syncs<=1);
     Time last = 0;
     for (const auto& r : result.records) {
+        CHECK(bool(r.pressure_order)==(sampling && r.dispatched));
+        CHECK(r.pressure_order<seen.size() && !seen[r.pressure_order]);
+        if (r.pressure_order) seen[r.pressure_order] = true;
         CHECK(r.decision>=r.planned && r.decision>=last && r.sequence==r.released);
         last = r.decision;
         if (r.task=="a0") CHECK(r.outcome==CpuOutcome::Cancelled && !r.dispatched);
@@ -261,6 +267,53 @@ void staggered(std::optional<AdaptiveWait> wait = {}) {
     CHECK(std::any_cast<int>(*result.records[2].output)==42);
 }
 
+void pressure_windows() {
+    const WakePressure policy{4,200,3,1,300,250};
+    const AdaptiveWait wait{100,500,2,WorkerLead{150,400},policy};
+    CHECK(wait.valid());
+    detail::PressureMonitor monitor;
+    CpuPressureStats stats;
+    detail::WaitWindow dispatcher,worker;
+    dispatcher.configure(wait,false,&monitor);
+    worker.configure(wait,true,&monitor);
+    for (int i=0; i<100; ++i) dispatcher.observe(1);
+    auto sample = [&](int delay) {
+        const auto next = stats.samples+1;
+        CHECK(monitor.observe(policy,delay,stats)==next);
+    };
+    auto block = [&](int late) {
+        for (int i=0; i<4; ++i) sample(i<late ? 200 : 199);
+    };
+    block(4);
+    block(2); // break the streak
+    block(3);
+    CHECK(!monitor.active && !stats.entries && stats.late==9);
+    CHECK(dispatcher.lead(10)==100 && worker.lead(10)==400);
+    block(3);
+    CHECK(monitor.active && stats.entries==1 && !stats.active_samples);
+    CHECK(dispatcher.lead(10)==100 && worker.lead(10)==400);
+    CHECK(dispatcher.lead(20)==300 && worker.lead(20)==250);
+    block(2); // keep the mode in the hysteresis band
+    CHECK(monitor.active && !stats.exits);
+    sample(0); sample(0); sample(0);
+    CHECK(monitor.active && stats.active_samples==7);
+    sample(200);
+    CHECK(!monitor.active && stats.exits==1 && stats.active_samples==8);
+    CHECK(dispatcher.lead(20)==300 && worker.lead(20)==250);
+    CHECK(dispatcher.lead(30)==100 && worker.lead(30)==400);
+    block(4);
+    CHECK(!monitor.active);
+    block(4);
+    CHECK(monitor.active && stats.entries==2);
+    worker.observe(0);
+    dispatcher.observe(500);
+    CHECK(dispatcher.lead(40)==500 && worker.lead(40)==250);
+    CpuWaitStats merged;
+    dispatcher.merge(merged);
+    worker.merge(merged);
+    CHECK(merged.pressure_selections==4 && merged.pressure_adjustments==3);
+}
+
 void adaptive() {
     std::array<std::size_t,5> last{}, offered{};
     for (std::size_t tick=1; tick<=100; ++tick) {
@@ -329,6 +382,12 @@ void adaptive() {
     plan = std::get<Plan>(compile(g));
     report = std::get<CpuReport>(LocalScheduler(g,plan,p).run());
     CHECK(report.waiting.dispatcher_max_us==500 && !report.waiting.worker_max_us);
+    g.cpu.adaptive_wait = AdaptiveWait{80,500,0,{},WakePressure{1,1,1,0,300,200}};
+    plan = std::get<Plan>(compile(g));
+    report = std::get<CpuReport>(LocalScheduler(g,plan,p).run());
+    CHECK(report.pressure.samples==2 && !report.waiting.worker_max_us);
+    CHECK(report.records[0].pressure_order==1 && report.records[1].pressure_order==2);
+    g.cpu.adaptive_wait = separate;
     g.cpu.adaptive_wait->max_polling_workers = 0;
     CHECK(failed(compile(g),Error::InvalidGraph));
     g.cpu.adaptive_wait = separate;
@@ -353,6 +412,8 @@ int main() {
     stop_waiters();
     revoke();
     adaptive();
+    pressure_windows();
+    simultaneous(8,0,AdaptiveWait{100,500,2,{},WakePressure{1,1,1,0,300,250}});
     const AdaptiveWait wait{80,500,1};
     simultaneous(8,0,wait);
     simultaneous(8,0,AdaptiveWait{80,500,0});

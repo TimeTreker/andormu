@@ -126,6 +126,7 @@ struct LocalScheduler::Impl {
     bool used = false, stopping = false, shutdown = false;
     std::atomic<bool> interrupt_poll{false};
     detail::WaitWindow dispatch_wait;
+    detail::PressureMonitor pressure;
     detail::PollLimit polling;
     bool monitor_policy = false;
     bool inline_receipts = false;
@@ -224,7 +225,7 @@ struct LocalScheduler::Impl {
         if (const auto& config = plan.cpu().adaptive_wait) {
             if (program.wake_ahead_us)
                 return Diagnostic{Error::InvalidProgram,{},"choose adaptive or fixed wake-ahead"};
-            dispatch_wait.configure(*config);
+            dispatch_wait.configure(*config,false,&pressure);
         }
         std::map<std::string,std::size_t> counts;
         std::vector<const Slot*> ordered;
@@ -262,7 +263,8 @@ struct LocalScheduler::Impl {
             auto& lane = lanes.try_emplace(name,count).first->second;
             if (plan.cpu().admission) lane.pin = detail::pinned_cpu(plan.cpu(),name);
             // A direct lane owns the dispatch timer and never waits on a mailbox.
-            if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config,!direct);
+            if (const auto& config = plan.cpu().adaptive_wait)
+                lane.waiting.configure(*config,!direct,&pressure);
             lane.slots.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
@@ -574,6 +576,11 @@ struct LocalScheduler::Impl {
         if (*lane.active->state != State::HandedOff || !lane.timeline.complete(s.sequence))
             return false;
         r.started = ack.started;
+        if (const auto& wait = plan.cpu().adaptive_wait; wait && wait->pressure) {
+            // A worker that missed entry records its claim in finished.
+            const auto claim = ack.started.value_or(ack.finished);
+            r.pressure_order = pressure.observe(*wait->pressure,claim-s.start,report.pressure);
+        }
         r.finished = ack.finished;
         r.overrun = ack.finished > s.finish;
         if (!ack.started) {
