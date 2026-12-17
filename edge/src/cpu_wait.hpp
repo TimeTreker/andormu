@@ -121,11 +121,16 @@ inline void assign_timers(std::vector<PollTurn>& burst,std::size_t limit,std::si
 
 // Timers for adjacent releases can overlap. Never spin on a contended token.
 class PollLimit {
-    std::atomic<int> active{0};
+    std::atomic<std::size_t> active{0};
 public:
     bool acquire(int limit) {
-        auto n = active.load(std::memory_order_relaxed);
-        return n<limit && active.compare_exchange_strong(n,n+1,std::memory_order_relaxed);
+        if (limit<=0) return false;
+        const auto cap = static_cast<std::size_t>(limit);
+        // Each concurrent arrival gets a distinct count even if all workers
+        // woke together. An excess reservation is never a permit to poll.
+        if (active.fetch_add(1,std::memory_order_relaxed)<cap) return true;
+        release();
+        return false;
     }
     void release() { active.fetch_sub(1,std::memory_order_relaxed); }
 };

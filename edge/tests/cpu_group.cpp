@@ -344,6 +344,37 @@ void light_load() {
     }
 }
 
+// Hold every granted permit until all simultaneous contenders have tried.
+// A single failed compare-exchange can leave a usable permit vacant.
+void poll_contention() {
+    constexpr int width = 6;
+    constexpr int rounds = 240;
+    detail::PollLimit tokens;
+    std::array<std::atomic<int>,rounds> grants;
+    for (auto& grant : grants) grant.store(0);
+    std::atomic<int> arrived{0}, attempted{0}, released{0};
+    std::array<std::thread,width> threads;
+    auto meet = [](std::atomic<int>& count,int goal) {
+        ++count;
+        while (count.load()<goal) std::this_thread::yield();
+    };
+    for (auto& thread : threads) thread = std::thread([&] {
+        for (int i=0; i<rounds; ++i) {
+            const auto goal = (i+1)*width;
+            meet(arrived,goal);
+            const bool held = tokens.acquire(i%width+1);
+            if (held) ++grants[i];
+            meet(attempted,goal);
+            if (held) tokens.release();
+            meet(released,goal);
+        }
+    });
+    for (auto& thread : threads) thread.join();
+    for (int i=0; i<rounds; ++i) CHECK(grants[i]==i%width+1);
+    CHECK(tokens.acquire(1));
+    tokens.release();
+}
+
 void adaptive() {
     std::array<std::size_t,5> last{}, offered{};
     for (std::size_t tick=1; tick<=100; ++tick) {
@@ -443,6 +474,7 @@ int main() {
     stop_waiters();
     revoke();
     adaptive();
+    poll_contention();
     pressure_windows();
     light_load();
     simultaneous(8,0,AdaptiveWait{100,500,2,{},WakePressure{1,1,1,0,300,250}});
