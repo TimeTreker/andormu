@@ -13,6 +13,36 @@ using namespace fixtures;
 using namespace std::chrono_literals;
 
 namespace {
+void minimum_execution(Time at) {
+    Graph graph{"entry",{source("work","lane",0,10,30)}};
+    auto& task = graph.tasks.front();
+    task.min_execution_us = 11;
+    CHECK(failed(compile(graph),Error::InvalidTime));
+    task.min_execution_us = 4;
+    task.timeout[TimingLimit::Start] = TimeoutAction::Stop;
+    CpuProgram program;
+    program.cpu_lanes.insert("lane");
+    program.callbacks["work"] = [&](const CpuCall& call) {
+        CHECK(at==6 && call.started_us==6 && call.budget_at_start_us()==4);
+        CHECK(!call.remaining_budget_us());
+        return 7;
+    };
+    LocalScheduler engine(graph,std::get<Plan>(compile(graph)),program,CpuClock::Manual);
+    CHECK(engine.advance_to(at));
+    std::vector<TimingEvent> events;
+    CpuHooks hooks;
+    hooks.timing = [&](const TimingEvent& e){events.push_back(e);};
+    const auto report = std::get<CpuReport>(engine.run(hooks));
+    const auto& r = report.records.front();
+    if (at==6) {
+        CHECK(r.output && events.empty() && !report.timing_stopped);
+    } else {
+        CHECK(!r.dispatched && !r.output && r.issue->code==Error::MissedSlot);
+        CHECK(report.timing_stopped && events.size()==1 && events[0].constraint==TimingLimit::Start);
+        CHECK(events[0].limit==7 && events[0].observed==at && !events[0].in_flight);
+    }
+}
+
 void policy(TimeoutAction action, bool observe) {
     Graph g{"policy",{source("work","worker",0,5,30),source("optional","stats",0,5,30),
                      source("required","main",0,5,30)}};
@@ -96,7 +126,9 @@ void blocked(CpuClock clock) {
     std::promise<void> entered, release;
     auto started = entered.get_future();
     auto gate = release.get_future();
-    program.callbacks["work"] = [&](const CpuCall&){
+    program.callbacks["work"] = [&](const CpuCall& call){
+        CHECK(call.budget_at_start_us()>0);
+        if (clock==CpuClock::Steady) CHECK(call.remaining_budget_us().value()<=call.budget_at_start_us());
         entered.set_value();
         CHECK(gate.wait_for(3s)==std::future_status::ready);
         return 7;
@@ -175,6 +207,8 @@ void cutoff(Time finish) {
 
 int main() {
     chain();
+    minimum_execution(6);
+    minimum_execution(7);
     for (auto action : {TimeoutAction::Warn,TimeoutAction::Drop,TimeoutAction::Degrade,TimeoutAction::Stop})
         for (bool observe : {true,false}) policy(action,observe);
     blocked(CpuClock::Manual);

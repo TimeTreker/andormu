@@ -63,7 +63,8 @@ Status ReceiptState::observe(const Message& m,Time activation,DomainReport& repo
         if ((e.constraint!=TimingLimit::Start || e.in_flight) &&
             !std::holds_alternative<Snapshot>(freeze(slot,outputs))) return Status::Invalid;
         const auto bound = chain ? *slot.end_to_end_deadline :
-            e.constraint==TimingLimit::Deadline ? slot.task.deadline : slot.finish;
+            e.constraint==TimingLimit::Deadline ? slot.task.deadline :
+            e.constraint==TimingLimit::Start ? slot.cpu_start_limit() : slot.finish;
         if (e.limit!=bound || e.observed-boundary>elapsed) return Status::Invalid;
         if (e.constraint==TimingLimit::Budget) {
             const bool pending = e.in_flight && e.action==TimeoutAction::Warn &&

@@ -199,12 +199,14 @@ Result<Dag> load_dag(std::istream& topology, std::istream& deployment) {
             path = name(item.first);
             const Node n = item.second;
             fields(n,{"operator","source","period","phase","budget","deadline","output",
-                      "inputs","first_tick","max_skew","timeout_policy","skip_on_degrade","end_to_end_us"});
+                      "inputs","first_tick","max_skew","timeout_policy","skip_on_degrade","end_to_end_us",
+                      "min_execution_us"});
             if (!lanes[path]) throw std::invalid_argument("missing lane");
             PeriodicTask t{path,name(lanes[path]),number(n,"period",1),
                            n["phase"] ? number(n,"phase") : 0,number(n,"budget",1),
                            number(n,"deadline",1),name(n["output"]),{},{}};
             t.timeout = policy(n,defaults);
+            if (n["min_execution_us"]) t.min_execution_us = number(n,"min_execution_us",1);
             if (n["end_to_end_us"]) t.end_to_end_us = number(n,"end_to_end_us",1);
             if (n["skip_on_degrade"]) {
                 const auto flag = name(n["skip_on_degrade"]);

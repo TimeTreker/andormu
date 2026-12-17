@@ -1,6 +1,7 @@
 #include "andormu/edge/reconciliation.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
+#include "../src/receipts.hpp"
 #include <poll.h>
 #include <thread>
 
@@ -235,7 +236,30 @@ void inject(Fault fault, Status expected) {
 }
 }  // namespace
 
+void entry_limit() {
+    Graph g{"entry",{fixtures::source("job","lane",0,10,30)}};
+    g.tasks.front().min_execution_us = 4;
+    g.tasks.front().timeout[TimingLimit::Start] = TimeoutAction::Drop;
+    const auto plan = std::get<Plan>(compile(g));
+    andormu::edge::detail::ReceiptState state(plan);
+    DomainReport domain;
+    domain.ready = true;
+    const Slice id{run,owner,fingerprint(plan)};
+    Message m{id,Kind::Timing,1,110};
+    m.timing = TimingEvent{"job","lane","",TimingLimit::Start,10,10,true,
+                           TimingOutput::Suppressed,TimeoutAction::Drop};
+    CHECK(state.observe(m,100,domain)==Status::Invalid);
+    m.timing->limit = m.timing->observed = 7;
+    CHECK(state.observe(m,100,domain)==Status::Ok);
+    Progress p{"job","lane",1,0,7,7,CpuOutcome::Completed,{}};
+    CHECK(state.apply({id,Kind::Progress,2,110,0,p},100,domain)==Status::Invalid);
+    p = Progress{"job","lane",1,0,{},7,CpuOutcome::Rejected,{},Error::MissedSlot};
+    CHECK(state.matches_timing(p,domain));
+    CHECK(state.apply({id,Kind::Progress,2,110,0,p},100,domain)==Status::Ok);
+}
+
 int main() {
+    entry_limit();
     late_input(false);
     late_input(true);
     blocked(TimeoutAction::Drop);

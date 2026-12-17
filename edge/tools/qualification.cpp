@@ -152,6 +152,8 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
     std::cout << "{\"kind\":\"receipt\",\"task\":\"" << r.task
               << "\",\"lane\":\"" << r.lane << "\",\"release_us\":" << slot.task.release
               << ",\"planned_us\":" << r.planned << ",\"slot_end_us\":" << slot.finish
+              << ",\"min_execution_us\":" << slot.task.min_execution_us
+              << ",\"cpu_start_limit_us\":" << slot.cpu_start_limit()
               << ",\"deadline_us\":" << slot.task.deadline << ",\"decision_us\":" << r.decision
               << ",\"origin_us\":" << (r.snapshot ? std::to_string(r.snapshot->origin.sampled) : "null")
               << ",\"end_to_end_us\":" << timestamp(slot.task.end_to_end_us)

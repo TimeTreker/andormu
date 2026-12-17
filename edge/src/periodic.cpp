@@ -43,6 +43,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             return Diagnostic{Error::InvalidGraph,t.path,"path, lane, type or role"};
         if (t.period <= 0 || t.phase < 0 || t.phase >= t.period || t.first_tick < 0 ||
             (t.end_tick && *t.end_tick <= t.first_tick) || t.budget <= 0 ||
+            t.min_execution_us<1 || t.min_execution_us>t.budget ||
             t.relative_deadline <= 0 || (t.max_skew && *t.max_skew < 0) ||
             (t.end_to_end_us && *t.end_to_end_us<=0))
             return Diagnostic{Error::InvalidTime,t.path,"period, phase, lifetime or cost"};
@@ -105,7 +106,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             if (state.outputs.count(id))
                 return Diagnostic{Error::InvalidBoundary,id,"import shadows local instance"};
             Task task{id,t.lane,t.lane_rank,release,t.budget,release+t.relative_deadline,
-                      t.output_type,{},{},t.max_skew,t.timeout,t.end_to_end_us};
+                      t.output_type,{},{},t.max_skew,t.timeout,t.end_to_end_us,t.min_execution_us};
             if (t.source) task.source = Stamp{release,t.source->epoch,t.source->calibration};
             for (const auto& input : t.inputs) {
                 auto b = input.edge;

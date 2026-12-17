@@ -31,7 +31,8 @@ bool same(const Binding& a, const Binding& b) {
 }
 bool matches(const Task& expected, const Task& candidate) {
     if (!candidate.timeout.valid() || !(expected.timeout==candidate.timeout) ||
-        expected.end_to_end_us!=candidate.end_to_end_us) return false;
+        expected.end_to_end_us!=candidate.end_to_end_us ||
+        expected.min_execution_us!=candidate.min_execution_us) return false;
     if (expected.lane != candidate.lane || expected.order != candidate.order ||
         expected.release != candidate.release || expected.budget != candidate.budget ||
         expected.deadline != candidate.deadline || expected.output_type != candidate.output_type ||
@@ -86,7 +87,8 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             return Diagnostic{Error::PlanMismatch,t.id,"task or binding changed"};
         expected.erase(it);
         if (t.lane.empty() || t.output_type.empty() || t.source.has_value()!=t.inputs.empty() ||
-            t.budget <= 0 || t.release < boundary.at || (t.max_skew && *t.max_skew < 0))
+            t.min_execution_us<1 || t.min_execution_us>t.budget ||
+            t.release < boundary.at || (t.max_skew && *t.max_skew < 0))
             return Diagnostic{Error::InvalidGraph,t.id,"role, lane, type or time"};
         if (s.start < t.release || s.finish <= s.start || s.finish - s.start != t.budget ||
             s.finish > t.deadline)

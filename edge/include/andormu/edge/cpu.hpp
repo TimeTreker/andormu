@@ -19,6 +19,19 @@ struct CpuCall {
     const CpuValues& inputs;  // keyed by consumer port
     // Steady time corresponding to the plan boundary. Empty for a manual clock.
     std::optional<std::chrono::steady_clock::time_point> epoch{};
+    Time started_us = 0;
+    Time boundary_us = 0;
+
+    Time budget_at_start_us() const { return slot.finish-started_us; }
+    // A cooperative wall-clock checkpoint. Manual clocks have no wall mapping.
+    std::optional<Time> remaining_budget_us() const {
+        if (!epoch) return {};
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-*epoch).count();
+        const Time window = slot.finish-boundary_us;
+        if (elapsed>=window) return 0;
+        return elapsed<=started_us-boundary_us ? budget_at_start_us() : window-elapsed;
+    }
 };
 using CpuCallback = std::function<std::any(const CpuCall&)>;
 

@@ -73,6 +73,7 @@ struct Task {
     std::optional<Time> max_skew;
     TimeoutPolicy timeout{};
     std::optional<Time> end_to_end_us{};  // Oldest transitive sample to completion.
+    Time min_execution_us = 1; // Required remaining slot time at CPU callback entry.
 };
 
 // Imported outputs have already completed. They do not consume a new slot.

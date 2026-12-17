@@ -27,14 +27,14 @@ bool valid(const Progress& p,const Slot& slot) {
         break;
     }
     if (p.started) {
-        if (!p.finished || *p.started < slot.start || *p.started >= slot.finish ||
+        if (!p.finished || *p.started < slot.start || *p.started >= slot.cpu_start_limit() ||
             *p.finished < *p.started || p.outcome == CpuOutcome::Cancelled ||
             p.outcome == CpuOutcome::Rejected) return false;
         if (p.outcome!=CpuOutcome::Failed && p.issue!=slot.expiry(*p.finished)) return false;
     } else {
         if (p.outcome != CpuOutcome::Cancelled && p.outcome != CpuOutcome::Rejected) return false;
         if (!p.finished) return p.inputs.empty();
-        if (p.outcome != CpuOutcome::Rejected || *p.finished < slot.finish) return false;
+        if (p.outcome != CpuOutcome::Rejected || *p.finished < slot.cpu_start_limit()) return false;
     }
     if (p.inputs.size() != slot.task.inputs.size()) return false;
     for (std::size_t i=0; i<p.inputs.size(); ++i) {

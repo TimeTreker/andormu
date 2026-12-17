@@ -26,8 +26,8 @@ inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& out
     if (!r.started) {
         if (active || (r.issue && r.issue->code==Error::MissedSlot)) {
             const Time at = active ? now : r.finished.value_or(r.decision);
-            if (at<s.finish) return s.finish;  // Start is exclusive at slot end.
-            if (!sent.slot) emit(TimingLimit::Start,s.finish,at,suppressed);
+            if (at<s.cpu_start_limit()) return s.cpu_start_limit();
+            if (!sent.slot) emit(TimingLimit::Start,s.cpu_start_limit(),at,suppressed);
             sent.slot = true;
         } else if (r.issue) {
             const auto& issue = *r.issue;

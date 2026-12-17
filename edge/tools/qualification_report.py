@@ -65,6 +65,12 @@ def measure(path):
             node, tick = task.rsplit("/", 1)
             require(node and tick.isdigit() and task not in terminal, f"duplicate or invalid ID {task}")
             planned, slot_end = row["planned_us"], row["slot_end_us"]
+            minimum = row.get("min_execution_us", 1)
+            entry_limit = row.get("cpu_start_limit_us", slot_end)
+            require(("min_execution_us" in row) == ("cpu_start_limit_us" in row)
+                    and type(minimum) is int and 1 <= minimum <= slot_end-planned
+                    and type(entry_limit) is int and entry_limit == slot_end-minimum+1,
+                    f"invalid execution budget at {task}")
             decision, dispatch = row["decision_us"], row["dispatched_us"]
             start, finish, retired = row["started_us"], row["finished_us"], row["retired_us"]
             deadline = row["deadline_us"]
@@ -115,7 +121,7 @@ def measure(path):
             if not cancelled:
                 metrics["decision"].append(decision-planned)
             if start is not None:
-                require(dispatch <= start <= finish and start < slot_end, f"invalid start at {task}")
+                require(dispatch <= start <= finish and start < entry_limit, f"invalid start at {task}")
                 metrics["start"].append(start-planned)
                 metrics["handoff"].append(start-dispatch)
                 metrics["callback"].append(finish-start)
@@ -141,6 +147,9 @@ def measure(path):
             overrun = start is not None and finish > slot_end
             require(row["overrun"] is overrun, f"inconsistent overrun at {task}")
             missed = row["issue"] == "missed_slot"
+            if missed:
+                require(start is None and (finish if dispatch is not None else decision) >= entry_limit,
+                        f"premature missed slot at {task}")
             event = row.get("fault")
             if event:
                 faults.append(dict(task=task, issue=row["issue"], **event))

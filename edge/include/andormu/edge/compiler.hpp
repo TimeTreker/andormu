@@ -13,6 +13,8 @@ struct Slot {
     std::size_t sequence;
     std::optional<Time> end_to_end_deadline{};
 
+    // Exclusive. Subtract first so a slot ending at Time::max is safe.
+    Time cpu_start_limit() const { return finish-(task.min_execution_us-1); }
     Time completion_limit() const {
         return end_to_end_deadline && *end_to_end_deadline<task.deadline ?
                *end_to_end_deadline : task.deadline;

@@ -49,6 +49,8 @@ Result<Plan> compile(Graph graph) {
         if (t.id.empty() || t.lane.empty() || t.output_type.empty() ||
             t.source.has_value() != t.inputs.empty())
             return issue(Error::InvalidGraph, t, "identity, lane, type or source role");
+        if (t.min_execution_us<1 || t.min_execution_us>t.budget)
+            return issue(Error::InvalidTime,t,"minimum execution time outside budget");
         if (t.release < 0 || t.budget <= 0 || t.deadline < 0 ||
             (t.max_skew && *t.max_skew < 0))
             return issue(Error::InvalidTime, t, "negative time or nonpositive budget");

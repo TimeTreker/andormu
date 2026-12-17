@@ -54,6 +54,15 @@ int main(int argc, char** argv) {
     auto compiled = compile(graph);
     CHECK(std::holds_alternative<Plan>(compiled) && !validate(graph,std::get<Plan>(compiled)));
     CHECK(graph.tasks.size()==232);
+    auto minimum = [&](const std::string& value) {
+        return parse(change(topology,"    imu:\n","    imu:\n      min_execution_us: "+value+"\n"),deployment);
+    };
+    CHECK(failed(minimum("0"),Error::InvalidGraph));
+    CHECK(failed(minimum("501"),Error::InvalidTime));
+    auto guarded = std::get<Graph>(expand(std::get<Dag>(minimum("200")).graph,{0,3*dag.window_us}));
+    CHECK(task(guarded,"imu/2").min_execution_us==200);
+    CHECK(validate(guarded,std::get<Plan>(compiled))->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(guarded)))!=fingerprint(std::get<Plan>(compiled)));
     CHECK(task(graph,"control/17").end_to_end_us==172000);
     CHECK(failed(parse(change(topology,"end_to_end_us: 172000","end_to_end_us: 0"),deployment),
                  Error::InvalidGraph));

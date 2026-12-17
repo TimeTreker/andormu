@@ -30,6 +30,7 @@ struct PeriodicTask {
     std::uint32_t lane_rank = 0;    // Lower first for equal releases.
     TimeoutPolicy timeout{};
     std::optional<Time> end_to_end_us{};
+    Time min_execution_us = 1;
 };
 
 struct TemplateGraph {

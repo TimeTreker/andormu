@@ -108,6 +108,13 @@ with TemporaryDirectory() as folder:
         corrupt = dict(adaptive, cpu=dict(adaptive_wait={**wait, **invalid}))
         render([*timed.values(), corrupt], 1)
     entries = list(samples.values())
+    assert all(r["min_execution_us"] == 1 and r["cpu_start_limit_us"] == r["slot_end_us"]
+               for r in entries)
+    legacy = [{k: v for k, v in r.items() if k not in ("min_execution_us", "cpu_start_limit_us")}
+              for r in entries]
+    render(legacy + [totals], 0)
+    for bad in (dict(entries[0], min_execution_us=2), dict(legacy[0], min_execution_us=1)):
+        render([bad, *entries[1:], totals], 1)
     render(entries + [totals], 0)
     handoff = runpy.run_path(str(script.parents[1] / "benchmarks/cadence/handoff.py"))
     plan, row = handoff["summarize"](trace, "candidate", 0)

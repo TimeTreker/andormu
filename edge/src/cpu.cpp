@@ -283,7 +283,7 @@ struct LocalScheduler::Impl {
                 burst.clear();
                 while (i<commands.size() && commands[i].slot->start==at) {
                     auto& cmd = commands[i++];
-                    burst.push_back({&cmd.lane->last_turn,cmd.slot->finish,&cmd.park});
+                    burst.push_back({&cmd.lane->last_turn,cmd.slot->cpu_start_limit(),&cmd.park});
                 }
                 if (at>plan.boundary().at) detail::assign_timers(burst,limit,i);
             }
@@ -486,11 +486,13 @@ struct LocalScheduler::Impl {
             // same lock as the claim to avoid reporting a false missed slot.
             const Time start = now();
             Receipt receipt{cmd,{},start,{}};
-            if (start < cmd->slot->finish) lane.started = receipt.started = start;
+            if (start < cmd->slot->cpu_start_limit()) lane.started = receipt.started = start;
             lock.unlock();
             if (receipt.started) {
                 try {
                     CpuCall call{*cmd->slot,*cmd->record->snapshot,cmd->inputs};
+                    call.started_us = start;
+                    call.boundary_us = plan.boundary().at;
                     if (clock==CpuClock::Steady) call.epoch = epoch;
                     auto value = (*cmd->callback)(call);
                     if (value.has_value()) {
@@ -585,7 +587,7 @@ struct LocalScheduler::Impl {
         r.decision = now();
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
-        } else if (r.decision >= s.finish) {
+        } else if (r.decision >= s.cpu_start_limit()) {
             r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
             r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
@@ -677,7 +679,7 @@ struct LocalScheduler::Impl {
                 for (auto& [name,lane] : lanes) {
                     if (!lane.active) continue;
                     auto& cmd = *lane.active;
-                    if (!cmd.record->started && at>=cmd.slot->finish) {
+                    if (!cmd.record->started && at>=cmd.slot->cpu_start_limit()) {
                         Lock inbox(lane.inbox);
                         cmd.record->started = lane.started;
                     }

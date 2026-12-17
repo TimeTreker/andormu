@@ -33,6 +33,11 @@ std::uint64_t fingerprint(const Plan& plan) {
     // Preserve the stored identities of older plans with default behavior.
     for (const auto& slot : plan.slots()) {
         const auto& policy = slot.task.timeout;
+        if (slot.task.min_execution_us!=1) {
+            h.add("cpu-entry-v1");
+            h.add(slot.task.id);
+            h.add(slot.task.min_execution_us);
+        }
         if (slot.end_to_end_deadline || policy[TimingLimit::EndToEnd]!=TimeoutAction::Drop) {
             h.add("end-to-end-v1");
             h.add(slot.task.id);
