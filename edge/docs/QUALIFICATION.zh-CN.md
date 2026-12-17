@@ -93,9 +93,13 @@ python3 tools/qualification_report.py --html build/report.html --json build/repo
 
 [错开唤醒的部署示例](../applications/autodrive/deployment-staggered.yaml)使用可选的 `worker_lead`，分别输出 `dispatcher_min_us`、`dispatcher_max_us` 和 `worker_min_us`、`worker_max_us`。这些值表示选用的计时提前量，实际唤醒可能更晚。单通道直接等待计入调度范围。报告分别验证两个区间及其合并结果，未选择窗口的角色以两个零表示。
 
-[压力感知部署](../applications/autodrive/deployment-pressure.yaml)另在每条已交接回执上输出从 1 开始的 `pressure_order`。JSONL 仍按计划顺序书写。报告按序号还原回收顺序，包括同一微秒内的并列回执，拒绝缺号、重复、时间倒退或未交接实例带序号。报告从领命偏差独立重算摘要 `cpu.adaptive_wait.pressure` 的样本数、迟到数、切换前处于压力模式的样本数和进入、退出次数。`pressure_transitions` 列出每次切换的样本号、该次回收时刻和新模式。
+[压力感知部署](../applications/autodrive/deployment-pressure.yaml)在已交接或派发前错槽的回执上输出从 1 开始的 `pressure_order`。JSONL 仍按计划顺序书写。报告按序号还原回收顺序，包括同一微秒内的并列回执，拒绝缺号、重复、时间倒退和无效样本。报告独立重算摘要 `cpu.adaptive_wait.pressure` 的样本数、派发前错槽数、迟到数、切换前处于压力模式的样本数和进入、退出次数。`pressure_transitions` 列出每次切换的样本号、该次回收时刻和新模式。
+
+旧版压力摘要省略 `dispatch_misses` 时，报告仅接受交接样本。新版单列派发前错槽数并纳入其决策偏差。更新后的压力策略使用不同的指纹标记，未配置压力策略的计划指纹不变。比较领命偏差分位数时仍只统计已交接实例。
 
 计时线程在压力模式下为新预约选择提前量的次数为 `selections`，其中受上下限影响而改变估计值的次数为 `adjustments`。计时与回收并发，报告只能检查这些计数的范围。它们不等于实际轮询次数，也不能用来推导内核抢占次数。轻载和重载均应单独比较错槽、完成数和领命偏差。
+
+HTML 中橙色柱按计划时间统计未完成或超预算的任务，绿色柱按回收时间估算每格处于压力模式的时长占比。两图共用时间轴。最后一次进入后若未退出，只计算到末条回执。连续两次切换若发生在同一微秒，保留两次切换记录，该段计时为零。柱高反映时间占比，图题中的样本占比受交接频率影响。
 
 在 Linux 上用[负载切换脚本](../benchmarks/cadence/pressure.py)检查同一进程能否恢复。每轮运行 60 个自动驾驶窗口，启动约两秒后逐个加入竞争进程，全部就绪两秒后撤掉。只选择当前用户获准使用的 CPU，竞争进程数不得超过可用逻辑 CPU 数或 8。
 

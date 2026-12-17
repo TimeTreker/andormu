@@ -129,8 +129,17 @@ def check_cpu(summary, counts, peak, claims):
             all(type(worker.get(k)) is int for k in ("min_us", "max_us")) and
             1 <= worker["min_us"] <= worker["max_us"] <= 1000 and
             all(type(a.get(k)) is int for k in role_fields), "invalid worker lead")
-    changes = (check_pressure(a["pressure"], claims, counts["dispatched"], counts["tasks"], a, worker)
-               if "pressure" in a else [])
+    changes = []
+    if "pressure" in a:
+        p = a["pressure"]
+        require(isinstance(p, dict), "invalid pressure settings")
+        # Earlier traces sampled only worker claims. New traces explicitly
+        # include the decision delay when dispatch missed the slot.
+        missed = p.get("dispatch_misses", 0)
+        require(type(missed) is int and missed == counts["sampled_dispatch_misses"] and
+                ("dispatch_misses" not in p or missed == counts["missed_slots"]-counts["worker_misses"]),
+                "inconsistent pressure dispatch misses")
+        changes = check_pressure(p, claims, counts["dispatched"]+missed, counts["tasks"], a, worker)
     lows, highs = [], []
     for role, config in (("dispatcher", a), ("worker", worker)):
         low, high = a[role+"_min_us"], a[role+"_max_us"]
@@ -215,9 +224,15 @@ def measure(path):
                 require(start is None and finish is None, f"unissued callback at {task}")
             if "pressure_order" in row:
                 index = row["pressure_order"]
-                require(dispatch is not None and type(index) is int and index > 0 and index not in claims,
+                require(type(index) is int and index > 0 and index not in claims,
                         f"invalid pressure sample at {task}")
-                claims[index] = retired, (finish if start is None else start)-planned
+                if dispatch is None:
+                    require(row["issue"] == "missed_slot", f"unissued pressure sample at {task}")
+                    counts["sampled_dispatch_misses"] += 1
+                    at = decision
+                else:
+                    at = finish if start is None else start
+                claims[index] = retired, at-planned
             last = max(last, retired)
             completed = row["outcome"] == "completed"
             require(completed == (row["output"] is not None) and
@@ -380,11 +395,28 @@ def table(headers, rows):
     return "".join(parts) + "</tbody></table></div>"
 
 
+def pressure_bars(changes, end, width, count):
+    # Use the retirement of the closing sample as the observable boundary.
+    # Equal retirement times can contain multiple transitions of zero length.
+    totals = [0]*count
+    # Replay always starts inactive, so even indices open an interval.
+    for i in range(0, len(changes), 2):
+        start = changes[i]["retired_us"]
+        until = changes[i+1]["retired_us"] if i+1 < len(changes) else end
+        while start < until:
+            index = start//width
+            stop = min(until, (index+1)*width)
+            totals[index] += stop-start
+            start = stop
+    return totals
+
+
 def timeline(run):
-    # Start with 100 ms intervals. Retain all affected receipts, including
-    # those issued beyond the release horizon while draining the last slot.
+    # Share the time axis through the last retirement, including drain time.
     bins = run["bins"]
-    n = max((run["summary"]["horizon_us"]+99999)//100000, max(bins, default=0)+1)
+    summary = run["summary"]
+    end = summary["last_retired_us"]
+    n = max((max(summary["horizon_us"], end)+99999)//100000, max(bins, default=0)+1)
     size = (n+99)//100
     bars = [0]*((n+size-1)//size)
     for index, count in bins.items():
@@ -395,8 +427,19 @@ def timeline(run):
         height = 100*count/(peak or 1)
         tip = f"{i*size*100}–{(i+1)*size*100} ms · {count}"
         marks.append(f'<span title="{tip}"><i style="height:{height:.2f}%"></i></span>')
-    return (f'<h3>未完成或超预算的任务 · 每格 {size*100} ms · 峰值 {peak}</h3>'
-            '<div class="bars">' + "".join(marks) + '</div>')
+    chart = (f'<h3>未完成或超预算的任务 · 每格 {size*100} ms · 峰值 {peak}</h3>'
+             '<div class="bars">' + "".join(marks) + '</div>')
+    p = summary.get("cpu", {}).get("adaptive_wait", {}).get("pressure")
+    if not p:
+        return chart
+    width = size*100000
+    active = pressure_bars(run["pressure_transitions"], end, width, len(bars))
+    marks = []
+    for i, duration in enumerate(active):
+        tip = f"{i*size*100}–{(i+1)*size*100} ms · 压力模式 {duration:,} µs"
+        marks.append(f'<span title="{tip}"><i style="height:{100*duration/width:.2f}%"></i></span>')
+    return (chart + f'<h3>压力模式占每格的时间 · 按回收时刻估算 · 压力样本 {p["active_samples"]}/{p["samples"]}</h3>'
+            '<div class="bars pressure">' + "".join(marks) + '</div>')
 
 
 def details(run, index):
@@ -449,7 +492,7 @@ def details(run, index):
         if worker:
             waiting += f' · 工作线程配置 {worker["min_us"]}–{worker["max_us"]} µs'
         if p:
-            waiting += (f' · 领命迟到 ≥{p["late_us"]} µs {p["late"]}/{p["samples"]}'
+            waiting += (f' · 调度偏差 ≥{p["late_us"]} µs {p["late"]}/{p["samples"]}'
                         f' · 压力模式进入 {p["entries"]} 次，退出 {p["exits"]} 次'
                         f' · 调整提前量 {p["adjustments"]}/{p["selections"]} 次')
         if worker or p:
@@ -502,6 +545,7 @@ tr:hover{background:#f5f9fc}strong{color:#ab3823}.ok{color:#126451}
 .bars{display:flex;align-items:end;height:70px;background:#f6f8fa;border-bottom:1px solid #b0bec7;gap:1px}
 .bars span{height:100%;flex:1;display:flex;align-items:end}.bars i{width:100%;background:#cc6330}
 .bars span:hover{background:#e3eaee}
+.bars.pressure{height:36px}.bars.pressure i{background:#17675f}
 </style>
 <header>ANDORMU EDGE / MOCK</header><h1>主机计时报告</h1>
 <p>单调时钟 · 严格检查要求全部实例完成且未超预算。故障注入可能有意造成拒绝。结果只代表本次主机测量。</p>

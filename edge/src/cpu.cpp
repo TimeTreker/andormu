@@ -626,6 +626,10 @@ struct LocalScheduler::Impl {
             r.outcome = CpuOutcome::Cancelled;
         } else if (r.decision >= s.cpu_start_limit()) {
             r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
+            // No worker will claim this slot. Preserve the actual decision
+            // delay so a stalled dispatcher cannot hide scheduling pressure.
+            if (const auto& wait = plan.cpu().adaptive_wait; wait && wait->pressure)
+                r.pressure_order = pressure.observe(*wait->pressure,r.decision-s.start,report.pressure);
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
             r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
         } else if (const auto& cap = plan.cpu().admission; cap &&

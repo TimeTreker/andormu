@@ -14,8 +14,8 @@ spec:
       max_polling_workers: 2
       pressure:
         window: 64
-        late_us: 200
-        enter: 5
+        late_us: 300
+        enter: 6
         exit: 1
         dispatcher_min_us: 300
         worker_max_us: 300

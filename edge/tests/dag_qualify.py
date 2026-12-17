@@ -122,12 +122,18 @@ with TemporaryDirectory() as folder:
     mode = controlled["cpu"]["adaptive_wait"]
     pressure = mode["pressure"]
     rows = list(receipts.values())
-    issued = [r for r in rows if r["dispatched_us"] is not None]
+    issued = [r for r in rows if r["dispatched_us"] is not None or r["issue"] == "missed_slot"]
+    assert pressure["dispatch_misses"] == sum(r["dispatched_us"] is None for r in issued)
     assert len(issued) == pressure["samples"] and len(issued) >= 2
     assert sorted(r["pressure_order"] for r in issued) == list(range(1, len(issued)+1))
     render([*rows, controlled], 0)
     assert "压力模式" in html.read_text(encoding="utf-8")
+    assert 'class="bars pressure"' in html.read_text(encoding="utf-8")
+    spans = [dict(active=i%2 == 0, retired_us=at)
+             for i, at in enumerate((5, 20, 25, 25, 27, 29, 29))]
+    assert checks["pressure_bars"](spans, 35, 10, 4) == [5, 10, 3, 5]
     for bad in (dict(enter=1), dict(window=0), dict(late_us=True), dict(worker_max_us=501),
+                dict(dispatch_misses=pressure["dispatch_misses"]+1),
                 dict(dispatcher_min_us=199), dict(samples=len(issued)+1), dict(late=pressure["late"]+1),
                 dict(active_samples=pressure["active_samples"]+1), dict(entries=pressure["entries"]+1),
                 dict(exits=pressure["exits"]+1), dict(adjustments=pressure["selections"]+1)):

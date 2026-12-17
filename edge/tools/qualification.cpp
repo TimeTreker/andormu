@@ -234,7 +234,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
-    std::size_t stale = 0, capacity = 0;
+    std::size_t stale = 0, capacity = 0, dispatch_misses = 0;
     Time last = 0;
     for (const auto& r : run.records) {
         auto it = slots.find(r.task);
@@ -251,7 +251,10 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
         if (r.started && r.finished && *r.finished>slot.task.deadline) ++late;
         if (r.started && r.finished && slot.end_to_end_deadline &&
             *r.finished>*slot.end_to_end_deadline) ++stale;
-        if (r.issue && r.issue->code==Error::MissedSlot) ++missed;
+        if (r.issue && r.issue->code==Error::MissedSlot) {
+            ++missed;
+            if (!r.dispatched) ++dispatch_misses;
+        }
         if (r.issue && r.issue->code==Error::Capacity) ++capacity;
         if (r.issue && r.issue->code==Error::MissingInput) ++missing;
         slots.erase(it);
@@ -322,6 +325,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                           << ",\"enter\":" << p->enter << ",\"exit\":" << p->exit
                           << ",\"dispatcher_min_us\":" << p->dispatcher_min_us
                           << ",\"worker_max_us\":" << p->worker_max_us
+                          << ",\"dispatch_misses\":" << dispatch_misses
                           << ",\"samples\":" << observed.samples << ",\"late\":" << observed.late
                           << ",\"active_samples\":" << observed.active_samples
                           << ",\"entries\":" << observed.entries << ",\"exits\":" << observed.exits

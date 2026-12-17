@@ -262,6 +262,10 @@ void staggered(std::optional<AdaptiveWait> wait = {}) {
     auto result = std::get<CpuReport>(LocalScheduler(g,std::get<Plan>(compile(g)),p).run(hooks));
     CHECK(calls==2 && result.records.size()==3);
     CHECK(!result.records[0].dispatched && result.records[0].issue->code==Error::MissedSlot);
+    if (wait && wait->pressure) {
+        CHECK(result.records[0].pressure_order==1 && result.pressure.samples==3);
+        CHECK(result.pressure.late>=1 && result.records[2].pressure_order==3);
+    }
     CHECK(result.records[1].outcome==CpuOutcome::Completed);
     CHECK(result.records[2].released==2 && result.records[2].outcome==CpuOutcome::Completed);
     CHECK(std::any_cast<int>(*result.records[2].output)==42);
@@ -319,7 +323,7 @@ void light_load() {
     // unmodified estimator choice, including timer spikes and interrupts.
     const AdaptiveWait normal{200,500,2};
     auto controlled = normal;
-    controlled.pressure = WakePressure{64,200,5,1,300,300};
+    controlled.pressure = WakePressure{64,300,6,1,300,300};
     for (bool mailbox : {false,true}) {
         detail::PressureMonitor monitor;
         CpuPressureStats samples;
@@ -327,15 +331,15 @@ void light_load() {
         reference.configure(normal,mailbox);
         candidate.configure(controlled,mailbox,&monitor);
         for (Time i=0; i<1024; ++i) {
-            const bool burst = i%128<5;
-            monitor.observe(*controlled.pressure,burst ? 200 : 199,samples);
+            const bool burst = i%128<6;
+            monitor.observe(*controlled.pressure,burst ? 300 : 299,samples);
             CHECK(candidate.lead(i)==reference.lead(i));
             const Time late = i%89==0 ? 900 : i%160;
             candidate.observe(late);
             reference.observe(late);
             CHECK(candidate.lead(i)==reference.lead(i));
         }
-        CHECK(samples.late==40 && !samples.entries && !samples.active_samples);
+        CHECK(samples.late==48 && !samples.entries && !samples.active_samples);
         CHECK(!candidate.stats.pressure_selections && !candidate.stats.pressure_adjustments);
     }
 }
@@ -432,6 +436,7 @@ int main() {
     staggered();
     staggered(AdaptiveWait{100,500,1});
     staggered(AdaptiveWait{80,250,0});
+    staggered(AdaptiveWait{200,500,2,{},WakePressure{1,10000,1,0,300,300}});
     simultaneous(8,0);
     simultaneous(8,500);
     simultaneous(9,0);

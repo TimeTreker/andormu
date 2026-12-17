@@ -181,7 +181,8 @@ with TemporaryDirectory() as work:
         assert wait["samples"] > 0
         assert wait["worker_lead"] == dict(min_us=50, max_us=200)
         assert wait["pressure"]["late"] == 0  # callback delay alone does not count
-        assert wait["pressure"]["samples"] == sum(r["dispatched_us"] is not None for r in data.values())
+        assert wait["pressure"]["samples"] == sum(
+            r["dispatched_us"] is not None or r["issue"] == "missed_slot" for r in data.values())
         assert 50 <= wait["worker_min_us"] <= wait["worker_max_us"] == 200
         assert 300 <= wait["dispatcher_min_us"] <= wait["dispatcher_max_us"] == 500
         assert totals["timing_stopped"] and data["source/4"]["outcome"] == "cancelled"
