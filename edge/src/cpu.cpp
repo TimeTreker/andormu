@@ -4,6 +4,7 @@
 #include "freeze.hpp"
 #include "cpu_timing.hpp"
 #include "cpu_schedule.hpp"
+#include "cpu_admission.hpp"
 #include "cpu_wait.hpp"
 
 #include <algorithm>
@@ -78,6 +79,7 @@ struct Receipt {
     CpuValue output;
 };
 struct Lane {
+    std::optional<std::size_t> pin;
     explicit Lane(std::size_t count) : timeline(count) {}
     Timeline timeline;
     Time free_at = 0;
@@ -136,6 +138,7 @@ struct LocalScheduler::Impl {
     std::vector<Lane*> receipts;
     std::vector<TimingEvent> events;
     std::size_t in_flight = 0;
+    std::bitset<1024> busy_cpus;
     std::size_t ready_workers = 0;
     std::size_t next = 0; // Ordered dispatch cursor, protected by mutex.
 
@@ -209,6 +212,8 @@ struct LocalScheduler::Impl {
         if (plan.slots().size() > program.max_tasks)
             return Diagnostic{Error::Capacity,{},"task capacity"};
         if (auto error = validate(graph,plan)) return error;
+        if (const auto& limits = plan.cpu().admission)
+            if (auto error = detail::check_cpu_headroom(*limits)) return error;
         if (const auto& config = plan.cpu().adaptive_wait) {
             if (program.wake_ahead_us)
                 return Diagnostic{Error::InvalidProgram,{},"choose adaptive or fixed wake-ahead"};
@@ -248,6 +253,7 @@ struct LocalScheduler::Impl {
         inline_receipts = local && !direct;
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
+            if (plan.cpu().admission) lane.pin = detail::pinned_cpu(plan.cpu(),name);
             if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config);
             lane.slots.reserve(count);
         }
@@ -575,6 +581,7 @@ struct LocalScheduler::Impl {
         lane.active = nullptr;
         lane.receipt.reset();
         --in_flight;
+        if (lane.pin) busy_cpus.reset(*lane.pin);
         terminal(*completed,lane);
         return true;
     }
@@ -591,6 +598,10 @@ struct LocalScheduler::Impl {
             r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
             r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
+        } else if (const auto& cap = plan.cpu().admission; cap &&
+                   (in_flight>=static_cast<std::size_t>(cap->max_in_flight) ||
+                    (lane.pin && busy_cpus.test(*lane.pin)))) {
+            r.issue = Diagnostic{Error::Capacity,r.task,"CPU capacity held by prior handoff"};
         } else {
             auto frozen = cmd.freeze();
             if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
@@ -609,6 +620,8 @@ struct LocalScheduler::Impl {
                         return false;
                     state = State::HandedOff;
                     ++in_flight;
+                    if (lane.pin) busy_cpus.set(*lane.pin);
+                    report.peak_in_flight = std::max(report.peak_in_flight,in_flight);
                     r.dispatched = now();
                     lane.active = &cmd;
                     if (direct) return true;

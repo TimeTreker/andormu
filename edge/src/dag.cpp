@@ -85,8 +85,16 @@ ThreadSchedule thread_schedule(const Node& n) {
 }
 
 CpuSchedule schedule(const Node& n) {
-    fields(n,{"dispatcher","workers","timer_slack_ns","adaptive_wait"});
+    fields(n,{"dispatcher","workers","timer_slack_ns","adaptive_wait","admission"});
     CpuSchedule cpu;
+    if (const auto limits = n["admission"]) {
+        fields(limits,{"max_in_flight","reserve_cpus"});
+        const auto cap = number(limits,"max_in_flight",1);
+        const auto reserve = number(limits,"reserve_cpus",0);
+        if (cap>1024 || reserve>1024-cap)
+            throw std::invalid_argument("CPU admission exceeds 1024 logical CPUs");
+        cpu.admission = CpuAdmission{static_cast<int>(cap),static_cast<int>(reserve)};
+    }
     if (const auto wait = n["adaptive_wait"]) {
         fields(wait,{"min_us","max_us","max_polling_workers"});
         const auto low = number(wait,"min_us",1);

@@ -10,6 +10,20 @@
 #endif
 
 namespace andormu::edge::detail {
+inline std::optional<Diagnostic> check_cpu_headroom(const CpuAdmission& limits) {
+#ifdef __linux__
+    cpu_set_t mask{};
+    if (pthread_getaffinity_np(pthread_self(),sizeof(mask),&mask))
+        return Diagnostic{Error::WorkerUnavailable,{},"cannot read inherited CPU affinity"};
+    if (CPU_COUNT(&mask)<limits.max_in_flight+limits.reserve_cpus)
+        return Diagnostic{Error::Capacity,{},"inherited CPU affinity below max_in_flight + reserve_cpus"};
+    return {};
+#else
+    (void)limits;
+    return Diagnostic{Error::WorkerUnavailable,{},"CPU admission requires Linux affinity"};
+#endif
+}
+
 // Configure the waiting workers before pinning the private dispatcher.
 // They inherit the launcher's allowed mask, never the dispatcher's new one.
 inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,

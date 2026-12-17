@@ -173,3 +173,25 @@ with TemporaryDirectory() as work:
                            3, events=True, supervised=True, deadline_action="stop")
         assert totals["cpu"]["adaptive_wait"]["samples"] > 0
         assert totals["timing_stopped"] and data["source/4"]["outcome"] == "cancelled"
+
+        # Independent lanes, disjoint nominal reservations. A late callback
+        # holds the permit through both timing events until its receipt.
+        dag.write_text(spec.replace("      inputs: {in: {from: source, type: Sample, max_age: 65000}}",
+                                    "      source: true\n      min_execution_us: 1000"))
+        mock.write_text(mock.read_text().replace("result: in.id", "result: tick"))
+        deployment.write_text(deployment.read_text().replace("  cpu:\n",
+            "  cpu:\n    admission: {max_in_flight: 1, reserve_cpus: 0}\n"))
+        for supervised in (False, True):
+            data, totals = run("  faults: [{source: source, tick: 1, action: delay, delay_us: 80000}]",
+                               3, supervised=supervised)
+            assert totals["cpu"]["admission"] == dict(max_in_flight=1, reserve_cpus=0, peak_in_flight=1)
+            assert totals["capacity_rejections"] == 1 and totals["missed_slots"] == 0
+            assert data["sink/1"]["issue"] == "capacity" and data["sink/1"]["dispatched_us"] is None
+            assert data["sink/1"]["cpu_start_limit_us"] == 184001
+            assert data["sink/2"]["output"] == {"result": 2}
+            for total, expected in ((totals, 0), (dict(totals, capacity_rejections=0), 1),
+                                    (dict(totals, cpu={}), 1)):
+                trace.write_text("".join(json.dumps(r)+"\n" for r in [*data.values(), total]))
+                cli = subprocess.run([sys.executable, script, "--html", root / "report.html", trace],
+                                     capture_output=True, text=True)
+                assert cli.returncode == expected, cli.stderr

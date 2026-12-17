@@ -78,6 +78,19 @@ int main(int argc, char** argv) {
     CHECK(fingerprint(std::get<Plan>(compile(target)))!=fingerprint(std::get<Plan>(compiled)));
     auto waiting = std::get<Dag>(with_cpu(
         "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4}}"));
+    auto limited = std::get<Dag>(with_cpu("{admission: {max_in_flight: 8, reserve_cpus: 2}}"));
+    auto bounded = std::get<Graph>(expand(limited.graph,{0,3*dag.window_us}));
+    const auto admitted = std::get<Plan>(compile(bounded));
+    CHECK((admitted.cpu().admission==CpuAdmission{8,2}));
+    CHECK(fingerprint(admitted)!=fingerprint(std::get<Plan>(compiled)));
+    bounded.cpu.admission->reserve_cpus = 1;
+    CHECK(validate(bounded,admitted)->code==Error::PlanMismatch);
+    CHECK(fingerprint(admitted)!=fingerprint(std::get<Plan>(compile(bounded))));
+    for (const auto* bad : {"max_in_flight: 0, reserve_cpus: 0","max_in_flight: 1",
+                            "max_in_flight: 1, reserve_cpus: -1","max_in_flight: 1, reserve_cpus: 1024",
+                            "max_in_flight: 4294967297, reserve_cpus: 0",
+                            "max_in_flight: 1, reserve_cpus: 0, typo: 0"})
+        CHECK(failed(with_cpu("{admission: {"+std::string(bad)+"}}"),Error::InvalidGraph));
     auto adaptive = std::get<Graph>(expand(waiting.graph,{0,3*dag.window_us}));
     const auto plan = std::get<Plan>(compile(adaptive));
     CHECK((plan.cpu().adaptive_wait==AdaptiveWait{80,500,4}));

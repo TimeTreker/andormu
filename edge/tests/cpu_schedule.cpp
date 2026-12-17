@@ -1,4 +1,5 @@
 #include "andormu/edge/cpu.hpp"
+#include "andormu/edge/validator.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
 
@@ -7,11 +8,64 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <fstream>
+#include <future>
 #include <thread>
 
 using namespace andormu::edge;
+using namespace std::chrono_literals;
 
 namespace {
+void static_capacity() {
+    Graph g{"peak",{fixtures::source("a","left",0,10),fixtures::source("b","right",0,5)}};
+    g.tasks[1].release = 9;
+    auto plan = std::get<Plan>(compile(g));
+    auto conflict = [&](Error code) {
+        CHECK(failed(compile(g),code));
+        CHECK(validate_slots(g,plan.revision(),plan.boundary(),plan.slots())->code==code);
+    };
+    g.cpu.admission = CpuAdmission{1,0};
+    conflict(Error::Capacity);
+    g.cpu.admission = CpuAdmission{2,0};
+    g.cpu.workers["left"] = g.cpu.workers["right"] = ThreadSchedule{0};
+    conflict(Error::ResourceConflict);
+    g.tasks[1].release = 10;
+    g.cpu.admission = CpuAdmission{1,0};
+    plan = std::get<Plan>(compile(g));
+    CHECK(!validate(g,plan)); // The CPU and the permit can be reused at exactly 10.
+    g.cpu.dispatcher = ThreadSchedule{0};
+    conflict(Error::ResourceConflict);
+}
+
+void overload(int cpu,bool pin) {
+    Graph g{"overload",{fixtures::source("a","left",0,80000,1000000),
+                        fixtures::source("b","right",0,80000,1000000),
+                        fixtures::source("c","right",1,80000,1000000)}};
+    g.tasks[1].release = 100000;
+    g.tasks[2].release = 250000;
+    g.cpu.admission = CpuAdmission{pin ? 2 : 1,0};
+    if (pin) g.cpu.workers["left"] = g.cpu.workers["right"] = ThreadSchedule{cpu};
+    CpuProgram program;
+    program.cpu_lanes = {"left","right"};
+    std::promise<void> release;
+    auto gate = release.get_future();
+    program.callbacks["a"] = [&](const CpuCall&) {
+        CHECK(gate.wait_for(2s)==std::future_status::ready);
+        return 1;
+    };
+    program.callbacks["b"] = [](const CpuCall&){CHECK(false); return 2;};
+    program.callbacks["c"] = [](const CpuCall&){return 3;};
+    LocalScheduler scheduler(g,std::get<Plan>(compile(g)),program);
+    auto result = std::async(std::launch::async,[&]{return scheduler.run();});
+    CHECK(scheduler.wait_terminal("b",2s));
+    release.set_value();
+    auto report = std::get<CpuReport>(result.get());
+    CHECK(report.records[0].overrun && report.peak_in_flight==1);
+    const auto& b = report.records[1];
+    CHECK(b.outcome==CpuOutcome::Rejected && b.issue->code==Error::Capacity);
+    CHECK(!b.dispatched && !b.started && !b.output && b.released==1);
+    CHECK(report.records[2].output && report.records[2].released==2);
+}
+
 cpu_set_t affinity() {
     cpu_set_t mask{};
     CHECK(!pthread_getaffinity_np(pthread_self(),sizeof(mask),&mask));
@@ -56,6 +110,9 @@ int main() {
         } else excluded = i;
     }
     CHECK(first>=0 && slack>0);
+    static_capacity();
+    overload(first,false);
+    if (first!=last) overload(first,true);
     Graph graph{"pinned",{fixtures::source("input","io",0,10000,1000000)}};
     graph.cpu.dispatcher = ThreadSchedule{first};
     graph.cpu.workers["io"] = ThreadSchedule{last};
@@ -89,6 +146,12 @@ int main() {
     CHECK(std::holds_alternative<CpuReport>(run()) && armed && called);
     CHECK(failed(run(CpuClock::Manual),Error::InvalidProgram) && !armed && !called);
     const auto valid = graph.cpu;
+    if (CPU_COUNT(&original)<1024) {
+        graph.cpu = {};
+        graph.cpu.admission = CpuAdmission{1,CPU_COUNT(&original)};
+        CHECK(failed(run(),Error::Capacity) && !armed && !called);
+        graph.cpu = valid;
+    }
     if (excluded>=0) {
         graph.cpu.workers.at("io").cpu = excluded;
         CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);

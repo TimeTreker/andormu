@@ -245,6 +245,8 @@ void entry_limit() {
     DomainReport domain;
     domain.ready = true;
     const Slice id{run,owner,fingerprint(plan)};
+    Progress denied{"job","lane",1,0,{},{},CpuOutcome::Rejected,{},Error::Capacity};
+    CHECK(state.apply({id,Kind::Progress,1,110,0,denied},100,domain)==Status::Invalid);
     Message m{id,Kind::Timing,1,110};
     m.timing = TimingEvent{"job","lane","",TimingLimit::Start,10,10,true,
                            TimingOutput::Suppressed,TimeoutAction::Drop};

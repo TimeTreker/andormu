@@ -1,4 +1,5 @@
 #include "andormu/edge/compiler.hpp"
+#include "cpu_admission.hpp"
 #include "andormu/edge/inputs.hpp"
 
 #include <algorithm>
@@ -186,6 +187,7 @@ Result<Plan> compile(Graph graph) {
             parent.latest_finish = std::min(parent.latest_finish, bound - b.transfer);
         }
     }
+    if (auto issue = detail::check_cpu_capacity(plan.cpu(),plan.slots())) return *issue;
     return plan;
 }
 }  // namespace andormu::edge

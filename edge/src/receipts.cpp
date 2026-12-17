@@ -46,7 +46,8 @@ bool valid(const Progress& p,const Slot& slot) {
 }  // namespace
 
 ReceiptState::ReceiptState(const Plan& plan)
-    : boundary(plan.boundary().at),outputs(plan.boundary().outputs) {
+    : boundary(plan.boundary().at),cpu_admission(plan.cpu().admission.has_value()),
+      outputs(plan.boundary().outputs) {
     std::map<std::string,std::size_t> counts;
     for (const auto& slot : plan.slots()) {
         slots.emplace(slot.task.id,&slot);
@@ -86,6 +87,7 @@ Status ReceiptState::apply(const Message& m,Time activation,DomainReport& report
     const auto& p = *m.progress;
     auto slot = slots.find(p.task);
     if (slot == slots.end() || !valid(p,*slot->second)) return Status::Invalid;
+    if (p.issue==Error::Capacity && !cpu_admission) return Status::Invalid;
     if (p.finished && *p.finished-boundary > m.sent_at-activation)
         return Status::Invalid;
     const auto it = report.records.find(p.task);

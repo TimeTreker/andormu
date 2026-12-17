@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <tuple>
 
 namespace andormu::edge {
@@ -105,9 +106,26 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
         return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
     });
     std::map<std::string,Entry*> lanes;
+    if (!graph.cpu.valid()) return Diagnostic{Error::InvalidGraph,{},"invalid CPU schedule"};
+    std::multiset<Time> finishes;
+    std::map<int,Time> pinned_until;
     constexpr Time limit = std::numeric_limits<Time>::max();
     for (const Slot* s : chronological) {
         const Task& t = s->task;
+        if (const auto& cap = graph.cpu.admission) {
+            // Independent check using the validator's chronological walk.
+            while (!finishes.empty() && *finishes.begin()<=s->start) finishes.erase(finishes.begin());
+            if (finishes.size()>=static_cast<std::size_t>(cap->max_in_flight))
+                return Diagnostic{Error::Capacity,t.id,"too many simultaneous CPU reservations"};
+            finishes.insert(s->finish);
+            const auto worker = graph.cpu.workers.find(t.lane);
+            if (worker!=graph.cpu.workers.end() && worker->second.cpu) {
+                const int cpu = *worker->second.cpu;
+                if ((graph.cpu.dispatcher && graph.cpu.dispatcher->cpu==cpu) || pinned_until[cpu]>s->start)
+                    return Diagnostic{Error::ResourceConflict,t.id,"CPU affinity collision"};
+                pinned_until[cpu] = s->finish;
+            }
+        }
         auto& entry = index.at(t.id);
         auto& prev = lanes[t.lane];
         Time earliest = t.release;
@@ -201,6 +219,8 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
     for (const auto& [id,item] : index)
         if (item.latest != item.slot->latest_start)
             return Diagnostic{Error::InvalidSlack,id,"successor or age bound"};
+    for (const auto& worker : graph.cpu.workers)
+        if (!lanes.count(worker.first)) return Diagnostic{Error::InvalidGraph,worker.first,"unknown worker lane"};
     return std::nullopt;
 }
 }  // namespace andormu::edge

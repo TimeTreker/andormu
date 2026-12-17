@@ -19,9 +19,21 @@ def percentile(items, percent):
     return sorted(items)[(len(items)*percent-1)//100]
 
 
-def check_wait(summary):
+def check_cpu(summary, counts):
     cpu = summary.get("cpu", {})
     require(isinstance(cpu, dict), "invalid CPU settings")
+    capacity = summary.get("capacity_rejections", 0)
+    require(type(capacity) is int and capacity == counts["capacity_rejections"] and
+            (not capacity or "admission" in cpu), "inconsistent capacity rejections")
+    if "admission" in cpu:
+        cap = cpu["admission"]
+        require(isinstance(cap, dict) and all(type(cap.get(k)) is int and cap[k] >= 0
+                for k in ("max_in_flight", "reserve_cpus", "peak_in_flight")),
+                "invalid CPU admission fields")
+        require(1 <= cap["max_in_flight"] <= 1024-cap["reserve_cpus"] and
+                cap["peak_in_flight"] <= min(cap["max_in_flight"], counts["dispatched"]) and
+                bool(cap["peak_in_flight"]) == bool(counts["dispatched"]) and
+                (not capacity or cap["peak_in_flight"]), "invalid CPU admission counts")
     if "adaptive_wait" not in cpu:
         return
     a = cpu["adaptive_wait"]
@@ -147,6 +159,10 @@ def measure(path):
             overrun = start is not None and finish > slot_end
             require(row["overrun"] is overrun, f"inconsistent overrun at {task}")
             missed = row["issue"] == "missed_slot"
+            capacity = row["issue"] == "capacity"
+            if capacity:
+                require(row["outcome"] == "rejected" and dispatch is None and decision < entry_limit,
+                        f"invalid capacity rejection at {task}")
             if missed:
                 require(start is None and (finish if dispatch is not None else decision) >= entry_limit,
                         f"premature missed slot at {task}")
@@ -154,6 +170,7 @@ def measure(path):
             if event:
                 faults.append(dict(task=task, issue=row["issue"], **event))
             fields = dict(tasks=1, completed=int(completed), started=int(start is not None),
+                          dispatched=int(dispatch is not None), capacity_rejections=int(capacity),
                           cancelled=int(cancelled), early_cancel=int(cancelled and decision < planned),
                           missed_slots=int(missed), worker_misses=int(missed and dispatch is not None),
                           missing_inputs=int(row["issue"] == "missing_input"), overruns=int(overrun),
@@ -167,7 +184,7 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
-    check_wait(summary)
+    check_cpu(summary, counts)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
@@ -234,10 +251,10 @@ def details(run, index):
     rows = []
     for name, m in sorted(run["modules"].items(), key=lambda item: (-item[1]["affected"], item[0])):
         rows.append([escape(name)] + [show(m[key]) for key in (
-            "tasks", "completed", "missed_slots", "worker_misses", "overruns", "deadline_misses",
+            "tasks", "completed", "missed_slots", "worker_misses", "capacity_rejections", "overruns", "deadline_misses",
             "end_to_end_misses", "missing_inputs", "decision_p99", "handoff_p99", "start_p99",
             "start_max", "callback_p99", "end_to_end_p99")])
-    body = table("节点 总计 完成 错槽 其中线程错槽 超预算 超期 端到端超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99 端到端P99", rows)
+    body = table("节点 总计 完成 错槽 其中线程错槽 容量拒绝 超预算 超期 端到端超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99 端到端P99", rows)
     extra = ""
     if run["faults"]:
         events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",
@@ -263,6 +280,9 @@ def details(run, index):
                    f' · 定时样本 {a["samples"]} · 轮询 {a["worker_polls"]} · 回退 {a["worker_fallbacks"]}')
         if a["max_lead_us"]:
             waiting += f' · 实际提前量 {a["min_lead_us"]}–{a["max_lead_us"]} µs'
+    if cap := s.get("cpu", {}).get("admission"):
+        waiting += (f' · 在途峰值 {cap["peak_in_flight"]}/{cap["max_in_flight"]}'
+                    f' · CPU 余量要求 {cap["reserve_cpus"]} · 容量拒绝 {c["capacity_rejections"]}')
     mode = "跨进程监督" if s.get("supervised") else "本地调度"
     if s.get("degraded"):
         mode += " · 已降级"

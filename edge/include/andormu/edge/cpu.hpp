@@ -79,6 +79,7 @@ struct CpuReport {
     bool degraded = false;
     bool timing_stopped = false;
     CpuWaitStats waiting{}; // aggregated after workers have joined
+    std::size_t peak_in_flight = 0;
 };
 
 enum class TimingOutput { Pending, Published, Suppressed };

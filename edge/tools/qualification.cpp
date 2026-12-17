@@ -128,6 +128,7 @@ const char* issue(Error code) {
     case Error::MissedSlot: return "missed_slot";
     case Error::MissingInput: return "missing_input";
     case Error::Blocked: return "blocked";
+    case Error::Capacity: return "capacity";
     case Error::Deadline: return "deadline";
     case Error::EndToEnd: return "end_to_end";
     case Error::Budget: return "budget";
@@ -193,7 +194,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
     std::map<std::string,const Slot*> slots;
     for (const auto& slot : plan.slots()) slots.emplace(slot.task.id,&slot);
     std::size_t completed = 0, overruns = 0, missed = 0, missing = 0, late = 0;
-    std::size_t stale = 0;
+    std::size_t stale = 0, capacity = 0;
     Time last = 0;
     for (const auto& r : run.records) {
         auto it = slots.find(r.task);
@@ -207,6 +208,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
         if (r.started && r.finished && slot.end_to_end_deadline &&
             *r.finished>*slot.end_to_end_deadline) ++stale;
         if (r.issue && r.issue->code==Error::MissedSlot) ++missed;
+        if (r.issue && r.issue->code==Error::Capacity) ++capacity;
         if (r.issue && r.issue->code==Error::MissingInput) ++missing;
         slots.erase(it);
     }
@@ -226,6 +228,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
               << ",\"missed_slots\":" << missed << ",\"overruns\":" << overruns
               << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
               << ",\"end_to_end_misses\":" << stale
+              << ",\"capacity_rejections\":" << capacity
               << ",\"fault_events\":" << work.events.size() << ",\"applied_events\":" << injected
               << ",\"timing_pass\":" << (pass ? "true" : "false");
     const auto& cpu = plan.cpu();
@@ -246,6 +249,10 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
         }
         std::cout << '}';
         if (cpu.timer_slack_ns) std::cout << ",\"timer_slack_ns\":" << *cpu.timer_slack_ns;
+        if (const auto& cap = cpu.admission)
+            std::cout << ",\"admission\":{\"max_in_flight\":" << cap->max_in_flight
+                      << ",\"reserve_cpus\":" << cap->reserve_cpus
+                      << ",\"peak_in_flight\":" << run.peak_in_flight << '}';
         if (const auto& wait = cpu.adaptive_wait) {
             const auto& stats = run.waiting;
             std::cout << ",\"adaptive_wait\":{\"min_us\":" << wait->min_us
@@ -267,7 +274,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
     if (!std::cout.flush()) return reject({Error::InvalidProgram,{},"trace write failed"});
     if (!pass && !events)
         std::cerr << "Timing check failed: missed_slots=" << missed << " overruns=" << overruns
-                  << " deadline_misses=" << late << " missing_inputs=" << missing << '\n';
+                  << " deadline_misses=" << late << " missing_inputs=" << missing
+                  << " capacity_rejections=" << capacity << '\n';
     if (events && !std::cerr) return reject({Error::InvalidProgram,{},"event write failed"});
     return pass ? 0 : 3;
 }

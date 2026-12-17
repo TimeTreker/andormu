@@ -23,6 +23,7 @@ public:
 private:
     bool reconcile(const ipc::Progress& p,const Slot& slot);
     Time boundary;
+    bool cpu_admission;
     std::optional<Time> degraded_after{};
     std::map<std::string,const Slot*> slots;
     Outputs outputs;

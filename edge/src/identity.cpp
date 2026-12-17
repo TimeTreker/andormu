@@ -67,6 +67,11 @@ std::uint64_t fingerprint(const Plan& plan) {
         if (cpu.dispatcher) thread(*cpu.dispatcher);
         h.add(cpu.workers.size());
         for (const auto& [lane,t] : cpu.workers) { h.add(lane); thread(t); }
+        if (const auto& admission = cpu.admission) {
+            h.add("cpu-admission-v1");
+            h.add(admission->max_in_flight);
+            h.add(admission->reserve_cpus);
+        }
         if (const auto& wait = cpu.adaptive_wait) {
             h.add("adaptive-wait-v1");
             h.add(wait->min_us);
