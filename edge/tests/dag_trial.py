@@ -173,12 +173,15 @@ with TemporaryDirectory() as work:
     if sys.platform.startswith("linux"):
         deployment.write_text(deployment.read_text().replace("  lanes:",
             "  cpu:\n    adaptive_wait: {min_us: 300, max_us: 500, max_polling_workers: 1, "
-            "worker_lead: {min_us: 50, max_us: 200}}\n  lanes:"))
+            "worker_lead: {min_us: 50, max_us: 200}, pressure: {window: 1, late_us: 40000, "
+            "enter: 1, exit: 0, dispatcher_min_us: 400, worker_max_us: 100}}\n  lanes:"))
         data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
                            3, events=True, supervised=True, deadline_action="stop")
         wait = totals["cpu"]["adaptive_wait"]
         assert wait["samples"] > 0
         assert wait["worker_lead"] == dict(min_us=50, max_us=200)
+        assert wait["pressure"]["late"] == 0  # callback delay alone does not count
+        assert wait["pressure"]["samples"] == sum(r["dispatched_us"] is not None for r in data.values())
         assert 50 <= wait["worker_min_us"] <= wait["worker_max_us"] == 200
         assert 300 <= wait["dispatcher_min_us"] <= wait["dispatcher_max_us"] == 500
         assert totals["timing_stopped"] and data["source/4"]["outcome"] == "cancelled"
@@ -205,6 +208,9 @@ with TemporaryDirectory() as work:
             else:
                 assert stats["scheduler_syncs"] <= 1
             assert data["sink/1"]["issue"] == "capacity" and data["sink/1"]["dispatched_us"] is None
+            assert "pressure_order" not in data["sink/1"]
+            pressure = totals["cpu"]["adaptive_wait"]["pressure"]
+            assert pressure["samples"] == 9 and pressure["late"] == 0
             assert data["sink/1"]["cpu_start_limit_us"] == 184001
             assert data["sink/2"]["output"] == {"result": 2}
             def changed_wait(**updates):

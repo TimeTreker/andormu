@@ -202,6 +202,7 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work,const
               << "\",\"issue\":";
     if (r.issue) std::cout << '"' << issue(r.issue->code) << '"';
     else std::cout << "null";
+    if (r.pressure_order) std::cout << ",\"pressure_order\":" << r.pressure_order;
     std::cout << ",\"overrun\":" << (r.started && r.overrun ? "true" : "false")
               << ",\"bindings\":{";
     const char* sep = "";
@@ -311,10 +312,24 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                       << ",\"worker_fallbacks\":" << stats.worker_fallbacks
                       << ",\"min_lead_us\":" << stats.min_lead_us
                       << ",\"max_lead_us\":" << stats.max_lead_us;
-            if (const auto& worker = wait->worker_lead) {
+            if (const auto& worker = wait->worker_lead)
                 std::cout << ",\"worker_lead\":{\"min_us\":" << worker->min_us
-                          << ",\"max_us\":" << worker->max_us << '}'
-                          << ",\"dispatcher_min_us\":" << stats.dispatcher_min_us
+                          << ",\"max_us\":" << worker->max_us << '}';
+            if (const auto& p = wait->pressure) {
+                const auto& observed = run.pressure;
+                std::cout << ",\"pressure\":{\"window\":" << p->window
+                          << ",\"late_us\":" << p->late_us
+                          << ",\"enter\":" << p->enter << ",\"exit\":" << p->exit
+                          << ",\"dispatcher_min_us\":" << p->dispatcher_min_us
+                          << ",\"worker_max_us\":" << p->worker_max_us
+                          << ",\"samples\":" << observed.samples << ",\"late\":" << observed.late
+                          << ",\"active_samples\":" << observed.active_samples
+                          << ",\"entries\":" << observed.entries << ",\"exits\":" << observed.exits
+                          << ",\"selections\":" << stats.pressure_selections
+                          << ",\"adjustments\":" << stats.pressure_adjustments << '}';
+            }
+            if (wait->worker_lead || wait->pressure) {
+                std::cout << ",\"dispatcher_min_us\":" << stats.dispatcher_min_us
                           << ",\"dispatcher_max_us\":" << stats.dispatcher_max_us
                           << ",\"worker_min_us\":" << stats.worker_min_us
                           << ",\"worker_max_us\":" << stats.worker_max_us;

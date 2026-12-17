@@ -41,7 +41,44 @@ class InFlight:
         self.high = max(self.high, len(self.possible))
 
 
-def check_cpu(summary, counts, peak):
+def check_pressure(p, claims, issued, tasks, timer, worker):
+    fields = ("window", "late_us", "enter", "exit", "dispatcher_min_us", "worker_max_us",
+              "samples", "late", "active_samples", "entries", "exits", "selections", "adjustments")
+    require(isinstance(p, dict) and all(type(p.get(k)) is int and p[k] >= 0 for k in fields)
+            and 0 <= p["exit"] < p["enter"] <= p["window"] <= 100000
+            and 0 < p["late_us"] < 2**63
+            and timer["min_us"] <= p["dispatcher_min_us"] <= timer["max_us"]
+            and worker["min_us"] <= p["worker_max_us"] <= worker["max_us"],
+            "invalid pressure configuration")
+    require(len(claims) == issued == p["samples"], "missing pressure samples")
+    # Receipt order breaks ties between claims retired in the same microsecond.
+    active = previous_high = False
+    previous = late = total = active_samples = 0
+    changes = []
+    for i in range(1, issued+1):
+        require(i in claims, "invalid pressure sample order")
+        retired, delay = claims[i]
+        require(retired >= previous, "out-of-order pressure receipt")
+        previous = retired
+        active_samples += active
+        if delay >= p["late_us"]:
+            late += 1
+            total += 1
+        if i % p["window"] == 0:
+            high = late >= p["enter"]
+            if (active and late <= p["exit"]) or (not active and previous_high and high):
+                active = not active
+                changes.append(dict(sample=i, retired_us=retired, active=active))
+            previous_high, late = high, 0
+    require(p["late"] == total and p["active_samples"] == active_samples and
+            p["entries"] == (len(changes)+1)//2 and p["exits"] == len(changes)//2 and
+            p["adjustments"] <= p["selections"] <= 2*tasks and
+            (not p["selections"] or (changes and timer["max_lead_us"])),
+            "inconsistent pressure statistics")
+    return changes
+
+
+def check_cpu(summary, counts, peak, claims):
     cpu = summary.get("cpu", {})
     require(isinstance(cpu, dict), "invalid CPU settings")
     if "receipts" in summary:
@@ -66,7 +103,8 @@ def check_cpu(summary, counts, peak):
                 peak.low <= cap["peak_in_flight"] <= min(cap["max_in_flight"], peak.high) and
                 (not capacity or cap["peak_in_flight"]), "invalid CPU admission counts")
     if "adaptive_wait" not in cpu:
-        return
+        require(not claims, "unexpected pressure samples")
+        return []
     a = cpu["adaptive_wait"]
     fields = ("min_us", "max_us", "max_polling_workers", "min_lead_us", "max_lead_us",
               "samples", "increases", "decreases", "worker_polls", "worker_fallbacks")
@@ -79,28 +117,37 @@ def check_cpu(summary, counts, peak):
             polls <= summary["tasks"] and (a["max_polling_workers"] or not polls),
             "invalid adaptive wait counts")
     role_fields = ("dispatcher_min_us", "dispatcher_max_us", "worker_min_us", "worker_max_us")
-    if "worker_lead" not in a:
+    require(not claims or "pressure" in a, "unexpected pressure samples")
+    if "worker_lead" not in a and "pressure" not in a:
         require(not any(k in a for k in role_fields) and
                 ((a["min_us"] <= a["min_lead_us"] <= a["max_lead_us"] == a["max_us"]) or
                  a["min_lead_us"] == a["max_lead_us"] == polls == a["samples"] == 0),
                 "invalid adaptive wait bounds")
-        return
-    worker = a["worker_lead"]
-    require(a["max_polling_workers"] and isinstance(worker, dict) and
+        return []
+    worker = a.get("worker_lead", a)
+    require(("worker_lead" not in a or a["max_polling_workers"]) and isinstance(worker, dict) and
             all(type(worker.get(k)) is int for k in ("min_us", "max_us")) and
             1 <= worker["min_us"] <= worker["max_us"] <= 1000 and
             all(type(a.get(k)) is int for k in role_fields), "invalid worker lead")
+    changes = (check_pressure(a["pressure"], claims, counts["dispatched"], counts["tasks"], a, worker)
+               if "pressure" in a else [])
     lows, highs = [], []
     for role, config in (("dispatcher", a), ("worker", worker)):
         low, high = a[role+"_min_us"], a[role+"_max_us"]
         if low == high == 0:
             continue
-        require(config["min_us"] <= low <= high == config["max_us"], f"invalid {role} timer bounds")
+        maxima = {config["max_us"]}
+        if role == "worker" and changes and a["pressure"]["adjustments"]:
+            # The first worker timer may have been selected under pressure.
+            maxima.add(a["pressure"]["worker_max_us"])
+        require(config["min_us"] <= low <= high and high in maxima, f"invalid {role} timer bounds")
         lows.append(low)
         highs.append(high)
     require(a["min_lead_us"] == min(lows, default=0) and a["max_lead_us"] == max(highs, default=0)
+            and (a["max_polling_workers"] or not a["worker_max_us"])
             and (a["worker_max_us"] or not a["worker_polls"]) and (highs or not a["samples"]),
             "inconsistent timer ranges")
+    return changes
 
 
 def observe_lane(stats, row):
@@ -125,6 +172,7 @@ def measure(path):
     peak = InFlight()
     samples = defaultdict(lambda: defaultdict(list))
     terminal = {}
+    claims = {}
     origins = {}
     generations = Counter()
     faults = []
@@ -165,6 +213,11 @@ def measure(path):
                 require(start is not None or row["issue"] == "missed_slot", f"unstarted handoff at {task}")
             else:
                 require(start is None and finish is None, f"unissued callback at {task}")
+            if "pressure_order" in row:
+                index = row["pressure_order"]
+                require(dispatch is not None and type(index) is int and index > 0 and index not in claims,
+                        f"invalid pressure sample at {task}")
+                claims[index] = retired, (finish if start is None else start)-planned
             last = max(last, retired)
             completed = row["outcome"] == "completed"
             require(completed == (row["output"] is not None) and
@@ -280,7 +333,7 @@ def measure(path):
     timed = summary.get("worker_time", False)
     require(type(timed) is bool and counts["worker_samples"] == (counts["started"] if timed else 0),
             "missing or unexpected worker samples")
-    check_cpu(summary, counts, peak)
+    changes = check_cpu(summary, counts, peak, claims)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
@@ -308,7 +361,7 @@ def measure(path):
     for lane in lanes.values():
         lane.pop("streak", None)
     return dict(name=path.stem, summary=summary, counts=dict(counts), modules=dict(modules), lanes=dict(lanes),
-                faults=faults, bins=dict(bins))
+                faults=faults, bins=dict(bins), pressure_transitions=changes)
 
 
 
@@ -392,9 +445,15 @@ def details(run, index):
     if a := s.get("cpu", {}).get("adaptive_wait"):
         waiting = (f'自适应 {a["min_us"]}–{a["max_us"]} µs · 工作线程轮询上限 {a["max_polling_workers"]}'
                    f' · 定时样本 {a["samples"]} · 轮询 {a["worker_polls"]} · 回退 {a["worker_fallbacks"]}')
-        if worker := a.get("worker_lead"):
-            waiting += (f' · 工作线程配置 {worker["min_us"]}–{worker["max_us"]} µs'
-                        f' · 调度实际 {a["dispatcher_min_us"]}–{a["dispatcher_max_us"]} µs'
+        worker, p = a.get("worker_lead"), a.get("pressure")
+        if worker:
+            waiting += f' · 工作线程配置 {worker["min_us"]}–{worker["max_us"]} µs'
+        if p:
+            waiting += (f' · 领命迟到 ≥{p["late_us"]} µs {p["late"]}/{p["samples"]}'
+                        f' · 压力模式进入 {p["entries"]} 次，退出 {p["exits"]} 次'
+                        f' · 调整提前量 {p["adjustments"]}/{p["selections"]} 次')
+        if worker or p:
+            waiting += (f' · 调度实际 {a["dispatcher_min_us"]}–{a["dispatcher_max_us"]} µs'
                         f' · 工作线程实际 {a["worker_min_us"]}–{a["worker_max_us"]} µs')
         elif a["max_lead_us"]:
             waiting += f' · 实际提前量 {a["min_lead_us"]}–{a["max_lead_us"]} µs'

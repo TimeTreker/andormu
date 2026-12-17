@@ -314,6 +314,32 @@ void pressure_windows() {
     CHECK(merged.pressure_selections==4 && merged.pressure_adjustments==3);
 }
 
+void light_load() {
+    // Repeated bursts separated by quiet blocks must reproduce each
+    // unmodified estimator choice, including timer spikes and interrupts.
+    const AdaptiveWait normal{200,500,2};
+    auto controlled = normal;
+    controlled.pressure = WakePressure{64,200,5,1,300,300};
+    for (bool mailbox : {false,true}) {
+        detail::PressureMonitor monitor;
+        CpuPressureStats samples;
+        detail::WaitWindow reference, candidate;
+        reference.configure(normal,mailbox);
+        candidate.configure(controlled,mailbox,&monitor);
+        for (Time i=0; i<1024; ++i) {
+            const bool burst = i%128<5;
+            monitor.observe(*controlled.pressure,burst ? 200 : 199,samples);
+            CHECK(candidate.lead(i)==reference.lead(i));
+            const Time late = i%89==0 ? 900 : i%160;
+            candidate.observe(late);
+            reference.observe(late);
+            CHECK(candidate.lead(i)==reference.lead(i));
+        }
+        CHECK(samples.late==40 && !samples.entries && !samples.active_samples);
+        CHECK(!candidate.stats.pressure_selections && !candidate.stats.pressure_adjustments);
+    }
+}
+
 void adaptive() {
     std::array<std::size_t,5> last{}, offered{};
     for (std::size_t tick=1; tick<=100; ++tick) {
@@ -413,6 +439,7 @@ int main() {
     revoke();
     adaptive();
     pressure_windows();
+    light_load();
     simultaneous(8,0,AdaptiveWait{100,500,2,{},WakePressure{1,1,1,0,300,250}});
     const AdaptiveWait wait{80,500,1};
     simultaneous(8,0,wait);

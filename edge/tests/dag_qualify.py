@@ -13,10 +13,9 @@ exe, app = sys.argv[1], Path(sys.argv[2])
 command = [exe, "qualify", app / "dag.yaml", app / "deployment.yaml", app / "mock.yaml"]
 
 
-def run(*args, bad=False, adaptive=False):
+def run(*args, bad=False, deployment="deployment.yaml"):
     cmd = command.copy()
-    if adaptive:
-        cmd[3] = app / "deployment-adaptive.yaml"
+    cmd[3] = app / deployment
     result = subprocess.run([*cmd, *args], capture_output=True, text=True, timeout=10)
     if bad:
         assert result.returncode in (1, 2) and not result.stdout and result.stderr, result
@@ -82,12 +81,13 @@ _, baseline = run("--windows", "3")
 _, warm = run("--windows", "3", "--wake-ahead-us", "500")
 assert baseline["plan"] == warm["plan"] and warm["wake_ahead_us"] == 500
 assert baseline["wake_ahead_us"] == 0 and not baseline["progress"]
-timed, adaptive = run("--windows", "3", "--profile", app / "load.yaml", adaptive=True)
+timed, adaptive = run("--windows", "3", "--profile", app / "load.yaml",
+                      deployment="deployment-adaptive.yaml")
 assert adaptive["plan"] != baseline["plan"] and adaptive["wake_ahead_us"] == 0
 wait = adaptive["cpu"]["adaptive_wait"]
 assert wait["max_polling_workers"] == 6 and wait["samples"] > 0
 assert wait["min_us"] <= wait["min_lead_us"] <= wait["max_lead_us"] == wait["max_us"]
-run("--windows", "3", "--wake-ahead-us", "1", adaptive=True, bad=True)
+run("--windows", "3", "--wake-ahead-us", "1", deployment="deployment-adaptive.yaml", bad=True)
 run("--windows", "3", "--wake-ahead-us", "1001", bad=True)
 samples, totals = run("--windows", "3", "--progress")
 assert totals["progress"]
@@ -96,6 +96,15 @@ with TemporaryDirectory() as folder:
     path = Path(folder)
     trace, report, html = path/"test.jsonl", path/"report.json", path/"report.html"
     script = Path(__file__).resolve().parents[1]/"tools"/"qualification_report.py"
+    checks = runpy.run_path(str(script))
+
+    def reject(entries):
+        trace.write_text("".join(json.dumps(entry)+"\n" for entry in entries))
+        try:
+            checks["measure"](trace)
+        except ValueError:
+            return
+        raise AssertionError("invalid pressure trace accepted")
 
     def render(entries, expected):
         trace.write_text("".join(json.dumps(entry)+"\n" for entry in entries))
@@ -109,6 +118,38 @@ with TemporaryDirectory() as folder:
                     dict(max_polling_workers=0, worker_fallbacks=1)):
         corrupt = dict(adaptive, cpu=dict(adaptive_wait={**wait, **invalid}))
         render([*timed.values(), corrupt], 1)
+    receipts, controlled = run("--windows", "3", deployment="deployment-pressure.yaml")
+    mode = controlled["cpu"]["adaptive_wait"]
+    pressure = mode["pressure"]
+    rows = list(receipts.values())
+    issued = [r for r in rows if r["dispatched_us"] is not None]
+    assert len(issued) == pressure["samples"] and len(issued) >= 2
+    assert sorted(r["pressure_order"] for r in issued) == list(range(1, len(issued)+1))
+    render([*rows, controlled], 0)
+    assert "压力模式" in html.read_text(encoding="utf-8")
+    for bad in (dict(enter=1), dict(window=0), dict(late_us=True), dict(worker_max_us=501),
+                dict(dispatcher_min_us=199), dict(samples=len(issued)+1), dict(late=pressure["late"]+1),
+                dict(active_samples=pressure["active_samples"]+1), dict(entries=pressure["entries"]+1),
+                dict(exits=pressure["exits"]+1), dict(adjustments=pressure["selections"]+1)):
+        invalid = dict(mode, pressure={**pressure, **bad})
+        reject([*rows, dict(controlled, cpu=dict(adaptive_wait=invalid))])
+    for index in (True, 0, len(issued)+1, issued[1]["pressure_order"], None):
+        corrupt = dict(issued[0], pressure_order=index)
+        if index is None:
+            del corrupt["pressure_order"]
+        reject([*(corrupt if r is issued[0] else r for r in rows), controlled])
+    without = list(timed.values())
+    reject([dict(without[0], pressure_order=1), *without[1:], adaptive])
+    reverse = [dict(row, pressure_order=len(issued)+1-row["pressure_order"])
+               if "pressure_order" in row else row for row in rows]
+    reject([*reverse, controlled])
+    check_pressure = checks["check_pressure"]
+    # Equal retirement times, first entry at 4, recovery at 6 and a partial tail.
+    claims = {i: (500, delay) for i, delay in enumerate((200, 0, 200, 0, 0, 0, 200), 1)}
+    example = dict(pressure, window=2, late_us=200, enter=1, exit=0, samples=7, late=3, active_samples=2,
+                   entries=1, exits=1, selections=1, adjustments=1)
+    assert check_pressure(example, claims, 7, 7, mode, mode.get("worker_lead", mode)) == [
+        dict(sample=4, retired_us=500, active=True), dict(sample=6, retired_us=500, active=False)]
     entries = list(samples.values())
     assert all(r["min_execution_us"] == 1 and r["cpu_start_limit_us"] == r["slot_end_us"]
                for r in entries)
@@ -171,7 +212,6 @@ with TemporaryDirectory() as folder:
     assert run_data["modules"]["control"]["tasks"] == 22
     assert sum(m["worker_misses"] for m in run_data["lanes"].values()) == run_data["counts"]["worker_misses"]
     assert sum(m["dispatched"] for m in run_data["lanes"].values()) == run_data["counts"]["dispatched"]
-    checks = runpy.run_path(str(script))
     worker = Counter()
     for at, issue in [(1, "missed_slot"), (None, "capacity"), (None, "missed_slot"),
                       (5, "missed_slot"), (9, None), (12, "missed_slot")]:
@@ -185,7 +225,7 @@ with TemporaryDirectory() as folder:
     for invalid in (1, 4):
         try:
             checks["check_cpu"](dict(cpu=dict(admission=dict(max_in_flight=4, reserve_cpus=0,
-                                                             peak_in_flight=invalid))), Counter(), peak)
+                                                             peak_in_flight=invalid))), Counter(), peak, {})
         except ValueError:
             pass
         else:
@@ -210,6 +250,19 @@ with TemporaryDirectory() as folder:
     if sys.platform.startswith("linux"):
         script = script.parents[1] / "benchmarks/cadence/groups.py"
         groups = runpy.run_path(str(script))
+        phases = runpy.run_path(str(script.with_name("pressure.py")))["phases"]
+        series = [dict(pressure_order=i, retired_us=at) for i, at in
+                  enumerate([9, 10, 20, 29, 30, 50, 60], 1)]
+        transitions = [dict(sample=3), dict(sample=6)]
+        coverage = phases(reversed(series), transitions, [20, 25, 40, 50], 10)
+        assert coverage == dict(before=dict(samples=1, active=0), loaded=dict(samples=1, active=1),
+                                after=dict(samples=2, active=1), uncertain=dict(samples=3, active=1))
+        try:
+            phases(series, transitions, [20, 25, 40, 50], 15)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("ambiguous phase accepted")
         facts = groups["simultaneous"]([dict(planned_us=p, started_us=s) for p, s in
                                         [(1, 5), (3, 4), (3, 12), (4, None), (4, 8)]])
         assert facts["complete_groups"] == facts["incomplete_groups"] == 1
