@@ -1,0 +1,1321 @@
+{
+  "binary_commits": {
+    "base": "495a67d",
+    "local": "29a722e"
+  },
+  "binaries_sha256": {
+    "base": "46e0c657fae5eb6b87c21dff31af60d2926e4e33a6b05726f0c541e86f44a9f6",
+    "local": "732e20225dfb3b474d9f821df13cc65ea5150e9cf2b02a6766bd8882d7097780"
+  },
+  "deployments_sha256": {
+    "pressure": "d7fce73df44cafb61a14e7f79270830391a4a8c166da0d0f1d749f59e39659f4",
+    "adaptive": "8a86c28be06f6e4169977577bc52466458e8a35540ca6fd6b7b6b88d3fa41f40",
+    "wider": "8a3553c520949127b85dcb1ded20cdca658aa179ee9f8e2537705f73d7516a57"
+  },
+  "application_sha256": {
+    "dag.yaml": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+    "mock.yaml": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+    "load.yaml": "b06febba3e388c4abd5f2b9e93caeeb177e524d41cfff3879c88ab8a33096ac0",
+    "faults.yaml": "15c99f21349db92c85e0561bb1de2b196ed9d54b731b59b289a08a02fa3b7656",
+    "cuda-load.yaml": "d43eef382e405e661e2e29304af0504a763eafc246a2f1a93e31d9197ce1723f"
+  },
+  "profile_fields": [
+    "A_program",
+    "A_deployment",
+    "B_program",
+    "B_deployment",
+    "rounds",
+    "worker_time"
+  ],
+  "profiles": {
+    "auto": [
+      "base",
+      "pressure",
+      "local",
+      "adaptive",
+      6,
+      false
+    ],
+    "wider": [
+      "base",
+      "pressure",
+      "local",
+      "wider",
+      6,
+      false
+    ]
+  },
+  "plans": {
+    "pressure": "16174034786192362738",
+    "adaptive": "3869175132447012492",
+    "wider": "15103010048103232426"
+  },
+  "kernel": "7.0.0-48-generic",
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "windows": 20,
+  "slots_sha256": "b9c7c8c64b8af9efe60e381bec55852e8d86cfb7bb47f59eb2bca2e478c07923",
+  "horizon_us": 2000000,
+  "workloads": {
+    "image_preprocess": {
+      "cpu_iterations": 12000,
+      "memory_bytes": 131072
+    },
+    "localization": {
+      "cpu_iterations": 4000,
+      "memory_bytes": 4096
+    },
+    "planning": {
+      "cpu_iterations": 50000,
+      "memory_bytes": 65536
+    },
+    "point_cloud_preprocess": {
+      "cpu_iterations": 18000,
+      "memory_bytes": 131072
+    },
+    "sensor_fusion": {
+      "cpu_iterations": 8000,
+      "memory_bytes": 32768
+    }
+  },
+  "node_slots": {
+    "imu": 400,
+    "vehicle_status": 200,
+    "control": 192
+  },
+  "tasks_per_run": 1592,
+  "steps": {
+    "base": {
+      "cpus": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "workers": 8,
+      "runs": [
+        {
+          "plan": "14156220420897381624",
+          "markers_us": [
+            2001328,
+            2391034,
+            4391135,
+            4453375
+          ],
+          "epoch_uncertainty_us": 276953,
+          "phases": {
+            "before": {
+              "samples": 1376,
+              "active": 0
+            },
+            "loaded": {
+              "samples": 1154,
+              "active": 21
+            },
+            "after": {
+              "samples": 1231,
+              "active": 0
+            },
+            "uncertain": {
+              "samples": 701,
+              "active": 107
+            }
+          },
+          "transitions": [
+            {
+              "sample": 1728,
+              "retired_us": 2201200,
+              "active": true
+            },
+            {
+              "sample": 1856,
+              "retired_us": 2420004,
+              "active": false
+            }
+          ],
+          "pressure": {
+            "window": 64,
+            "late_us": 300,
+            "enter": 6,
+            "exit": 1,
+            "dispatcher_min_us": 300,
+            "worker_max_us": 300,
+            "dispatch_misses": 48,
+            "samples": 4462,
+            "late": 115,
+            "active_samples": 128,
+            "entries": 1,
+            "exits": 1,
+            "selections": 238,
+            "adjustments": 84
+          },
+          "timing_pass": false,
+          "missed_slots": 94,
+          "trace_sha256": "e91d06ca5d77995f256a36e64290f03bd52b31d9f32b41b643a6dacc78c68dc8",
+          "tasks": 4792,
+          "completed": 4363,
+          "overruns": 9,
+          "deadline_misses": 5,
+          "missing_inputs": 330
+        },
+        {
+          "plan": "14156220420897381624",
+          "markers_us": [
+            2001287,
+            2379278,
+            4379371,
+            4445505
+          ],
+          "epoch_uncertainty_us": 220184,
+          "phases": {
+            "before": {
+              "samples": 1408,
+              "active": 0
+            },
+            "loaded": {
+              "samples": 1268,
+              "active": 1268
+            },
+            "after": {
+              "samples": 1240,
+              "active": 0
+            },
+            "uncertain": {
+              "samples": 612,
+              "active": 268
+            }
+          },
+          "transitions": [
+            {
+              "sample": 1728,
+              "retired_us": 2196046,
+              "active": true
+            },
+            {
+              "sample": 3264,
+              "retired_us": 4411035,
+              "active": false
+            }
+          ],
+          "pressure": {
+            "window": 64,
+            "late_us": 300,
+            "enter": 6,
+            "exit": 1,
+            "dispatcher_min_us": 300,
+            "worker_max_us": 300,
+            "dispatch_misses": 42,
+            "samples": 4528,
+            "late": 154,
+            "active_samples": 1536,
+            "entries": 1,
+            "exits": 1,
+            "selections": 2348,
+            "adjustments": 743
+          },
+          "timing_pass": false,
+          "missed_slots": 73,
+          "trace_sha256": "b37c6e4980e3ec2d57eb1b5ab0becbc5fa1e7e0410b4b18926452c87b2290fc1",
+          "tasks": 4792,
+          "completed": 4455,
+          "overruns": 3,
+          "deadline_misses": 0,
+          "missing_inputs": 264
+        }
+      ]
+    },
+    "wider": {
+      "cpus": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "workers": 8,
+      "runs": [
+        {
+          "plan": "9762834761335831660",
+          "markers_us": [
+            2003820,
+            2706303,
+            4706501,
+            4845940
+          ],
+          "epoch_uncertainty_us": 372987,
+          "phases": {
+            "before": {
+              "samples": 1206,
+              "active": 768
+            },
+            "loaded": {
+              "samples": 1210,
+              "active": 1210
+            },
+            "after": {
+              "samples": 751,
+              "active": 164
+            },
+            "uncertain": {
+              "samples": 1068,
+              "active": 642
+            }
+          },
+          "transitions": [
+            {
+              "sample": 336,
+              "retired_us": 470042,
+              "active": true
+            },
+            {
+              "sample": 1056,
+              "retired_us": 1440148,
+              "active": false
+            },
+            {
+              "sample": 1152,
+              "retired_us": 1564037,
+              "active": true
+            },
+            {
+              "sample": 1200,
+              "retired_us": 1625042,
+              "active": false
+            },
+            {
+              "sample": 1536,
+              "retired_us": 2091073,
+              "active": true
+            },
+            {
+              "sample": 3360,
+              "retired_us": 4618028,
+              "active": false
+            },
+            {
+              "sample": 3456,
+              "retired_us": 4800038,
+              "active": true
+            },
+            {
+              "sample": 3648,
+              "retired_us": 5121055,
+              "active": false
+            }
+          ],
+          "pressure": {
+            "window": 48,
+            "late_us": 250,
+            "enter": 4,
+            "exit": 0,
+            "dispatcher_min_us": 300,
+            "worker_max_us": 145,
+            "dispatch_misses": 53,
+            "samples": 4235,
+            "late": 295,
+            "active_samples": 2784,
+            "entries": 4,
+            "exits": 4,
+            "selections": 4901,
+            "adjustments": 4355,
+            "normal_polling_workers": 2,
+            "extra_selections": 694,
+            "extra_polls": 277
+          },
+          "timing_pass": false,
+          "missed_slots": 142,
+          "trace_sha256": "ee7930cd9b647be7a326805c7de6ff8a6027a341aae57eec3835a66dc68bb32e",
+          "tasks": 4792,
+          "completed": 4092,
+          "overruns": 9,
+          "deadline_misses": 1,
+          "missing_inputs": 557
+        },
+        {
+          "plan": "9762834761335831660",
+          "markers_us": [
+            2001867,
+            2495822,
+            4495994,
+            4610520
+          ],
+          "epoch_uncertainty_us": 544339,
+          "phases": {
+            "before": {
+              "samples": 1046,
+              "active": 326
+            },
+            "loaded": {
+              "samples": 1068,
+              "active": 780
+            },
+            "after": {
+              "samples": 951,
+              "active": 210
+            },
+            "uncertain": {
+              "samples": 1132,
+              "active": 652
+            }
+          },
+          "transitions": [
+            {
+              "sample": 96,
+              "retired_us": 125016,
+              "active": true
+            },
+            {
+              "sample": 288,
+              "retired_us": 390035,
+              "active": false
+            },
+            {
+              "sample": 912,
+              "retired_us": 1210085,
+              "active": true
+            },
+            {
+              "sample": 1152,
+              "retired_us": 1605023,
+              "active": false
+            },
+            {
+              "sample": 1392,
+              "retired_us": 2020026,
+              "active": true
+            },
+            {
+              "sample": 1968,
+              "retired_us": 2811045,
+              "active": false
+            },
+            {
+              "sample": 2256,
+              "retired_us": 3216033,
+              "active": true
+            },
+            {
+              "sample": 2976,
+              "retired_us": 4231038,
+              "active": false
+            },
+            {
+              "sample": 3216,
+              "retired_us": 4568018,
+              "active": true
+            },
+            {
+              "sample": 3456,
+              "retired_us": 4900035,
+              "active": false
+            }
+          ],
+          "pressure": {
+            "window": 48,
+            "late_us": 250,
+            "enter": 4,
+            "exit": 0,
+            "dispatcher_min_us": 300,
+            "worker_max_us": 145,
+            "dispatch_misses": 40,
+            "samples": 4197,
+            "late": 254,
+            "active_samples": 1968,
+            "entries": 5,
+            "exits": 5,
+            "selections": 3521,
+            "adjustments": 2884,
+            "normal_polling_workers": 2,
+            "extra_selections": 508,
+            "extra_polls": 315
+          },
+          "timing_pass": false,
+          "missed_slots": 132,
+          "trace_sha256": "1a540d5370dd56beb9ea709b97acb47631f7e161af49506df5a84ab91378dcd8",
+          "tasks": 4792,
+          "completed": 4053,
+          "overruns": 29,
+          "deadline_misses": 12,
+          "missing_inputs": 594
+        },
+        {
+          "plan": "9762834761335831660",
+          "markers_us": [
+            2002239,
+            2700176,
+            4700288,
+            4815426
+          ],
+          "epoch_uncertainty_us": 344463,
+          "phases": {
+            "before": {
+              "samples": 1155,
+              "active": 480
+            },
+            "loaded": {
+              "samples": 1126,
+              "active": 490
+            },
+            "after": {
+              "samples": 808,
+              "active": 0
+            },
+            "uncertain": {
+              "samples": 1024,
+              "active": 614
+            }
+          },
+          "transitions": [
+            {
+              "sample": 192,
+              "retired_us": 300307,
+              "active": true
+            },
+            {
+              "sample": 672,
+              "retired_us": 1014028,
+              "active": false
+            },
+            {
+              "sample": 1344,
+              "retired_us": 1915035,
+              "active": true
+            },
+            {
+              "sample": 2160,
+              "retired_us": 3090031,
+              "active": false
+            },
+            {
+              "sample": 2496,
+              "retired_us": 3610057,
+              "active": true
+            },
+            {
+              "sample": 2640,
+              "retired_us": 3816040,
+              "active": false
+            },
+            {
+              "sample": 2736,
+              "retired_us": 3955058,
+              "active": true
+            },
+            {
+              "sample": 2784,
+              "retired_us": 4021044,
+              "active": false
+            },
+            {
+              "sample": 3024,
+              "retired_us": 4412134,
+              "active": true
+            },
+            {
+              "sample": 3120,
+              "retired_us": 4555073,
+              "active": false
+            }
+          ],
+          "pressure": {
+            "window": 48,
+            "late_us": 250,
+            "enter": 4,
+            "exit": 0,
+            "dispatcher_min_us": 300,
+            "worker_max_us": 145,
+            "dispatch_misses": 70,
+            "samples": 4113,
+            "late": 277,
+            "active_samples": 1584,
+            "entries": 5,
+            "exits": 5,
+            "selections": 2854,
+            "adjustments": 2303,
+            "normal_polling_workers": 2,
+            "extra_selections": 412,
+            "extra_polls": 202
+          },
+          "timing_pass": false,
+          "missed_slots": 193,
+          "trace_sha256": "663c56653214daaa0af8e15d643d2a23d44874efcf1e1d45ef39bc620cfe33c9",
+          "tasks": 4792,
+          "completed": 3914,
+          "overruns": 12,
+          "deadline_misses": 6,
+          "missing_inputs": 678
+        }
+      ]
+    }
+  },
+  "supervised": {
+    "faults": {
+      "trace_sha256": "b5efed058e3fe2bdf03b8ed8c2dbc822e588b387a44519520b946553e1ccf735",
+      "log_sha256": "aa2f4afea95d05a7a577558c9335f7f7a064657e409b2aa2adeb4718e5184105",
+      "counts": {
+        "tasks": 792,
+        "completed": 537,
+        "started": 543,
+        "dispatched": 573,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 42,
+        "worker_misses": 30,
+        "missing_inputs": 207,
+        "overruns": 5,
+        "deadline_misses": 3,
+        "end_to_end_misses": 0,
+        "affected": 257,
+        "sampled_dispatch_misses": 12,
+        "verified_events": 50
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "callback_failed",
+          "action": "hold",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": null,
+          "action": "reject_old",
+          "applied": true,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "missed_slot",
+          "action": "delay",
+          "applied": false,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 4,
+      "workloads": {}
+    },
+    "faults-repeat": {
+      "trace_sha256": "4fcb68687371df292001a7430c1a13af9833a0bd2975b97e32cf4d0e73680ecf",
+      "log_sha256": "38bc1ad286a10cb55ec4eb6fc376efbbfd72f6840eae062a41a701a26559064e",
+      "counts": {
+        "tasks": 792,
+        "completed": 457,
+        "started": 460,
+        "dispatched": 527,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 83,
+        "worker_misses": 67,
+        "missing_inputs": 249,
+        "overruns": 5,
+        "deadline_misses": 1,
+        "end_to_end_misses": 0,
+        "affected": 339,
+        "sampled_dispatch_misses": 16,
+        "verified_events": 89
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "callback_failed",
+          "action": "hold",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": null,
+          "action": "reject_old",
+          "applied": true,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "missed_slot",
+          "action": "delay",
+          "applied": false,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "missed_slot",
+          "action": "drop",
+          "applied": false,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 3,
+      "workloads": {}
+    },
+    "faults-3": {
+      "trace_sha256": "d7356d9c16589759b23c93ee9f332cab36e127e82bd3f9e9e4e0068ff5bd0d2f",
+      "log_sha256": "ce1757bf56325ffe36be1b2d49105307917e1d568bff4c4e9d3493306c12a28b",
+      "counts": {
+        "tasks": 792,
+        "completed": 476,
+        "started": 479,
+        "dispatched": 513,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 55,
+        "worker_misses": 34,
+        "missing_inputs": 258,
+        "overruns": 5,
+        "deadline_misses": 1,
+        "end_to_end_misses": 0,
+        "affected": 320,
+        "sampled_dispatch_misses": 21,
+        "verified_events": 61
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "callback_failed",
+          "action": "hold",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": "missed_slot",
+          "action": "reject_old",
+          "applied": false,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "deadline",
+          "action": "delay",
+          "applied": true,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "missed_slot",
+          "action": "drop",
+          "applied": false,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 3,
+      "workloads": {}
+    },
+    "faults-4": {
+      "trace_sha256": "5bb164b597bca230c5902486b72bf51642a9003b39055793654047b690e7e985",
+      "log_sha256": "48c37953a6f1994b1358fbedcfa9b8d4e048a1acbf514013453891aee1e42341",
+      "counts": {
+        "tasks": 792,
+        "completed": 466,
+        "started": 474,
+        "dispatched": 514,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 77,
+        "worker_misses": 40,
+        "missing_inputs": 241,
+        "overruns": 8,
+        "deadline_misses": 6,
+        "end_to_end_misses": 0,
+        "affected": 328,
+        "sampled_dispatch_misses": 37,
+        "verified_events": 91
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "callback_failed",
+          "action": "hold",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": null,
+          "action": "reject_old",
+          "applied": true,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "missed_slot",
+          "action": "delay",
+          "applied": false,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "missed_slot",
+          "action": "drop",
+          "applied": false,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 3,
+      "workloads": {}
+    },
+    "faults-5": {
+      "trace_sha256": "14e1bd451bc81c8be6b89a5dab504798061bc6c48f02d39cbcd8ef2fa0f78c4b",
+      "log_sha256": "75f4558f524a06ab94f2401c4d5763e5af352e6af785943108af4997db56e117",
+      "counts": {
+        "tasks": 792,
+        "completed": 405,
+        "started": 416,
+        "dispatched": 465,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 82,
+        "worker_misses": 49,
+        "missing_inputs": 294,
+        "overruns": 13,
+        "deadline_misses": 10,
+        "end_to_end_misses": 0,
+        "affected": 390,
+        "sampled_dispatch_misses": 33,
+        "verified_events": 105
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "missed_slot",
+          "action": "hold",
+          "applied": false,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": "missed_slot",
+          "action": "reject_old",
+          "applied": false,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "missed_slot",
+          "action": "delay",
+          "applied": false,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "missed_slot",
+          "action": "drop",
+          "applied": false,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 1,
+      "workloads": {}
+    },
+    "faults-6": {
+      "trace_sha256": "13ae1a3eff1d2ae2b03e5a4ed8950f7cf6c55231e62eb332f440cfd54f0a2fb6",
+      "log_sha256": "d5ba8c41fe1ee04d5bff1d042c40cba214c0c6dab813d5cd203dcc3dae8c3a91",
+      "counts": {
+        "tasks": 792,
+        "completed": 560,
+        "started": 565,
+        "dispatched": 582,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 36,
+        "worker_misses": 17,
+        "missing_inputs": 191,
+        "overruns": 2,
+        "deadline_misses": 2,
+        "end_to_end_misses": 0,
+        "affected": 232,
+        "sampled_dispatch_misses": 19,
+        "verified_events": 40
+      },
+      "faults": [
+        {
+          "task": "imu/15",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/23",
+          "issue": "callback_failed",
+          "action": "hold",
+          "applied": true,
+          "delay_us": 0
+        },
+        {
+          "task": "imu/24",
+          "issue": null,
+          "action": "reject_old",
+          "applied": true,
+          "delay_us": 0,
+          "earlier": "imu/23"
+        },
+        {
+          "task": "vehicle_status/13",
+          "issue": "deadline",
+          "action": "delay",
+          "applied": true,
+          "delay_us": 3000
+        },
+        {
+          "task": "gnss/2",
+          "issue": "callback_failed",
+          "action": "drop",
+          "applied": true,
+          "delay_us": 0
+        }
+      ],
+      "plan": "696284098930439804",
+      "timing_pass": false,
+      "fault_events": 5,
+      "applied_events": 5,
+      "workloads": {}
+    },
+    "cuda-load": {
+      "trace_sha256": "ca19c2fdb9b11d68ad5ecb24f1993fe2bc6d886328456003c94dfbe57f319b5a",
+      "log_sha256": "e0137ad63178a5ee246c3da1caf15beb091bc851c5e6eab41fd5ad59754f8b95",
+      "counts": {
+        "tasks": 1592,
+        "completed": 901,
+        "started": 911,
+        "dispatched": 1021,
+        "capacity_rejections": 0,
+        "cancelled": 0,
+        "early_cancel": 0,
+        "missed_slots": 143,
+        "worker_misses": 110,
+        "missing_inputs": 538,
+        "overruns": 8,
+        "deadline_misses": 6,
+        "end_to_end_misses": 0,
+        "affected": 693,
+        "sampled_dispatch_misses": 33,
+        "verified_events": 157
+      },
+      "faults": [],
+      "plan": "15103010048103232426",
+      "timing_pass": false,
+      "fault_events": 0,
+      "applied_events": 0,
+      "workloads": {
+        "detection_3d": {
+          "cpu_iterations": 0,
+          "memory_bytes": 0,
+          "gpu_bytes": 4194304,
+          "gpu_passes": 32,
+          "runs": 35,
+          "gpu_errors": 2,
+          "digest": 1
+        },
+        "image_preprocess": {
+          "cpu_iterations": 12000,
+          "memory_bytes": 131072,
+          "gpu_bytes": 0,
+          "gpu_passes": 0,
+          "runs": 37,
+          "gpu_errors": 0,
+          "digest": 202342400
+        },
+        "lane_detection": {
+          "cpu_iterations": 0,
+          "memory_bytes": 0,
+          "gpu_bytes": 1048576,
+          "gpu_passes": 16,
+          "runs": 37,
+          "gpu_errors": 0,
+          "digest": 1
+        },
+        "localization": {
+          "cpu_iterations": 4000,
+          "memory_bytes": 4096,
+          "gpu_bytes": 0,
+          "gpu_passes": 0,
+          "runs": 113,
+          "gpu_errors": 0,
+          "digest": 2197031424
+        },
+        "object_detection": {
+          "cpu_iterations": 0,
+          "memory_bytes": 0,
+          "gpu_bytes": 4194304,
+          "gpu_passes": 32,
+          "runs": 35,
+          "gpu_errors": 2,
+          "digest": 1
+        },
+        "planning": {
+          "cpu_iterations": 50000,
+          "memory_bytes": 65536,
+          "gpu_bytes": 0,
+          "gpu_passes": 0,
+          "runs": 3,
+          "gpu_errors": 0,
+          "digest": 958515456
+        },
+        "point_cloud_preprocess": {
+          "cpu_iterations": 18000,
+          "memory_bytes": 131072,
+          "gpu_bytes": 0,
+          "gpu_passes": 0,
+          "runs": 37,
+          "gpu_errors": 0,
+          "digest": 155667712
+        },
+        "sensor_fusion": {
+          "cpu_iterations": 8000,
+          "memory_bytes": 32768,
+          "gpu_bytes": 0,
+          "gpu_passes": 0,
+          "runs": 8,
+          "gpu_errors": 0,
+          "digest": 4027347200
+        }
+      },
+      "grants": {
+        "completed": 107,
+        "expired": 4,
+        "cancelled": 9
+      }
+    }
+  },
+  "supervised_binary_sha256": {
+    "build": "732e20225dfb3b474d9f821df13cc65ea5150e9cf2b02a6766bd8882d7097780",
+    "build-cuda": "f88858f91d7f14a32c226a702f96363512bc3c7a4840f9253501032129dfa575"
+  },
+  "isolated_fix": {
+    "commit": "49e524c",
+    "binary_sha256": "419beb0aca88a6340c4b3784698cbec84f7b6019254b99da75b232e2fd21cdcf",
+    "cpus": [
+      12,
+      13
+    ],
+    "windows": 5,
+    "runs": [
+      {
+        "trace_sha256": "3e886be449e18acd995cbe798f7ed151349243c915060359fd13b2263c0ebd41",
+        "log_sha256": "76c110c8679292c3cb9ce17cc08187f44da4eab988e2fbe461be027d7bb7b9bb",
+        "timing_pass": false,
+        "events": 36
+      },
+      {
+        "trace_sha256": "c354e38c4e347948968ab1977bab5c541c9c82dc3bd486ec0b0f7fa0b8e0397e",
+        "log_sha256": "509cfac63fc53f448433f19e85e50414d2dce3067846508d55ee8102f316111c",
+        "timing_pass": false,
+        "events": 34
+      },
+      {
+        "trace_sha256": "4dd3cfbe9f229a51749d04e77c99e0b191def9ef593b98ef4807b282eed2a94b",
+        "log_sha256": "2be8bded171da56e01698f92a89c3b89af1092937ce68d937d7d9c392d5dd847",
+        "timing_pass": false,
+        "events": 46
+      },
+      {
+        "trace_sha256": "358cedce57b7b095103c01e2018d2e41d67f500e4c041ae4681c0dcdf8f35b75",
+        "log_sha256": "8f49af7b1464ece039da041953c0606f5f78c4c4adae27557747c5bdfe2cac81",
+        "timing_pass": false,
+        "events": 27
+      },
+      {
+        "trace_sha256": "a46787a9b850d4df183971266211825d0d676d8a20ffadfa87d40ff15153e6e6",
+        "log_sha256": "0b44986d7fa51effcf1a5f007b9f8b7e2852277b341e86359fa1b31c1a2b9a46",
+        "timing_pass": false,
+        "events": 35
+      },
+      {
+        "trace_sha256": "432588194fbc87321cd63c15d207bd1afc41b4a0dec67797df521b7a9a295d21",
+        "log_sha256": "34bb83792efa2842f381ff0deae08efff6fbe4a2b0d24d79b3a379ef0d86325e",
+        "timing_pass": false,
+        "events": 32
+      },
+      {
+        "trace_sha256": "a40a38b5fd45d3c1eeb08efddfe9bec69fd97b7429a5592c31984bc097bedae3",
+        "log_sha256": "0d6f1ccf1ad6c143b4c71bc11ce6dba7ac220d7e6f60d3bfe9bc254c6aa375d4",
+        "timing_pass": false,
+        "events": 63
+      },
+      {
+        "trace_sha256": "55e37ebe3bbe1e36f955310b4c0ecff0da057432d2669069f9e03cf26e4c3a0f",
+        "log_sha256": "ebc2e5d7c76cb9b2e75a3380c14e08c46a34005031a5d8f762b5e4c9b0c814cb",
+        "timing_pass": false,
+        "events": 54
+      },
+      {
+        "trace_sha256": "051e1f085f1bf0a21355be34bfc866314210591361499c457560da385bfcf80a",
+        "log_sha256": "943c39ff334f6a5a7e24ec1ab7950aa4cc32f04992a2a498617dd9cd29294be7",
+        "timing_pass": false,
+        "events": 41
+      },
+      {
+        "trace_sha256": "37ab6882ae35e983bc8937a010994e977741b0253771d5f86ed20349b6d450ce",
+        "log_sha256": "cca00316105df63911495af800c1182ed925f0669a472aba8ec541538790564b",
+        "timing_pass": false,
+        "events": 48
+      },
+      {
+        "trace_sha256": "9e331ffe8d8f8a2361de549a1e11186dbb55a4382b70077db27e3478a9ac590e",
+        "log_sha256": "7fbf77faf24c709da075fd8831243c2bcd0e12eea147a74633054031ea281ec7",
+        "timing_pass": false,
+        "events": 64
+      },
+      {
+        "trace_sha256": "3d4721dcea3038e3897809d06fdca5526abb05b0518785380b6ed44f5c1cd6f9",
+        "log_sha256": "9521cb66cf424e4ad5c4b1e3db13790f792f8b2927f6274a4dbb10d0d944db20",
+        "timing_pass": false,
+        "events": 86
+      },
+      {
+        "trace_sha256": "62f9748b4dfe1ba0d271ce707912b5a18b3518ec3d97cc2c44ea46a6f80391fa",
+        "log_sha256": "f3261c61013b95163d84fbac81a26f59d06d01e87362f003865ef1eaa1b06b46",
+        "timing_pass": false,
+        "events": 32
+      },
+      {
+        "trace_sha256": "956bbc7462fdd6f1e411a8f4755d5cdd08a6fb1d63c3931afebb3035544d6244",
+        "log_sha256": "55136e6bf965d802f729a86aecb754c5d236cb13362475257954b8f6957a2649",
+        "timing_pass": false,
+        "events": 14
+      },
+      {
+        "trace_sha256": "3c88ccaf79710bbe5ec8607d1e1db7c5e0f79ba79489ac28293da7e5258e7db7",
+        "log_sha256": "edf264328343f909d9125ce866e5d3a1ee89f542bb6a172a95fd689cddc7b437",
+        "timing_pass": false,
+        "events": 38
+      },
+      {
+        "trace_sha256": "c567de6feecedbf848c62ea73c10f8108676ec3e62af03c07cb346146b372b28",
+        "log_sha256": "6f0e5c222e978f0f9d0a1bc0e39d75ea3ba2d356e19e63a3664a2315765fdc10",
+        "timing_pass": false,
+        "events": 67
+      },
+      {
+        "trace_sha256": "dea1f619908106d30107dd813a8d8d2d9740dd18dd0857803e6c0be3bed47172",
+        "log_sha256": "93a0eb3e90d81321e674a6a78bf2316bc6cdc8995bee05f14a06f98ed248a023",
+        "timing_pass": false,
+        "events": 88
+      },
+      {
+        "trace_sha256": "8481bff5e5e927bcdc07c4cf91b7d1936fa75e2a63ccf2774b6476ef0c493911",
+        "log_sha256": "29bc0e05d2b595dc0d7d6789b151a16878391a2558f516efa156bafaa882ab67",
+        "timing_pass": false,
+        "events": 37
+      },
+      {
+        "trace_sha256": "e8e71393084d25577fb38fb75b1ada827c06056f3cc95f974082f29cc2ba56be",
+        "log_sha256": "3bf37e7140051a6741d6dfcade0642d1586729eb4b0231e386e30338e42eb4f6",
+        "timing_pass": false,
+        "events": 72
+      },
+      {
+        "trace_sha256": "a6aa2e14f54becbce51b67a0c202bc7737b3360d64f570916c495e35b6f83c39",
+        "log_sha256": "f0f80e774dbe3301a5108df162aabacc1a5e10a36fc8fe9b23f9432fea0b6d0c",
+        "timing_pass": false,
+        "events": 69
+      },
+      {
+        "trace_sha256": "724489763646bbd680a49b19f5571b8b9aa6e61d0f12850b8d2af95514dd54c0",
+        "log_sha256": "a032f3fdd9aa5aa7d2a7a24c20896fe434a50998cb1ab5c6bcdcfc0e2daec5ad",
+        "timing_pass": false,
+        "events": 51
+      },
+      {
+        "trace_sha256": "b90cfc429e5450a48e54870dede7972e537e502862a0dca2821acd7758bcc3ef",
+        "log_sha256": "5d383a8527bac5a2725c04f9209fa99c13bdff8a2606cdb6a9ce6972e3b59431",
+        "timing_pass": false,
+        "events": 33
+      },
+      {
+        "trace_sha256": "5009b74bc9030cbdb9cfdd0544016661b2719e5925ffe6d8be70e994d3d08059",
+        "log_sha256": "4cfc9361cb41436fd88a9e3293b17f9403de8e66cefe11b385964c26651e6619",
+        "timing_pass": false,
+        "events": 38
+      },
+      {
+        "trace_sha256": "23f6054a858fd22684113690e257e49da19959ee3f3738cd54124310352d6b85",
+        "log_sha256": "65c648bb73534d5743ba19ab3103f70c28bfe504911dd0337b841f08dc19230f",
+        "timing_pass": false,
+        "events": 35
+      }
+    ]
+  },
+  "runs": [
+    {"profile":"auto","workers":0,"round":1,"side":"A","trace_sha256":"5e3c316ac1d3fd861ba9d8309e2bdb3a3146df29b1e179e56e54138ab7be4333","completed":1413,"timing_pass":false,"missed_slots":40,"dispatch_misses":11,"worker_misses":29,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":139,"cpu_ms":704.332,"involuntary":330,"cpu_load":{"busy_ticks":1689,"total_ticks":1739,"busy_percent":97.12},"pressure":{"samples":1453,"late":134,"active_samples":896,"entries":1,"exits":1,"selections":1342,"extra_selections":0,"extra_polls":0},"worker_polls":900,"nodes":{"imu":{"completed":386,"missing_inputs":0,"dispatch_misses":2,"worker_misses":12,"overruns":2,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":2401,"claim_jitter_us_p99":3377,"common_pairs":385,"common_jitter_us_p99":3377},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":3,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1398,"claim_jitter_us_p99":2331,"common_pairs":184,"common_jitter_us_p99":2331},"control":{"completed":125,"missing_inputs":67,"dispatch_misses":0,"worker_misses":0,"overruns":1,"deadline_misses":0,"claim_pairs":112,"claim_delay_us_p99":423,"claim_jitter_us_p99":571,"common_pairs":38,"common_jitter_us_p99":409}}},
+    {"profile":"auto","workers":0,"round":1,"side":"B","trace_sha256":"bea47a0308da99ada81064f248cf1916c11020f8bdf123e86d2966d501ba0e8a","completed":1337,"timing_pass":false,"missed_slots":52,"dispatch_misses":16,"worker_misses":36,"overruns":9,"deadline_misses":6,"end_to_end_misses":0,"missing_inputs":197,"cpu_ms":549.782,"involuntary":325,"cpu_load":{"busy_ticks":1653,"total_ticks":1701,"busy_percent":97.18},"pressure":{"samples":1395,"late":89,"active_samples":816,"entries":2,"exits":2,"selections":1531,"extra_selections":216,"extra_polls":39},"worker_polls":487,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":5,"worker_misses":8,"overruns":8,"deadline_misses":6,"claim_pairs":389,"claim_delay_us_p99":1012,"claim_jitter_us_p99":1021,"common_pairs":385,"common_jitter_us_p99":1021},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":5,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":1066,"claim_jitter_us_p99":1028,"common_pairs":184,"common_jitter_us_p99":1028},"control":{"completed":98,"missing_inputs":91,"dispatch_misses":0,"worker_misses":3,"overruns":1,"deadline_misses":0,"claim_pairs":87,"claim_delay_us_p99":1091,"claim_jitter_us_p99":1042,"common_pairs":38,"common_jitter_us_p99":1042}}},
+    {"profile":"auto","workers":0,"round":2,"side":"B","trace_sha256":"4a3fb0c37388ef38193b9bb219c29e546689cc8d44d913f2153d520a4917d60e","completed":1386,"timing_pass":false,"missed_slots":64,"dispatch_misses":29,"worker_misses":35,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":142,"cpu_ms":542.354,"involuntary":415,"cpu_load":{"busy_ticks":1677,"total_ticks":1739,"busy_percent":96.43},"pressure":{"samples":1450,"late":180,"active_samples":1056,"entries":1,"exits":1,"selections":1845,"extra_selections":261,"extra_polls":27},"worker_polls":431,"nodes":{"imu":{"completed":373,"missing_inputs":0,"dispatch_misses":13,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":373,"claim_delay_us_p99":855,"claim_jitter_us_p99":1468,"common_pairs":369,"common_jitter_us_p99":1468},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":6,"worker_misses":6,"overruns":1,"deadline_misses":0,"claim_pairs":187,"claim_delay_us_p99":776,"claim_jitter_us_p99":1424,"common_pairs":181,"common_jitter_us_p99":1424},"control":{"completed":118,"missing_inputs":69,"dispatch_misses":4,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":96,"claim_delay_us_p99":810,"claim_jitter_us_p99":737,"common_pairs":50,"common_jitter_us_p99":737}}},
+    {"profile":"auto","workers":0,"round":2,"side":"A","trace_sha256":"760bf1d2774fb76efa816a2a34de5098896a1d5ce01fe91e327373bb9c4b78b6","completed":1372,"timing_pass":false,"missed_slots":48,"dispatch_misses":10,"worker_misses":38,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":168,"cpu_ms":682.322,"involuntary":327,"cpu_load":{"busy_ticks":1613,"total_ticks":1697,"busy_percent":95.05},"pressure":{"samples":1422,"late":86,"active_samples":960,"entries":2,"exits":2,"selections":1450,"extra_selections":0,"extra_polls":0},"worker_polls":918,"nodes":{"imu":{"completed":375,"missing_inputs":0,"dispatch_misses":2,"worker_misses":21,"overruns":5,"deadline_misses":2,"claim_pairs":395,"claim_delay_us_p99":1767,"claim_jitter_us_p99":1998,"common_pairs":369,"common_jitter_us_p99":1998},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":3,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":786,"claim_jitter_us_p99":1450,"common_pairs":181,"common_jitter_us_p99":1450},"control":{"completed":113,"missing_inputs":78,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":100,"claim_delay_us_p99":897,"claim_jitter_us_p99":859,"common_pairs":50,"common_jitter_us_p99":859}}},
+    {"profile":"auto","workers":0,"round":3,"side":"A","trace_sha256":"6e483dccbc1cbd0fe59a435f95127f61553e408cc41783157bf8faddf039ad57","completed":1458,"timing_pass":false,"missed_slots":29,"dispatch_misses":4,"worker_misses":25,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":105,"cpu_ms":688.614,"involuntary":302,"cpu_load":{"busy_ticks":1535,"total_ticks":1690,"busy_percent":90.83},"pressure":{"samples":1487,"late":68,"active_samples":0,"entries":0,"exits":0,"selections":0,"extra_selections":0,"extra_polls":0},"worker_polls":922,"nodes":{"imu":{"completed":389,"missing_inputs":0,"dispatch_misses":1,"worker_misses":10,"overruns":1,"deadline_misses":0,"claim_pairs":397,"claim_delay_us_p99":1114,"claim_jitter_us_p99":1287,"common_pairs":360,"common_jitter_us_p99":1274},"vehicle_status":{"completed":195,"missing_inputs":0,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":199,"claim_delay_us_p99":691,"claim_jitter_us_p99":2337,"common_pairs":183,"common_jitter_us_p99":2004},"control":{"completed":148,"missing_inputs":42,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":143,"claim_delay_us_p99":1346,"claim_jitter_us_p99":3243,"common_pairs":72,"common_jitter_us_p99":1295}}},
+    {"profile":"auto","workers":0,"round":3,"side":"B","trace_sha256":"b596fe0db97c628cdaca1b52bd7ac251154366397984e996e4683b3b75bf73c1","completed":1251,"timing_pass":false,"missed_slots":102,"dispatch_misses":48,"worker_misses":54,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":239,"cpu_ms":516.595,"involuntary":365,"cpu_load":{"busy_ticks":1655,"total_ticks":1698,"busy_percent":97.47},"pressure":{"samples":1353,"late":210,"active_samples":1065,"entries":1,"exits":0,"selections":2030,"extra_selections":287,"extra_polls":37},"worker_polls":423,"nodes":{"imu":{"completed":358,"missing_inputs":0,"dispatch_misses":19,"worker_misses":23,"overruns":0,"deadline_misses":0,"claim_pairs":362,"claim_delay_us_p99":1655,"claim_jitter_us_p99":2599,"common_pairs":360,"common_jitter_us_p99":2599},"vehicle_status":{"completed":181,"missing_inputs":0,"dispatch_misses":8,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":183,"claim_delay_us_p99":2469,"claim_jitter_us_p99":6041,"common_pairs":183,"common_jitter_us_p99":6041},"control":{"completed":96,"missing_inputs":85,"dispatch_misses":6,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":85,"claim_delay_us_p99":3763,"claim_jitter_us_p99":6079,"common_pairs":72,"common_jitter_us_p99":6079}}},
+    {"profile":"auto","workers":0,"round":4,"side":"B","trace_sha256":"5db40128438335043efef3b8dd91a40b64324b0122bc84d73735cbc961ba97c0","completed":1327,"timing_pass":false,"missed_slots":55,"dispatch_misses":25,"worker_misses":30,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":210,"cpu_ms":503.907,"involuntary":303,"cpu_load":{"busy_ticks":1670,"total_ticks":1702,"busy_percent":98.12},"pressure":{"samples":1382,"late":153,"active_samples":1190,"entries":1,"exits":0,"selections":2175,"extra_selections":308,"extra_polls":63},"worker_polls":422,"nodes":{"imu":{"completed":378,"missing_inputs":0,"dispatch_misses":10,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":379,"claim_delay_us_p99":1065,"claim_jitter_us_p99":1108,"common_pairs":369,"common_jitter_us_p99":1108},"vehicle_status":{"completed":190,"missing_inputs":0,"dispatch_misses":4,"worker_misses":6,"overruns":2,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":1350,"claim_jitter_us_p99":3045,"common_pairs":180,"common_jitter_us_p99":3045},"control":{"completed":105,"missing_inputs":85,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":95,"claim_delay_us_p99":1124,"claim_jitter_us_p99":1306,"common_pairs":31,"common_jitter_us_p99":399}}},
+    {"profile":"auto","workers":0,"round":4,"side":"A","trace_sha256":"78ca40545b32a8e2eac8aa546c185a7ad001ec7514a2c90ef3cfbf824ce80155","completed":1317,"timing_pass":false,"missed_slots":56,"dispatch_misses":15,"worker_misses":41,"overruns":7,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":217,"cpu_ms":605.519,"involuntary":439,"cpu_load":{"busy_ticks":1656,"total_ticks":1706,"busy_percent":97.07},"pressure":{"samples":1375,"late":131,"active_samples":1247,"entries":1,"exits":0,"selections":1931,"extra_selections":0,"extra_polls":0},"worker_polls":775,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":5,"worker_misses":12,"overruns":2,"deadline_misses":2,"claim_pairs":389,"claim_delay_us_p99":1194,"claim_jitter_us_p99":3050,"common_pairs":369,"common_jitter_us_p99":3050},"vehicle_status":{"completed":180,"missing_inputs":0,"dispatch_misses":6,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":187,"claim_delay_us_p99":1956,"claim_jitter_us_p99":2761,"common_pairs":180,"common_jitter_us_p99":2761},"control":{"completed":89,"missing_inputs":102,"dispatch_misses":0,"worker_misses":1,"overruns":1,"deadline_misses":0,"claim_pairs":71,"claim_delay_us_p99":1185,"claim_jitter_us_p99":930,"common_pairs":31,"common_jitter_us_p99":838}}},
+    {"profile":"auto","workers":0,"round":5,"side":"A","trace_sha256":"4ae2ad23b4a67321100a2167894e75b93002ae1a3f351697a753eb26d8e9768f","completed":1342,"timing_pass":false,"missed_slots":57,"dispatch_misses":15,"worker_misses":42,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":193,"cpu_ms":662.286,"involuntary":266,"cpu_load":{"busy_ticks":1653,"total_ticks":1701,"busy_percent":97.18},"pressure":{"samples":1399,"late":107,"active_samples":512,"entries":1,"exits":1,"selections":818,"extra_selections":0,"extra_polls":0},"worker_polls":910,"nodes":{"imu":{"completed":383,"missing_inputs":0,"dispatch_misses":3,"worker_misses":14,"overruns":1,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":1234,"claim_jitter_us_p99":1307,"common_pairs":385,"common_jitter_us_p99":1248},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":4,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":1293,"claim_jitter_us_p99":2086,"common_pairs":189,"common_jitter_us_p99":2086},"control":{"completed":95,"missing_inputs":94,"dispatch_misses":0,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":77,"claim_delay_us_p99":3273,"claim_jitter_us_p99":1172,"common_pairs":44,"common_jitter_us_p99":1172}}},
+    {"profile":"auto","workers":0,"round":5,"side":"B","trace_sha256":"059247de0f9f625d216b771f5dd1e6f683b0b3c063fc09564245f09977ca891f","completed":1452,"timing_pass":false,"missed_slots":32,"dispatch_misses":10,"worker_misses":22,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":108,"cpu_ms":624.792,"involuntary":242,"cpu_load":{"busy_ticks":1637,"total_ticks":1700,"busy_percent":96.29},"pressure":{"samples":1484,"late":94,"active_samples":672,"entries":1,"exits":1,"selections":1159,"extra_selections":164,"extra_polls":24},"worker_polls":630,"nodes":{"imu":{"completed":387,"missing_inputs":0,"dispatch_misses":4,"worker_misses":9,"overruns":1,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":782,"claim_jitter_us_p99":2010,"common_pairs":385,"common_jitter_us_p99":2010},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":1,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":197,"claim_delay_us_p99":1154,"claim_jitter_us_p99":2191,"common_pairs":189,"common_jitter_us_p99":2191},"control":{"completed":127,"missing_inputs":64,"dispatch_misses":1,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":111,"claim_delay_us_p99":821,"claim_jitter_us_p99":701,"common_pairs":44,"common_jitter_us_p99":693}}},
+    {"profile":"auto","workers":0,"round":6,"side":"B","trace_sha256":"4e870696faa914adea8dbc8d1e7367f046ecc9fbc265a0f34e4314bc38ff8b31","completed":1292,"timing_pass":false,"missed_slots":72,"dispatch_misses":34,"worker_misses":38,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":227,"cpu_ms":501.895,"involuntary":412,"cpu_load":{"busy_ticks":1660,"total_ticks":1707,"busy_percent":97.25},"pressure":{"samples":1364,"late":166,"active_samples":1268,"entries":1,"exits":0,"selections":2348,"extra_selections":332,"extra_polls":47},"worker_polls":402,"nodes":{"imu":{"completed":379,"missing_inputs":0,"dispatch_misses":10,"worker_misses":11,"overruns":1,"deadline_misses":0,"claim_pairs":379,"claim_delay_us_p99":1277,"claim_jitter_us_p99":2260,"common_pairs":368,"common_jitter_us_p99":2021},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":5,"worker_misses":7,"overruns":2,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":2324,"claim_jitter_us_p99":2264,"common_pairs":179,"common_jitter_us_p99":2264},"control":{"completed":82,"missing_inputs":106,"dispatch_misses":4,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":66,"claim_delay_us_p99":826,"claim_jitter_us_p99":661,"common_pairs":37,"common_jitter_us_p99":263}}},
+    {"profile":"auto","workers":0,"round":6,"side":"A","trace_sha256":"d28001ff42faee35a0cdeefbcb27648f82478f694e739108db9e2e66fbe06a73","completed":1418,"timing_pass":false,"missed_slots":46,"dispatch_misses":16,"worker_misses":30,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":128,"cpu_ms":679.48,"involuntary":395,"cpu_load":{"busy_ticks":1665,"total_ticks":1738,"busy_percent":95.8},"pressure":{"samples":1464,"late":134,"active_samples":896,"entries":1,"exits":1,"selections":1364,"extra_selections":0,"extra_polls":0},"worker_polls":850,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":6,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":387,"claim_delay_us_p99":1644,"claim_jitter_us_p99":2382,"common_pairs":368,"common_jitter_us_p99":2382},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":5,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":2428,"claim_jitter_us_p99":3706,"common_pairs":179,"common_jitter_us_p99":3706},"control":{"completed":120,"missing_inputs":69,"dispatch_misses":0,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":103,"claim_delay_us_p99":1671,"claim_jitter_us_p99":1660,"common_pairs":37,"common_jitter_us_p99":757}}},
+    {"profile":"auto","workers":4,"round":1,"side":"A","trace_sha256":"46e7f0ff6942bfee35d12777cf941c684db9cfbee7bff172ab5e9d2dbfdbcc41","completed":1156,"timing_pass":false,"missed_slots":90,"dispatch_misses":27,"worker_misses":63,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":345,"cpu_ms":580.514,"involuntary":542,"cpu_load":{"busy_ticks":1688,"total_ticks":1716,"busy_percent":98.37},"pressure":{"samples":1246,"late":160,"active_samples":1054,"entries":1,"exits":0,"selections":1853,"extra_selections":0,"extra_polls":0},"worker_polls":731,"nodes":{"imu":{"completed":373,"missing_inputs":0,"dispatch_misses":4,"worker_misses":22,"overruns":1,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":1115,"claim_jitter_us_p99":1314,"common_pairs":374,"common_jitter_us_p99":1314},"vehicle_status":{"completed":179,"missing_inputs":0,"dispatch_misses":6,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":187,"claim_delay_us_p99":3005,"claim_jitter_us_p99":3014,"common_pairs":175,"common_jitter_us_p99":3014},"control":{"completed":57,"missing_inputs":133,"dispatch_misses":1,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":45,"claim_delay_us_p99":1054,"claim_jitter_us_p99":601,"common_pairs":32,"common_jitter_us_p99":601}}},
+    {"profile":"auto","workers":4,"round":1,"side":"B","trace_sha256":"989ca5229a668f3c85446453ed650981f0be0c20ba4c3add708bc5dc46eeabd6","completed":1348,"timing_pass":false,"missed_slots":60,"dispatch_misses":28,"worker_misses":32,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":184,"cpu_ms":438.612,"involuntary":565,"cpu_load":{"busy_ticks":1654,"total_ticks":1669,"busy_percent":99.1},"pressure":{"samples":1408,"late":139,"active_samples":1216,"entries":2,"exits":1,"selections":2067,"extra_selections":302,"extra_polls":54},"worker_polls":639,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":8,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":384,"claim_delay_us_p99":1097,"claim_jitter_us_p99":1258,"common_pairs":374,"common_jitter_us_p99":1258},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":7,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":1071,"claim_jitter_us_p99":1030,"common_pairs":175,"common_jitter_us_p99":996},"control":{"completed":99,"missing_inputs":87,"dispatch_misses":4,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":86,"claim_delay_us_p99":1087,"claim_jitter_us_p99":3317,"common_pairs":32,"common_jitter_us_p99":1040}}},
+    {"profile":"auto","workers":4,"round":2,"side":"B","trace_sha256":"0143edb50d9c1c4ace6e58ab7bbe778f7daef102cebf469cf55570ece449a872","completed":1385,"timing_pass":false,"missed_slots":66,"dispatch_misses":38,"worker_misses":28,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":140,"cpu_ms":483.037,"involuntary":469,"cpu_load":{"busy_ticks":1698,"total_ticks":1702,"busy_percent":99.76},"pressure":{"samples":1452,"late":189,"active_samples":1260,"entries":1,"exits":0,"selections":2211,"extra_selections":312,"extra_polls":40},"worker_polls":408,"nodes":{"imu":{"completed":377,"missing_inputs":0,"dispatch_misses":15,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":369,"claim_delay_us_p99":852,"claim_jitter_us_p99":1318,"common_pairs":365,"common_jitter_us_p99":1318},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":7,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":1304,"claim_jitter_us_p99":1518,"common_pairs":179,"common_jitter_us_p99":1232},"control":{"completed":118,"missing_inputs":66,"dispatch_misses":7,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":99,"claim_delay_us_p99":804,"claim_jitter_us_p99":1244,"common_pairs":43,"common_jitter_us_p99":368}}},
+    {"profile":"auto","workers":4,"round":2,"side":"A","trace_sha256":"aa18901c8d12fcd1ac9b0fb17ebef09be5f9e1e60efdc1e326ffdd24d8ef7f89","completed":1429,"timing_pass":false,"missed_slots":36,"dispatch_misses":10,"worker_misses":26,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":127,"cpu_ms":606.082,"involuntary":593,"cpu_load":{"busy_ticks":1685,"total_ticks":1703,"busy_percent":98.94},"pressure":{"samples":1465,"late":99,"active_samples":0,"entries":0,"exits":0,"selections":0,"extra_selections":0,"extra_polls":0},"worker_polls":699,"nodes":{"imu":{"completed":390,"missing_inputs":0,"dispatch_misses":2,"worker_misses":8,"overruns":1,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":1037,"claim_jitter_us_p99":1034,"common_pairs":365,"common_jitter_us_p99":1034},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":3,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1047,"claim_jitter_us_p99":1040,"common_pairs":179,"common_jitter_us_p99":1040},"control":{"completed":122,"missing_inputs":66,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":115,"claim_delay_us_p99":1068,"claim_jitter_us_p99":1030,"common_pairs":43,"common_jitter_us_p99":1030}}},
+    {"profile":"auto","workers":4,"round":3,"side":"A","trace_sha256":"f5cc45c3e37332bfd4021dfd122fc7e4106a19ea300d52627aa360e885f62bf6","completed":1290,"timing_pass":false,"missed_slots":50,"dispatch_misses":15,"worker_misses":35,"overruns":5,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":249,"cpu_ms":613.167,"involuntary":340,"cpu_load":{"busy_ticks":1659,"total_ticks":1707,"busy_percent":97.19},"pressure":{"samples":1343,"late":102,"active_samples":1215,"entries":1,"exits":0,"selections":1942,"extra_selections":0,"extra_polls":0},"worker_polls":901,"nodes":{"imu":{"completed":384,"missing_inputs":0,"dispatch_misses":3,"worker_misses":11,"overruns":3,"deadline_misses":2,"claim_pairs":393,"claim_delay_us_p99":1080,"claim_jitter_us_p99":2539,"common_pairs":373,"common_jitter_us_p99":2539},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":4,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":1102,"claim_jitter_us_p99":2839,"common_pairs":184,"common_jitter_us_p99":2839},"control":{"completed":60,"missing_inputs":131,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":49,"claim_delay_us_p99":1112,"claim_jitter_us_p99":1015,"common_pairs":24,"common_jitter_us_p99":465}}},
+    {"profile":"auto","workers":4,"round":3,"side":"B","trace_sha256":"3967ecb363d05509dcaa3ff5375cdef5360f14fd0e77309976c1ad22fc75f66a","completed":1340,"timing_pass":false,"missed_slots":63,"dispatch_misses":23,"worker_misses":40,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":189,"cpu_ms":546.014,"involuntary":440,"cpu_load":{"busy_ticks":1624,"total_ticks":1704,"busy_percent":95.31},"pressure":{"samples":1403,"late":126,"active_samples":1067,"entries":1,"exits":0,"selections":1937,"extra_selections":273,"extra_polls":45},"worker_polls":501,"nodes":{"imu":{"completed":369,"missing_inputs":0,"dispatch_misses":10,"worker_misses":21,"overruns":0,"deadline_misses":0,"claim_pairs":379,"claim_delay_us_p99":1093,"claim_jitter_us_p99":2140,"common_pairs":373,"common_jitter_us_p99":2140},"vehicle_status":{"completed":194,"missing_inputs":0,"dispatch_misses":4,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":791,"claim_jitter_us_p99":932,"common_pairs":184,"common_jitter_us_p99":932},"control":{"completed":92,"missing_inputs":96,"dispatch_misses":2,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":75,"claim_delay_us_p99":3110,"claim_jitter_us_p99":3071,"common_pairs":24,"common_jitter_us_p99":971}}},
+    {"profile":"auto","workers":4,"round":4,"side":"B","trace_sha256":"db74f35c3a8e568dfc86fc387dd83e592360059cca720015e8fe2323474a586d","completed":1405,"timing_pass":false,"missed_slots":56,"dispatch_misses":18,"worker_misses":38,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":131,"cpu_ms":526.548,"involuntary":267,"cpu_load":{"busy_ticks":1663,"total_ticks":1700,"busy_percent":97.82},"pressure":{"samples":1461,"late":192,"active_samples":1269,"entries":1,"exits":0,"selections":2194,"extra_selections":308,"extra_polls":52},"worker_polls":342,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":3,"worker_misses":12,"overruns":1,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":1026,"claim_jitter_us_p99":2276,"common_pairs":383,"common_jitter_us_p99":2276},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":2,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":1358,"claim_jitter_us_p99":2799,"common_pairs":191,"common_jitter_us_p99":2799},"control":{"completed":135,"missing_inputs":55,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":120,"claim_delay_us_p99":1351,"claim_jitter_us_p99":1265,"common_pairs":61,"common_jitter_us_p99":784}}},
+    {"profile":"auto","workers":4,"round":4,"side":"A","trace_sha256":"2bc953ddf1ab57ff2314140ec8e6a622623c59a0dee84e525dd0cdd5db2acc35","completed":1415,"timing_pass":false,"missed_slots":55,"dispatch_misses":11,"worker_misses":44,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":122,"cpu_ms":564.696,"involuntary":593,"cpu_load":{"busy_ticks":1678,"total_ticks":1705,"busy_percent":98.42},"pressure":{"samples":1470,"late":149,"active_samples":1342,"entries":1,"exits":0,"selections":1974,"extra_selections":0,"extra_polls":0},"worker_polls":684,"nodes":{"imu":{"completed":380,"missing_inputs":0,"dispatch_misses":5,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":1092,"claim_jitter_us_p99":2276,"common_pairs":383,"common_jitter_us_p99":2276},"vehicle_status":{"completed":189,"missing_inputs":0,"dispatch_misses":2,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":1976,"claim_jitter_us_p99":2211,"common_pairs":191,"common_jitter_us_p99":1949},"control":{"completed":119,"missing_inputs":71,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":103,"claim_delay_us_p99":1059,"claim_jitter_us_p99":971,"common_pairs":61,"common_jitter_us_p99":971}}},
+    {"profile":"auto","workers":4,"round":5,"side":"A","trace_sha256":"e64facde7ed5fccd3e52e731a4b6fd672c06d8b8e456616ab56a2cbe2e6f45db","completed":1269,"timing_pass":false,"missed_slots":63,"dispatch_misses":9,"worker_misses":54,"overruns":5,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":260,"cpu_ms":595.941,"involuntary":486,"cpu_load":{"busy_ticks":1676,"total_ticks":1699,"busy_percent":98.65},"pressure":{"samples":1332,"late":136,"active_samples":1204,"entries":1,"exits":0,"selections":1915,"extra_selections":0,"extra_polls":0},"worker_polls":753,"nodes":{"imu":{"completed":375,"missing_inputs":0,"dispatch_misses":4,"worker_misses":21,"overruns":1,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":1166,"claim_jitter_us_p99":1623,"common_pairs":352,"common_jitter_us_p99":1623},"vehicle_status":{"completed":183,"missing_inputs":0,"dispatch_misses":3,"worker_misses":14,"overruns":1,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1652,"claim_jitter_us_p99":3489,"common_pairs":179,"common_jitter_us_p99":3489},"control":{"completed":63,"missing_inputs":125,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":55,"claim_delay_us_p99":3591,"claim_jitter_us_p99":3550,"common_pairs":26,"common_jitter_us_p99":3550}}},
+    {"profile":"auto","workers":4,"round":5,"side":"B","trace_sha256":"80ec8f952b8c86de25ce327c50ad5dfc03c3bbe28ce72231ac154b48d9870434","completed":1385,"timing_pass":false,"missed_slots":80,"dispatch_misses":37,"worker_misses":43,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":127,"cpu_ms":484.236,"involuntary":472,"cpu_load":{"busy_ticks":1681,"total_ticks":1706,"busy_percent":98.53},"pressure":{"samples":1465,"late":207,"active_samples":1369,"entries":1,"exits":0,"selections":2360,"extra_selections":335,"extra_polls":58},"worker_polls":418,"nodes":{"imu":{"completed":369,"missing_inputs":0,"dispatch_misses":20,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":360,"claim_delay_us_p99":1063,"claim_jitter_us_p99":1127,"common_pairs":352,"common_jitter_us_p99":1127},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":7,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":1120,"claim_jitter_us_p99":1043,"common_pairs":179,"common_jitter_us_p99":1043},"control":{"completed":128,"missing_inputs":56,"dispatch_misses":4,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":106,"claim_delay_us_p99":1130,"claim_jitter_us_p99":1031,"common_pairs":26,"common_jitter_us_p99":913}}},
+    {"profile":"auto","workers":4,"round":6,"side":"B","trace_sha256":"3ea86928b8b986a78e86c9e4239dd8b43ce3f827f52897067a48786bbd8ee487","completed":1243,"timing_pass":false,"missed_slots":83,"dispatch_misses":41,"worker_misses":42,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":266,"cpu_ms":438.441,"involuntary":398,"cpu_load":{"busy_ticks":1648,"total_ticks":1671,"busy_percent":98.62},"pressure":{"samples":1326,"late":184,"active_samples":1230,"entries":1,"exits":0,"selections":2342,"extra_selections":330,"extra_polls":56},"worker_polls":392,"nodes":{"imu":{"completed":372,"missing_inputs":0,"dispatch_misses":15,"worker_misses":13,"overruns":1,"deadline_misses":0,"claim_pairs":369,"claim_delay_us_p99":875,"claim_jitter_us_p99":1007,"common_pairs":349,"common_jitter_us_p99":1007},"vehicle_status":{"completed":179,"missing_inputs":0,"dispatch_misses":9,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":181,"claim_delay_us_p99":1100,"claim_jitter_us_p99":3488,"common_pairs":167,"common_jitter_us_p99":3488},"control":{"completed":93,"missing_inputs":91,"dispatch_misses":6,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":75,"claim_delay_us_p99":1122,"claim_jitter_us_p99":1073,"common_pairs":37,"common_jitter_us_p99":808}}},
+    {"profile":"auto","workers":4,"round":6,"side":"A","trace_sha256":"e21360996217615d8290ead210165008909268543278f95636e8933f577fd6b4","completed":1332,"timing_pass":false,"missed_slots":62,"dispatch_misses":30,"worker_misses":32,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":198,"cpu_ms":563.109,"involuntary":631,"cpu_load":{"busy_ticks":1677,"total_ticks":1705,"busy_percent":98.36},"pressure":{"samples":1394,"late":148,"active_samples":1010,"entries":1,"exits":0,"selections":1609,"extra_selections":0,"extra_polls":0},"worker_polls":660,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":15,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":378,"claim_delay_us_p99":654,"claim_jitter_us_p99":1030,"common_pairs":349,"common_jitter_us_p99":1030},"vehicle_status":{"completed":183,"missing_inputs":0,"dispatch_misses":9,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":184,"claim_delay_us_p99":1096,"claim_jitter_us_p99":1905,"common_pairs":167,"common_jitter_us_p99":1056},"control":{"completed":109,"missing_inputs":79,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":96,"claim_delay_us_p99":1444,"claim_jitter_us_p99":1849,"common_pairs":37,"common_jitter_us_p99":999}}},
+    {"profile":"auto","workers":7,"round":1,"side":"A","trace_sha256":"fd11a0aee2f7aabe908a1a977f0bdca0a4d8db896b0bb905ef825506eab8ca14","completed":1184,"timing_pass":false,"missed_slots":105,"dispatch_misses":42,"worker_misses":63,"overruns":7,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":303,"cpu_ms":575.293,"involuntary":465,"cpu_load":{"busy_ticks":1793,"total_ticks":1799,"busy_percent":99.67},"pressure":{"samples":1289,"late":153,"active_samples":1033,"entries":1,"exits":0,"selections":1695,"extra_selections":0,"extra_polls":0},"worker_polls":763,"nodes":{"imu":{"completed":364,"missing_inputs":0,"dispatch_misses":12,"worker_misses":24,"overruns":0,"deadline_misses":0,"claim_pairs":376,"claim_delay_us_p99":1965,"claim_jitter_us_p99":1967,"common_pairs":355,"common_jitter_us_p99":1967},"vehicle_status":{"completed":173,"missing_inputs":0,"dispatch_misses":11,"worker_misses":16,"overruns":0,"deadline_misses":0,"claim_pairs":179,"claim_delay_us_p99":1100,"claim_jitter_us_p99":1080,"common_pairs":170,"common_jitter_us_p99":1080},"control":{"completed":72,"missing_inputs":115,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":59,"claim_delay_us_p99":2986,"claim_jitter_us_p99":2954,"common_pairs":35,"common_jitter_us_p99":2954}}},
+    {"profile":"auto","workers":7,"round":1,"side":"B","trace_sha256":"053c2b04059c5121c39500fb377ec074097626d99862531320329b836166d380","completed":1374,"timing_pass":false,"missed_slots":64,"dispatch_misses":26,"worker_misses":38,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":154,"cpu_ms":454.284,"involuntary":469,"cpu_load":{"busy_ticks":1700,"total_ticks":1703,"busy_percent":99.82},"pressure":{"samples":1438,"late":163,"active_samples":1150,"entries":1,"exits":0,"selections":1997,"extra_selections":283,"extra_polls":46},"worker_polls":450,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":12,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":375,"claim_delay_us_p99":1009,"claim_jitter_us_p99":1072,"common_pairs":355,"common_jitter_us_p99":1072},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":5,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":190,"claim_delay_us_p99":814,"claim_jitter_us_p99":954,"common_pairs":170,"common_jitter_us_p99":954},"control":{"completed":112,"missing_inputs":76,"dispatch_misses":4,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":96,"claim_delay_us_p99":744,"claim_jitter_us_p99":680,"common_pairs":35,"common_jitter_us_p99":474}}},
+    {"profile":"auto","workers":7,"round":2,"side":"B","trace_sha256":"45b0c7ea61d4a082e4f7c2fc7125147dfa5f0a3ae0ba661ca862142c35160ca7","completed":1383,"timing_pass":false,"missed_slots":64,"dispatch_misses":23,"worker_misses":41,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":145,"cpu_ms":492.139,"involuntary":485,"cpu_load":{"busy_ticks":1700,"total_ticks":1707,"busy_percent":99.59},"pressure":{"samples":1447,"late":183,"active_samples":1063,"entries":1,"exits":0,"selections":1900,"extra_selections":268,"extra_polls":34},"worker_polls":456,"nodes":{"imu":{"completed":372,"missing_inputs":0,"dispatch_misses":12,"worker_misses":16,"overruns":0,"deadline_misses":0,"claim_pairs":375,"claim_delay_us_p99":868,"claim_jitter_us_p99":869,"common_pairs":364,"common_jitter_us_p99":869},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":5,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":842,"claim_jitter_us_p99":781,"common_pairs":183,"common_jitter_us_p99":781},"control":{"completed":125,"missing_inputs":63,"dispatch_misses":4,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":108,"claim_delay_us_p99":791,"claim_jitter_us_p99":720,"common_pairs":61,"common_jitter_us_p99":796}}},
+    {"profile":"auto","workers":7,"round":2,"side":"A","trace_sha256":"9101dbe686e6a9605f5913c9c6c555e2e84c92ce64ab0202b7575097c46f817d","completed":1368,"timing_pass":false,"missed_slots":71,"dispatch_misses":17,"worker_misses":54,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":153,"cpu_ms":564.412,"involuntary":632,"cpu_load":{"busy_ticks":1703,"total_ticks":1705,"busy_percent":99.88},"pressure":{"samples":1439,"late":164,"active_samples":927,"entries":1,"exits":0,"selections":1379,"extra_selections":0,"extra_polls":0},"worker_polls":613,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":6,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":387,"claim_delay_us_p99":1065,"claim_jitter_us_p99":1077,"common_pairs":364,"common_jitter_us_p99":1077},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":3,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1094,"claim_jitter_us_p99":1084,"common_pairs":183,"common_jitter_us_p99":1084},"control":{"completed":121,"missing_inputs":67,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":103,"claim_delay_us_p99":1282,"claim_jitter_us_p99":1247,"common_pairs":61,"common_jitter_us_p99":1247}}},
+    {"profile":"auto","workers":7,"round":3,"side":"A","trace_sha256":"d05ee5c2dac893b505a8a07ca1a0dee87b00f50f26daf04ab14ec0a3fbafe280","completed":1302,"timing_pass":false,"missed_slots":81,"dispatch_misses":29,"worker_misses":52,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":209,"cpu_ms":513.627,"involuntary":704,"cpu_load":{"busy_ticks":1681,"total_ticks":1703,"busy_percent":98.71},"pressure":{"samples":1383,"late":177,"active_samples":1255,"entries":1,"exits":0,"selections":1969,"extra_selections":0,"extra_polls":0},"worker_polls":621,"nodes":{"imu":{"completed":374,"missing_inputs":0,"dispatch_misses":12,"worker_misses":14,"overruns":1,"deadline_misses":0,"claim_pairs":375,"claim_delay_us_p99":1101,"claim_jitter_us_p99":1093,"common_pairs":310,"common_jitter_us_p99":1093},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":5,"worker_misses":10,"overruns":2,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":1169,"claim_jitter_us_p99":1180,"common_pairs":147,"common_jitter_us_p99":1180},"control":{"completed":101,"missing_inputs":85,"dispatch_misses":0,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":85,"claim_delay_us_p99":1086,"claim_jitter_us_p99":997,"common_pairs":34,"common_jitter_us_p99":997}}},
+    {"profile":"auto","workers":7,"round":3,"side":"B","trace_sha256":"6d934fac1811bafb05badecbe89211db114c5ffb5932fc65e023f9725eb43530","completed":1188,"timing_pass":false,"missed_slots":132,"dispatch_misses":100,"worker_misses":32,"overruns":7,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":272,"cpu_ms":451.27,"involuntary":685,"cpu_load":{"busy_ticks":1713,"total_ticks":1715,"busy_percent":99.88},"pressure":{"samples":1320,"late":244,"active_samples":1224,"entries":1,"exits":0,"selections":2310,"extra_selections":334,"extra_polls":71},"worker_polls":656,"nodes":{"imu":{"completed":355,"missing_inputs":0,"dispatch_misses":38,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":331,"claim_delay_us_p99":774,"claim_jitter_us_p99":1016,"common_pairs":310,"common_jitter_us_p99":1016},"vehicle_status":{"completed":173,"missing_inputs":0,"dispatch_misses":23,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":157,"claim_delay_us_p99":990,"claim_jitter_us_p99":902,"common_pairs":147,"common_jitter_us_p99":902},"control":{"completed":91,"missing_inputs":86,"dispatch_misses":12,"worker_misses":3,"overruns":1,"deadline_misses":0,"claim_pairs":73,"claim_delay_us_p99":1079,"claim_jitter_us_p99":979,"common_pairs":34,"common_jitter_us_p99":979}}},
+    {"profile":"auto","workers":7,"round":4,"side":"B","trace_sha256":"c01e5e4846cf80a8c7801374533d37f149e491dc01c025e1f7ae3f503a115d6b","completed":1214,"timing_pass":false,"missed_slots":133,"dispatch_misses":89,"worker_misses":44,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":244,"cpu_ms":442.267,"involuntary":556,"cpu_load":{"busy_ticks":1707,"total_ticks":1709,"busy_percent":99.88},"pressure":{"samples":1347,"late":221,"active_samples":1203,"entries":1,"exits":0,"selections":2201,"extra_selections":316,"extra_polls":47},"worker_polls":517,"nodes":{"imu":{"completed":355,"missing_inputs":0,"dispatch_misses":32,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":337,"claim_delay_us_p99":1076,"claim_jitter_us_p99":1131,"common_pairs":320,"common_jitter_us_p99":1131},"vehicle_status":{"completed":176,"missing_inputs":0,"dispatch_misses":17,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":165,"claim_delay_us_p99":1070,"claim_jitter_us_p99":1026,"common_pairs":152,"common_jitter_us_p99":1026},"control":{"completed":68,"missing_inputs":107,"dispatch_misses":16,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":52,"claim_delay_us_p99":1100,"claim_jitter_us_p99":728,"common_pairs":20,"common_jitter_us_p99":680}}},
+    {"profile":"auto","workers":7,"round":4,"side":"A","trace_sha256":"738924d0f17bc7de55c1573d60a50e0a0767fbcb96deab3875bf437ca9d550ed","completed":1239,"timing_pass":false,"missed_slots":96,"dispatch_misses":47,"worker_misses":49,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":257,"cpu_ms":485.324,"involuntary":659,"cpu_load":{"busy_ticks":1699,"total_ticks":1703,"busy_percent":99.77},"pressure":{"samples":1335,"late":152,"active_samples":1207,"entries":1,"exits":0,"selections":1955,"extra_selections":0,"extra_polls":0},"worker_polls":614,"nodes":{"imu":{"completed":375,"missing_inputs":0,"dispatch_misses":11,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":378,"claim_delay_us_p99":1054,"claim_jitter_us_p99":1078,"common_pairs":320,"common_jitter_us_p99":1078},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":10,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":181,"claim_delay_us_p99":1017,"claim_jitter_us_p99":977,"common_pairs":152,"common_jitter_us_p99":977},"control":{"completed":61,"missing_inputs":125,"dispatch_misses":4,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":49,"claim_delay_us_p99":1058,"claim_jitter_us_p99":1025,"common_pairs":20,"common_jitter_us_p99":1025}}},
+    {"profile":"auto","workers":7,"round":5,"side":"A","trace_sha256":"3e439678204fcb8ea38137fd7ac35a95205390b3b5584b9595ad5a8f3cab0091","completed":1385,"timing_pass":false,"missed_slots":62,"dispatch_misses":20,"worker_misses":42,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":145,"cpu_ms":509.596,"involuntary":726,"cpu_load":{"busy_ticks":1699,"total_ticks":1699,"busy_percent":100.0},"pressure":{"samples":1447,"late":148,"active_samples":896,"entries":1,"exits":1,"selections":1365,"extra_selections":0,"extra_polls":0},"worker_polls":650,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":11,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":381,"claim_delay_us_p99":1015,"claim_jitter_us_p99":1089,"common_pairs":344,"common_jitter_us_p99":1042},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":5,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":1071,"claim_jitter_us_p99":1059,"common_pairs":175,"common_jitter_us_p99":1059},"control":{"completed":114,"missing_inputs":76,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":93,"claim_delay_us_p99":1075,"claim_jitter_us_p99":1062,"common_pairs":33,"common_jitter_us_p99":1045}}},
+    {"profile":"auto","workers":7,"round":5,"side":"B","trace_sha256":"2bf42c2cc2d9f21181cdd4014265f8dc4bce8065d087d8aa15610903d00fd247","completed":1255,"timing_pass":false,"missed_slots":90,"dispatch_misses":50,"worker_misses":40,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":247,"cpu_ms":412.416,"involuntary":448,"cpu_load":{"busy_ticks":1697,"total_ticks":1699,"busy_percent":99.88},"pressure":{"samples":1345,"late":180,"active_samples":1249,"entries":1,"exits":0,"selections":2356,"extra_selections":335,"extra_polls":48},"worker_polls":407,"nodes":{"imu":{"completed":375,"missing_inputs":0,"dispatch_misses":19,"worker_misses":6,"overruns":1,"deadline_misses":0,"claim_pairs":362,"claim_delay_us_p99":826,"claim_jitter_us_p99":831,"common_pairs":344,"common_jitter_us_p99":831},"vehicle_status":{"completed":183,"missing_inputs":0,"dispatch_misses":8,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":183,"claim_delay_us_p99":1048,"claim_jitter_us_p99":993,"common_pairs":175,"common_jitter_us_p99":993},"control":{"completed":81,"missing_inputs":103,"dispatch_misses":7,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":62,"claim_delay_us_p99":1109,"claim_jitter_us_p99":910,"common_pairs":33,"common_jitter_us_p99":747}}},
+    {"profile":"auto","workers":7,"round":6,"side":"B","trace_sha256":"30fd63c0ead9474b2ba5423717bc545cc757de6951aea0c5514f441abe0c60cd","completed":1392,"timing_pass":false,"missed_slots":53,"dispatch_misses":25,"worker_misses":28,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":147,"cpu_ms":466.324,"involuntary":463,"cpu_load":{"busy_ticks":1700,"total_ticks":1704,"busy_percent":99.77},"pressure":{"samples":1445,"late":143,"active_samples":1109,"entries":1,"exits":0,"selections":1950,"extra_selections":274,"extra_polls":38},"worker_polls":455,"nodes":{"imu":{"completed":382,"missing_inputs":0,"dispatch_misses":11,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":377,"claim_delay_us_p99":657,"claim_jitter_us_p99":996,"common_pairs":361,"common_jitter_us_p99":996},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":5,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":917,"claim_jitter_us_p99":977,"common_pairs":175,"common_jitter_us_p99":977},"control":{"completed":130,"missing_inputs":56,"dispatch_misses":5,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":117,"claim_delay_us_p99":876,"claim_jitter_us_p99":904,"common_pairs":66,"common_jitter_us_p99":1015}}},
+    {"profile":"auto","workers":7,"round":6,"side":"A","trace_sha256":"bbda6a9a50b8eb9f94a0eebd1d057d48026b2fc457a8e626ace6ed0cde2c3631","completed":1438,"timing_pass":false,"missed_slots":47,"dispatch_misses":22,"worker_misses":25,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":107,"cpu_ms":544.361,"involuntary":717,"cpu_load":{"busy_ticks":1699,"total_ticks":1703,"busy_percent":99.77},"pressure":{"samples":1485,"late":143,"active_samples":1357,"entries":1,"exits":0,"selections":1959,"extra_selections":0,"extra_polls":0},"worker_polls":695,"nodes":{"imu":{"completed":379,"missing_inputs":0,"dispatch_misses":9,"worker_misses":12,"overruns":1,"deadline_misses":0,"claim_pairs":382,"claim_delay_us_p99":885,"claim_jitter_us_p99":1072,"common_pairs":361,"common_jitter_us_p99":1072},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":7,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":865,"claim_jitter_us_p99":839,"common_pairs":175,"common_jitter_us_p99":839},"control":{"completed":136,"missing_inputs":53,"dispatch_misses":1,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":115,"claim_delay_us_p99":1069,"claim_jitter_us_p99":1010,"common_pairs":66,"common_jitter_us_p99":1807}}},
+    {"profile":"auto","workers":8,"round":1,"side":"A","trace_sha256":"869749cffc68afae93118ff404a6c26055a65d8a11ce6f1d1ddbd729c5f740ce","completed":1233,"timing_pass":false,"missed_slots":77,"dispatch_misses":46,"worker_misses":31,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":282,"cpu_ms":576.416,"involuntary":534,"cpu_load":{"busy_ticks":1830,"total_ticks":1833,"busy_percent":99.84},"pressure":{"samples":1310,"late":130,"active_samples":1182,"entries":1,"exits":0,"selections":1881,"extra_selections":0,"extra_polls":0},"worker_polls":699,"nodes":{"imu":{"completed":395,"missing_inputs":0,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":462,"claim_jitter_us_p99":1003,"common_pairs":391,"common_jitter_us_p99":1003},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":7,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":435,"claim_jitter_us_p99":390,"common_pairs":180,"common_jitter_us_p99":390},"control":{"completed":54,"missing_inputs":138,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":45,"claim_delay_us_p99":491,"claim_jitter_us_p99":421,"common_pairs":20,"common_jitter_us_p99":133}}},
+    {"profile":"auto","workers":8,"round":1,"side":"B","trace_sha256":"a2a64821d5dca73445d089aac2b09b3535a291f632d93d7f25875adb387f8a8c","completed":1308,"timing_pass":false,"missed_slots":41,"dispatch_misses":14,"worker_misses":27,"overruns":5,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":242,"cpu_ms":508.992,"involuntary":481,"cpu_load":{"busy_ticks":1789,"total_ticks":1789,"busy_percent":100.0},"pressure":{"samples":1350,"late":104,"active_samples":1158,"entries":2,"exits":1,"selections":2045,"extra_selections":297,"extra_polls":75},"worker_polls":659,"nodes":{"imu":{"completed":396,"missing_inputs":0,"dispatch_misses":2,"worker_misses":1,"overruns":1,"deadline_misses":1,"claim_pairs":395,"claim_delay_us_p99":200,"claim_jitter_us_p99":157,"common_pairs":391,"common_jitter_us_p99":157},"vehicle_status":{"completed":190,"missing_inputs":0,"dispatch_misses":3,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1068,"claim_jitter_us_p99":1731,"common_pairs":180,"common_jitter_us_p99":990},"control":{"completed":88,"missing_inputs":103,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":81,"claim_delay_us_p99":1837,"claim_jitter_us_p99":1778,"common_pairs":20,"common_jitter_us_p99":108}}},
+    {"profile":"auto","workers":8,"round":2,"side":"B","trace_sha256":"d29a9f4e45ffa1742b4a3b8322d4ee44d23221433417b1a60a777dbd718e7c12","completed":1366,"timing_pass":false,"missed_slots":35,"dispatch_misses":16,"worker_misses":19,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":191,"cpu_ms":477.48,"involuntary":627,"cpu_load":{"busy_ticks":1751,"total_ticks":1751,"busy_percent":100.0},"pressure":{"samples":1401,"late":108,"active_samples":1209,"entries":2,"exits":1,"selections":2035,"extra_selections":302,"extra_polls":46},"worker_polls":730,"nodes":{"imu":{"completed":395,"missing_inputs":0,"dispatch_misses":3,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":394,"claim_delay_us_p99":284,"claim_jitter_us_p99":487,"common_pairs":383,"common_jitter_us_p99":487},"vehicle_status":{"completed":195,"missing_inputs":0,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":196,"claim_delay_us_p99":639,"claim_jitter_us_p99":1047,"common_pairs":185,"common_jitter_us_p99":1047},"control":{"completed":104,"missing_inputs":87,"dispatch_misses":1,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":92,"claim_delay_us_p99":243,"claim_jitter_us_p99":231,"common_pairs":43,"common_jitter_us_p99":231}}},
+    {"profile":"auto","workers":8,"round":2,"side":"A","trace_sha256":"91d51af3513362cadc46bb38f897e4f3f48e04beb49827dee06f8351fa191b7f","completed":1386,"timing_pass":false,"missed_slots":60,"dispatch_misses":14,"worker_misses":46,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":146,"cpu_ms":567.725,"involuntary":695,"cpu_load":{"busy_ticks":1745,"total_ticks":1747,"busy_percent":99.89},"pressure":{"samples":1446,"late":156,"active_samples":998,"entries":1,"exits":0,"selections":1457,"extra_selections":0,"extra_polls":0},"worker_polls":634,"nodes":{"imu":{"completed":380,"missing_inputs":0,"dispatch_misses":6,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":387,"claim_delay_us_p99":1097,"claim_jitter_us_p99":1103,"common_pairs":383,"common_jitter_us_p99":1103},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":6,"worker_misses":6,"overruns":1,"deadline_misses":0,"claim_pairs":188,"claim_delay_us_p99":836,"claim_jitter_us_p99":749,"common_pairs":185,"common_jitter_us_p99":749},"control":{"completed":116,"missing_inputs":74,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":93,"claim_delay_us_p99":1027,"claim_jitter_us_p99":1125,"common_pairs":43,"common_jitter_us_p99":576}}},
+    {"profile":"auto","workers":8,"round":3,"side":"A","trace_sha256":"61de5027556708972feec095de88a3c7fca67910446294b0ec9c39d0ccc31516","completed":1166,"timing_pass":false,"missed_slots":100,"dispatch_misses":55,"worker_misses":45,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":324,"cpu_ms":634.005,"involuntary":399,"cpu_load":{"busy_ticks":1744,"total_ticks":1744,"busy_percent":100.0},"pressure":{"samples":1268,"late":169,"active_samples":1140,"entries":1,"exits":0,"selections":1921,"extra_selections":0,"extra_polls":0},"worker_polls":809,"nodes":{"imu":{"completed":372,"missing_inputs":0,"dispatch_misses":9,"worker_misses":17,"overruns":2,"deadline_misses":2,"claim_pairs":381,"claim_delay_us_p99":586,"claim_jitter_us_p99":3518,"common_pairs":361,"common_jitter_us_p99":3518},"vehicle_status":{"completed":183,"missing_inputs":0,"dispatch_misses":14,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":171,"claim_delay_us_p99":602,"claim_jitter_us_p99":1505,"common_pairs":165,"common_jitter_us_p99":1505},"control":{"completed":46,"missing_inputs":145,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":32,"claim_delay_us_p99":1064,"claim_jitter_us_p99":1038,"common_pairs":22,"common_jitter_us_p99":107}}},
+    {"profile":"auto","workers":8,"round":3,"side":"B","trace_sha256":"513740b58295f351c03e80aa966b8c380946a9e2f5653c7fdb3fb444c2433c87","completed":1388,"timing_pass":false,"missed_slots":46,"dispatch_misses":28,"worker_misses":18,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":158,"cpu_ms":423.463,"involuntary":720,"cpu_load":{"busy_ticks":1745,"total_ticks":1747,"busy_percent":99.89},"pressure":{"samples":1434,"late":103,"active_samples":1338,"entries":1,"exits":0,"selections":2273,"extra_selections":333,"extra_polls":84},"worker_polls":762,"nodes":{"imu":{"completed":384,"missing_inputs":0,"dispatch_misses":10,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":379,"claim_delay_us_p99":733,"claim_jitter_us_p99":998,"common_pairs":361,"common_jitter_us_p99":998},"vehicle_status":{"completed":194,"missing_inputs":0,"dispatch_misses":3,"worker_misses":3,"overruns":1,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1065,"claim_jitter_us_p99":982,"common_pairs":165,"common_jitter_us_p99":982},"control":{"completed":119,"missing_inputs":70,"dispatch_misses":2,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":112,"claim_delay_us_p99":174,"claim_jitter_us_p99":102,"common_pairs":22,"common_jitter_us_p99":76}}},
+    {"profile":"auto","workers":8,"round":4,"side":"B","trace_sha256":"aea4e3b2d931f265b24b5724cbadece6566be1fa670bef3c18c4bfcae53115e3","completed":1319,"timing_pass":false,"missed_slots":74,"dispatch_misses":33,"worker_misses":41,"overruns":7,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":196,"cpu_ms":417.195,"involuntary":266,"cpu_load":{"busy_ticks":1697,"total_ticks":1698,"busy_percent":99.94},"pressure":{"samples":1396,"late":201,"active_samples":1204,"entries":1,"exits":0,"selections":2128,"extra_selections":307,"extra_polls":126},"worker_polls":538,"nodes":{"imu":{"completed":365,"missing_inputs":0,"dispatch_misses":14,"worker_misses":19,"overruns":3,"deadline_misses":2,"claim_pairs":373,"claim_delay_us_p99":840,"claim_jitter_us_p99":838,"common_pairs":367,"common_jitter_us_p99":838},"vehicle_status":{"completed":180,"missing_inputs":0,"dispatch_misses":14,"worker_misses":5,"overruns":1,"deadline_misses":1,"claim_pairs":173,"claim_delay_us_p99":1064,"claim_jitter_us_p99":1023,"common_pairs":126,"common_jitter_us_p99":797},"control":{"completed":96,"missing_inputs":94,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":80,"claim_delay_us_p99":2845,"claim_jitter_us_p99":2842,"common_pairs":9,"common_jitter_us_p99":35}}},
+    {"profile":"auto","workers":8,"round":4,"side":"A","trace_sha256":"ba6cdfbda45cd0be3ebc2308b1b4a0baa9bd23796f2d41595fb05bdf5b3dd11b","completed":1114,"timing_pass":false,"missed_slots":105,"dispatch_misses":56,"worker_misses":49,"overruns":11,"deadline_misses":4,"end_to_end_misses":0,"missing_inputs":369,"cpu_ms":645.501,"involuntary":327,"cpu_load":{"busy_ticks":1745,"total_ticks":1746,"busy_percent":99.94},"pressure":{"samples":1223,"late":169,"active_samples":1095,"entries":1,"exits":0,"selections":1888,"extra_selections":0,"extra_polls":0},"worker_polls":916,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":3,"worker_misses":18,"overruns":7,"deadline_misses":3,"claim_pairs":393,"claim_delay_us_p99":1043,"claim_jitter_us_p99":2706,"common_pairs":367,"common_jitter_us_p99":2706},"vehicle_status":{"completed":169,"missing_inputs":0,"dispatch_misses":26,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":147,"claim_delay_us_p99":1018,"claim_jitter_us_p99":2699,"common_pairs":126,"common_jitter_us_p99":2699},"control":{"completed":20,"missing_inputs":172,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":15,"claim_delay_us_p99":256,"claim_jitter_us_p99":242,"common_pairs":9,"common_jitter_us_p99":242}}},
+    {"profile":"auto","workers":8,"round":5,"side":"A","trace_sha256":"61cbbac93a1e11abf76f18cf88da05a6b6ba38957a5b4bb1eb1ddb335b79392b","completed":1131,"timing_pass":false,"missed_slots":88,"dispatch_misses":52,"worker_misses":36,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":371,"cpu_ms":641.227,"involuntary":333,"cpu_load":{"busy_ticks":1748,"total_ticks":1748,"busy_percent":100.0},"pressure":{"samples":1221,"late":147,"active_samples":965,"entries":1,"exits":0,"selections":1667,"extra_selections":0,"extra_polls":0},"worker_polls":833,"nodes":{"imu":{"completed":386,"missing_inputs":0,"dispatch_misses":9,"worker_misses":5,"overruns":1,"deadline_misses":0,"claim_pairs":381,"claim_delay_us_p99":597,"claim_jitter_us_p99":600,"common_pairs":367,"common_jitter_us_p99":600},"vehicle_status":{"completed":182,"missing_inputs":0,"dispatch_misses":13,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":173,"claim_delay_us_p99":1023,"claim_jitter_us_p99":1601,"common_pairs":156,"common_jitter_us_p99":959},"control":{"completed":45,"missing_inputs":146,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":33,"claim_delay_us_p99":2610,"claim_jitter_us_p99":2552,"common_pairs":10,"common_jitter_us_p99":2552}}},
+    {"profile":"auto","workers":8,"round":5,"side":"B","trace_sha256":"568ac2dea5f8f7f58cb6561eec31d809a0aa38a140d36b235f547c8c55ff8ab9","completed":1260,"timing_pass":false,"missed_slots":83,"dispatch_misses":27,"worker_misses":56,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":249,"cpu_ms":478.61,"involuntary":321,"cpu_load":{"busy_ticks":1784,"total_ticks":1787,"busy_percent":99.83},"pressure":{"samples":1343,"late":146,"active_samples":1247,"entries":1,"exits":0,"selections":2230,"extra_selections":326,"extra_polls":131},"worker_polls":591,"nodes":{"imu":{"completed":386,"missing_inputs":0,"dispatch_misses":7,"worker_misses":7,"overruns":2,"deadline_misses":0,"claim_pairs":385,"claim_delay_us_p99":1036,"claim_jitter_us_p99":1969,"common_pairs":367,"common_jitter_us_p99":1969},"vehicle_status":{"completed":180,"missing_inputs":0,"dispatch_misses":9,"worker_misses":11,"overruns":1,"deadline_misses":0,"claim_pairs":182,"claim_delay_us_p99":2034,"claim_jitter_us_p99":2088,"common_pairs":156,"common_jitter_us_p99":2088},"control":{"completed":80,"missing_inputs":107,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":68,"claim_delay_us_p99":1244,"claim_jitter_us_p99":1051,"common_pairs":10,"common_jitter_us_p99":87}}},
+    {"profile":"auto","workers":8,"round":6,"side":"B","trace_sha256":"e32b407c1ec90dd980166f63fedfe7c10bcb04e8c92019569cf53163a3fb2896","completed":1321,"timing_pass":false,"missed_slots":62,"dispatch_misses":37,"worker_misses":25,"overruns":9,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":209,"cpu_ms":486.212,"involuntary":612,"cpu_load":{"busy_ticks":1740,"total_ticks":1757,"busy_percent":99.03},"pressure":{"samples":1383,"late":119,"active_samples":1095,"entries":2,"exits":1,"selections":1920,"extra_selections":282,"extra_polls":56},"worker_polls":750,"nodes":{"imu":{"completed":386,"missing_inputs":0,"dispatch_misses":9,"worker_misses":5,"overruns":1,"deadline_misses":0,"claim_pairs":382,"claim_delay_us_p99":891,"claim_jitter_us_p99":885,"common_pairs":372,"common_jitter_us_p99":885},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":9,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":182,"claim_delay_us_p99":1277,"claim_jitter_us_p99":1935,"common_pairs":163,"common_jitter_us_p99":1935},"control":{"completed":112,"missing_inputs":78,"dispatch_misses":2,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":100,"claim_delay_us_p99":208,"claim_jitter_us_p99":149,"common_pairs":21,"common_jitter_us_p99":147}}},
+    {"profile":"auto","workers":8,"round":6,"side":"A","trace_sha256":"856b846d0261e570a819fb700dea5151bb2d40c8bbd00d6b9fe63fa0ed9b8654","completed":1152,"timing_pass":false,"missed_slots":94,"dispatch_misses":35,"worker_misses":59,"overruns":13,"deadline_misses":5,"end_to_end_misses":0,"missing_inputs":341,"cpu_ms":726.57,"involuntary":189,"cpu_load":{"busy_ticks":1784,"total_ticks":1784,"busy_percent":100.0},"pressure":{"samples":1251,"late":171,"active_samples":1123,"entries":1,"exits":0,"selections":1945,"extra_selections":0,"extra_polls":0},"worker_polls":992,"nodes":{"imu":{"completed":364,"missing_inputs":0,"dispatch_misses":5,"worker_misses":28,"overruns":8,"deadline_misses":3,"claim_pairs":389,"claim_delay_us_p99":659,"claim_jitter_us_p99":1552,"common_pairs":372,"common_jitter_us_p99":1552},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":10,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":179,"claim_delay_us_p99":2642,"claim_jitter_us_p99":2672,"common_pairs":163,"common_jitter_us_p99":2672},"control":{"completed":32,"missing_inputs":158,"dispatch_misses":0,"worker_misses":1,"overruns":2,"deadline_misses":1,"claim_pairs":24,"claim_delay_us_p99":2653,"claim_jitter_us_p99":2644,"common_pairs":21,"common_jitter_us_p99":2644}}},
+    {"profile":"wider","workers":0,"round":1,"side":"A","trace_sha256":"b70f243539423c15bbe9e54401a6ebd6ed878b6a8350c1cd35174b288b6141be","completed":1235,"timing_pass":false,"missed_slots":96,"dispatch_misses":38,"worker_misses":58,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":261,"cpu_ms":670.645,"involuntary":273,"cpu_load":{"busy_ticks":1564,"total_ticks":1688,"busy_percent":92.65},"pressure":{"samples":1331,"late":109,"active_samples":819,"entries":1,"exits":0,"selections":1333,"extra_selections":0,"extra_polls":0},"worker_polls":919,"nodes":{"imu":{"completed":369,"missing_inputs":0,"dispatch_misses":10,"worker_misses":21,"overruns":0,"deadline_misses":0,"claim_pairs":379,"claim_delay_us_p99":2105,"claim_jitter_us_p99":3077,"common_pairs":367,"common_jitter_us_p99":3077},"vehicle_status":{"completed":182,"missing_inputs":0,"dispatch_misses":4,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":3166,"claim_jitter_us_p99":4569,"common_pairs":184,"common_jitter_us_p99":4569},"control":{"completed":64,"missing_inputs":124,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":50,"claim_delay_us_p99":3111,"claim_jitter_us_p99":3084,"common_pairs":18,"common_jitter_us_p99":3016}}},
+    {"profile":"wider","workers":0,"round":1,"side":"B","trace_sha256":"3e3a72650cb4526ada1ae5e97b2c58f7667657073bc594601bd14b7b87e3521e","completed":1278,"timing_pass":false,"missed_slots":79,"dispatch_misses":20,"worker_misses":59,"overruns":5,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":235,"cpu_ms":562.316,"involuntary":309,"cpu_load":{"busy_ticks":1485,"total_ticks":1632,"busy_percent":90.99},"pressure":{"samples":1357,"late":138,"active_samples":1165,"entries":1,"exits":0,"selections":2170,"extra_selections":307,"extra_polls":131},"worker_polls":895,"nodes":{"imu":{"completed":371,"missing_inputs":0,"dispatch_misses":7,"worker_misses":22,"overruns":2,"deadline_misses":0,"claim_pairs":385,"claim_delay_us_p99":2324,"claim_jitter_us_p99":2649,"common_pairs":367,"common_jitter_us_p99":2649},"vehicle_status":{"completed":181,"missing_inputs":0,"dispatch_misses":4,"worker_misses":15,"overruns":1,"deadline_misses":0,"claim_pairs":192,"claim_delay_us_p99":2388,"claim_jitter_us_p99":3619,"common_pairs":184,"common_jitter_us_p99":3619},"control":{"completed":88,"missing_inputs":100,"dispatch_misses":2,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":71,"claim_delay_us_p99":1666,"claim_jitter_us_p99":1228,"common_pairs":18,"common_jitter_us_p99":437}}},
+    {"profile":"wider","workers":0,"round":2,"side":"B","trace_sha256":"860929a057f2cbf003fd2f2b77328d9e4ef551f258b3b693ed41c50c536baf91","completed":1303,"timing_pass":false,"missed_slots":54,"dispatch_misses":20,"worker_misses":34,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":235,"cpu_ms":564.475,"involuntary":280,"cpu_load":{"busy_ticks":1646,"total_ticks":1700,"busy_percent":96.82},"pressure":{"samples":1357,"late":117,"active_samples":1008,"entries":2,"exits":2,"selections":1856,"extra_selections":262,"extra_polls":98},"worker_polls":916,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":6,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":388,"claim_delay_us_p99":1622,"claim_jitter_us_p99":2589,"common_pairs":382,"common_jitter_us_p99":2589},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":3,"worker_misses":11,"overruns":0,"deadline_misses":0,"claim_pairs":194,"claim_delay_us_p99":3565,"claim_jitter_us_p99":3545,"common_pairs":188,"common_jitter_us_p99":3533},"control":{"completed":72,"missing_inputs":119,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":65,"claim_delay_us_p99":2671,"claim_jitter_us_p99":2666,"common_pairs":44,"common_jitter_us_p99":2666}}},
+    {"profile":"wider","workers":0,"round":2,"side":"A","trace_sha256":"7a764ee3ab5e1721edd64899a6ad9313b242483a12133e7833fe0b5569f30edd","completed":1343,"timing_pass":false,"missed_slots":56,"dispatch_misses":15,"worker_misses":41,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":193,"cpu_ms":685.588,"involuntary":288,"cpu_load":{"busy_ticks":1629,"total_ticks":1707,"busy_percent":95.43},"pressure":{"samples":1399,"late":129,"active_samples":640,"entries":2,"exits":2,"selections":1040,"extra_selections":0,"extra_polls":0},"worker_polls":910,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":4,"worker_misses":20,"overruns":0,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":1409,"claim_jitter_us_p99":3369,"common_pairs":382,"common_jitter_us_p99":3369},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":3,"worker_misses":11,"overruns":1,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1760,"claim_jitter_us_p99":3299,"common_pairs":188,"common_jitter_us_p99":3299},"control":{"completed":114,"missing_inputs":77,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":104,"claim_delay_us_p99":603,"claim_jitter_us_p99":3011,"common_pairs":44,"common_jitter_us_p99":541}}},
+    {"profile":"wider","workers":0,"round":3,"side":"A","trace_sha256":"cbea6fad643f6500fabf73bda3e9872eba0732b03127b4ab4f49e4840af9ee6c","completed":1302,"timing_pass":false,"missed_slots":59,"dispatch_misses":17,"worker_misses":42,"overruns":6,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":231,"cpu_ms":717.229,"involuntary":276,"cpu_load":{"busy_ticks":1571,"total_ticks":1688,"busy_percent":93.07},"pressure":{"samples":1361,"late":109,"active_samples":384,"entries":2,"exits":2,"selections":592,"extra_selections":0,"extra_polls":0},"worker_polls":902,"nodes":{"imu":{"completed":375,"missing_inputs":0,"dispatch_misses":5,"worker_misses":20,"overruns":5,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":2593,"claim_jitter_us_p99":2588,"common_pairs":387,"common_jitter_us_p99":2588},"vehicle_status":{"completed":180,"missing_inputs":0,"dispatch_misses":5,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":190,"claim_delay_us_p99":865,"claim_jitter_us_p99":1458,"common_pairs":186,"common_jitter_us_p99":1458},"control":{"completed":88,"missing_inputs":104,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":63,"claim_delay_us_p99":782,"claim_jitter_us_p99":573,"common_pairs":21,"common_jitter_us_p99":573}}},
+    {"profile":"wider","workers":0,"round":3,"side":"B","trace_sha256":"4c1d2ab950e2d290a3082c6f99bd25f2ea9ceec4fa9d21e47005fa48c5c38ad1","completed":1367,"timing_pass":false,"missed_slots":48,"dispatch_misses":9,"worker_misses":39,"overruns":3,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":176,"cpu_ms":621.057,"involuntary":304,"cpu_load":{"busy_ticks":1545,"total_ticks":1721,"busy_percent":89.77},"pressure":{"samples":1416,"late":97,"active_samples":672,"entries":3,"exits":3,"selections":1215,"extra_selections":175,"extra_polls":86},"worker_polls":1011,"nodes":{"imu":{"completed":380,"missing_inputs":0,"dispatch_misses":1,"worker_misses":18,"overruns":1,"deadline_misses":1,"claim_pairs":397,"claim_delay_us_p99":1860,"claim_jitter_us_p99":2957,"common_pairs":387,"common_jitter_us_p99":2957},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":2,"worker_misses":10,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":1860,"claim_jitter_us_p99":1832,"common_pairs":186,"common_jitter_us_p99":1832},"control":{"completed":82,"missing_inputs":109,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":66,"claim_delay_us_p99":1874,"claim_jitter_us_p99":1810,"common_pairs":21,"common_jitter_us_p99":1810}}},
+    {"profile":"wider","workers":0,"round":4,"side":"B","trace_sha256":"77e10c56af27d23ad3531fea76d09070c98739bdae20da305caea37394fb77cf","completed":1513,"timing_pass":false,"missed_slots":31,"dispatch_misses":10,"worker_misses":21,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":48,"cpu_ms":670.004,"involuntary":360,"cpu_load":{"busy_ticks":1471,"total_ticks":1678,"busy_percent":87.66},"pressure":{"samples":1544,"late":111,"active_samples":288,"entries":2,"exits":2,"selections":474,"extra_selections":68,"extra_polls":32},"worker_polls":935,"nodes":{"imu":{"completed":388,"missing_inputs":0,"dispatch_misses":4,"worker_misses":8,"overruns":1,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":882,"claim_jitter_us_p99":2468,"common_pairs":383,"common_jitter_us_p99":2468},"vehicle_status":{"completed":195,"missing_inputs":0,"dispatch_misses":1,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":197,"claim_delay_us_p99":578,"claim_jitter_us_p99":664,"common_pairs":195,"common_jitter_us_p99":664},"control":{"completed":164,"missing_inputs":26,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":150,"claim_delay_us_p99":1037,"claim_jitter_us_p99":1117,"common_pairs":64,"common_jitter_us_p99":496}}},
+    {"profile":"wider","workers":0,"round":4,"side":"A","trace_sha256":"4dfefb63f4174728252e6cad6c8fcf97bad5630f8f4f873a1187dc815e7ec08b","completed":1381,"timing_pass":false,"missed_slots":47,"dispatch_misses":12,"worker_misses":35,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":163,"cpu_ms":699.435,"involuntary":232,"cpu_load":{"busy_ticks":1368,"total_ticks":1672,"busy_percent":81.82},"pressure":{"samples":1429,"late":121,"active_samples":917,"entries":2,"exits":1,"selections":1377,"extra_selections":0,"extra_polls":0},"worker_polls":950,"nodes":{"imu":{"completed":387,"missing_inputs":0,"dispatch_misses":4,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":1052,"claim_jitter_us_p99":2120,"common_pairs":383,"common_jitter_us_p99":2120},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":1,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":197,"claim_delay_us_p99":2709,"claim_jitter_us_p99":2673,"common_pairs":195,"common_jitter_us_p99":2673},"control":{"completed":109,"missing_inputs":82,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":92,"claim_delay_us_p99":717,"claim_jitter_us_p99":705,"common_pairs":64,"common_jitter_us_p99":705}}},
+    {"profile":"wider","workers":0,"round":5,"side":"A","trace_sha256":"3f66f997be9d7624b566814e2aeecbd3994223ab1a2ec120874faa6625c22e78","completed":1412,"timing_pass":false,"missed_slots":44,"dispatch_misses":8,"worker_misses":36,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":134,"cpu_ms":718.059,"involuntary":206,"cpu_load":{"busy_ticks":1487,"total_ticks":1709,"busy_percent":87.01},"pressure":{"samples":1458,"late":70,"active_samples":64,"entries":1,"exits":1,"selections":101,"extra_selections":0,"extra_polls":0},"worker_polls":996,"nodes":{"imu":{"completed":386,"missing_inputs":0,"dispatch_misses":2,"worker_misses":12,"overruns":1,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":1740,"claim_jitter_us_p99":1996,"common_pairs":386,"common_jitter_us_p99":1996},"vehicle_status":{"completed":179,"missing_inputs":0,"dispatch_misses":2,"worker_misses":17,"overruns":3,"deadline_misses":2,"claim_pairs":195,"claim_delay_us_p99":1712,"claim_jitter_us_p99":1650,"common_pairs":191,"common_jitter_us_p99":1650},"control":{"completed":127,"missing_inputs":65,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":105,"claim_delay_us_p99":346,"claim_jitter_us_p99":344,"common_pairs":76,"common_jitter_us_p99":374}}},
+    {"profile":"wider","workers":0,"round":5,"side":"B","trace_sha256":"8656325de05f05bb776f2ad87ce0b9ceb82b2f3d8d2c7f2a81cd9a6c2de5db58","completed":1489,"timing_pass":false,"missed_slots":40,"dispatch_misses":11,"worker_misses":29,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":63,"cpu_ms":643.541,"involuntary":170,"cpu_load":{"busy_ticks":1378,"total_ticks":1677,"busy_percent":82.17},"pressure":{"samples":1529,"late":117,"active_samples":761,"entries":2,"exits":1,"selections":1269,"extra_selections":178,"extra_polls":114},"worker_polls":1114,"nodes":{"imu":{"completed":387,"missing_inputs":0,"dispatch_misses":5,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":390,"claim_delay_us_p99":1141,"claim_jitter_us_p99":2434,"common_pairs":386,"common_jitter_us_p99":2434},"vehicle_status":{"completed":193,"missing_inputs":0,"dispatch_misses":2,"worker_misses":5,"overruns":1,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":2417,"claim_jitter_us_p99":2423,"common_pairs":191,"common_jitter_us_p99":2423},"control":{"completed":158,"missing_inputs":29,"dispatch_misses":1,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":144,"claim_delay_us_p99":1652,"claim_jitter_us_p99":2397,"common_pairs":76,"common_jitter_us_p99":1646}}},
+    {"profile":"wider","workers":0,"round":6,"side":"B","trace_sha256":"92726ddf0f33003e0e9d4859b774dd3fb9e7c764bc4eee60e6487244f5d49969","completed":1375,"timing_pass":false,"missed_slots":53,"dispatch_misses":8,"worker_misses":45,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":164,"cpu_ms":725.989,"involuntary":211,"cpu_load":{"busy_ticks":1439,"total_ticks":1726,"busy_percent":83.37},"pressure":{"samples":1428,"late":86,"active_samples":480,"entries":2,"exits":2,"selections":847,"extra_selections":119,"extra_polls":70},"worker_polls":1025,"nodes":{"imu":{"completed":389,"missing_inputs":0,"dispatch_misses":2,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":1249,"claim_jitter_us_p99":2360,"common_pairs":391,"common_jitter_us_p99":2360},"vehicle_status":{"completed":189,"missing_inputs":0,"dispatch_misses":2,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":2662,"claim_jitter_us_p99":2577,"common_pairs":195,"common_jitter_us_p99":2577},"control":{"completed":103,"missing_inputs":84,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":90,"claim_delay_us_p99":2240,"claim_jitter_us_p99":2261,"common_pairs":40,"common_jitter_us_p99":2220}}},
+    {"profile":"wider","workers":0,"round":6,"side":"A","trace_sha256":"a08c7f221443b5e6aecada6f8ebcee0a462eb10d175d5bd0eed499b3a7b8968f","completed":1418,"timing_pass":false,"missed_slots":46,"dispatch_misses":9,"worker_misses":37,"overruns":10,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":125,"cpu_ms":716.645,"involuntary":294,"cpu_load":{"busy_ticks":1523,"total_ticks":1746,"busy_percent":87.23},"pressure":{"samples":1467,"late":94,"active_samples":891,"entries":1,"exits":0,"selections":1318,"extra_selections":0,"extra_polls":0},"worker_polls":891,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":2,"worker_misses":10,"overruns":4,"deadline_misses":3,"claim_pairs":395,"claim_delay_us_p99":1530,"claim_jitter_us_p99":1936,"common_pairs":391,"common_jitter_us_p99":1936},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":0,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":199,"claim_delay_us_p99":1630,"claim_jitter_us_p99":2281,"common_pairs":195,"common_jitter_us_p99":2281},"control":{"completed":130,"missing_inputs":60,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":109,"claim_delay_us_p99":1105,"claim_jitter_us_p99":1043,"common_pairs":40,"common_jitter_us_p99":507}}},
+    {"profile":"wider","workers":4,"round":1,"side":"A","trace_sha256":"57c1d5dbc0a1b660540dcdd2904577a1da6720214cd10c8d80c028f9b7b07bf5","completed":1323,"timing_pass":false,"missed_slots":44,"dispatch_misses":6,"worker_misses":38,"overruns":4,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":221,"cpu_ms":645.529,"involuntary":393,"cpu_load":{"busy_ticks":1629,"total_ticks":1725,"busy_percent":94.43},"pressure":{"samples":1370,"late":106,"active_samples":1216,"entries":1,"exits":1,"selections":1933,"extra_selections":0,"extra_polls":0},"worker_polls":865,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":1,"worker_misses":11,"overruns":2,"deadline_misses":2,"claim_pairs":395,"claim_delay_us_p99":1879,"claim_jitter_us_p99":2076,"common_pairs":385,"common_jitter_us_p99":2076},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":3,"worker_misses":12,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":2048,"claim_jitter_us_p99":2774,"common_pairs":193,"common_jitter_us_p99":2774},"control":{"completed":72,"missing_inputs":119,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":59,"claim_delay_us_p99":2826,"claim_jitter_us_p99":2743,"common_pairs":24,"common_jitter_us_p99":730}}},
+    {"profile":"wider","workers":4,"round":1,"side":"B","trace_sha256":"07f1851885d745cce9475979ef202dce1d6e59917201c66962b7d19a90db2cb8","completed":1295,"timing_pass":false,"missed_slots":62,"dispatch_misses":10,"worker_misses":52,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":233,"cpu_ms":480.488,"involuntary":428,"cpu_load":{"busy_ticks":1657,"total_ticks":1721,"busy_percent":96.28},"pressure":{"samples":1357,"late":145,"active_samples":1261,"entries":1,"exits":0,"selections":2349,"extra_selections":333,"extra_polls":133},"worker_polls":804,"nodes":{"imu":{"completed":379,"missing_inputs":0,"dispatch_misses":5,"worker_misses":16,"overruns":0,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":2004,"claim_jitter_us_p99":2013,"common_pairs":385,"common_jitter_us_p99":2013},"vehicle_status":{"completed":190,"missing_inputs":0,"dispatch_misses":0,"worker_misses":10,"overruns":1,"deadline_misses":0,"claim_pairs":199,"claim_delay_us_p99":2010,"claim_jitter_us_p99":3979,"common_pairs":193,"common_jitter_us_p99":3979},"control":{"completed":86,"missing_inputs":99,"dispatch_misses":0,"worker_misses":7,"overruns":0,"deadline_misses":0,"claim_pairs":76,"claim_delay_us_p99":2070,"claim_jitter_us_p99":2059,"common_pairs":24,"common_jitter_us_p99":1010}}},
+    {"profile":"wider","workers":4,"round":2,"side":"B","trace_sha256":"734b48b149cc375f389413b86da562113521240d9e8f5e995e0f2c21adf743fe","completed":1332,"timing_pass":false,"missed_slots":74,"dispatch_misses":17,"worker_misses":57,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":186,"cpu_ms":534.891,"involuntary":405,"cpu_load":{"busy_ticks":1532,"total_ticks":1684,"busy_percent":90.97},"pressure":{"samples":1406,"late":163,"active_samples":1166,"entries":2,"exits":1,"selections":2074,"extra_selections":292,"extra_polls":100},"worker_polls":835,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":5,"worker_misses":19,"overruns":0,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":1116,"claim_jitter_us_p99":2245,"common_pairs":372,"common_jitter_us_p99":2245},"vehicle_status":{"completed":185,"missing_inputs":0,"dispatch_misses":1,"worker_misses":14,"overruns":1,"deadline_misses":0,"claim_pairs":197,"claim_delay_us_p99":1966,"claim_jitter_us_p99":4311,"common_pairs":186,"common_jitter_us_p99":4311},"control":{"completed":98,"missing_inputs":88,"dispatch_misses":0,"worker_misses":6,"overruns":1,"deadline_misses":0,"claim_pairs":92,"claim_delay_us_p99":2340,"claim_jitter_us_p99":3367,"common_pairs":4,"common_jitter_us_p99":106}}},
+    {"profile":"wider","workers":4,"round":2,"side":"A","trace_sha256":"a75ab997419a2399f03121c0283db98bcb67e82f0932bdab7ab5b4ca10ed2c64","completed":1068,"timing_pass":false,"missed_slots":120,"dispatch_misses":31,"worker_misses":89,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":404,"cpu_ms":689.387,"involuntary":387,"cpu_load":{"busy_ticks":1666,"total_ticks":1742,"busy_percent":95.64},"pressure":{"samples":1188,"late":170,"active_samples":1060,"entries":1,"exits":0,"selections":1928,"extra_selections":0,"extra_polls":0},"worker_polls":771,"nodes":{"imu":{"completed":350,"missing_inputs":0,"dispatch_misses":10,"worker_misses":40,"overruns":1,"deadline_misses":0,"claim_pairs":382,"claim_delay_us_p99":2612,"claim_jitter_us_p99":2676,"common_pairs":372,"common_jitter_us_p99":2676},"vehicle_status":{"completed":162,"missing_inputs":0,"dispatch_misses":6,"worker_misses":32,"overruns":0,"deadline_misses":0,"claim_pairs":188,"claim_delay_us_p99":3656,"claim_jitter_us_p99":3626,"common_pairs":186,"common_jitter_us_p99":3626},"control":{"completed":37,"missing_inputs":150,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":28,"claim_delay_us_p99":7804,"claim_jitter_us_p99":7750,"common_pairs":4,"common_jitter_us_p99":1920}}},
+    {"profile":"wider","workers":4,"round":3,"side":"A","trace_sha256":"895d16a7315c8067effa0b2d1e91bead309a6673ba447c186730fb6836960930","completed":1351,"timing_pass":false,"missed_slots":69,"dispatch_misses":14,"worker_misses":55,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":171,"cpu_ms":576.355,"involuntary":619,"cpu_load":{"busy_ticks":1619,"total_ticks":1703,"busy_percent":95.07},"pressure":{"samples":1420,"late":157,"active_samples":1228,"entries":1,"exits":0,"selections":1882,"extra_selections":0,"extra_polls":0},"worker_polls":693,"nodes":{"imu":{"completed":374,"missing_inputs":0,"dispatch_misses":5,"worker_misses":21,"overruns":0,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":2250,"claim_jitter_us_p99":2311,"common_pairs":383,"common_jitter_us_p99":2253},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":3,"worker_misses":10,"overruns":0,"deadline_misses":0,"claim_pairs":194,"claim_delay_us_p99":1782,"claim_jitter_us_p99":2197,"common_pairs":194,"common_jitter_us_p99":2197},"control":{"completed":95,"missing_inputs":94,"dispatch_misses":0,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":77,"claim_delay_us_p99":1227,"claim_jitter_us_p99":1038,"common_pairs":69,"common_jitter_us_p99":1038}}},
+    {"profile":"wider","workers":4,"round":3,"side":"B","trace_sha256":"b8e7e60087814816bd32f64f1f0dadc32367af60df5dd93ba2a79dfbcce43200","completed":1480,"timing_pass":false,"missed_slots":40,"dispatch_misses":10,"worker_misses":30,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":72,"cpu_ms":576.587,"involuntary":361,"cpu_load":{"busy_ticks":1606,"total_ticks":1690,"busy_percent":95.03},"pressure":{"samples":1520,"late":98,"active_samples":944,"entries":1,"exits":0,"selections":1542,"extra_selections":218,"extra_polls":88},"worker_polls":923,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":4,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":1903,"claim_jitter_us_p99":3340,"common_pairs":383,"common_jitter_us_p99":3340},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":0,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":199,"claim_delay_us_p99":2347,"claim_jitter_us_p99":3336,"common_pairs":194,"common_jitter_us_p99":3336},"control":{"completed":154,"missing_inputs":37,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":139,"claim_delay_us_p99":927,"claim_jitter_us_p99":3222,"common_pairs":69,"common_jitter_us_p99":3222}}},
+    {"profile":"wider","workers":4,"round":4,"side":"B","trace_sha256":"b59e831e68dd1cacfdd2419964d5113ebe876875180fa0c03af1806b2a7b8b53","completed":1326,"timing_pass":false,"missed_slots":77,"dispatch_misses":19,"worker_misses":58,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":189,"cpu_ms":603.329,"involuntary":360,"cpu_load":{"busy_ticks":1570,"total_ticks":1687,"busy_percent":93.06},"pressure":{"samples":1403,"late":125,"active_samples":971,"entries":2,"exits":1,"selections":1742,"extra_selections":246,"extra_polls":122},"worker_polls":872,"nodes":{"imu":{"completed":368,"missing_inputs":0,"dispatch_misses":5,"worker_misses":27,"overruns":1,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":1447,"claim_jitter_us_p99":2570,"common_pairs":377,"common_jitter_us_p99":2570},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":1,"worker_misses":15,"overruns":0,"deadline_misses":0,"claim_pairs":197,"claim_delay_us_p99":2633,"claim_jitter_us_p99":3559,"common_pairs":183,"common_jitter_us_p99":3559},"control":{"completed":103,"missing_inputs":87,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":87,"claim_delay_us_p99":1071,"claim_jitter_us_p99":1601,"common_pairs":46,"common_jitter_us_p99":887}}},
+    {"profile":"wider","workers":4,"round":4,"side":"A","trace_sha256":"1e0d624c47ad410e622b115c24eb588351e6483792396f82c56a1da0919f5382","completed":1353,"timing_pass":false,"missed_slots":75,"dispatch_misses":18,"worker_misses":57,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":163,"cpu_ms":632.93,"involuntary":452,"cpu_load":{"busy_ticks":1594,"total_ticks":1702,"busy_percent":93.65},"pressure":{"samples":1428,"late":152,"active_samples":768,"entries":1,"exits":1,"selections":1202,"extra_selections":0,"extra_polls":0},"worker_polls":808,"nodes":{"imu":{"completed":364,"missing_inputs":0,"dispatch_misses":5,"worker_misses":30,"overruns":1,"deadline_misses":0,"claim_pairs":387,"claim_delay_us_p99":1079,"claim_jitter_us_p99":2067,"common_pairs":377,"common_jitter_us_p99":2067},"vehicle_status":{"completed":177,"missing_inputs":0,"dispatch_misses":7,"worker_misses":16,"overruns":0,"deadline_misses":0,"claim_pairs":185,"claim_delay_us_p99":1845,"claim_jitter_us_p99":2572,"common_pairs":183,"common_jitter_us_p99":2572},"control":{"completed":108,"missing_inputs":79,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":94,"claim_delay_us_p99":2667,"claim_jitter_us_p99":2755,"common_pairs":46,"common_jitter_us_p99":2633}}},
+    {"profile":"wider","workers":4,"round":5,"side":"A","trace_sha256":"1ecb0ec4b983fdaeec672aa23d4c1726d3855fc1e4e82b1347a7bb03c51dc2e5","completed":1368,"timing_pass":false,"missed_slots":37,"dispatch_misses":4,"worker_misses":33,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":185,"cpu_ms":657.726,"involuntary":411,"cpu_load":{"busy_ticks":1620,"total_ticks":1692,"busy_percent":95.74},"pressure":{"samples":1407,"late":59,"active_samples":0,"entries":0,"exits":0,"selections":0,"extra_selections":0,"extra_polls":0},"worker_polls":812,"nodes":{"imu":{"completed":389,"missing_inputs":0,"dispatch_misses":2,"worker_misses":8,"overruns":2,"deadline_misses":1,"claim_pairs":395,"claim_delay_us_p99":864,"claim_jitter_us_p99":1094,"common_pairs":388,"common_jitter_us_p99":1094},"vehicle_status":{"completed":191,"missing_inputs":0,"dispatch_misses":0,"worker_misses":8,"overruns":1,"deadline_misses":1,"claim_pairs":199,"claim_delay_us_p99":1276,"claim_jitter_us_p99":2098,"common_pairs":189,"common_jitter_us_p99":2098},"control":{"completed":111,"missing_inputs":80,"dispatch_misses":0,"worker_misses":1,"overruns":1,"deadline_misses":0,"claim_pairs":96,"claim_delay_us_p99":777,"claim_jitter_us_p99":2133,"common_pairs":46,"common_jitter_us_p99":2133}}},
+    {"profile":"wider","workers":4,"round":5,"side":"B","trace_sha256":"efc49f89523c2f54e2a314e6cafa559795792b42082fb6f7a0dfceec0f104cbf","completed":1368,"timing_pass":false,"missed_slots":57,"dispatch_misses":18,"worker_misses":39,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":167,"cpu_ms":592.349,"involuntary":395,"cpu_load":{"busy_ticks":1612,"total_ticks":1729,"busy_percent":93.23},"pressure":{"samples":1425,"late":120,"active_samples":945,"entries":1,"exits":0,"selections":1701,"extra_selections":239,"extra_polls":105},"worker_polls":867,"nodes":{"imu":{"completed":377,"missing_inputs":0,"dispatch_misses":4,"worker_misses":19,"overruns":2,"deadline_misses":0,"claim_pairs":391,"claim_delay_us_p99":2242,"claim_jitter_us_p99":2265,"common_pairs":388,"common_jitter_us_p99":2265},"vehicle_status":{"completed":189,"missing_inputs":0,"dispatch_misses":5,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":2254,"claim_jitter_us_p99":4028,"common_pairs":189,"common_jitter_us_p99":4028},"control":{"completed":124,"missing_inputs":66,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":111,"claim_delay_us_p99":1081,"claim_jitter_us_p99":987,"common_pairs":46,"common_jitter_us_p99":940}}},
+    {"profile":"wider","workers":4,"round":6,"side":"B","trace_sha256":"907e9445083ce7db3a8d3ce391f6c6c4553eea9b03ea660b4b4bb164249e4d2d","completed":1384,"timing_pass":false,"missed_slots":42,"dispatch_misses":10,"worker_misses":32,"overruns":7,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":166,"cpu_ms":540.052,"involuntary":461,"cpu_load":{"busy_ticks":1650,"total_ticks":1698,"busy_percent":97.17},"pressure":{"samples":1426,"late":127,"active_samples":1330,"entries":1,"exits":0,"selections":2368,"extra_selections":335,"extra_polls":153},"worker_polls":878,"nodes":{"imu":{"completed":389,"missing_inputs":0,"dispatch_misses":3,"worker_misses":8,"overruns":3,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":771,"claim_jitter_us_p99":1082,"common_pairs":379,"common_jitter_us_p99":1082},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":3,"worker_misses":9,"overruns":2,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1055,"claim_jitter_us_p99":5524,"common_pairs":175,"common_jitter_us_p99":5524},"control":{"completed":121,"missing_inputs":69,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":110,"claim_delay_us_p99":1075,"claim_jitter_us_p99":4744,"common_pairs":53,"common_jitter_us_p99":4990}}},
+    {"profile":"wider","workers":4,"round":6,"side":"A","trace_sha256":"89206f6cc665a95e5b7d34e7258a06d028c312f4c363357a5396b863c6b2d0f8","completed":1324,"timing_pass":false,"missed_slots":63,"dispatch_misses":24,"worker_misses":39,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":205,"cpu_ms":610.288,"involuntary":563,"cpu_load":{"busy_ticks":1651,"total_ticks":1700,"busy_percent":97.12},"pressure":{"samples":1387,"late":136,"active_samples":683,"entries":1,"exits":0,"selections":1167,"extra_selections":0,"extra_polls":0},"worker_polls":755,"nodes":{"imu":{"completed":384,"missing_inputs":0,"dispatch_misses":7,"worker_misses":9,"overruns":0,"deadline_misses":0,"claim_pairs":385,"claim_delay_us_p99":1011,"claim_jitter_us_p99":1062,"common_pairs":379,"common_jitter_us_p99":1062},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":9,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":181,"claim_delay_us_p99":784,"claim_jitter_us_p99":977,"common_pairs":175,"common_jitter_us_p99":977},"control":{"completed":102,"missing_inputs":84,"dispatch_misses":1,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":90,"claim_delay_us_p99":1125,"claim_jitter_us_p99":3322,"common_pairs":53,"common_jitter_us_p99":3322}}},
+    {"profile":"wider","workers":7,"round":1,"side":"A","trace_sha256":"984233c0fa4920667d587e0580ceb991551a93b02202d9d8c5ee696f57ad3ec2","completed":1251,"timing_pass":false,"missed_slots":58,"dispatch_misses":22,"worker_misses":36,"overruns":1,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":282,"cpu_ms":615.991,"involuntary":544,"cpu_load":{"busy_ticks":1709,"total_ticks":1748,"busy_percent":97.77},"pressure":{"samples":1310,"late":139,"active_samples":1182,"entries":1,"exits":0,"selections":1924,"extra_selections":0,"extra_polls":0},"worker_polls":765,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":7,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":385,"claim_delay_us_p99":757,"claim_jitter_us_p99":1095,"common_pairs":363,"common_jitter_us_p99":1095},"vehicle_status":{"completed":190,"missing_inputs":0,"dispatch_misses":4,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":3587,"claim_jitter_us_p99":3500,"common_pairs":180,"common_jitter_us_p99":3478},"control":{"completed":65,"missing_inputs":126,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":55,"claim_delay_us_p99":1104,"claim_jitter_us_p99":965,"common_pairs":14,"common_jitter_us_p99":181}}},
+    {"profile":"wider","workers":7,"round":1,"side":"B","trace_sha256":"8f727127f051344a9fb74a24a0374a5b15d494e04b15f4936ad49ddf8ec85d1d","completed":1308,"timing_pass":false,"missed_slots":76,"dispatch_misses":37,"worker_misses":39,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":208,"cpu_ms":484.596,"involuntary":542,"cpu_load":{"busy_ticks":1693,"total_ticks":1703,"busy_percent":99.41},"pressure":{"samples":1384,"late":149,"active_samples":1288,"entries":1,"exits":0,"selections":2308,"extra_selections":326,"extra_polls":90},"worker_polls":677,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":11,"worker_misses":13,"overruns":1,"deadline_misses":0,"claim_pairs":377,"claim_delay_us_p99":1043,"claim_jitter_us_p99":1071,"common_pairs":363,"common_jitter_us_p99":1071},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":6,"worker_misses":10,"overruns":0,"deadline_misses":0,"claim_pairs":188,"claim_delay_us_p99":1138,"claim_jitter_us_p99":1362,"common_pairs":180,"common_jitter_us_p99":1362},"control":{"completed":91,"missing_inputs":100,"dispatch_misses":1,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":78,"claim_delay_us_p99":474,"claim_jitter_us_p99":464,"common_pairs":14,"common_jitter_us_p99":101}}},
+    {"profile":"wider","workers":7,"round":2,"side":"B","trace_sha256":"783ee2c78e771d59c048efe03a0c899cb30b4c581e4f60cc1545356d637cc838","completed":1374,"timing_pass":false,"missed_slots":51,"dispatch_misses":22,"worker_misses":29,"overruns":5,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":166,"cpu_ms":517.842,"involuntary":320,"cpu_load":{"busy_ticks":1706,"total_ticks":1706,"busy_percent":100.0},"pressure":{"samples":1426,"late":108,"active_samples":1330,"entries":1,"exits":0,"selections":2284,"extra_selections":328,"extra_polls":162},"worker_polls":1009,"nodes":{"imu":{"completed":390,"missing_inputs":0,"dispatch_misses":2,"worker_misses":8,"overruns":2,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":840,"claim_jitter_us_p99":980,"common_pairs":389,"common_jitter_us_p99":980},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":4,"worker_misses":3,"overruns":1,"deadline_misses":1,"claim_pairs":191,"claim_delay_us_p99":829,"claim_jitter_us_p99":2122,"common_pairs":173,"common_jitter_us_p99":2122},"control":{"completed":114,"missing_inputs":76,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":103,"claim_delay_us_p99":1123,"claim_jitter_us_p99":1875,"common_pairs":36,"common_jitter_us_p99":1875}}},
+    {"profile":"wider","workers":7,"round":2,"side":"A","trace_sha256":"9d3367559f8eb5e754919277f2f1eafe9ec0447e4af83a5c814405d2020e9f50","completed":1258,"timing_pass":false,"missed_slots":74,"dispatch_misses":39,"worker_misses":35,"overruns":5,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":260,"cpu_ms":555.564,"involuntary":486,"cpu_load":{"busy_ticks":1704,"total_ticks":1714,"busy_percent":99.42},"pressure":{"samples":1332,"late":158,"active_samples":1204,"entries":1,"exits":0,"selections":1897,"extra_selections":0,"extra_polls":0},"worker_polls":717,"nodes":{"imu":{"completed":388,"missing_inputs":0,"dispatch_misses":3,"worker_misses":9,"overruns":1,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":1651,"claim_jitter_us_p99":2268,"common_pairs":389,"common_jitter_us_p99":2268},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":10,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":179,"claim_delay_us_p99":1503,"claim_jitter_us_p99":1514,"common_pairs":173,"common_jitter_us_p99":1514},"control":{"completed":64,"missing_inputs":128,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":49,"claim_delay_us_p99":388,"claim_jitter_us_p99":365,"common_pairs":36,"common_jitter_us_p99":312}}},
+    {"profile":"wider","workers":7,"round":3,"side":"A","trace_sha256":"f8ccc636eef74b5943420aa23e4b9ddfe98eea03e3ec01da213f39a425e44b9f","completed":1296,"timing_pass":false,"missed_slots":77,"dispatch_misses":43,"worker_misses":34,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":219,"cpu_ms":560.909,"involuntary":552,"cpu_load":{"busy_ticks":1672,"total_ticks":1703,"busy_percent":98.18},"pressure":{"samples":1373,"late":129,"active_samples":1245,"entries":1,"exits":0,"selections":1908,"extra_selections":0,"extra_polls":0},"worker_polls":676,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":11,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":377,"claim_delay_us_p99":1065,"claim_jitter_us_p99":2253,"common_pairs":363,"common_jitter_us_p99":2253},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":8,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":184,"claim_delay_us_p99":2309,"claim_jitter_us_p99":3193,"common_pairs":169,"common_jitter_us_p99":3193},"control":{"completed":89,"missing_inputs":99,"dispatch_misses":2,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":71,"claim_delay_us_p99":3264,"claim_jitter_us_p99":3229,"common_pairs":39,"common_jitter_us_p99":662}}},
+    {"profile":"wider","workers":7,"round":3,"side":"B","trace_sha256":"fcdc9b18b84cad50c455155168f8978f92f825185e9d98e0292673bb5b559910","completed":1362,"timing_pass":false,"missed_slots":64,"dispatch_misses":29,"worker_misses":35,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":166,"cpu_ms":505.073,"involuntary":601,"cpu_load":{"busy_ticks":1690,"total_ticks":1716,"busy_percent":98.48},"pressure":{"samples":1426,"late":164,"active_samples":1186,"entries":1,"exits":0,"selections":2111,"extra_selections":299,"extra_polls":85},"worker_polls":654,"nodes":{"imu":{"completed":379,"missing_inputs":0,"dispatch_misses":7,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":385,"claim_delay_us_p99":947,"claim_jitter_us_p99":1061,"common_pairs":363,"common_jitter_us_p99":982},"vehicle_status":{"completed":184,"missing_inputs":0,"dispatch_misses":8,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":183,"claim_delay_us_p99":1127,"claim_jitter_us_p99":1997,"common_pairs":169,"common_jitter_us_p99":1997},"control":{"completed":118,"missing_inputs":67,"dispatch_misses":4,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":105,"claim_delay_us_p99":1134,"claim_jitter_us_p99":1014,"common_pairs":39,"common_jitter_us_p99":996}}},
+    {"profile":"wider","workers":7,"round":4,"side":"B","trace_sha256":"320b1560460eaebebe2f909e604ee8643d567f0c6ac37b018348ad2ec61eea14","completed":1415,"timing_pass":false,"missed_slots":55,"dispatch_misses":23,"worker_misses":32,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":122,"cpu_ms":469.901,"involuntary":612,"cpu_load":{"busy_ticks":1701,"total_ticks":1738,"busy_percent":97.87},"pressure":{"samples":1470,"late":130,"active_samples":1278,"entries":1,"exits":0,"selections":2191,"extra_selections":310,"extra_polls":80},"worker_polls":616,"nodes":{"imu":{"completed":385,"missing_inputs":0,"dispatch_misses":9,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":382,"claim_delay_us_p99":951,"claim_jitter_us_p99":2217,"common_pairs":367,"common_jitter_us_p99":2217},"vehicle_status":{"completed":187,"missing_inputs":0,"dispatch_misses":5,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":189,"claim_delay_us_p99":2323,"claim_jitter_us_p99":3269,"common_pairs":181,"common_jitter_us_p99":3269},"control":{"completed":121,"missing_inputs":65,"dispatch_misses":2,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":105,"claim_delay_us_p99":2354,"claim_jitter_us_p99":2229,"common_pairs":42,"common_jitter_us_p99":998}}},
+    {"profile":"wider","workers":7,"round":4,"side":"A","trace_sha256":"aa9c9cfcb6dd6a6b2d44bcdcd024125c23796a9d34c15abadef6e736d3880c6b","completed":1298,"timing_pass":false,"missed_slots":67,"dispatch_misses":20,"worker_misses":47,"overruns":5,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":225,"cpu_ms":595.408,"involuntary":522,"cpu_load":{"busy_ticks":1681,"total_ticks":1721,"busy_percent":97.68},"pressure":{"samples":1367,"late":145,"active_samples":1047,"entries":1,"exits":0,"selections":1589,"extra_selections":0,"extra_polls":0},"worker_polls":707,"nodes":{"imu":{"completed":376,"missing_inputs":0,"dispatch_misses":8,"worker_misses":15,"overruns":1,"deadline_misses":1,"claim_pairs":383,"claim_delay_us_p99":1184,"claim_jitter_us_p99":1292,"common_pairs":367,"common_jitter_us_p99":1195},"vehicle_status":{"completed":186,"missing_inputs":0,"dispatch_misses":4,"worker_misses":10,"overruns":1,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":1321,"claim_jitter_us_p99":1655,"common_pairs":181,"common_jitter_us_p99":1655},"control":{"completed":96,"missing_inputs":90,"dispatch_misses":1,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":83,"claim_delay_us_p99":1550,"claim_jitter_us_p99":2935,"common_pairs":42,"common_jitter_us_p99":1122}}},
+    {"profile":"wider","workers":7,"round":5,"side":"A","trace_sha256":"2e31f3cbbecb3e45e506e3e829399bbbbd64f93fda3d7a502a84796b2f48d829","completed":1342,"timing_pass":false,"missed_slots":64,"dispatch_misses":28,"worker_misses":36,"overruns":4,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":185,"cpu_ms":627.749,"involuntary":540,"cpu_load":{"busy_ticks":1683,"total_ticks":1716,"busy_percent":98.08},"pressure":{"samples":1407,"late":158,"active_samples":1279,"entries":1,"exits":0,"selections":1955,"extra_selections":0,"extra_polls":0},"worker_polls":812,"nodes":{"imu":{"completed":378,"missing_inputs":0,"dispatch_misses":9,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":381,"claim_delay_us_p99":1819,"claim_jitter_us_p99":2778,"common_pairs":371,"common_jitter_us_p99":2778},"vehicle_status":{"completed":182,"missing_inputs":0,"dispatch_misses":8,"worker_misses":10,"overruns":1,"deadline_misses":0,"claim_pairs":183,"claim_delay_us_p99":3812,"claim_jitter_us_p99":3812,"common_pairs":175,"common_jitter_us_p99":3812},"control":{"completed":97,"missing_inputs":89,"dispatch_misses":1,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":81,"claim_delay_us_p99":3838,"claim_jitter_us_p99":3907,"common_pairs":45,"common_jitter_us_p99":3907}}},
+    {"profile":"wider","workers":7,"round":5,"side":"B","trace_sha256":"4804037c2d6c78ef657d52f3cdc4a03dbb68e7a8a08a572ba68bd1cc9a8adad0","completed":1329,"timing_pass":false,"missed_slots":39,"dispatch_misses":14,"worker_misses":25,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":224,"cpu_ms":434.399,"involuntary":587,"cpu_load":{"busy_ticks":1656,"total_ticks":1663,"busy_percent":99.58},"pressure":{"samples":1368,"late":104,"active_samples":1176,"entries":2,"exits":1,"selections":2155,"extra_selections":304,"extra_polls":83},"worker_polls":662,"nodes":{"imu":{"completed":388,"missing_inputs":0,"dispatch_misses":6,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":387,"claim_delay_us_p99":773,"claim_jitter_us_p99":1069,"common_pairs":371,"common_jitter_us_p99":1069},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":4,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":191,"claim_delay_us_p99":946,"claim_jitter_us_p99":1946,"common_pairs":175,"common_jitter_us_p99":866},"control":{"completed":104,"missing_inputs":85,"dispatch_misses":0,"worker_misses":3,"overruns":1,"deadline_misses":0,"claim_pairs":99,"claim_delay_us_p99":1073,"claim_jitter_us_p99":1037,"common_pairs":45,"common_jitter_us_p99":1037}}},
+    {"profile":"wider","workers":7,"round":6,"side":"B","trace_sha256":"3ba5e844a613ddc66eb6057e60b42f5c854bf0af414632aefd68168495070a65","completed":1249,"timing_pass":false,"missed_slots":80,"dispatch_misses":35,"worker_misses":45,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":263,"cpu_ms":446.864,"involuntary":615,"cpu_load":{"busy_ticks":1687,"total_ticks":1702,"busy_percent":99.12},"pressure":{"samples":1329,"late":151,"active_samples":1137,"entries":1,"exits":0,"selections":2196,"extra_selections":308,"extra_polls":74},"worker_polls":588,"nodes":{"imu":{"completed":373,"missing_inputs":0,"dispatch_misses":13,"worker_misses":14,"overruns":0,"deadline_misses":0,"claim_pairs":373,"claim_delay_us_p99":970,"claim_jitter_us_p99":1017,"common_pairs":341,"common_jitter_us_p99":1017},"vehicle_status":{"completed":177,"missing_inputs":0,"dispatch_misses":10,"worker_misses":13,"overruns":0,"deadline_misses":0,"claim_pairs":180,"claim_delay_us_p99":1059,"claim_jitter_us_p99":1089,"common_pairs":160,"common_jitter_us_p99":1089},"control":{"completed":81,"missing_inputs":107,"dispatch_misses":2,"worker_misses":2,"overruns":1,"deadline_misses":0,"claim_pairs":66,"claim_delay_us_p99":1214,"claim_jitter_us_p99":1162,"common_pairs":16,"common_jitter_us_p99":813}}},
+    {"profile":"wider","workers":7,"round":6,"side":"A","trace_sha256":"08a8d610ebfdf20401e555fe9b90d535812c048e19fbb53b16e07b6f93930e13","completed":1225,"timing_pass":false,"missed_slots":87,"dispatch_misses":41,"worker_misses":46,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":280,"cpu_ms":566.398,"involuntary":589,"cpu_load":{"busy_ticks":1698,"total_ticks":1710,"busy_percent":99.3},"pressure":{"samples":1312,"late":195,"active_samples":1120,"entries":1,"exits":0,"selections":1880,"extra_selections":0,"extra_polls":0},"worker_polls":618,"nodes":{"imu":{"completed":361,"missing_inputs":0,"dispatch_misses":20,"worker_misses":19,"overruns":1,"deadline_misses":0,"claim_pairs":364,"claim_delay_us_p99":1074,"claim_jitter_us_p99":1559,"common_pairs":341,"common_jitter_us_p99":1559},"vehicle_status":{"completed":179,"missing_inputs":0,"dispatch_misses":13,"worker_misses":8,"overruns":0,"deadline_misses":0,"claim_pairs":177,"claim_delay_us_p99":1065,"claim_jitter_us_p99":1017,"common_pairs":160,"common_jitter_us_p99":1017},"control":{"completed":79,"missing_inputs":108,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":65,"claim_delay_us_p99":5108,"claim_jitter_us_p99":1531,"common_pairs":16,"common_jitter_us_p99":1024}}},
+    {"profile":"wider","workers":8,"round":1,"side":"A","trace_sha256":"7e0b6fd7eaa1b74c04a8ab5c7e0f04f515433fa83ee491e93bfbe64a98625b21","completed":1179,"timing_pass":false,"missed_slots":78,"dispatch_misses":47,"worker_misses":31,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":335,"cpu_ms":565.462,"involuntary":572,"cpu_load":{"busy_ticks":1872,"total_ticks":1872,"busy_percent":100.0},"pressure":{"samples":1257,"late":141,"active_samples":1129,"entries":1,"exits":0,"selections":1839,"extra_selections":0,"extra_polls":0},"worker_polls":646,"nodes":{"imu":{"completed":394,"missing_inputs":0,"dispatch_misses":3,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":397,"claim_jitter_us_p99":723,"common_pairs":391,"common_jitter_us_p99":723},"vehicle_status":{"completed":190,"missing_inputs":0,"dispatch_misses":10,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":179,"claim_delay_us_p99":327,"claim_jitter_us_p99":307,"common_pairs":177,"common_jitter_us_p99":307},"control":{"completed":54,"missing_inputs":138,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":44,"claim_delay_us_p99":249,"claim_jitter_us_p99":235,"common_pairs":35,"common_jitter_us_p99":235}}},
+    {"profile":"wider","workers":8,"round":1,"side":"B","trace_sha256":"69113ffe0b248557b2b34202e45e9db326620b7a8d69737e400c1d82fb67476c","completed":1415,"timing_pass":false,"missed_slots":42,"dispatch_misses":18,"worker_misses":24,"overruns":5,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":134,"cpu_ms":494.695,"involuntary":460,"cpu_load":{"busy_ticks":1788,"total_ticks":1789,"busy_percent":99.94},"pressure":{"samples":1458,"late":95,"active_samples":1362,"entries":1,"exits":0,"selections":2278,"extra_selections":330,"extra_polls":142},"worker_polls":866,"nodes":{"imu":{"completed":396,"missing_inputs":0,"dispatch_misses":1,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":397,"claim_delay_us_p99":348,"claim_jitter_us_p99":1014,"common_pairs":391,"common_jitter_us_p99":1014},"vehicle_status":{"completed":194,"missing_inputs":0,"dispatch_misses":2,"worker_misses":3,"overruns":1,"deadline_misses":1,"claim_pairs":195,"claim_delay_us_p99":1006,"claim_jitter_us_p99":2944,"common_pairs":177,"common_jitter_us_p99":2944},"control":{"completed":126,"missing_inputs":63,"dispatch_misses":0,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":115,"claim_delay_us_p99":1484,"claim_jitter_us_p99":1985,"common_pairs":35,"common_jitter_us_p99":1441}}},
+    {"profile":"wider","workers":8,"round":2,"side":"B","trace_sha256":"e1269e5891b30e17d46fe3e89e83924012346781406b214c59a109677c84951e","completed":1331,"timing_pass":false,"missed_slots":43,"dispatch_misses":17,"worker_misses":26,"overruns":16,"deadline_misses":9,"end_to_end_misses":0,"missing_inputs":209,"cpu_ms":588.425,"involuntary":116,"cpu_load":{"busy_ticks":1825,"total_ticks":1826,"busy_percent":99.95},"pressure":{"samples":1383,"late":102,"active_samples":1287,"entries":1,"exits":0,"selections":2326,"extra_selections":330,"extra_polls":239},"worker_polls":1231,"nodes":{"imu":{"completed":381,"missing_inputs":0,"dispatch_misses":5,"worker_misses":6,"overruns":10,"deadline_misses":8,"claim_pairs":389,"claim_delay_us_p99":993,"claim_jitter_us_p99":1987,"common_pairs":375,"common_jitter_us_p99":1987},"vehicle_status":{"completed":189,"missing_inputs":0,"dispatch_misses":7,"worker_misses":3,"overruns":2,"deadline_misses":1,"claim_pairs":185,"claim_delay_us_p99":992,"claim_jitter_us_p99":1960,"common_pairs":157,"common_jitter_us_p99":1960},"control":{"completed":93,"missing_inputs":97,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":82,"claim_delay_us_p99":4003,"claim_jitter_us_p99":3998,"common_pairs":12,"common_jitter_us_p99":998}}},
+    {"profile":"wider","workers":8,"round":2,"side":"A","trace_sha256":"a1da5c0bb2b611f2e1696ea020d6e140938696d547040e8f62fc8b9fdcf9e942","completed":1085,"timing_pass":false,"missed_slots":83,"dispatch_misses":52,"worker_misses":31,"overruns":7,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":421,"cpu_ms":600.547,"involuntary":403,"cpu_load":{"busy_ticks":1826,"total_ticks":1826,"busy_percent":100.0},"pressure":{"samples":1171,"late":131,"active_samples":1043,"entries":1,"exits":0,"selections":1895,"extra_selections":0,"extra_polls":0},"worker_polls":872,"nodes":{"imu":{"completed":383,"missing_inputs":0,"dispatch_misses":8,"worker_misses":7,"overruns":2,"deadline_misses":2,"claim_pairs":383,"claim_delay_us_p99":959,"claim_jitter_us_p99":961,"common_pairs":375,"common_jitter_us_p99":961},"vehicle_status":{"completed":181,"missing_inputs":0,"dispatch_misses":16,"worker_misses":3,"overruns":1,"deadline_misses":0,"claim_pairs":167,"claim_delay_us_p99":1061,"claim_jitter_us_p99":2891,"common_pairs":157,"common_jitter_us_p99":2891},"control":{"completed":33,"missing_inputs":157,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":27,"claim_delay_us_p99":2979,"claim_jitter_us_p99":2971,"common_pairs":12,"common_jitter_us_p99":86}}},
+    {"profile":"wider","workers":8,"round":3,"side":"A","trace_sha256":"69fd892a2f899a43cdbf811be63b915a133d1d403b793a68cd24caf7b77d948c","completed":1213,"timing_pass":false,"missed_slots":79,"dispatch_misses":29,"worker_misses":50,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":300,"cpu_ms":631.023,"involuntary":267,"cpu_load":{"busy_ticks":1743,"total_ticks":1745,"busy_percent":99.89},"pressure":{"samples":1292,"late":135,"active_samples":1164,"entries":1,"exits":0,"selections":1915,"extra_selections":0,"extra_polls":0},"worker_polls":859,"nodes":{"imu":{"completed":390,"missing_inputs":0,"dispatch_misses":2,"worker_misses":8,"overruns":1,"deadline_misses":0,"claim_pairs":395,"claim_delay_us_p99":1524,"claim_jitter_us_p99":3484,"common_pairs":389,"common_jitter_us_p99":3484},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":8,"worker_misses":4,"overruns":0,"deadline_misses":0,"claim_pairs":183,"claim_delay_us_p99":1079,"claim_jitter_us_p99":1450,"common_pairs":179,"common_jitter_us_p99":1450},"control":{"completed":63,"missing_inputs":128,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":50,"claim_delay_us_p99":1524,"claim_jitter_us_p99":1420,"common_pairs":24,"common_jitter_us_p99":360}}},
+    {"profile":"wider","workers":8,"round":3,"side":"B","trace_sha256":"8e1fce35884dfe46b7c40d1c776017d1ad70106f8ae1ba19966f02ce9aa8cf39","completed":1347,"timing_pass":false,"missed_slots":69,"dispatch_misses":24,"worker_misses":45,"overruns":6,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":175,"cpu_ms":562.844,"involuntary":389,"cpu_load":{"busy_ticks":1708,"total_ticks":1710,"busy_percent":99.88},"pressure":{"samples":1417,"late":121,"active_samples":1081,"entries":3,"exits":2,"selections":1824,"extra_selections":267,"extra_polls":115},"worker_polls":932,"nodes":{"imu":{"completed":390,"missing_inputs":0,"dispatch_misses":3,"worker_misses":7,"overruns":3,"deadline_misses":0,"claim_pairs":393,"claim_delay_us_p99":1079,"claim_jitter_us_p99":2502,"common_pairs":389,"common_jitter_us_p99":2502},"vehicle_status":{"completed":188,"missing_inputs":0,"dispatch_misses":2,"worker_misses":10,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":2567,"claim_jitter_us_p99":2545,"common_pairs":179,"common_jitter_us_p99":2523},"control":{"completed":100,"missing_inputs":85,"dispatch_misses":1,"worker_misses":6,"overruns":0,"deadline_misses":0,"claim_pairs":90,"claim_delay_us_p99":2536,"claim_jitter_us_p99":2463,"common_pairs":24,"common_jitter_us_p99":2463}}},
+    {"profile":"wider","workers":8,"round":4,"side":"B","trace_sha256":"16ce10d2faa969b74bfa5e644401749f6c8821a80582e9d202f51c74a96e04a7","completed":1435,"timing_pass":false,"missed_slots":33,"dispatch_misses":12,"worker_misses":21,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":124,"cpu_ms":528.391,"involuntary":311,"cpu_load":{"busy_ticks":1744,"total_ticks":1744,"busy_percent":100.0},"pressure":{"samples":1468,"late":89,"active_samples":1372,"entries":1,"exits":0,"selections":2295,"extra_selections":330,"extra_polls":129},"worker_polls":868,"nodes":{"imu":{"completed":396,"missing_inputs":0,"dispatch_misses":1,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":397,"claim_delay_us_p99":435,"claim_jitter_us_p99":902,"common_pairs":385,"common_jitter_us_p99":902},"vehicle_status":{"completed":198,"missing_inputs":0,"dispatch_misses":2,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":195,"claim_delay_us_p99":271,"claim_jitter_us_p99":268,"common_pairs":161,"common_jitter_us_p99":268},"control":{"completed":127,"missing_inputs":65,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":117,"claim_delay_us_p99":242,"claim_jitter_us_p99":355,"common_pairs":24,"common_jitter_us_p99":184}}},
+    {"profile":"wider","workers":8,"round":4,"side":"A","trace_sha256":"078c70fff00a5bfa1c737bb76a2f3d3761a6e11986b47560e30ec42693917a49","completed":1182,"timing_pass":false,"missed_slots":113,"dispatch_misses":61,"worker_misses":52,"overruns":3,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":295,"cpu_ms":595.551,"involuntary":409,"cpu_load":{"busy_ticks":1702,"total_ticks":1703,"busy_percent":99.94},"pressure":{"samples":1297,"late":153,"active_samples":1105,"entries":1,"exits":0,"selections":1818,"extra_selections":0,"extra_polls":0},"worker_polls":800,"nodes":{"imu":{"completed":379,"missing_inputs":0,"dispatch_misses":6,"worker_misses":14,"overruns":1,"deadline_misses":1,"claim_pairs":387,"claim_delay_us_p99":2160,"claim_jitter_us_p99":3047,"common_pairs":385,"common_jitter_us_p99":3047},"vehicle_status":{"completed":177,"missing_inputs":0,"dispatch_misses":18,"worker_misses":5,"overruns":0,"deadline_misses":0,"claim_pairs":164,"claim_delay_us_p99":1083,"claim_jitter_us_p99":4111,"common_pairs":161,"common_jitter_us_p99":4111},"control":{"completed":73,"missing_inputs":114,"dispatch_misses":0,"worker_misses":5,"overruns":1,"deadline_misses":0,"claim_pairs":58,"claim_delay_us_p99":3183,"claim_jitter_us_p99":3113,"common_pairs":24,"common_jitter_us_p99":1057}}},
+    {"profile":"wider","workers":8,"round":5,"side":"A","trace_sha256":"1f43d46ee409ac1ce6ff4ec32654b626731571ee7bc89a8c19f777b23a7e73f0","completed":1134,"timing_pass":false,"missed_slots":73,"dispatch_misses":32,"worker_misses":41,"overruns":18,"deadline_misses":12,"end_to_end_misses":0,"missing_inputs":373,"cpu_ms":634.846,"involuntary":181,"cpu_load":{"busy_ticks":1746,"total_ticks":1746,"busy_percent":100.0},"pressure":{"samples":1219,"late":126,"active_samples":1027,"entries":1,"exits":0,"selections":1765,"extra_selections":0,"extra_polls":0},"worker_polls":998,"nodes":{"imu":{"completed":377,"missing_inputs":0,"dispatch_misses":3,"worker_misses":10,"overruns":12,"deadline_misses":10,"claim_pairs":393,"claim_delay_us_p99":1011,"claim_jitter_us_p99":1018,"common_pairs":389,"common_jitter_us_p99":1018},"vehicle_status":{"completed":179,"missing_inputs":0,"dispatch_misses":11,"worker_misses":10,"overruns":0,"deadline_misses":0,"claim_pairs":177,"claim_delay_us_p99":3019,"claim_jitter_us_p99":2984,"common_pairs":175,"common_jitter_us_p99":2984},"control":{"completed":35,"missing_inputs":156,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":27,"claim_delay_us_p99":1016,"claim_jitter_us_p99":1002,"common_pairs":6,"common_jitter_us_p99":1002}}},
+    {"profile":"wider","workers":8,"round":5,"side":"B","trace_sha256":"fd0b4ec05541d05878e70aa87e7accc5e760f85308504ad8e4ce96a8ba550053","completed":1331,"timing_pass":false,"missed_slots":57,"dispatch_misses":19,"worker_misses":38,"overruns":3,"deadline_misses":2,"end_to_end_misses":0,"missing_inputs":202,"cpu_ms":551.948,"involuntary":351,"cpu_load":{"busy_ticks":1749,"total_ticks":1750,"busy_percent":99.94},"pressure":{"samples":1390,"late":85,"active_samples":1054,"entries":2,"exits":1,"selections":1861,"extra_selections":269,"extra_polls":125},"worker_polls":935,"nodes":{"imu":{"completed":392,"missing_inputs":0,"dispatch_misses":2,"worker_misses":5,"overruns":1,"deadline_misses":1,"claim_pairs":395,"claim_delay_us_p99":1088,"claim_jitter_us_p99":1926,"common_pairs":389,"common_jitter_us_p99":1926},"vehicle_status":{"completed":192,"missing_inputs":0,"dispatch_misses":2,"worker_misses":5,"overruns":1,"deadline_misses":1,"claim_pairs":195,"claim_delay_us_p99":1089,"claim_jitter_us_p99":3011,"common_pairs":175,"common_jitter_us_p99":3011},"control":{"completed":85,"missing_inputs":106,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"claim_pairs":73,"claim_delay_us_p99":2072,"claim_jitter_us_p99":1466,"common_pairs":6,"common_jitter_us_p99":102}}},
+    {"profile":"wider","workers":8,"round":6,"side":"B","trace_sha256":"a471ae170031e392a2d9b78a39fc6894ea34e81f4671667497276004296e773b","completed":1290,"timing_pass":false,"missed_slots":52,"dispatch_misses":17,"worker_misses":35,"overruns":7,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":249,"cpu_ms":602.145,"involuntary":132,"cpu_load":{"busy_ticks":1743,"total_ticks":1744,"busy_percent":99.94},"pressure":{"samples":1343,"late":105,"active_samples":1247,"entries":1,"exits":0,"selections":2296,"extra_selections":328,"extra_polls":140},"worker_polls":1021,"nodes":{"imu":{"completed":382,"missing_inputs":0,"dispatch_misses":5,"worker_misses":13,"overruns":3,"deadline_misses":0,"claim_pairs":389,"claim_delay_us_p99":1533,"claim_jitter_us_p99":2530,"common_pairs":383,"common_jitter_us_p99":2530},"vehicle_status":{"completed":194,"missing_inputs":0,"dispatch_misses":3,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":193,"claim_delay_us_p99":1574,"claim_jitter_us_p99":2530,"common_pairs":163,"common_jitter_us_p99":2530},"control":{"completed":68,"missing_inputs":122,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"claim_pairs":60,"claim_delay_us_p99":2562,"claim_jitter_us_p99":2522,"common_pairs":14,"common_jitter_us_p99":84}}},
+    {"profile":"wider","workers":8,"round":6,"side":"A","trace_sha256":"a92db6ad1d0783be3d42ed273cdcefc1f58bf498d6d03563c6082b9a284d7f94","completed":1140,"timing_pass":false,"missed_slots":64,"dispatch_misses":38,"worker_misses":26,"overruns":8,"deadline_misses":3,"end_to_end_misses":0,"missing_inputs":385,"cpu_ms":587.113,"involuntary":380,"cpu_load":{"busy_ticks":1794,"total_ticks":1794,"busy_percent":100.0},"pressure":{"samples":1207,"late":147,"active_samples":1079,"entries":1,"exits":0,"selections":1882,"extra_selections":0,"extra_polls":0},"worker_polls":794,"nodes":{"imu":{"completed":392,"missing_inputs":0,"dispatch_misses":3,"worker_misses":3,"overruns":2,"deadline_misses":2,"claim_pairs":393,"claim_delay_us_p99":463,"claim_jitter_us_p99":1055,"common_pairs":383,"common_jitter_us_p99":1055},"vehicle_status":{"completed":181,"missing_inputs":0,"dispatch_misses":16,"worker_misses":3,"overruns":0,"deadline_misses":0,"claim_pairs":167,"claim_delay_us_p99":823,"claim_jitter_us_p99":1049,"common_pairs":163,"common_jitter_us_p99":1049},"control":{"completed":28,"missing_inputs":164,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"claim_pairs":24,"claim_delay_us_p99":323,"claim_jitter_us_p99":271,"common_pairs":14,"common_jitter_us_p99":271}}}
+  ]
+}
