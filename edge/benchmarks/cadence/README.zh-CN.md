@@ -71,6 +71,8 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 [本机对照报告](../../review/GROUP_WAKEUP.zh-CN.md)列出两批测量的尾延迟、错槽、不完整组数与 CPU 时间。
 
+[轮询名额对照](../../review/WAKE_FAIRNESS.zh-CN.md)用同一程序比较默认轮换和按参与份额轮换。返回的 `poll_offers` 按通道列出同刻竞争次数、获得的提前等待机会和连续未获机会的最长次数。将它与 `worker_misses_by_lane` 一起看，能检查机会分配发生变化的通道是否也减少了交接后错槽。
+
 [压力感知的配对测量](../../review/WAKE_PRESSURE.zh-CN.md)分别比较共用范围、始终错开和根据调度偏差切换三种配置。用 [pressure.py](pressure.py) 在同一次运行中增加和撤掉竞争进程，可以检查调度器是否进入压力模式并恢复。详见[试验步骤与分段误差](../../docs/QUALIFICATION.zh-CN.md#对照工作线程唤醒延迟)。
 
 Linux 上使用[同刻组脚本](groups.py)对比两版 Release 的 edge_dag。默认用自动驾驶 Mock 的 CPU 和内存负载。[自适应部署](../../applications/autodrive/deployment-adaptive.yaml)只修改等待策略。示例将对照程序和可选竞争进程限制在 8 个逻辑 CPU 内，仅影响本次命令及其子进程。根据主机可用 CPU 调整范围。原始回执目录中同名文件已存在会报错。

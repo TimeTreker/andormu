@@ -34,6 +34,7 @@
 | [本地回执与多通道调度](CPU_EXEC.zh-CN.md#本地回执回收) | [自适应等待](../src/cpu_wait.hpp) · [配对测量](../benchmarks/cadence/groups.py) | [cpu_group](../tests/cpu_group.cpp) · [重载对照](../review/PRESSURE.zh-CN.md) · [回执延迟与调度锁](../review/RECEIPT_LATENCY.zh-CN.md) |
 | [调度器与工作线程分别计时](CPU_EXEC.zh-CN.md#分别配置调度与工作线程的提前量) | [错开唤醒的部署](../applications/autodrive/deployment-staggered.yaml) · [计划指纹](../src/identity.cpp) | [直接等待与阻塞回调](../tests/cpu_direct.cpp) · [领命延迟、错槽和抖动](../review/WAKE_JITTER.zh-CN.md) |
 | [按调度偏差调整唤醒](CPU_EXEC.zh-CN.md#根据调度偏差调整唤醒) | [压力感知部署](../applications/autodrive/deployment-pressure.yaml) · [切换记录校验](../tools/qualification_report.py) | [负载切换](../benchmarks/cadence/pressure.py) · [轻载和重载对照](../review/WAKE_PRESSURE.zh-CN.md) |
+| [轮询名额与饥饿](CPU_EXEC.zh-CN.md#轮询名额与饥饿) | [按参与份额分配](../applications/autodrive/deployment-fair.yaml) · [名额申请与归还](../src/cpu_wait.hpp) | [同步申请与多频率轮换](../tests/cpu_group.cpp) · [分配误差、错槽与 CPU 占用](../review/WAKE_FAIRNESS.zh-CN.md) |
 | [CPU 准入与执行预算](CPU_EXEC.zh-CN.md#可选-cpu-准入) | [静态容量](../src/cpu_admission.hpp) · [部署示例](../applications/autodrive/deployment-limited.yaml) | [跨进程过载](../tests/dag_trial.py) · [轮询机会与容量实测](../review/CPU_CAPACITY.zh-CN.md) |
 | [端到端时限与监督](RUNTIME.zh-CN.md#跨进程时间事件) | [时限事件](../src/cpu_timing.hpp) · [Master 复核](../src/runtime_timing.cpp) | [timing_events](../tests/timing_events.cpp) · [runtime_timing](../tests/runtime_timing.cpp) |
 | [YAML GPU 负载](QUALIFICATION.zh-CN.md) | [CUDA 与 GPU Exec](../tools/cuda_workload.cpp) | [dag_trial](../tests/dag_trial.py) |
