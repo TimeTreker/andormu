@@ -37,6 +37,9 @@ public:
     ~Exchange();
     void restrict_to(const std::string& writer); // empty for Master
     void rotate(const Rings&,const Outputs&);
+    // Copy a committed value at a drain barrier. Seed only before fork.
+    ipc::Packet copy(const std::string&) const;
+    bool seed(const std::string&,Time,const ipc::Packet&);
     std::optional<Time> published(const std::string&) const override;
     CpuValue view(const std::string&) const override;
     bool publish(const CpuRecord&,Time) override;

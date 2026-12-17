@@ -27,6 +27,17 @@ public:
     virtual std::any process(const CpuCall&) = 0;
 };
 
+// Explicit opt-in for a fully drained CPU cut. State is private to the
+// implementation. start(), restore(), checkpoint() and stop() must be free
+// of external effects. The owning run supplies the state format identity.
+class Checkpointable {
+public:
+    using Bytes = std::vector<std::uint8_t>;
+    virtual ~Checkpointable() = default;
+    virtual std::optional<Bytes> checkpoint() const = 0;
+    virtual bool restore(const Bytes&) = 0;
+};
+
 using OperatorFactory = std::function<std::unique_ptr<Operator>(const PeriodicTask&)>;
 class OperatorRegistry {
     struct Entry { OperatorSignature signature; OperatorFactory factory; };
@@ -40,6 +51,11 @@ public:
     using Execution = std::function<std::optional<Diagnostic>(const Binder&)>;
     std::optional<Diagnostic> execute(const Dag&,const Execution&,
                                       const std::set<std::string>& lanes = {}) const;
+    // Instances are borrowed only within this synchronous execution scope.
+    using Nodes = std::map<std::string,Operator*>;
+    using SessionExecution = std::function<std::optional<Diagnostic>(const Binder&,const Nodes&)>;
+    std::optional<Diagnostic> execute_session(const Dag&,const SessionExecution&,
+                                              const std::set<std::string>& lanes) const;
 };
 
 // The registry exclusively supplies the binder. The deployment sets window_us.

@@ -71,6 +71,12 @@ Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const Payloa
 Exchange::~Exchange() = default;
 
 void Exchange::restrict_to(const std::string& writer) {
+    if (!banks.empty()) {
+        // Seeding used the live index before fork. Restrict the persistent
+        // backing entries so a subsequent rotation cannot restore write access.
+        slots.clear();
+        banks.swap(slots);
+    }
     for (auto& [key,pool] : pools) if (key!=writer) pool->drop_writer();
     for (auto& [id,item] : slots) {
         if (item.route.writer!=writer) item.write = nullptr;
@@ -113,6 +119,24 @@ std::optional<Time> Exchange::published(const std::string& id) const {
 }
 CpuValue Exchange::view(const std::string& id) const {
     return published(id) ? slots.at(id).view : CpuValue{};
+}
+
+ipc::Packet Exchange::copy(const std::string& id) const {
+    if (!published(id)) return {};
+    const auto* cell = slots.at(id).read;
+    const auto* p = reinterpret_cast<const std::uint8_t*>(cell+1);
+    return {p,p+cell->length};
+}
+
+bool Exchange::seed(const std::string& id,Time at,const ipc::Packet& bytes) {
+    const auto& slot = slots.at(id);
+    auto* cell = slot.write;
+    if (!cell || cell->committed.load() || bytes.empty() || bytes.size()>capacity || at<0) return false;
+    std::memcpy(static_cast<void*>(cell+1),bytes.data(),bytes.size());
+    cell->length = bytes.size();
+    cell->at = at;
+    cell->committed.store(slot.generation,std::memory_order_release);
+    return true;
 }
 
 bool Exchange::publish(const CpuRecord& r,Time activation) {

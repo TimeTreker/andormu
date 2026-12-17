@@ -3,6 +3,7 @@
 #include "dag_yaml.hpp"
 #include "exchange.hpp"
 #include "rolling_team.hpp"
+#include "stream_cut.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -344,15 +345,22 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
 
 int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& initial,
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
-                  const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange) {
+                  const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
+                  const std::optional<detail::StreamCut>& cut) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
-    const auto execute = [&](const OperatorRegistry::Binder& bind) -> std::optional<Diagnostic> {
+    const auto execute = [&](const OperatorRegistry::Binder& bind,
+                             const OperatorRegistry::Nodes& nodes) -> std::optional<Diagnostic> {
         TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         Lookahead ahead(dag,layout,plan);
         detail::CpuRotation rotation;
+        if (cut) {
+            rotation.origin = cut->origin;
+            if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
+                return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
+        }
         if (auto d = rotation.team.start(local)) return d;
         bool first = true;
         for (;;) {
@@ -360,6 +368,11 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"lost stream owner"};
             if (command==ipc::Packet{0}) return {};
+            if (cut && !first && command==ipc::Packet{3}) {
+                if (!cut->reply(channel,run,nodes))
+                    return Diagnostic{Error::CallbackFailed,initial.name,"operator checkpoint rejected"};
+                continue;
+            }
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
                 return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
             std::vector<Slice> next;
@@ -381,7 +394,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                                        &exchange,nullptr,&rotation)) return d;
         }
     };
-    return registry.execute(dag,execute,initial.lanes) ? 1 : 0;
+    return registry.execute_session(dag,execute,initial.lanes) ? 1 : 0;
 }
 }  // namespace
 
@@ -491,13 +504,20 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     if (auto d = plan.configure(dag,layout)) return *d;
     if (!plan.banks.empty() && (!codec.encode || !codec.decode))
         return Diagnostic{Error::InvalidProgram,{},"missing stream codec"};
-    detail::Routes routes;
-    auto prepared = partition(dag,layout,dag.window_us,routes,&plan);
-    if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
-    auto& slices = std::get<std::vector<Slice>>(prepared);
     const auto parent = getpid();
     try {
         detail::Exchange exchange(plan.banks,layout,codec,run);
+        std::optional<detail::StreamCut> cut;
+        if (hooks.checkpoint && !cut.emplace().open(*hooks.checkpoint,dag,layout,run,plan.rings,
+                                                    plan.boundary,plan.expires,exchange))
+            return Diagnostic{Error::InvalidBoundary,{},"stream checkpoint unavailable or unsafe"};
+        const auto base = plan.boundary.at/dag.window_us;
+        if (windows>(INT64_MAX-plan.boundary.at)/dag.window_us)
+            return Diagnostic{Error::Overflow,{},"restored stream end"};
+        detail::Routes routes;
+        auto prepared = partition(dag,layout,dag.window_us,routes,&plan);
+        if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
+        auto& slices = std::get<std::vector<Slice>>(prepared);
         StreamReport total;
         total.pool_slots = plan.banks.size();
         DeploymentReport frame;
@@ -512,7 +532,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 a.close();
                 links.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
-                                          dag,layout,plan,exchange)); }
+                                          dag,layout,plan,exchange,cut)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -521,8 +541,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             links.push_back(std::move(a));
         }
         exchange.restrict_to({});
+        if (cut) for (std::size_t i=0; i<links.size(); ++i) {
+            ipc::Packet ready;
+            if (links[i].receive_packet(frame.children.at(i+1),ready,timeout)!=ipc::Status::Ok ||
+                ready!=ipc::Packet{4})
+                return Diagnostic{Error::CallbackFailed,frame.names.at(i+1),"operator restore failed"};
+        }
         Lookahead ahead(dag,layout,plan);
-        Time origin = 0;
+        Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
             if (hooks.stop && hooks.stop()) { total.requested_stop = true; break; }
             if (total.windows && run.version==UINT64_MAX)
@@ -541,6 +567,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             }
             if (slices.size()!=links.size())
                 return Diagnostic{Error::PlanMismatch,{},"changed stream membership"};
+            BoundaryState boundary;
+            std::map<std::string,Time> expires;
+            if (cut) {
+                boundary = plan.boundary;
+                expires = plan.expires;
+                // A long lag can keep outputs live even in a window with no reader.
+                plan.required.insert(boundary.outputs.begin(),boundary.outputs.end());
+            }
             exchange.rotate(plan.rings,plan.required);
             if (more) ahead.request();
             std::vector<CpuDomain> domains;
@@ -552,10 +586,12 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
                                    std::move(slice.graph),std::move(slice.plan),&exchange});
             }
+            if (cut && !cut->begin(run))
+                return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin);
             if (frame.runtime.status!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,std::to_string(frame.runtime.failed_domain),
-                                  "stream supervision failed at window "+std::to_string(total.windows)};
+                                  "stream supervision failed at window "+std::to_string(base+total.windows)};
             if (!origin) origin = frame.runtime.activation;
             for (const auto& item : frame.runtime.domains) {
                 const auto& d = item.second;
@@ -575,7 +611,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 for (const auto& event : d.timing) total.events += event.second.size();
             }
             ++total.windows;
-            if (hooks.retired && !hooks.retired(total.windows-1,frame))
+            if (cut && (!total.timing_pass() ||
+                !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout)))
+                return Diagnostic{Error::CallbackFailed,{},"stream cut incomplete, recovery blocked"};
+            if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
         }
         for (auto& link : links)

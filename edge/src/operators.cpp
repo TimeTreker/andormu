@@ -43,10 +43,16 @@ std::optional<Diagnostic> OperatorRegistry::check(const Dag& dag) const {
 std::optional<Diagnostic> OperatorRegistry::execute(const Dag& dag,const Execution& run,
                                                   const std::set<std::string>& lanes) const {
     if (!run) return Diagnostic{Error::InvalidProgram,{},"missing operator execution"};
+    return execute_session(dag,[&](const Binder& bind,const Nodes&){return run(bind);},lanes);
+}
+
+std::optional<Diagnostic> OperatorRegistry::execute_session(const Dag& dag,const SessionExecution& run,
+                                                          const std::set<std::string>& lanes) const {
+    if (!run) return Diagnostic{Error::InvalidProgram,{},"missing operator execution"};
     if (auto d = check(dag)) return d;
     struct Session {
         std::vector<std::unique_ptr<Operator>> instances;
-        std::map<std::string,Operator*> nodes;
+        Nodes nodes;
         ~Session() {
             while (!instances.empty()) {
                 instances.back()->stop();
@@ -70,7 +76,7 @@ std::optional<Diagnostic> OperatorRegistry::execute(const Dag& dag,const Executi
         path.clear();
         return run([&](const Task& t) {
             return session.nodes.at(t.id.substr(0,t.id.rfind('/')))->bind(t);
-        });
+        },session.nodes);
     } catch (const std::exception& e) {
         return Diagnostic{Error::CallbackFailed,path,e.what()};
     } catch (...) {

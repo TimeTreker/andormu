@@ -38,10 +38,16 @@ Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const Process
                                 std::chrono::milliseconds timeout = std::chrono::seconds(3),
                                 const PayloadCodec& codec = {},DispatchTrace* trace = nullptr);
 
+struct StreamCheckpoint {
+    std::string directory;  // trusted, private, already provisioned directory
+    std::string identity;   // deployment, operator state format and payload codec revision
+    bool resume = false;    // same Linux boot, fresh session and Master, next epoch
+};
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
     std::function<bool(Time,const DeploymentReport&)> retired{};
     std::function<bool()> stop{};
+    std::optional<StreamCheckpoint> checkpoint{};
 };
 struct StreamReport {
     Time windows = 0;
