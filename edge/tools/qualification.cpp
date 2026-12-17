@@ -332,7 +332,12 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                           << ",\"active_samples\":" << observed.active_samples
                           << ",\"entries\":" << observed.entries << ",\"exits\":" << observed.exits
                           << ",\"selections\":" << stats.pressure_selections
-                          << ",\"adjustments\":" << stats.pressure_adjustments << '}';
+                          << ",\"adjustments\":" << stats.pressure_adjustments;
+                if (p->normal_polling_workers)
+                    std::cout << ",\"normal_polling_workers\":" << *p->normal_polling_workers
+                              << ",\"extra_selections\":" << stats.extra_selections
+                              << ",\"extra_polls\":" << stats.extra_polls;
+                std::cout << '}';
             }
             if (wait->worker_lead || wait->pressure) {
                 std::cout << ",\"dispatcher_min_us\":" << stats.dispatcher_min_us

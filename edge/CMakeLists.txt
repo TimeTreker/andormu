@@ -56,9 +56,11 @@ if(ANDORMU_EDGE_YAML)
     set_tests_properties(dag_demo PROPERTIES TIMEOUT 30)
     add_test(NAME dag_qualify COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_qualify.py
       $<TARGET_FILE:edge_dag> ${autodrive_dir})
+    add_test(NAME cadence_groups COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cadence_groups.py
+      $<TARGET_FILE:edge_dag> ${autodrive_dir})
     add_test(NAME dag_trial COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_trial.py
       $<TARGET_FILE:edge_dag> $<IF:$<BOOL:${ANDORMU_EDGE_CUDA}>,common,cpu>)
-    set_tests_properties(dag_qualify dag_trial PROPERTIES TIMEOUT 30)
+    set_tests_properties(dag_qualify cadence_groups dag_trial PROPERTIES TIMEOUT 30)
   endif()
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     foreach(target IN ITEMS andormu_edge_dag edge_dag edge_cadence)

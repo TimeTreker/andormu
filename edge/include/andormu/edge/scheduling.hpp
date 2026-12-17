@@ -35,11 +35,12 @@ struct WorkerLead {
 struct WakePressure {
     std::int64_t window = 0, late_us = 0, enter = 0, exit = 0;
     std::int64_t dispatcher_min_us = 0, worker_max_us = 0;
+    std::optional<std::int64_t> normal_polling_workers{};
 
     bool operator==(const WakePressure& other) const {
         return window==other.window && late_us==other.late_us && enter==other.enter &&
                exit==other.exit && dispatcher_min_us==other.dispatcher_min_us &&
-               worker_max_us==other.worker_max_us;
+               worker_max_us==other.worker_max_us && normal_polling_workers==other.normal_polling_workers;
     }
 };
 
@@ -54,15 +55,23 @@ struct AdaptiveWait {
     std::optional<WakePressure> pressure{};
     PollPolicy poll_policy = PollPolicy::Oldest;
 
+    int normal_limit() const {
+        return pressure && pressure->normal_polling_workers ?
+               static_cast<int>(*pressure->normal_polling_workers) : max_polling_workers;
+    }
+
     bool valid() const {
         if (poll_policy>PollPolicy::FairShare ||
             (poll_policy==PollPolicy::FairShare && !max_polling_workers)) return false;
         if (pressure) {
             const auto& p = *pressure;
             const auto worker = worker_lead.value_or(WorkerLead{min_us,max_us});
+            if (p.normal_polling_workers &&
+                (*p.normal_polling_workers<1 || *p.normal_polling_workers>=max_polling_workers)) return false;
+            const int floor = p.normal_polling_workers ? 1 : worker.min_us;
             if (!(0<=p.exit && p.exit<p.enter && p.enter<=p.window && p.window<=100000 &&
                   p.late_us>0 && min_us<=p.dispatcher_min_us && p.dispatcher_min_us<=max_us &&
-                  worker.min_us<=p.worker_max_us && p.worker_max_us<=worker.max_us)) return false;
+                  floor<=p.worker_max_us && p.worker_max_us<=worker.max_us)) return false;
         }
         return 1<=min_us && min_us<=max_us && max_us<=1000 &&
                0<=max_polling_workers && max_polling_workers<=1024 &&

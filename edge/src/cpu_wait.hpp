@@ -43,24 +43,41 @@ struct WaitWindow {
     Time release = -1, selected = 0;
     const PressureMonitor* pressure = nullptr;
     Time busy_low = 0, busy_high = 0;
+    int normal = 0, peak = 0, limit = 0;
+    bool extra = false;
     CpuWaitStats stats{};
 
     void configure(const AdaptiveWait& config,bool mailbox=false,const PressureMonitor* monitor=nullptr) {
         const auto* lead = mailbox && config.worker_lead ? &*config.worker_lead : nullptr;
         low = lead ? lead->min_us : config.min_us;
         high = predicted = lead ? lead->max_us : config.max_us;
+        if (mailbox) {
+            normal = config.normal_limit();
+            peak = config.max_polling_workers;
+        }
         if (config.pressure) {
             pressure = monitor;
-            busy_low = mailbox ? low : config.pressure->dispatcher_min_us;
             busy_high = mailbox ? config.pressure->worker_max_us : high;
+            busy_low = mailbox ? std::min(low,busy_high) : config.pressure->dispatcher_min_us;
         }
     }
 
-    Time lead(Time at) {
+    Time lead(Time at,std::size_t rank=0) {
         if (release!=at) {
             release = at;
+            // Pin the quota and lead together even when this timer parks.
+            // A dispatcher has no mailbox rank and never uses a permit.
+            const bool busy = pressure && pressure->active.load(std::memory_order_relaxed);
+            limit = busy ? peak : normal;
+            extra = false;
+            if (peak && rank>=static_cast<std::size_t>(limit)) {
+                selected = 0;
+                return selected;
+            }
             selected = predicted;
-            if (pressure && pressure->active.load(std::memory_order_relaxed)) {
+            if (busy) {
+                extra = peak && rank>=static_cast<std::size_t>(normal);
+                stats.extra_selections += extra;
                 selected = std::clamp(predicted,busy_low,busy_high);
                 ++stats.pressure_selections;
                 stats.pressure_adjustments += selected!=predicted;
@@ -93,6 +110,8 @@ struct WaitWindow {
         sum.worker_fallbacks += stats.worker_fallbacks;
         sum.pressure_selections += stats.pressure_selections;
         sum.pressure_adjustments += stats.pressure_adjustments;
+        sum.extra_selections += stats.extra_selections;
+        sum.extra_polls += stats.extra_polls;
         if (stats.min_lead_us && (!sum.min_lead_us || sum.min_lead_us>stats.min_lead_us))
             sum.min_lead_us = stats.min_lead_us;
         sum.max_lead_us = std::max(sum.max_lead_us,stats.max_lead_us);
@@ -104,6 +123,7 @@ struct WaitWindow {
 struct PollAccount {
     std::size_t last = 0;
     std::int64_t credit = 0;
+    std::size_t rank = 0;
 };
 
 struct PollTurn {
@@ -128,6 +148,7 @@ inline void assign_timers(std::vector<PollTurn>& burst,std::size_t limit,std::si
     });
     for (std::size_t j=0; j<burst.size(); ++j) {
         auto& account = *burst[j].account;
+        account.rank = j;
         const bool selected = j<limit;
         *burst[j].offer = selected;
         if (selected) account.last = ticket;

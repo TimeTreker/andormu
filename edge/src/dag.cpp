@@ -123,12 +123,15 @@ CpuSchedule schedule(const Node& n) {
             cpu.adaptive_wait->worker_lead = WorkerLead{static_cast<int>(first),static_cast<int>(last)};
         }
         if (const auto p = wait["pressure"]) {
-            fields(p,{"window","late_us","enter","exit","dispatcher_min_us","worker_max_us"});
+            fields(p,{"window","late_us","enter","exit","dispatcher_min_us","worker_max_us",
+                      "normal_polling_workers"});
             cpu.adaptive_wait->pressure = WakePressure{
                 number(p,"window",1),number(p,"late_us",1),number(p,"enter",1),number(p,"exit",0),
                 number(p,"dispatcher_min_us",1),number(p,"worker_max_us",1)};
+            if (p["normal_polling_workers"])
+                cpu.adaptive_wait->pressure->normal_polling_workers = number(p,"normal_polling_workers",1);
             if (!cpu.adaptive_wait->valid())
-                throw std::invalid_argument("invalid pressure thresholds or lead outside adaptive range");
+                throw std::invalid_argument("invalid pressure thresholds, polling quota or lead");
         }
     }
     if (n["dispatcher"]) cpu.dispatcher = thread_schedule(n["dispatcher"]);

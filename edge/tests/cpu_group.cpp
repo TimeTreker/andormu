@@ -319,6 +319,40 @@ void pressure_windows() {
     CHECK(merged.pressure_selections==4 && merged.pressure_adjustments==3);
 }
 
+void pressure_quota() {
+    const AdaptiveWait wait{200,500,4,{},WakePressure{1,300,1,0,300,55,2}};
+    CHECK(wait.valid() && wait.normal_limit()==2);
+    detail::PressureMonitor monitor;
+    CpuPressureStats samples;
+    detail::WaitWindow worker;
+    worker.configure(wait,true,&monitor);
+    CHECK(worker.lead(10,1)==500 && worker.limit==2 && !worker.extra);
+    CHECK(worker.lead(20,2)==0);
+    monitor.observe(*wait.pressure,300,samples);
+    monitor.observe(*wait.pressure,300,samples);
+    CHECK(worker.lead(20,2)==0 && worker.limit==2);
+    CHECK(worker.lead(30,4)==0 && worker.limit==4);
+    CHECK(worker.lead(40,0)==55 && !worker.extra);
+    CHECK(worker.lead(50,3)==55 && worker.extra);
+    monitor.observe(*wait.pressure,0,samples);
+    CHECK(worker.lead(50,3)==55 && worker.limit==4 && worker.extra);
+    CHECK(worker.lead(60,3)==0 && worker.limit==2 && !worker.extra);
+    CHECK(worker.lead(70,0)==500);
+    CpuWaitStats sum;
+    worker.merge(sum);
+    CHECK(sum.pressure_selections==2 && sum.pressure_adjustments==2);
+    CHECK(sum.extra_selections==1 && !sum.extra_polls);
+    CHECK(sum.min_lead_us==55 && sum.max_lead_us==500);
+    detail::PollLimit pool;
+    detail::PollPermit a(pool,2), b(pool,2), c(pool,4), d(pool,4);
+    CHECK(a && b && c && d && !pool.acquire(4));
+    a.release(); b.release();
+    CHECK(!pool.acquire(2));
+    c.release();
+    detail::PollPermit e(pool,2);
+    CHECK(e && !pool.acquire(2));
+}
+
 void light_load() {
     // Repeated bursts separated by quiet blocks must reproduce each
     // unmodified estimator choice, including timer spikes and interrupts.
@@ -420,6 +454,8 @@ void rotation(PollPolicy policy) {
         for (std::size_t j=0;j<accounts.size();++j)
             burst.push_back({&accounts[j],j==4 ? 10 : 20,&offers[j]});
         detail::assign_timers(burst,2,tick,policy);
+        for (std::size_t j=0; j<burst.size(); ++j)
+            CHECK(burst[j].account->rank==j && *burst[j].offer==(j<2));
         if (tick==1) CHECK(offers[4]==true && offers[0]==true);
         CHECK(std::count(offers.begin(),offers.end(),true)==2);
         for (std::size_t j=0;j<accounts.size();++j) {
@@ -547,6 +583,8 @@ int main() {
     poll_contention();
     polling_lifetime();
     pressure_windows();
+    pressure_quota();
+    simultaneous(8,0,AdaptiveWait{100,500,5,{},WakePressure{1,1,1,0,300,100,2},PollPolicy::FairShare});
     light_load();
     simultaneous(8,0,AdaptiveWait{100,500,2,{},WakePressure{1,1,1,0,300,250}});
     const AdaptiveWait wait{80,500,1};

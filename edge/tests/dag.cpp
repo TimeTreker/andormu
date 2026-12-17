@@ -141,6 +141,20 @@ int main(int argc, char** argv) {
              {"300","79"},{"300","501"},{"worker_max_us: 50","worker_max_us: 71"},
              {"worker_max_us: 50","worker_max_us: 9"},{"worker_max_us: 50","worker_max_us: 4294967346"}})
         CHECK(failed(with_cpu(change(pressure_yaml,before,after)),Error::InvalidGraph));
+    const auto quota_yaml = change(pressure_yaml,"window: 64","window: 64, normal_polling_workers: 2");
+    const auto quota_dag = std::get<Dag>(with_cpu(quota_yaml));
+    auto quota_graph = std::get<Graph>(expand(quota_dag.graph,{0,3*dag.window_us}));
+    const auto quota_plan = std::get<Plan>(compile(quota_graph));
+    CHECK(quota_plan.cpu().adaptive_wait->normal_limit()==2);
+    CHECK(fingerprint(controlled)!=fingerprint(quota_plan));
+    CHECK(validate(quota_graph,controlled)->code==Error::PlanMismatch);
+    quota_graph.cpu.adaptive_wait->pressure->normal_polling_workers = 1;
+    CHECK(fingerprint(std::get<Plan>(compile(quota_graph)))!=fingerprint(quota_plan));
+    quota_graph.cpu.adaptive_wait->pressure->normal_polling_workers = 0;
+    CHECK(failed(compile(quota_graph),Error::InvalidGraph));
+    for (const auto* bad : {"0","-1","4","5","4294967298","true","2, normal_polling_workers: 2"})
+        CHECK(failed(with_cpu(change(quota_yaml,"workers: 2","workers: "+std::string(bad))),Error::InvalidGraph));
+    CHECK(std::holds_alternative<Dag>(with_cpu(change(quota_yaml,"worker_max_us: 50","worker_max_us: 9"))));
     pressure_graph.cpu.adaptive_wait->pressure->window = 0;
     CHECK(failed(compile(pressure_graph),Error::InvalidGraph));
     for (const auto& changed : {AdaptiveWait{79,500,4},AdaptiveWait{80,501,4},AdaptiveWait{80,500,0},

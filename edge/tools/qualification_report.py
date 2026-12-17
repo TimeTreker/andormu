@@ -43,13 +43,19 @@ class InFlight:
 
 
 def check_pressure(p, claims, issued, tasks, timer, worker):
+    quota = ("normal_polling_workers", "extra_selections", "extra_polls")
+    scaled = any(k in p for k in quota)
+    if scaled:
+        require(all(type(p.get(k)) is int for k in quota) and "poll_policy" in timer and
+                1 <= p["normal_polling_workers"] < timer["max_polling_workers"],
+                "invalid normal polling quota")
     fields = ("window", "late_us", "enter", "exit", "dispatcher_min_us", "worker_max_us",
               "samples", "late", "active_samples", "entries", "exits", "selections", "adjustments")
     require(isinstance(p, dict) and all(type(p.get(k)) is int and p[k] >= 0 for k in fields)
             and 0 <= p["exit"] < p["enter"] <= p["window"] <= 100000
             and 0 < p["late_us"] < 2**63
             and timer["min_us"] <= p["dispatcher_min_us"] <= timer["max_us"]
-            and worker["min_us"] <= p["worker_max_us"] <= worker["max_us"],
+            and (1 if scaled else worker["min_us"]) <= p["worker_max_us"] <= worker["max_us"],
             "invalid pressure configuration")
     require(len(claims) == issued == p["samples"], "missing pressure samples")
     # Receipt order breaks ties between claims retired in the same microsecond.
@@ -76,6 +82,12 @@ def check_pressure(p, claims, issued, tasks, timer, worker):
             p["adjustments"] <= p["selections"] <= 2*tasks and
             (not p["selections"] or (changes and timer["max_lead_us"])),
             "inconsistent pressure statistics")
+    if scaled:
+        require(0 <= p["extra_polls"] <= p["extra_selections"] <= p["selections"]
+                and p["extra_polls"] <= timer["worker_polls"]
+                and (not p["extra_selections"] or 0 < timer["worker_min_us"] <= p["worker_max_us"])
+                and (p["worker_max_us"] >= worker["min_us"] or
+                     p["extra_selections"] <= p["adjustments"]), "invalid extra polling counts")
     return changes
 
 
@@ -147,10 +159,12 @@ def check_cpu(summary, counts, peak, claims):
         if low == high == 0:
             continue
         maxima = {config["max_us"]}
+        valid_low = low >= config["min_us"]
         if role == "worker" and changes and a["pressure"]["adjustments"]:
             # The first worker timer may have been selected under pressure.
             maxima.add(a["pressure"]["worker_max_us"])
-        require(config["min_us"] <= low <= high and high in maxima, f"invalid {role} timer bounds")
+            valid_low |= low == a["pressure"]["worker_max_us"]
+        require(valid_low and low <= high and high in maxima, f"invalid {role} timer bounds")
         lows.append(low)
         highs.append(high)
     require(a["min_lead_us"] == min(lows, default=0) and a["max_lead_us"] == max(highs, default=0)
@@ -165,7 +179,10 @@ def check_offers(settings, timers):
     if "poll_policy" not in settings:
         require(all(t[3] is None for t in timers), "unexpected polling offer")
         return {}
-    policy, limit = settings["poll_policy"], settings["max_polling_workers"]
+    policy, peak = settings["poll_policy"], settings["max_polling_workers"]
+    pressure = settings.get("pressure", {})
+    limit = pressure.get("normal_polling_workers", peak)
+    eligible = 0
     require(policy in ("oldest", "fair_share") and (limit or policy == "oldest"),
             "invalid polling policy")
     last, balance, skipped = Counter(), Counter(), Counter()
@@ -177,6 +194,7 @@ def check_offers(settings, timers):
             require(all(t[3] is None for t in group), "uncontested polling offer")
             continue
         require(len({t[1] for t in group}) == len(group), "duplicate lane in polling group")
+        eligible += min(peak, len(group)) - limit
         # Equal-start receipts already have stable plan order. The timestamp
         # is a strictly increasing ticket across contested groups.
         group.sort(key=lambda t: (-balance[t[1]], last[t[1]], t[2]))
@@ -194,6 +212,7 @@ def check_offers(settings, timers):
             item["contested"] += 1
             item["offered"] += offer
             item["longest_skip"] = max(item["longest_skip"], skipped[lane])
+    require(pressure.get("extra_selections", 0) <= eligible, "too many extra timer selections")
     return stats
 
 
@@ -544,6 +563,9 @@ def details(run, index):
             waiting += (f' · 调度偏差 ≥{p["late_us"]} µs {p["late"]}/{p["samples"]}'
                         f' · 压力模式进入 {p["entries"]} 次，退出 {p["exits"]} 次'
                         f' · 调整提前量 {p["adjustments"]}/{p["selections"]} 次')
+            if "normal_polling_workers" in p:
+                waiting += (f' · 常态名额 {p["normal_polling_workers"]}'
+                            f' · 额外轮询 {p["extra_polls"]}/{p["extra_selections"]} 次')
         if worker or p:
             waiting += (f' · 调度实际 {a["dispatcher_min_us"]}–{a["dispatcher_max_us"]} µs'
                         f' · 工作线程实际 {a["worker_min_us"]}–{a["worker_max_us"]} µs')

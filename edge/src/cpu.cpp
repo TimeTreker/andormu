@@ -56,7 +56,7 @@ struct Command {
     detail::TimingFlags sent{};
     std::size_t batch = 1;
     std::size_t group = SIZE_MAX;
-    bool park = false;
+    std::size_t poll_rank = 0;
     std::string_view issue_detail{};
 
     // Only borrow literals, slot fields or record fields. They outlive
@@ -317,8 +317,8 @@ struct LocalScheduler::Impl {
             commands.back().lane->slots.push_back(&commands.back());
         }
         if (const auto& wait = plan.cpu().adaptive_wait; wait && worker_hints() &&
-            static_cast<std::size_t>(wait->max_polling_workers)<lanes.size()) {
-            const auto limit = static_cast<std::size_t>(wait->max_polling_workers);
+            static_cast<std::size_t>(wait->normal_limit())<lanes.size()) {
+            const auto limit = static_cast<std::size_t>(wait->normal_limit());
             std::vector<detail::PollTurn> burst;
             burst.reserve(lanes.size());
             for (std::size_t i=0; i<commands.size();) {
@@ -331,7 +331,7 @@ struct LocalScheduler::Impl {
                 if (at>plan.boundary().at && burst.size()>limit) {
                     detail::assign_timers(burst,limit,i,wait->poll_policy);
                     for (auto j=i-burst.size(); j<i; ++j)
-                        commands[j].park = !*commands[j].record->poll_offer;
+                        commands[j].poll_rank = commands[j].lane->polling.rank;
                 }
             }
         }
@@ -411,12 +411,12 @@ struct LocalScheduler::Impl {
             }
             const auto* cmd = lane.slots[hint];
             const auto at = cmd->slot->start;
-            const auto lead = cmd->park ? 0 : lead_for(lane.waiting,at);
+            const auto lead = config ? lane.waiting.lead(at,cmd->poll_rank) : program.wake_ahead_us;
             const auto wall = Steady::now();
             const auto due = release_time(at,wall);
             const auto wake = due-Micros(lead);
             if (wall<wake) {
-                if (!lane.ready.wait_until(lock,wake,ready) && !cmd->park)
+                if (!lane.ready.wait_until(lock,wake,ready) && lead)
                     sample(lane.waiting,wake);
                 continue;
             }
@@ -424,7 +424,7 @@ struct LocalScheduler::Impl {
             const auto grace = config ? detail::poll_grace(lead,*cmd->slot) :
                                cmd->group!=SIZE_MAX ? std::min<Time>(lead,50) : lead;
             const auto until = due+Micros(grace);
-            if (cmd->park) ++lane.waiting.stats.worker_fallbacks;
+            if (!lead) ++lane.waiting.stats.worker_fallbacks;
             if (wall>=until) {
                 // A late timer can still assist, but never spin again.
                 if (cmd->group!=SIZE_MAX) {
@@ -434,7 +434,7 @@ struct LocalScheduler::Impl {
                 }
                 continue;
             }
-            detail::PollPermit permit(polling,config ? config->max_polling_workers : 0);
+            detail::PollPermit permit(polling,lane.waiting.limit);
             if (config) {
                 if (!permit) {
                     ++lane.waiting.stats.worker_fallbacks;
@@ -447,6 +447,7 @@ struct LocalScheduler::Impl {
                     continue;
                 }
                 ++lane.waiting.stats.worker_polls;
+                lane.waiting.stats.extra_polls += lane.waiting.extra;
             }
             lock.unlock();
             if (cmd->group!=SIZE_MAX) {
