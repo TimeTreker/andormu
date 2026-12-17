@@ -1,0 +1,38 @@
+apiVersion: andormu.edge/v1
+kind: Deployment
+name: autodrive
+revision: 1
+spec:
+  # Host CPU callback lanes. Replace epoch and calibration at integration time.
+  window_us: 100000
+  clock_epoch: 1
+  calibration: 1
+  cpu:
+    adaptive_wait:
+      min_us: 200
+      max_us: 500
+      max_polling_workers: 6
+      pressure:
+        normal_polling_workers: 2
+        window: 48
+        late_us: 250
+        enter: 4
+        exit: 0
+        dispatcher_min_us: 300
+        worker_max_us: 145
+  lanes:
+    camera: camera_io
+    lidar: lidar_io
+    imu: imu_io
+    gnss: gnss_io
+    vehicle_status: chassis_io
+    localization: pose
+    image_preprocess: image
+    point_cloud_preprocess: cloud
+    object_detection: inference
+    lane_detection: inference
+    detection_3d: inference
+    sensor_fusion: fusion
+    prediction: prediction
+    planning: planner
+    control: controller

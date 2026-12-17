@@ -173,6 +173,21 @@ with TemporaryDirectory() as folder:
         assert paired["plans"]["base_alternate"] != paired["plans"]["alternate"]
         base, candidate = (r["adaptive_wait"] for r in paired["runs"])
         assert "worker_lead" not in base and candidate["worker_lead"] == dict(min_us=200, max_us=300)
+        scaled = subprocess.run(pair + ["--paired", "--base-alternate", app / "deployment-pressure.yaml",
+                                        "--alternate", app / "deployment-pressure-poll.yaml"],
+                                capture_output=True, text=True, timeout=10)
+        assert scaled.returncode == 0, scaled.stderr
+        experiment = json.loads(scaled.stdout)
+        assert len(set(experiment["plans"].values())) == 2
+        reference, candidate = experiment["runs"]
+        assert reference["poll_offers"] == candidate["poll_offers"]
+        wait = candidate["adaptive_wait"]
+        p = wait["pressure"]
+        assert wait["max_polling_workers"] == 6 and p["normal_polling_workers"] == 2
+        assert (p["window"], p["late_us"], p["enter"], p["exit"]) == (48, 250, 4, 0)
+        # A single window has fewer than 96 claims, even with zero misses.
+        assert p["worker_max_us"] == 145 and p["samples"] < 96
+        assert p["entries"] == p["extra_selections"] == p["extra_polls"] == 0
         reuse = args + ["--base-alternate", app / "deployment-adaptive.yaml"]
         reuse[reuse.index("--raw")+1] = path / "reused"
         reused = subprocess.run(reuse, capture_output=True, text=True, timeout=15)
