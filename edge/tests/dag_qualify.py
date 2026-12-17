@@ -239,6 +239,18 @@ with TemporaryDirectory() as folder:
         assert stats["dispatch_misses"] == 1 and stats["worker_misses"] == 3
         assert stats["worker_misses_with_half_window"] == 1 and stats["missed_start_window_us"] == [3, 4, 4]
         assert groups["phases"]([])["missed_start_window_us"] == [None]*3
+        # Compare consecutive reservations on the same lane, including a
+        # late claim, but do not bridge an unissued reservation.
+        claims = groups["claims"]([
+            dict(lane="a", planned_us=0, dispatched_us=0, started_us=0),
+            dict(lane="b", planned_us=0, dispatched_us=1, started_us=8),
+            dict(lane="a", planned_us=10, dispatched_us=11, started_us=None, finished_us=16),
+            dict(lane="a", dispatched_us=None),
+            dict(lane="a", planned_us=30, dispatched_us=31, started_us=31),
+            dict(lane="b", planned_us=40, dispatched_us=41, started_us=42)])
+        assert claims["claim_handoff_us"] == [1, 7, 7] and claims["claim_delay_us"] == [2, 8, 8]
+        assert claims["claim_jitter_us"] == [6]*3 and claims["claim_pairs"] == 2
+        assert groups["claims"]([])["claim_jitter_us"] == [None]*3
         for index, phase in enumerate(("decision", "handoff", "execution", "retire"), 1):
             assert stats[phase] == [index]*3
         assert groups["order"](False, True, 0) == (*groups["MODES"], "alternate")
@@ -266,6 +278,9 @@ with TemporaryDirectory() as folder:
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
             assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
+            assert row["dispatched"] == row["started"] + row["worker_misses"]
+            assert (row["claim_jitter_us"][0] is None) == (row["claim_pairs"] == 0)
+            assert 0 <= row["claim_pairs"] <= row["dispatched"]
             assert sum(row["worker_misses_by_lane"].values()) == row["worker_misses"]
             assert 0 <= row["worker_misses_with_half_window"] <= row["worker_misses"]
             assert (row["missed_start_window_us"][0] is None) == (row["worker_misses"] == 0)
@@ -292,6 +307,8 @@ with TemporaryDirectory() as folder:
             assert single["mode"] == "alternate" and single["admission"]["max_in_flight"] == 6
             assert single["admission"]["peak_in_flight"] <= 6
             meter = single["worker_time"]
+            assert all(gap is None or 0 <= gap <= elapsed*1000
+                       for gap, elapsed in zip(meter["wall_minus_cpu_ns"], meter["body_us"]))
             assert meter["retired_after_slot"] >= single["overruns"]
             assert all(total is None or (total >= post and total >= retire)
                        for total, post, retire in zip(meter["return_to_retire_us"],

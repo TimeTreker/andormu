@@ -32,6 +32,26 @@ def coverage_p99(samples, planned):
     return sorted(samples)[rank-1] if 0 < rank <= len(samples) else None
 
 
+def claims(rows):
+    """Include late workers. A missed handoff records its claim as finished_us."""
+    last = {}
+    handoff, delay, jitter = [], [], []
+    for r in rows:
+        lane = r["lane"]
+        if r["dispatched_us"] is None:
+            last.pop(lane, None)
+            continue
+        at = r["started_us"] if r["started_us"] is not None else r["finished_us"]
+        handoff.append(at-r["dispatched_us"])
+        offset = at-r["planned_us"]
+        delay.append(offset)
+        if lane in last:
+            jitter.append(abs(offset-last[lane]))
+        last[lane] = offset
+    return dict(claim_handoff_us=quantiles(handoff), claim_delay_us=quantiles(delay),
+                claim_jitter_us=quantiles(jitter), claim_pairs=len(jitter))
+
+
 def phases(rows):
     started = [r for r in rows if r["started_us"] is not None]
     missed = [r for r in rows if r["issue"] == "missed_slot"]
@@ -127,6 +147,7 @@ def summarize(path, mode, code, digests, worker_time=False):
             shape.update(f'entry={row["min_execution_us"]}'.encode())
     metrics = simultaneous(rows)
     metrics.update(phases(rows))
+    metrics.update(claims(rows))
     metrics["longest_worker_miss_streak"] = max(
         lane["longest_worker_miss_streak"] for lane in measured["lanes"].values())
     metrics["worker_misses_by_lane"] = {
@@ -143,6 +164,8 @@ def summarize(path, mode, code, digests, worker_time=False):
             pre_body_us=quantiles([t["entered_us"]-r["started_us"] for r, t in timed]),
             body_us=quantiles([t["returned_us"]-t["entered_us"] for _, t in timed]),
             thread_cpu_ns=quantiles([t["cpu_ns"] for _, t in timed]),
+            wall_minus_cpu_ns=quantiles([max(0, (t["returned_us"]-t["entered_us"])*1000-t["cpu_ns"])
+                                         for _, t in timed]),
             post_body_us=quantiles([r["finished_us"]-t["returned_us"] for r, t in timed]),
             return_to_retire_us=quantiles([r["retired_us"]-t["returned_us"] for r, t in timed]),
             retired_after_slot=sum(r["retired_us"] > r["slot_end_us"] for r, _ in timed),
