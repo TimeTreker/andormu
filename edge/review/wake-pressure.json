@@ -1,0 +1,453 @@
+{
+  "base": "5f77ba1",
+  "candidate": "d711aa6",
+  "base_sha256": "6e98d28d45be30406cc35e457aa8cf45721e433ccae0f96ac5fa2af7ffc97c1a",
+  "candidate_sha256": "1908055c24c3b545a76951d89953193de1e27488352d137765f4a5ecd3416bf8",
+  "deployments": {
+    "shared": "17971232a48fbc1cbdcc5070ae7c97583115b759fa8d00cefb8f3995d4b3097e",
+    "pressure": "d7fce73df44cafb61a14e7f79270830391a4a8c166da0d0f1d749f59e39659f4",
+    "staggered": "74db205c6b555b0e23f74848c3408862763f8cbcc1a8d1b1712d13e285412296"
+  },
+  "kernel": "7.0.0-48-generic",
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "windows": 20,
+  "slots_sha256": "b9c7c8c64b8af9efe60e381bec55852e8d86cfb7bb47f59eb2bca2e478c07923",
+  "horizon_us": 2000000,
+  "workloads": {
+    "image_preprocess": {
+      "cpu_iterations": 12000,
+      "memory_bytes": 131072
+    },
+    "localization": {
+      "cpu_iterations": 4000,
+      "memory_bytes": 4096
+    },
+    "planning": {
+      "cpu_iterations": 50000,
+      "memory_bytes": 65536
+    },
+    "point_cloud_preprocess": {
+      "cpu_iterations": 18000,
+      "memory_bytes": 131072
+    },
+    "sensor_fusion": {
+      "cpu_iterations": 8000,
+      "memory_bytes": 32768
+    }
+  },
+  "metrics_us": [
+    "p50",
+    "p99",
+    "max"
+  ],
+  "plans": {
+    "shared": "2261577815712058305",
+    "pressure": "16174034786192362738",
+    "staggered": "4777545013198297876"
+  },
+  "policy": {
+    "min_us": 200,
+    "max_us": 500,
+    "max_polling_workers": 2,
+    "pressure": {
+      "window": 64,
+      "late_us": 300,
+      "enter": 6,
+      "exit": 1,
+      "dispatcher_min_us": 300,
+      "worker_max_us": 300
+    }
+  },
+  "batches": {
+    "control": [
+      "5f77ba1/shared",
+      "d711aa6/pressure"
+    ],
+    "same": [
+      "d711aa6/shared",
+      "d711aa6/pressure"
+    ],
+    "fixed": [
+      "d711aa6/staggered",
+      "d711aa6/pressure"
+    ],
+    "disabled": [
+      "5f77ba1/shared",
+      "d711aa6/shared"
+    ]
+  },
+  "step": {
+    "cpus": [
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "workers": 8,
+    "runs": [
+      {
+        "plan": "14156220420897381624",
+        "markers_us": [
+          2002250,
+          2556561,
+          4556734,
+          4654482
+        ],
+        "epoch_uncertainty_us": 280691,
+        "phases": {
+          "before": {
+            "samples": 1352,
+            "active": 0
+          },
+          "loaded": {
+            "samples": 1030,
+            "active": 1030
+          },
+          "after": {
+            "samples": 1042,
+            "active": 0
+          },
+          "uncertain": {
+            "samples": 770,
+            "active": 378
+          }
+        },
+        "transitions": [
+          {
+            "sample": 1664,
+            "retired_us": 2151121,
+            "active": true
+          },
+          {
+            "sample": 3072,
+            "retired_us": 4551058,
+            "active": false
+          }
+        ],
+        "pressure": {
+          "window": 64,
+          "late_us": 300,
+          "enter": 6,
+          "exit": 1,
+          "dispatcher_min_us": 300,
+          "worker_max_us": 300,
+          "dispatch_misses": 66,
+          "samples": 4194,
+          "late": 255,
+          "active_samples": 1408,
+          "entries": 1,
+          "exits": 1,
+          "selections": 2497,
+          "adjustments": 1040
+        },
+        "timing_pass": false,
+        "missed_slots": 133,
+        "trace_sha256": "d8659543c7311e536096d9dc83ce9235f3a21afe85343d4e4521476ceeb28146"
+      },
+      {
+        "plan": "14156220420897381624",
+        "markers_us": [
+          2002454,
+          2553993,
+          4554176,
+          4676096
+        ],
+        "epoch_uncertainty_us": 353079,
+        "phases": {
+          "before": {
+            "samples": 1237,
+            "active": 0
+          },
+          "loaded": {
+            "samples": 1134,
+            "active": 1134
+          },
+          "after": {
+            "samples": 1036,
+            "active": 0
+          },
+          "uncertain": {
+            "samples": 888,
+            "active": 530
+          }
+        },
+        "transitions": [
+          {
+            "sample": 1536,
+            "retired_us": 2100021,
+            "active": true
+          },
+          {
+            "sample": 3200,
+            "retired_us": 4601047,
+            "active": false
+          }
+        ],
+        "pressure": {
+          "window": 64,
+          "late_us": 300,
+          "enter": 6,
+          "exit": 1,
+          "dispatcher_min_us": 300,
+          "worker_max_us": 300,
+          "dispatch_misses": 46,
+          "samples": 4295,
+          "late": 285,
+          "active_samples": 1664,
+          "entries": 1,
+          "exits": 1,
+          "selections": 2685,
+          "adjustments": 913
+        },
+        "timing_pass": false,
+        "missed_slots": 135,
+        "trace_sha256": "2b3852d033b91625d126e3b444bc3da96bcee60dfb291c84fdb4d7759309c420"
+      },
+      {
+        "plan": "14156220420897381624",
+        "markers_us": [
+          2002760,
+          2385297,
+          4385446,
+          4503683
+        ],
+        "epoch_uncertainty_us": 335556,
+        "phases": {
+          "before": {
+            "samples": 1293,
+            "active": 0
+          },
+          "loaded": {
+            "samples": 970,
+            "active": 970
+          },
+          "after": {
+            "samples": 1123,
+            "active": 0
+          },
+          "uncertain": {
+            "samples": 812,
+            "active": 310
+          }
+        },
+        "transitions": [
+          {
+            "sample": 1664,
+            "retired_us": 2205023,
+            "active": true
+          },
+          {
+            "sample": 2944,
+            "retired_us": 4340423,
+            "active": false
+          }
+        ],
+        "pressure": {
+          "window": 64,
+          "late_us": 300,
+          "enter": 6,
+          "exit": 1,
+          "dispatcher_min_us": 300,
+          "worker_max_us": 300,
+          "dispatch_misses": 56,
+          "samples": 4198,
+          "late": 165,
+          "active_samples": 1280,
+          "entries": 1,
+          "exits": 1,
+          "selections": 2264,
+          "adjustments": 847
+        },
+        "timing_pass": false,
+        "missed_slots": 123,
+        "trace_sha256": "399a21e53a380ea639189d8835a797a9a304f2e1fe4ce30389569ef2c1d4bc6b"
+      },
+      {
+        "plan": "14156220420897381624",
+        "markers_us": [
+          2002555,
+          2355411,
+          4355550,
+          4445653
+        ],
+        "epoch_uncertainty_us": 425149,
+        "phases": {
+          "before": {
+            "samples": 1196,
+            "active": 0
+          },
+          "loaded": {
+            "samples": 980,
+            "active": 980
+          },
+          "after": {
+            "samples": 1177,
+            "active": 0
+          },
+          "uncertain": {
+            "samples": 857,
+            "active": 556
+          }
+        },
+        "transitions": [
+          {
+            "sample": 1472,
+            "retired_us": 1951061,
+            "active": true
+          },
+          {
+            "sample": 3008,
+            "retired_us": 4410092,
+            "active": false
+          }
+        ],
+        "pressure": {
+          "window": 64,
+          "late_us": 300,
+          "enter": 6,
+          "exit": 1,
+          "dispatcher_min_us": 300,
+          "worker_max_us": 300,
+          "dispatch_misses": 44,
+          "samples": 4210,
+          "late": 273,
+          "active_samples": 1536,
+          "entries": 1,
+          "exits": 1,
+          "selections": 2642,
+          "adjustments": 1027
+        },
+        "timing_pass": false,
+        "missed_slots": 137,
+        "trace_sha256": "fea7bd32a410ce71b737a524802faab035f36e3d90c09c4cf32c84de6d7ff713"
+      }
+    ]
+  },
+  "runs": [
+    {"batch":"same","workers":0,"round":1,"mode":"base_alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,150,560],"claim_delay_us":[10,170,569],"claim_jitter_us":[10,183,565],"claim_pairs":1579,"cpu_ms":610.821,"involuntary":14,"claims_at_least_1ms_late":0,"trace_sha256":"84c6a8769628ccb1fdb7508a00d77423d752f3d29e4afdfd26f40b205c1d50d4"},
+    {"batch":"same","workers":0,"round":1,"mode":"alternate","tasks":1592,"completed":1566,"dispatched":1570,"missed_slots":4,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":22,"timing_pass":false,"claim_handoff_us":[1,161,814],"claim_delay_us":[10,172,926],"claim_jitter_us":[10,396,875],"claim_pairs":1549,"cpu_ms":621.012,"involuntary":26,"pressure":{"late":8,"samples":1570,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"3b3df2b043919e763dd1f7b8c37d81627ba8f96f1f8a29f02444cfc0400390f8"},
+    {"batch":"same","workers":0,"round":2,"mode":"alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,152,255],"claim_delay_us":[9,160,264],"claim_jitter_us":[9,162,260],"claim_pairs":1579,"cpu_ms":553.753,"involuntary":7,"pressure":{"late":0,"samples":1592,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"c223c81d795847c02db39d0a6d8eaa21457df471562672cda35dbfddd577c80b"},
+    {"batch":"same","workers":0,"round":2,"mode":"base_alternate","tasks":1592,"completed":1561,"dispatched":1565,"missed_slots":4,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":27,"timing_pass":false,"claim_handoff_us":[2,186,2737],"claim_delay_us":[12,219,2759],"claim_jitter_us":[12,228,2705],"claim_pairs":1540,"cpu_ms":599.018,"involuntary":22,"claims_at_least_1ms_late":2,"trace_sha256":"4ab899914841b6dd8a77e485f83f83691173ca5d3c047e8c80d3417c05ccf447"},
+    {"batch":"same","workers":0,"round":3,"mode":"base_alternate","tasks":1592,"completed":1591,"dispatched":1592,"missed_slots":1,"dispatch_misses":0,"worker_misses":1,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":false,"claim_handoff_us":[1,109,1543],"claim_delay_us":[9,138,1548],"claim_jitter_us":[8,175,1543],"claim_pairs":1579,"cpu_ms":556.551,"involuntary":13,"claims_at_least_1ms_late":1,"trace_sha256":"3fe6e58db885e814e528f53ef1c206bf6fa08c2321f3c4c10d46c4d80636c4ec"},
+    {"batch":"same","workers":0,"round":3,"mode":"alternate","tasks":1592,"completed":1574,"dispatched":1576,"missed_slots":3,"dispatch_misses":1,"worker_misses":2,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":15,"timing_pass":false,"claim_handoff_us":[1,180,2976],"claim_delay_us":[10,202,2983],"claim_jitter_us":[10,242,2980],"claim_pairs":1556,"cpu_ms":603.836,"involuntary":27,"pressure":{"late":7,"samples":1577,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":2,"trace_sha256":"1aa92c79fb0810d9ebb8e11a57c49881f86e40de387e12235d89843343c25621"},
+    {"batch":"same","workers":0,"round":4,"mode":"alternate","tasks":1592,"completed":1591,"dispatched":1591,"missed_slots":1,"dispatch_misses":1,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":false,"claim_handoff_us":[1,162,568],"claim_delay_us":[11,185,588],"claim_jitter_us":[12,180,578],"claim_pairs":1577,"cpu_ms":602.977,"involuntary":15,"pressure":{"late":2,"samples":1592,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"43ef87aecdf823e8fe9dd4531b2f67db9d4107b2a8b0cdee6aa540848ae4cc61"},
+    {"batch":"same","workers":0,"round":4,"mode":"base_alternate","tasks":1592,"completed":1575,"dispatched":1576,"missed_slots":3,"dispatch_misses":2,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":14,"timing_pass":false,"claim_handoff_us":[1,113,2570],"claim_delay_us":[10,162,3217],"claim_jitter_us":[7,165,3190],"claim_pairs":1557,"cpu_ms":588.042,"involuntary":5,"claims_at_least_1ms_late":1,"trace_sha256":"29f58e347c97cf930435dd529b57e982ca78b3b051e685ae23c6bea0da026e67"},
+    {"batch":"same","workers":4,"round":1,"mode":"base_alternate","tasks":1592,"completed":1569,"dispatched":1573,"missed_slots":4,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":19,"timing_pass":false,"claim_handoff_us":[4,333,2036],"claim_delay_us":[13,353,2204],"claim_jitter_us":[21,363,2174],"claim_pairs":1552,"cpu_ms":633.786,"involuntary":250,"claims_at_least_1ms_late":3,"trace_sha256":"22413d76da6047251e8ad22b362ab0aa13624492b0bd25cae4e91fad1a16bfe0"},
+    {"batch":"same","workers":4,"round":1,"mode":"alternate","tasks":1592,"completed":1577,"dispatched":1583,"missed_slots":6,"dispatch_misses":0,"worker_misses":6,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":9,"timing_pass":false,"claim_handoff_us":[3,411,2195],"claim_delay_us":[15,419,2213],"claim_jitter_us":[21,488,2210],"claim_pairs":1563,"cpu_ms":600.56,"involuntary":209,"pressure":{"late":35,"samples":1583,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":4,"trace_sha256":"b9ad5f9f917cbadded46b1ac85daffcf9f7a9fc212d8a806b78c93dfacbd16e0"},
+    {"batch":"same","workers":4,"round":2,"mode":"alternate","tasks":1592,"completed":1569,"dispatched":1576,"missed_slots":7,"dispatch_misses":0,"worker_misses":7,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":16,"timing_pass":false,"claim_handoff_us":[1,473,671],"claim_delay_us":[11,492,704],"claim_jitter_us":[14,576,666],"claim_pairs":1552,"cpu_ms":600.408,"involuntary":50,"pressure":{"late":25,"samples":1576,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"7d935a85e83705112a359e704ac8e0d11f00f4f13a54a025bda6117e89571c33"},
+    {"batch":"same","workers":4,"round":2,"mode":"base_alternate","tasks":1592,"completed":1551,"dispatched":1561,"missed_slots":11,"dispatch_misses":1,"worker_misses":10,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":30,"timing_pass":false,"claim_handoff_us":[5,491,2704],"claim_delay_us":[17,494,2709],"claim_jitter_us":[24,636,2705],"claim_pairs":1531,"cpu_ms":642.473,"involuntary":322,"claims_at_least_1ms_late":5,"trace_sha256":"61b96df548bd248b01b210a3282ada5c2f50f01e11ea02fcf7f4e55b2a0e61e5"},
+    {"batch":"same","workers":4,"round":3,"mode":"base_alternate","tasks":1592,"completed":1580,"dispatched":1583,"missed_slots":5,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":7,"timing_pass":false,"claim_handoff_us":[3,385,878],"claim_delay_us":[13,418,890],"claim_jitter_us":[15,444,869],"claim_pairs":1563,"cpu_ms":573.927,"involuntary":275,"claims_at_least_1ms_late":0,"trace_sha256":"556fb66b266c11f2ed4bb7bee666b676eb05e3e90e74bc5373349147dbb322e2"},
+    {"batch":"same","workers":4,"round":3,"mode":"alternate","tasks":1592,"completed":1545,"dispatched":1557,"missed_slots":14,"dispatch_misses":2,"worker_misses":12,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":33,"timing_pass":false,"claim_handoff_us":[3,740,2479],"claim_delay_us":[13,787,2482],"claim_jitter_us":[19,846,2475],"claim_pairs":1523,"cpu_ms":628.893,"involuntary":192,"pressure":{"late":31,"samples":1559,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":6,"trace_sha256":"a9eee55c0d05c7abe6a0204c9b7061386da66556254d647b8b2d752277289e03"},
+    {"batch":"same","workers":4,"round":4,"mode":"alternate","tasks":1592,"completed":1591,"dispatched":1592,"missed_slots":1,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":false,"claim_handoff_us":[1,333,2009],"claim_delay_us":[11,339,2015],"claim_jitter_us":[16,364,2011],"claim_pairs":1579,"cpu_ms":618.047,"involuntary":83,"pressure":{"late":23,"samples":1592,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":2,"trace_sha256":"c851de3e39cbfd7bfb4c8826d36747dafea7eda3db0fb9868bdfcc64eadf73c5"},
+    {"batch":"same","workers":4,"round":4,"mode":"base_alternate","tasks":1592,"completed":1571,"dispatched":1578,"missed_slots":7,"dispatch_misses":0,"worker_misses":7,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":14,"timing_pass":false,"claim_handoff_us":[5,463,1631],"claim_delay_us":[15,492,1638],"claim_jitter_us":[20,615,1636],"claim_pairs":1554,"cpu_ms":621.129,"involuntary":292,"claims_at_least_1ms_late":4,"trace_sha256":"5f28409e1e00fa04c52291ab5473f38ff6aeb67df5924341e49e8bb635d71a3e"},
+    {"batch":"same","workers":7,"round":1,"mode":"base_alternate","tasks":1592,"completed":1201,"dispatched":1242,"missed_slots":56,"dispatch_misses":19,"worker_misses":37,"overruns":5,"deadline_misses":4,"end_to_end_misses":0,"missing_inputs":331,"timing_pass":false,"claim_handoff_us":[12,2398,3468],"claim_delay_us":[26,2410,3494],"claim_jitter_us":[47,3081,3487],"claim_pairs":1157,"cpu_ms":657.881,"involuntary":423,"claims_at_least_1ms_late":45,"trace_sha256":"aa910a1331694ae83241a11910cecd15361426f4b008835d629149989fb01e3b"},
+    {"batch":"same","workers":7,"round":1,"mode":"alternate","tasks":1592,"completed":1526,"dispatched":1539,"missed_slots":19,"dispatch_misses":6,"worker_misses":13,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":47,"timing_pass":false,"claim_handoff_us":[17,688,1925],"claim_delay_us":[35,809,1935],"claim_jitter_us":[53,1037,1930],"claim_pairs":1491,"cpu_ms":602.364,"involuntary":746,"pressure":{"late":136,"samples":1545,"active_samples":841,"entries":1,"exits":0,"selections":1193,"adjustments":371},"claims_at_least_1ms_late":11,"trace_sha256":"b0f9d444834148c6b397cfcc043f6734ef95bc0b357dd123ff002bc8b43890cc"},
+    {"batch":"same","workers":7,"round":2,"mode":"alternate","tasks":1592,"completed":1340,"dispatched":1382,"missed_slots":55,"dispatch_misses":13,"worker_misses":42,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":197,"timing_pass":false,"claim_handoff_us":[14,1352,2881],"claim_delay_us":[31,1385,2892],"claim_jitter_us":[55,1752,2848],"claim_pairs":1318,"cpu_ms":590.115,"involuntary":661,"pressure":{"late":151,"samples":1395,"active_samples":883,"entries":2,"exits":1,"selections":1402,"adjustments":538},"claims_at_least_1ms_late":43,"trace_sha256":"ac1133a42e5a74347b3ed4772e75b03ca79c5d7463e398062c3725c5d1d5847c"},
+    {"batch":"same","workers":7,"round":2,"mode":"base_alternate","tasks":1592,"completed":1522,"dispatched":1535,"missed_slots":19,"dispatch_misses":6,"worker_misses":13,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":51,"timing_pass":false,"claim_handoff_us":[13,529,1123],"claim_delay_us":[32,608,2026],"claim_jitter_us":[46,643,2012],"claim_pairs":1487,"cpu_ms":632.389,"involuntary":702,"claims_at_least_1ms_late":6,"trace_sha256":"6ec80dda89c3ab71cdec5c72febc0aed7962562f9cc95cdaae02ddf1c72a9fdd"},
+    {"batch":"same","workers":7,"round":3,"mode":"base_alternate","tasks":1592,"completed":1479,"dispatched":1501,"missed_slots":28,"dispatch_misses":6,"worker_misses":22,"overruns":7,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":85,"timing_pass":false,"claim_handoff_us":[16,668,3535],"claim_delay_us":[34,1017,3563],"claim_jitter_us":[45,1399,3511],"claim_pairs":1448,"cpu_ms":627.787,"involuntary":657,"claims_at_least_1ms_late":16,"trace_sha256":"59a6bd7d83515b0828e8b3f494a8e47066843279091110a59c69ff2f96aec47a"},
+    {"batch":"same","workers":7,"round":3,"mode":"alternate","tasks":1592,"completed":1509,"dispatched":1531,"missed_slots":35,"dispatch_misses":13,"worker_misses":22,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":48,"timing_pass":false,"claim_handoff_us":[17,602,2457],"claim_delay_us":[34,660,2466],"claim_jitter_us":[50,743,1469],"claim_pairs":1473,"cpu_ms":582.956,"involuntary":747,"pressure":{"late":132,"samples":1544,"active_samples":1416,"entries":1,"exits":0,"selections":1994,"adjustments":721},"claims_at_least_1ms_late":9,"trace_sha256":"221ddb23e15a752b8fee5e4833cbbb4a996e4f5825d614b19bcf4af3f18fb9a2"},
+    {"batch":"same","workers":7,"round":4,"mode":"alternate","tasks":1592,"completed":1475,"dispatched":1503,"missed_slots":37,"dispatch_misses":9,"worker_misses":28,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":80,"timing_pass":false,"claim_handoff_us":[16,1019,3536],"claim_delay_us":[36,1031,3549],"claim_jitter_us":[49,1060,3536],"claim_pairs":1435,"cpu_ms":612.487,"involuntary":671,"pressure":{"late":133,"samples":1512,"active_samples":1320,"entries":1,"exits":0,"selections":1876,"adjustments":710},"claims_at_least_1ms_late":18,"trace_sha256":"69cbbf0c0fbc3c6450c2c71ebddad7dd9a018724978cb1bc2ab6eff51be66a2c"},
+    {"batch":"same","workers":7,"round":4,"mode":"base_alternate","tasks":1592,"completed":1462,"dispatched":1490,"missed_slots":42,"dispatch_misses":14,"worker_misses":28,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":87,"timing_pass":false,"claim_handoff_us":[14,1092,5107],"claim_delay_us":[34,1102,5140],"claim_jitter_us":[50,1526,5070],"claim_pairs":1428,"cpu_ms":607.43,"involuntary":639,"claims_at_least_1ms_late":20,"trace_sha256":"e4cf8a5f55c0bf31506ac534268b2def4cb227f62ada9cd514c3eb4688ead37f"},
+    {"batch":"same","workers":8,"round":1,"mode":"base_alternate","tasks":1592,"completed":1347,"dispatched":1393,"missed_slots":57,"dispatch_misses":12,"worker_misses":45,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":187,"timing_pass":false,"claim_handoff_us":[10,2164,4243],"claim_delay_us":[22,2233,4259],"claim_jitter_us":[41,2251,4255],"claim_pairs":1313,"cpu_ms":607.497,"involuntary":422,"claims_at_least_1ms_late":40,"trace_sha256":"b7f2155a704804c10c9a6a2493c2a43562a082d07c72f935aae03b7a40bd9144"},
+    {"batch":"same","workers":8,"round":1,"mode":"alternate","tasks":1592,"completed":1265,"dispatched":1327,"missed_slots":90,"dispatch_misses":28,"worker_misses":62,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":237,"timing_pass":false,"claim_handoff_us":[13,2642,5150],"claim_delay_us":[26,2651,5184],"claim_jitter_us":[50,3161,5176],"claim_pairs":1242,"cpu_ms":546.108,"involuntary":568,"pressure":{"late":169,"samples":1355,"active_samples":843,"entries":1,"exits":0,"selections":1406,"adjustments":553},"claims_at_least_1ms_late":52,"trace_sha256":"c9ae2a1819c69afdf12527ff0e15d4b00a68dfa1ffa7c71e389b69d5dd73e38f"},
+    {"batch":"same","workers":8,"round":2,"mode":"alternate","tasks":1592,"completed":1118,"dispatched":1192,"missed_slots":106,"dispatch_misses":33,"worker_misses":73,"overruns":8,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":367,"timing_pass":false,"claim_handoff_us":[4,1708,3690],"claim_delay_us":[12,2709,3711],"claim_jitter_us":[34,2704,3689],"claim_pairs":1084,"cpu_ms":587.725,"involuntary":295,"pressure":{"late":150,"samples":1225,"active_samples":777,"entries":1,"exits":0,"selections":1425,"adjustments":526},"claims_at_least_1ms_late":40,"trace_sha256":"68686d475e65f49a74177d790b594494e0f704d237d665bf3b65045b54da5462"},
+    {"batch":"same","workers":8,"round":2,"mode":"base_alternate","tasks":1592,"completed":1163,"dispatched":1214,"missed_slots":93,"dispatch_misses":43,"worker_misses":50,"overruns":6,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":335,"timing_pass":false,"claim_handoff_us":[4,2712,3011],"claim_delay_us":[11,2731,3014],"claim_jitter_us":[17,2734,3008],"claim_pairs":1099,"cpu_ms":624.322,"involuntary":194,"claims_at_least_1ms_late":52,"trace_sha256":"99e91c415db6ca7ea9078bc00b8beab52e1b29732951d607d80f4dd060dc1c33"},
+    {"batch":"same","workers":8,"round":3,"mode":"base_alternate","tasks":1592,"completed":1214,"dispatched":1258,"missed_slots":84,"dispatch_misses":41,"worker_misses":43,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":293,"timing_pass":false,"claim_handoff_us":[13,2174,3369],"claim_delay_us":[27,2210,3588],"claim_jitter_us":[42,2221,3332],"claim_pairs":1157,"cpu_ms":634.673,"involuntary":273,"claims_at_least_1ms_late":48,"trace_sha256":"299294f7d76b0d940d29a5f5af0f413dbc95adab2482fa363695b8f77293a27e"},
+    {"batch":"same","workers":8,"round":3,"mode":"alternate","tasks":1592,"completed":1355,"dispatched":1378,"missed_slots":44,"dispatch_misses":21,"worker_misses":23,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":193,"timing_pass":false,"claim_handoff_us":[8,1606,3606],"claim_delay_us":[20,1791,4622],"claim_jitter_us":[29,2604,3597],"claim_pairs":1297,"cpu_ms":595.675,"involuntary":543,"pressure":{"late":125,"samples":1399,"active_samples":640,"entries":1,"exits":1,"selections":1086,"adjustments":404},"claims_at_least_1ms_late":29,"trace_sha256":"6be1485ac816ccd3071cb22545e9000ee9ae451ebe5dff88798dbe06f619c013"},
+    {"batch":"same","workers":8,"round":4,"mode":"alternate","tasks":1592,"completed":1102,"dispatched":1139,"missed_slots":77,"dispatch_misses":44,"worker_misses":33,"overruns":11,"deadline_misses":4,"end_to_end_misses":0,"missing_inputs":409,"timing_pass":false,"claim_handoff_us":[6,1874,3224],"claim_delay_us":[17,1886,3230],"claim_jitter_us":[22,2756,3215],"claim_pairs":1025,"cpu_ms":587.261,"involuntary":276,"pressure":{"late":122,"samples":1183,"active_samples":671,"entries":2,"exits":1,"selections":1192,"adjustments":434},"claims_at_least_1ms_late":46,"trace_sha256":"5b6cb18ad744ae344de74db20784022621b197839c719f6fe8860041e79c5b1d"},
+    {"batch":"same","workers":8,"round":4,"mode":"base_alternate","tasks":1592,"completed":1196,"dispatched":1236,"missed_slots":92,"dispatch_misses":52,"worker_misses":40,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":304,"timing_pass":false,"claim_handoff_us":[7,2099,3123],"claim_delay_us":[15,2102,3126],"claim_jitter_us":[18,3058,3122],"claim_pairs":1115,"cpu_ms":532.305,"involuntary":372,"claims_at_least_1ms_late":60,"trace_sha256":"edf69191bbd5f222aaadf83c8c2bc7982eea9229ec07a18ef831e0095302b69c"},
+    {"batch":"control","workers":0,"round":1,"mode":"base_alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,159,1240],"claim_delay_us":[11,185,1335],"claim_jitter_us":[10,210,1324],"claim_pairs":1579,"cpu_ms":608.065,"involuntary":13,"claims_at_least_1ms_late":1,"trace_sha256":"c6542ef8166bda92f38f01ebca437de138e2ec0ebae7a5555370aa785a8f47b9"},
+    {"batch":"control","workers":0,"round":1,"mode":"alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,144,289],"claim_delay_us":[11,177,294],"claim_jitter_us":[11,182,288],"claim_pairs":1579,"cpu_ms":618.882,"involuntary":8,"pressure":{"late":0,"samples":1592,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"efc7772ad82953b7136b8928079e042e5e8c9749d9e9525915b432fdb52e7c28"},
+    {"batch":"control","workers":0,"round":2,"mode":"alternate","tasks":1592,"completed":1590,"dispatched":1591,"missed_slots":1,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":1,"timing_pass":false,"claim_handoff_us":[1,92,2779],"claim_delay_us":[9,130,2788],"claim_jitter_us":[8,123,2786],"claim_pairs":1577,"cpu_ms":575.579,"involuntary":10,"pressure":{"late":1,"samples":1591,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":1,"trace_sha256":"23efab0061ca105f3418bde9cbb843b3a596a87a437fe3a6a5162c5c55188885"},
+    {"batch":"control","workers":0,"round":2,"mode":"base_alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,145,576],"claim_delay_us":[11,164,581],"claim_jitter_us":[11,169,576],"claim_pairs":1579,"cpu_ms":586.105,"involuntary":21,"claims_at_least_1ms_late":0,"trace_sha256":"3af3a942ecb6b23b1c24daef7abc35b748d5d032b049b62b395e30d0bbfad471"},
+    {"batch":"control","workers":0,"round":3,"mode":"base_alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[2,120,408],"claim_delay_us":[11,154,412],"claim_jitter_us":[10,178,406],"claim_pairs":1579,"cpu_ms":565.689,"involuntary":12,"claims_at_least_1ms_late":0,"trace_sha256":"189e05914236af92a141f5e775591cd6598b71e3a9d91806f8793337a2681f49"},
+    {"batch":"control","workers":0,"round":3,"mode":"alternate","tasks":1592,"completed":1587,"dispatched":1589,"missed_slots":3,"dispatch_misses":1,"worker_misses":2,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":2,"timing_pass":false,"claim_handoff_us":[1,91,2592],"claim_delay_us":[9,141,2608],"claim_jitter_us":[9,187,2598],"claim_pairs":1574,"cpu_ms":580.81,"involuntary":10,"pressure":{"late":4,"samples":1590,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":2,"trace_sha256":"c38829e670d75801dda1ee441268b8d17d8ebf3271eb2b4355356622e472058b"},
+    {"batch":"control","workers":0,"round":4,"mode":"alternate","tasks":1592,"completed":1581,"dispatched":1586,"missed_slots":5,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":6,"timing_pass":false,"claim_handoff_us":[1,147,1062],"claim_delay_us":[10,156,1099],"claim_jitter_us":[9,223,1089],"claim_pairs":1569,"cpu_ms":605.89,"involuntary":6,"pressure":{"late":7,"samples":1586,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":5,"trace_sha256":"4256bdeca09ca477da6cc3f2f999b7545bbae5364817f86ebd3fcb74239d9f57"},
+    {"batch":"control","workers":0,"round":4,"mode":"base_alternate","tasks":1592,"completed":1569,"dispatched":1571,"missed_slots":2,"dispatch_misses":0,"worker_misses":2,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":21,"timing_pass":false,"claim_handoff_us":[2,147,2855],"claim_delay_us":[11,156,2894],"claim_jitter_us":[10,194,2860],"claim_pairs":1548,"cpu_ms":585.03,"involuntary":18,"claims_at_least_1ms_late":1,"trace_sha256":"300daaca789e009217af774a7c408f219da2b16dda3557ba179cc7a428b35a35"},
+    {"batch":"control","workers":0,"round":5,"mode":"base_alternate","tasks":1592,"completed":1579,"dispatched":1580,"missed_slots":5,"dispatch_misses":4,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":8,"timing_pass":false,"claim_handoff_us":[1,148,1465],"claim_delay_us":[11,191,2513],"claim_jitter_us":[10,219,2503],"claim_pairs":1557,"cpu_ms":572.708,"involuntary":9,"claims_at_least_1ms_late":3,"trace_sha256":"c0b568c32d61d5d1198a760d4f225773301b167868bb6579d7a907f3b5f3f485"},
+    {"batch":"control","workers":0,"round":5,"mode":"alternate","tasks":1592,"completed":1588,"dispatched":1589,"missed_slots":1,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":3,"timing_pass":false,"claim_handoff_us":[1,115,474],"claim_delay_us":[11,135,513],"claim_jitter_us":[10,140,474],"claim_pairs":1574,"cpu_ms":567.787,"involuntary":19,"pressure":{"late":1,"samples":1589,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"ac082b8e836ec2a3c2b3f7bbaf55f4456263a282ea59bdedfcfd8467992a736b"},
+    {"batch":"control","workers":0,"round":6,"mode":"alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[1,135,305],"claim_delay_us":[10,149,317],"claim_jitter_us":[9,160,269],"claim_pairs":1579,"cpu_ms":576.37,"involuntary":17,"pressure":{"late":1,"samples":1592,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"8b43c9960738d5208b023bcf6b50634517762f888167effb58ed5319473c664b"},
+    {"batch":"control","workers":0,"round":6,"mode":"base_alternate","tasks":1592,"completed":1581,"dispatched":1585,"missed_slots":4,"dispatch_misses":0,"worker_misses":4,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":7,"timing_pass":false,"claim_handoff_us":[1,199,1475],"claim_delay_us":[12,229,1485],"claim_jitter_us":[12,413,1483],"claim_pairs":1568,"cpu_ms":613.357,"involuntary":33,"claims_at_least_1ms_late":2,"trace_sha256":"009acf0a4f1a520eaeb10f6e17ac1261cd950b38009743c2cd1ac2840976b43a"},
+    {"batch":"control","workers":4,"round":1,"mode":"base_alternate","tasks":1592,"completed":1530,"dispatched":1547,"missed_slots":17,"dispatch_misses":0,"worker_misses":17,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":45,"timing_pass":false,"claim_handoff_us":[4,580,2589],"claim_delay_us":[15,603,2592],"claim_jitter_us":[19,1156,2584],"claim_pairs":1505,"cpu_ms":668.132,"involuntary":138,"claims_at_least_1ms_late":11,"trace_sha256":"fd97b6a2dc225a54a2bedc1bec09676d38b3740010c9984d68933b0b75c0cdf8"},
+    {"batch":"control","workers":4,"round":1,"mode":"alternate","tasks":1592,"completed":1535,"dispatched":1541,"missed_slots":10,"dispatch_misses":4,"worker_misses":6,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":47,"timing_pass":false,"claim_handoff_us":[1,335,2680],"claim_delay_us":[11,362,2684],"claim_jitter_us":[16,388,2679],"claim_pairs":1500,"cpu_ms":595.114,"involuntary":146,"pressure":{"late":35,"samples":1545,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":3,"trace_sha256":"586db0af8d4c138f19c7bf313949e89042d7b6ac9aa3e9a9a0fdd9b186218f81"},
+    {"batch":"control","workers":4,"round":2,"mode":"alternate","tasks":1592,"completed":1588,"dispatched":1589,"missed_slots":1,"dispatch_misses":0,"worker_misses":1,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":3,"timing_pass":false,"claim_handoff_us":[1,362,474],"claim_delay_us":[12,375,525],"claim_jitter_us":[18,401,483],"claim_pairs":1574,"cpu_ms":605.088,"involuntary":102,"pressure":{"late":30,"samples":1589,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":0,"trace_sha256":"3db9deb4c8dd08afa588d6145ea538248f114d3d80e9cf4e6a75855f54fa92ee"},
+    {"batch":"control","workers":4,"round":2,"mode":"base_alternate","tasks":1592,"completed":1560,"dispatched":1565,"missed_slots":5,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":27,"timing_pass":false,"claim_handoff_us":[6,355,2902],"claim_delay_us":[17,397,2905],"claim_jitter_us":[21,403,2900],"claim_pairs":1538,"cpu_ms":611.754,"involuntary":334,"claims_at_least_1ms_late":4,"trace_sha256":"1e34eae82522e41a857461858b490a3068b9565eedd0a52032480ffc23ff2567"},
+    {"batch":"control","workers":4,"round":3,"mode":"base_alternate","tasks":1592,"completed":1592,"dispatched":1592,"missed_slots":0,"dispatch_misses":0,"worker_misses":0,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":0,"timing_pass":true,"claim_handoff_us":[2,77,408],"claim_delay_us":[9,131,421],"claim_jitter_us":[9,135,401],"claim_pairs":1579,"cpu_ms":544.539,"involuntary":29,"claims_at_least_1ms_late":0,"trace_sha256":"7a3a705266beca7e50532c51da0a0a4a7cfa81addad70048d1dd49a6fbd34f29"},
+    {"batch":"control","workers":4,"round":3,"mode":"alternate","tasks":1592,"completed":1567,"dispatched":1575,"missed_slots":8,"dispatch_misses":0,"worker_misses":8,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":17,"timing_pass":false,"claim_handoff_us":[1,451,2128],"claim_delay_us":[12,460,2147],"claim_jitter_us":[17,472,2142],"claim_pairs":1550,"cpu_ms":615.333,"involuntary":77,"pressure":{"late":25,"samples":1575,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":3,"trace_sha256":"1a96e47af4a5fedf75200d91a56c106f141e919a9f3ee37bb61ec7ebcfd4fe5d"},
+    {"batch":"control","workers":4,"round":4,"mode":"alternate","tasks":1592,"completed":1481,"dispatched":1501,"missed_slots":26,"dispatch_misses":6,"worker_misses":20,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":85,"timing_pass":false,"claim_handoff_us":[5,885,3148],"claim_delay_us":[17,1024,3168],"claim_jitter_us":[27,1741,3101],"claim_pairs":1450,"cpu_ms":674.322,"involuntary":273,"pressure":{"late":66,"samples":1507,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":16,"trace_sha256":"15f88224bb341ed059dfe7b9a32887596378d25383f910b8d33b8bb618d8f881"},
+    {"batch":"control","workers":4,"round":4,"mode":"base_alternate","tasks":1592,"completed":1587,"dispatched":1590,"missed_slots":3,"dispatch_misses":0,"worker_misses":3,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":2,"timing_pass":false,"claim_handoff_us":[3,303,2732],"claim_delay_us":[11,311,2736],"claim_jitter_us":[12,324,2723],"claim_pairs":1575,"cpu_ms":574.011,"involuntary":57,"claims_at_least_1ms_late":3,"trace_sha256":"8b623b3d3310daf25ab8ad944c79b45e7146901b292541e07410afef5b4fd7c1"},
+    {"batch":"control","workers":4,"round":5,"mode":"base_alternate","tasks":1592,"completed":1551,"dispatched":1565,"missed_slots":15,"dispatch_misses":1,"worker_misses":14,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":26,"timing_pass":false,"claim_handoff_us":[4,520,3268],"claim_delay_us":[13,541,3302],"claim_jitter_us":[17,2094,3274],"claim_pairs":1530,"cpu_ms":603.489,"involuntary":112,"claims_at_least_1ms_late":12,"trace_sha256":"badd525548e8d175c58cc83eeed39bb10441113feb68dc60f256933c2a8fb7f7"},
+    {"batch":"control","workers":4,"round":5,"mode":"alternate","tasks":1592,"completed":1564,"dispatched":1573,"missed_slots":13,"dispatch_misses":4,"worker_misses":9,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":15,"timing_pass":false,"claim_handoff_us":[3,455,3189],"claim_delay_us":[15,498,3193],"claim_jitter_us":[20,526,3155],"claim_pairs":1544,"cpu_ms":628.106,"involuntary":247,"pressure":{"late":45,"samples":1577,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":5,"trace_sha256":"2484ad4506a52d55a1732a2b74b62e0b224185453f44de9ff43fc46e2c02038e"},
+    {"batch":"control","workers":4,"round":6,"mode":"alternate","tasks":1592,"completed":1564,"dispatched":1574,"missed_slots":10,"dispatch_misses":0,"worker_misses":10,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":18,"timing_pass":false,"claim_handoff_us":[3,416,2981],"claim_delay_us":[13,427,2984],"claim_jitter_us":[19,809,2979],"claim_pairs":1546,"cpu_ms":618.678,"involuntary":120,"pressure":{"late":42,"samples":1574,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":6,"trace_sha256":"4091e88028002b80bbf29acfb1bccf438c78e82618a0e5f614d99f694a0f6e43"},
+    {"batch":"control","workers":4,"round":6,"mode":"base_alternate","tasks":1592,"completed":1585,"dispatched":1588,"missed_slots":3,"dispatch_misses":0,"worker_misses":3,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":4,"timing_pass":false,"claim_handoff_us":[2,305,2004],"claim_delay_us":[11,341,2082],"claim_jitter_us":[12,367,2047],"claim_pairs":1572,"cpu_ms":583.28,"involuntary":70,"claims_at_least_1ms_late":2,"trace_sha256":"274ead72299e0f106bc4722786ac4d6ce83e3c47213e5a1d1288620472ebb085"},
+    {"batch":"control","workers":7,"round":1,"mode":"base_alternate","tasks":1592,"completed":1507,"dispatched":1523,"missed_slots":18,"dispatch_misses":2,"worker_misses":16,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":67,"timing_pass":false,"claim_handoff_us":[10,834,3359],"claim_delay_us":[21,839,3375],"claim_jitter_us":[30,1119,3298],"claim_pairs":1486,"cpu_ms":556.072,"involuntary":667,"claims_at_least_1ms_late":13,"trace_sha256":"f0699bdc5610422099364b79e7fd287d8eb242b7e396c59bcd269f109c406af6"},
+    {"batch":"control","workers":7,"round":1,"mode":"alternate","tasks":1592,"completed":1577,"dispatched":1580,"missed_slots":5,"dispatch_misses":2,"worker_misses":3,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":10,"timing_pass":false,"claim_handoff_us":[10,442,3017],"claim_delay_us":[22,457,3020],"claim_jitter_us":[28,529,3017],"claim_pairs":1558,"cpu_ms":563.827,"involuntary":777,"pressure":{"late":86,"samples":1582,"active_samples":256,"entries":1,"exits":1,"selections":355,"adjustments":127},"claims_at_least_1ms_late":3,"trace_sha256":"995dbe61a3de628d2ba6c24db0a76b961ee2f874735b0fa58a527df69b1217e1"},
+    {"batch":"control","workers":7,"round":2,"mode":"alternate","tasks":1592,"completed":1457,"dispatched":1475,"missed_slots":25,"dispatch_misses":7,"worker_misses":18,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":110,"timing_pass":false,"claim_handoff_us":[10,927,2277],"claim_delay_us":[22,948,2281],"claim_jitter_us":[31,999,2279],"claim_pairs":1428,"cpu_ms":535.818,"involuntary":744,"pressure":{"late":106,"samples":1482,"active_samples":192,"entries":1,"exits":1,"selections":267,"adjustments":109},"claims_at_least_1ms_late":13,"trace_sha256":"ab6d6912af09938df1950044cec9527e7f5c1d131901418e8d2741e79336fdc4"},
+    {"batch":"control","workers":7,"round":2,"mode":"base_alternate","tasks":1592,"completed":1584,"dispatched":1586,"missed_slots":3,"dispatch_misses":1,"worker_misses":2,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":5,"timing_pass":false,"claim_handoff_us":[12,433,543],"claim_delay_us":[24,455,555],"claim_jitter_us":[33,455,523],"claim_pairs":1569,"cpu_ms":549.397,"involuntary":715,"claims_at_least_1ms_late":0,"trace_sha256":"fa597ff63a40c1ca0073b66719bc9f3ee1b315959a07d28e9b598a2ba2168fae"},
+    {"batch":"control","workers":7,"round":3,"mode":"base_alternate","tasks":1592,"completed":1547,"dispatched":1555,"missed_slots":12,"dispatch_misses":4,"worker_misses":8,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":33,"timing_pass":false,"claim_handoff_us":[12,563,3016],"claim_delay_us":[24,572,3020],"claim_jitter_us":[34,569,3011],"claim_pairs":1525,"cpu_ms":563.36,"involuntary":713,"claims_at_least_1ms_late":4,"trace_sha256":"4124ecab8a698c717ee85f54ac341db89066978edf54d6f75595959df58cbe33"},
+    {"batch":"control","workers":7,"round":3,"mode":"alternate","tasks":1592,"completed":1451,"dispatched":1479,"missed_slots":34,"dispatch_misses":6,"worker_misses":28,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":107,"timing_pass":false,"claim_handoff_us":[11,888,2652],"claim_delay_us":[22,915,2670],"claim_jitter_us":[30,1000,2663],"claim_pairs":1430,"cpu_ms":534.283,"involuntary":667,"pressure":{"late":108,"samples":1485,"active_samples":909,"entries":1,"exits":0,"selections":1322,"adjustments":379},"claims_at_least_1ms_late":13,"trace_sha256":"1973ec954de534063d09fcd1e9694fbd754302ed0084cfefd7df78864e55779b"},
+    {"batch":"control","workers":7,"round":4,"mode":"alternate","tasks":1592,"completed":1541,"dispatched":1551,"missed_slots":19,"dispatch_misses":9,"worker_misses":10,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":32,"timing_pass":false,"claim_handoff_us":[11,525,2056],"claim_delay_us":[24,538,2066],"claim_jitter_us":[33,663,2058],"claim_pairs":1506,"cpu_ms":546.776,"involuntary":755,"pressure":{"late":111,"samples":1560,"active_samples":768,"entries":1,"exits":1,"selections":1074,"adjustments":373},"claims_at_least_1ms_late":8,"trace_sha256":"540f9b969d92c7e8f2b8b5f1351e267d15c113e535baacd9033f0aa505816bf3"},
+    {"batch":"control","workers":7,"round":4,"mode":"base_alternate","tasks":1592,"completed":1526,"dispatched":1532,"missed_slots":9,"dispatch_misses":4,"worker_misses":5,"overruns":3,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":56,"timing_pass":false,"claim_handoff_us":[10,434,1047],"claim_delay_us":[20,457,1059],"claim_jitter_us":[26,460,873],"claim_pairs":1501,"cpu_ms":549.893,"involuntary":770,"claims_at_least_1ms_late":1,"trace_sha256":"2d1ee7ea95a9e703626dcf60fb3981941d87c48972df7a4b687b94ab7716c435"},
+    {"batch":"control","workers":7,"round":5,"mode":"base_alternate","tasks":1592,"completed":1568,"dispatched":1573,"missed_slots":8,"dispatch_misses":3,"worker_misses":5,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":16,"timing_pass":false,"claim_handoff_us":[11,425,1065],"claim_delay_us":[22,462,1070],"claim_jitter_us":[34,478,958],"claim_pairs":1546,"cpu_ms":550.032,"involuntary":756,"claims_at_least_1ms_late":2,"trace_sha256":"b5654694b6409c390c151c6dea12e88ab0cd5b2a1881d32abbb8c52d56d2d3b7"},
+    {"batch":"control","workers":7,"round":5,"mode":"alternate","tasks":1592,"completed":1571,"dispatched":1578,"missed_slots":8,"dispatch_misses":1,"worker_misses":7,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":13,"timing_pass":false,"claim_handoff_us":[13,469,1341],"claim_delay_us":[26,492,1346],"claim_jitter_us":[36,480,1343],"claim_pairs":1556,"cpu_ms":568.117,"involuntary":754,"pressure":{"late":114,"samples":1579,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":1,"trace_sha256":"09204962ecb81d6b56a0b37a80e85b23126163a22ffc90ae2788c00d9ac7fc06"},
+    {"batch":"control","workers":7,"round":6,"mode":"alternate","tasks":1592,"completed":1573,"dispatched":1578,"missed_slots":9,"dispatch_misses":4,"worker_misses":5,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":10,"timing_pass":false,"claim_handoff_us":[8,421,2790],"claim_delay_us":[17,462,2795],"claim_jitter_us":[24,765,2793],"claim_pairs":1555,"cpu_ms":540.907,"involuntary":757,"pressure":{"late":73,"samples":1582,"active_samples":110,"entries":1,"exits":0,"selections":144,"adjustments":31},"claims_at_least_1ms_late":3,"trace_sha256":"99ee2bebb68bafb5622649ce3955107a9f5fbaad5ba232a9d64a1fb876379002"},
+    {"batch":"control","workers":7,"round":6,"mode":"base_alternate","tasks":1592,"completed":1503,"dispatched":1521,"missed_slots":24,"dispatch_misses":6,"worker_misses":18,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":65,"timing_pass":false,"claim_handoff_us":[11,655,2038],"claim_delay_us":[22,841,2066],"claim_jitter_us":[32,1083,2050],"claim_pairs":1482,"cpu_ms":550.483,"involuntary":693,"claims_at_least_1ms_late":14,"trace_sha256":"8a5ebbf9c395eed6f744f6f6084d6f6f6d0bd14f1717f480952652f973e34598"},
+    {"batch":"control","workers":8,"round":1,"mode":"base_alternate","tasks":1592,"completed":1258,"dispatched":1293,"missed_slots":67,"dispatch_misses":33,"worker_misses":34,"overruns":5,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":266,"timing_pass":false,"claim_handoff_us":[8,1642,3679],"claim_delay_us":[16,2009,3684],"claim_jitter_us":[24,2625,3681],"claim_pairs":1202,"cpu_ms":623.836,"involuntary":297,"claims_at_least_1ms_late":37,"trace_sha256":"b2a69d4848019519caec4aa3a0cdfbde85863d4dcd7eda0a77c102cbe166ab5f"},
+    {"batch":"control","workers":8,"round":1,"mode":"alternate","tasks":1592,"completed":1254,"dispatched":1285,"missed_slots":70,"dispatch_misses":39,"worker_misses":31,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":268,"timing_pass":false,"claim_handoff_us":[4,2091,3090],"claim_delay_us":[6,2092,3091],"claim_jitter_us":[7,3010,3086],"claim_pairs":1174,"cpu_ms":470.531,"involuntary":433,"pressure":{"late":87,"samples":1324,"active_samples":492,"entries":1,"exits":0,"selections":817,"adjustments":309},"claims_at_least_1ms_late":38,"trace_sha256":"e5d941d0c4f10e55416cc4c0d5185e8cf0d85bb67d1f59c1eb5f44f4d4568cb0"},
+    {"batch":"control","workers":8,"round":2,"mode":"alternate","tasks":1592,"completed":1311,"dispatched":1337,"missed_slots":56,"dispatch_misses":30,"worker_misses":26,"overruns":6,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":225,"timing_pass":false,"claim_handoff_us":[6,1781,3788],"claim_delay_us":[10,1844,3801],"claim_jitter_us":[10,2777,3781],"claim_pairs":1249,"cpu_ms":488.214,"involuntary":447,"pressure":{"late":101,"samples":1367,"active_samples":1239,"entries":1,"exits":0,"selections":1914,"adjustments":812},"claims_at_least_1ms_late":38,"trace_sha256":"4efb635358c69ec874a5f1872959fbf69b30e5109173a46d8fd3d19c72b087a3"},
+    {"batch":"control","workers":8,"round":2,"mode":"base_alternate","tasks":1592,"completed":1176,"dispatched":1202,"missed_slots":68,"dispatch_misses":42,"worker_misses":26,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":348,"timing_pass":false,"claim_handoff_us":[8,3377,3457],"claim_delay_us":[17,3400,3464],"claim_jitter_us":[28,3387,3454],"claim_pairs":1101,"cpu_ms":624.645,"involuntary":248,"claims_at_least_1ms_late":34,"trace_sha256":"518d486be12287a3bf5bb0b26c03c6b03a78dc8a518781bdd986dab648fec5db"},
+    {"batch":"control","workers":8,"round":3,"mode":"base_alternate","tasks":1592,"completed":1243,"dispatched":1281,"missed_slots":60,"dispatch_misses":22,"worker_misses":38,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":289,"timing_pass":false,"claim_handoff_us":[11,1698,3501],"claim_delay_us":[18,2086,3508],"claim_jitter_us":[28,2493,3503],"claim_pairs":1184,"cpu_ms":607.898,"involuntary":170,"claims_at_least_1ms_late":43,"trace_sha256":"da43bff1d7c9f1860280124319c4dec3c45872c3dc66b7dc1e4df867173e0585"},
+    {"batch":"control","workers":8,"round":3,"mode":"alternate","tasks":1592,"completed":1431,"dispatched":1451,"missed_slots":33,"dispatch_misses":13,"worker_misses":20,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":128,"timing_pass":false,"claim_handoff_us":[8,1782,3831],"claim_delay_us":[16,1885,3858],"claim_jitter_us":[22,2531,3829],"claim_pairs":1396,"cpu_ms":561.404,"involuntary":519,"pressure":{"late":89,"samples":1464,"active_samples":384,"entries":1,"exits":1,"selections":592,"adjustments":257},"claims_at_least_1ms_late":26,"trace_sha256":"7e7931d91ad0fde26e8a11481b12d24385fdd3e5f84a73652457712d65432d34"},
+    {"batch":"control","workers":8,"round":4,"mode":"alternate","tasks":1592,"completed":1310,"dispatched":1346,"missed_slots":49,"dispatch_misses":14,"worker_misses":35,"overruns":5,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":232,"timing_pass":false,"claim_handoff_us":[6,2559,3034],"claim_delay_us":[13,2562,3044],"claim_jitter_us":[18,2984,3002],"claim_pairs":1260,"cpu_ms":621.256,"involuntary":310,"pressure":{"late":88,"samples":1360,"active_samples":384,"entries":1,"exits":1,"selections":638,"adjustments":278},"claims_at_least_1ms_late":38,"trace_sha256":"7810606ad8f55341f5d8feaa943c090f8bf1ab8788f303c16df606f5a870a11c"},
+    {"batch":"control","workers":8,"round":4,"mode":"base_alternate","tasks":1592,"completed":1436,"dispatched":1456,"missed_slots":30,"dispatch_misses":10,"worker_misses":20,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":126,"timing_pass":false,"claim_handoff_us":[10,1003,3826],"claim_delay_us":[22,1034,3833],"claim_jitter_us":[36,1562,3803],"claim_pairs":1405,"cpu_ms":564.866,"involuntary":573,"claims_at_least_1ms_late":17,"trace_sha256":"bdedad376ebcd143f64ba13ae332c89e8dc9ba2797e0dc0fefd1834d03036a14"},
+    {"batch":"control","workers":8,"round":5,"mode":"base_alternate","tasks":1592,"completed":1244,"dispatched":1283,"missed_slots":68,"dispatch_misses":29,"worker_misses":39,"overruns":6,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":280,"timing_pass":false,"claim_handoff_us":[7,1932,2928],"claim_delay_us":[11,1943,2934],"claim_jitter_us":[9,2918,2928],"claim_pairs":1171,"cpu_ms":500.99,"involuntary":330,"claims_at_least_1ms_late":48,"trace_sha256":"2feb9a085c573cda623e91e9701ed4a7802fa173a759e8b6e5dfdc62d37c7ca2"},
+    {"batch":"control","workers":8,"round":5,"mode":"alternate","tasks":1592,"completed":1124,"dispatched":1155,"missed_slots":84,"dispatch_misses":53,"worker_misses":31,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":384,"timing_pass":false,"claim_handoff_us":[7,2174,3481],"claim_delay_us":[17,2390,3573],"claim_jitter_us":[24,3230,3515],"claim_pairs":1039,"cpu_ms":592.741,"involuntary":215,"pressure":{"late":157,"samples":1208,"active_samples":952,"entries":1,"exits":0,"selections":1693,"adjustments":565},"claims_at_least_1ms_late":50,"trace_sha256":"a99bae0b1cdb21e8a0f128343ea883725a23edb27c563265e5a0fe48ff1e70a1"},
+    {"batch":"control","workers":8,"round":6,"mode":"alternate","tasks":1592,"completed":1414,"dispatched":1437,"missed_slots":38,"dispatch_misses":15,"worker_misses":23,"overruns":18,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":140,"timing_pass":false,"claim_handoff_us":[4,1988,3061],"claim_delay_us":[7,1989,3062],"claim_jitter_us":[8,2775,3055],"claim_pairs":1369,"cpu_ms":466.662,"involuntary":485,"pressure":{"late":85,"samples":1452,"active_samples":192,"entries":1,"exits":1,"selections":259,"adjustments":110},"claims_at_least_1ms_late":35,"trace_sha256":"4d8650b88b469308f9c7c45d15b5b87c6a233e2c8356528255b90d609ee6137f"},
+    {"batch":"control","workers":8,"round":6,"mode":"base_alternate","tasks":1592,"completed":1296,"dispatched":1334,"missed_slots":70,"dispatch_misses":32,"worker_misses":38,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":226,"timing_pass":false,"claim_handoff_us":[4,2513,3517],"claim_delay_us":[8,2515,3519],"claim_jitter_us":[9,3011,3519],"claim_pairs":1235,"cpu_ms":486.938,"involuntary":467,"claims_at_least_1ms_late":48,"trace_sha256":"13cd3dfdabb17c008f0a58d507a0478ed4be7880da088027df5c7d028afbbbb5"},
+    {"batch":"fixed","workers":0,"round":1,"mode":"base_alternate","tasks":1592,"completed":1555,"dispatched":1571,"missed_slots":16,"dispatch_misses":0,"worker_misses":16,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":21,"timing_pass":false,"claim_handoff_us":[3,1153,3478],"claim_delay_us":[18,1161,3485],"claim_jitter_us":[28,1515,3472],"claim_pairs":1540,"cpu_ms":630.382,"involuntary":155,"claims_at_least_1ms_late":19,"trace_sha256":"813fa50547ce27d4cf83a61aa8f6fae58dc7c18ef1e141a7c320d68fb1344334"},
+    {"batch":"fixed","workers":0,"round":1,"mode":"alternate","tasks":1592,"completed":1550,"dispatched":1561,"missed_slots":11,"dispatch_misses":0,"worker_misses":11,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":31,"timing_pass":false,"claim_handoff_us":[1,400,2900],"claim_delay_us":[14,452,2910],"claim_jitter_us":[20,1032,2905],"claim_pairs":1530,"cpu_ms":668.856,"involuntary":96,"pressure":{"late":33,"samples":1561,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":9,"trace_sha256":"c2cb09a9e07fd29ae8a192584fc0f8a09e4347711a0d3b78342a1c96e6b48f8f"},
+    {"batch":"fixed","workers":0,"round":2,"mode":"alternate","tasks":1592,"completed":1508,"dispatched":1520,"missed_slots":12,"dispatch_misses":1,"worker_misses":11,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":71,"timing_pass":false,"claim_handoff_us":[2,536,2053],"claim_delay_us":[16,570,2059],"claim_jitter_us":[26,988,2054],"claim_pairs":1484,"cpu_ms":707.782,"involuntary":126,"pressure":{"late":34,"samples":1521,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":7,"trace_sha256":"c7a82953ffd10a614955f98a7487af3656540ecefe26d560fe23a47b1e329e75"},
+    {"batch":"fixed","workers":0,"round":2,"mode":"base_alternate","tasks":1592,"completed":1503,"dispatched":1520,"missed_slots":21,"dispatch_misses":4,"worker_misses":17,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":68,"timing_pass":false,"claim_handoff_us":[1,719,3744],"claim_delay_us":[14,739,3765],"claim_jitter_us":[19,1893,3738],"claim_pairs":1475,"cpu_ms":647.128,"involuntary":74,"claims_at_least_1ms_late":10,"trace_sha256":"a903c1eb7fcd86506a21b011e1360599f9a028b3740538dfb6012d491ba0e7cd"},
+    {"batch":"fixed","workers":0,"round":3,"mode":"base_alternate","tasks":1592,"completed":1413,"dispatched":1439,"missed_slots":27,"dispatch_misses":1,"worker_misses":26,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":152,"timing_pass":false,"claim_handoff_us":[1,1841,3526],"claim_delay_us":[14,1865,3535],"claim_jitter_us":[19,2526,3520],"claim_pairs":1384,"cpu_ms":683.917,"involuntary":49,"claims_at_least_1ms_late":20,"trace_sha256":"7f5c1f02ab138aa841a0939e4e8c5645ba1559a47afee432da8942420a813e1a"},
+    {"batch":"fixed","workers":0,"round":3,"mode":"alternate","tasks":1592,"completed":1532,"dispatched":1544,"missed_slots":16,"dispatch_misses":4,"worker_misses":12,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":44,"timing_pass":false,"claim_handoff_us":[1,439,2915],"claim_delay_us":[13,520,2923],"claim_jitter_us":[16,894,2908],"claim_pairs":1507,"cpu_ms":670.562,"involuntary":36,"pressure":{"late":29,"samples":1548,"active_samples":64,"entries":1,"exits":1,"selections":97,"adjustments":21},"claims_at_least_1ms_late":8,"trace_sha256":"b5c8ae0f9e07ea9838cedafa5b0754b9d3e9fe8a32e4969fda226888d3645a1e"},
+    {"batch":"fixed","workers":0,"round":4,"mode":"alternate","tasks":1592,"completed":1444,"dispatched":1458,"missed_slots":19,"dispatch_misses":6,"worker_misses":13,"overruns":2,"deadline_misses":1,"end_to_end_misses":0,"missing_inputs":128,"timing_pass":false,"claim_handoff_us":[1,446,3106],"claim_delay_us":[13,585,3122],"claim_jitter_us":[13,1090,3088],"claim_pairs":1402,"cpu_ms":654.755,"involuntary":53,"pressure":{"late":33,"samples":1464,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":11,"trace_sha256":"251d25a051dbb4158bfad8f24b5d29c32ef9818d73a0ed4ed9be606cf80b9f7f"},
+    {"batch":"fixed","workers":0,"round":4,"mode":"base_alternate","tasks":1592,"completed":1559,"dispatched":1565,"missed_slots":6,"dispatch_misses":0,"worker_misses":6,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":27,"timing_pass":false,"claim_handoff_us":[1,189,3841],"claim_delay_us":[13,210,3852],"claim_jitter_us":[13,837,3842],"claim_pairs":1543,"cpu_ms":642.228,"involuntary":19,"claims_at_least_1ms_late":6,"trace_sha256":"706792a7c7049c2231e466a8098ab6aa876fc4fba5453ad4d3bff61e74146c19"},
+    {"batch":"fixed","workers":4,"round":1,"mode":"base_alternate","tasks":1592,"completed":1459,"dispatched":1482,"missed_slots":28,"dispatch_misses":5,"worker_misses":23,"overruns":4,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":105,"timing_pass":false,"claim_handoff_us":[2,867,3064],"claim_delay_us":[18,959,3073],"claim_jitter_us":[28,1276,3069],"claim_pairs":1433,"cpu_ms":672.233,"involuntary":143,"claims_at_least_1ms_late":11,"trace_sha256":"6431e9c280954ea1f5e70bb602668cf0ea5e63aea5b370ff1a5a394ef97b7543"},
+    {"batch":"fixed","workers":4,"round":1,"mode":"alternate","tasks":1592,"completed":1518,"dispatched":1534,"missed_slots":18,"dispatch_misses":2,"worker_misses":16,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":56,"timing_pass":false,"claim_handoff_us":[2,575,3635],"claim_delay_us":[17,673,3658],"claim_jitter_us":[30,1405,3637],"claim_pairs":1493,"cpu_ms":739.037,"involuntary":108,"pressure":{"late":56,"samples":1536,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":11,"trace_sha256":"e0fa90b1cef758e82e29282aecb31b256d4489d1eb6afef5fcbfb66ef6451200"},
+    {"batch":"fixed","workers":4,"round":2,"mode":"alternate","tasks":1592,"completed":1571,"dispatched":1578,"missed_slots":7,"dispatch_misses":0,"worker_misses":7,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":14,"timing_pass":false,"claim_handoff_us":[1,370,1965],"claim_delay_us":[14,394,1980],"claim_jitter_us":[20,751,1942],"claim_pairs":1556,"cpu_ms":692.829,"involuntary":72,"pressure":{"late":29,"samples":1578,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":4,"trace_sha256":"ee33660fa1ec80556c86360b252704439cc9f7814d82d3e412db79131d7c1449"},
+    {"batch":"fixed","workers":4,"round":2,"mode":"base_alternate","tasks":1592,"completed":1492,"dispatched":1509,"missed_slots":18,"dispatch_misses":1,"worker_misses":17,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":82,"timing_pass":false,"claim_handoff_us":[2,877,2832],"claim_delay_us":[17,923,2837],"claim_jitter_us":[29,1664,2833],"claim_pairs":1466,"cpu_ms":637.747,"involuntary":160,"claims_at_least_1ms_late":14,"trace_sha256":"cfa47038d0db0e771a7605abecb1fc5a72f62dc3a46a3507dd0bec1101c2daa8"},
+    {"batch":"fixed","workers":4,"round":3,"mode":"base_alternate","tasks":1592,"completed":1561,"dispatched":1573,"missed_slots":12,"dispatch_misses":0,"worker_misses":12,"overruns":3,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":19,"timing_pass":false,"claim_handoff_us":[4,799,2881],"claim_delay_us":[25,808,2887],"claim_jitter_us":[33,1296,2881],"claim_pairs":1545,"cpu_ms":631.144,"involuntary":183,"claims_at_least_1ms_late":10,"trace_sha256":"fd2169778bbf293cacc8455065fdebff91d721c9ccdef5d567b7bcfe24bbb853"},
+    {"batch":"fixed","workers":4,"round":3,"mode":"alternate","tasks":1592,"completed":1532,"dispatched":1554,"missed_slots":23,"dispatch_misses":1,"worker_misses":22,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":37,"timing_pass":false,"claim_handoff_us":[4,1301,3310],"claim_delay_us":[24,1311,3315],"claim_jitter_us":[41,2302,3307],"claim_pairs":1516,"cpu_ms":723.419,"involuntary":172,"pressure":{"late":81,"samples":1555,"active_samples":192,"entries":1,"exits":1,"selections":267,"adjustments":70},"claims_at_least_1ms_late":24,"trace_sha256":"29cdabb08a58ff5ef7135c7bf0fb15febd0b7ecbf1b5234171b48db49fb62b7d"},
+    {"batch":"fixed","workers":4,"round":4,"mode":"alternate","tasks":1592,"completed":1534,"dispatched":1550,"missed_slots":16,"dispatch_misses":0,"worker_misses":16,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":42,"timing_pass":false,"claim_handoff_us":[4,763,2816],"claim_delay_us":[19,771,2829],"claim_jitter_us":[33,1623,2820],"claim_pairs":1513,"cpu_ms":741.625,"involuntary":169,"pressure":{"late":68,"samples":1550,"active_samples":0,"entries":0,"exits":0,"selections":0,"adjustments":0},"claims_at_least_1ms_late":13,"trace_sha256":"feeb148b8e86afd3afbaddfd6ed6d6a9f9fa9160810e2e20270246d437dc876b"},
+    {"batch":"fixed","workers":4,"round":4,"mode":"base_alternate","tasks":1592,"completed":1515,"dispatched":1534,"missed_slots":20,"dispatch_misses":1,"worker_misses":19,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":57,"timing_pass":false,"claim_handoff_us":[5,1229,3134],"claim_delay_us":[24,1238,3191],"claim_jitter_us":[39,1876,3136],"claim_pairs":1489,"cpu_ms":661.543,"involuntary":167,"claims_at_least_1ms_late":18,"trace_sha256":"0fa9a7e8323838fafe7f6840150f143fbe6173cd009aa4271daa84a86afd1ffc"},
+    {"batch":"disabled","workers":0,"round":1,"mode":"base_alternate","tasks":1592,"completed":1528,"dispatched":1541,"missed_slots":14,"dispatch_misses":1,"worker_misses":13,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":50,"timing_pass":false,"claim_handoff_us":[3,519,3250],"claim_delay_us":[16,556,3274],"claim_jitter_us":[21,2091,3264],"claim_pairs":1503,"cpu_ms":660.832,"involuntary":62,"claims_at_least_1ms_late":13,"trace_sha256":"3e268d913cc4a7506f902b1fed36154fe5b98c995c91616505ce289fe5667c5c"},
+    {"batch":"disabled","workers":0,"round":1,"mode":"alternate","tasks":1592,"completed":1553,"dispatched":1560,"missed_slots":7,"dispatch_misses":0,"worker_misses":7,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":32,"timing_pass":false,"claim_handoff_us":[2,446,2451],"claim_delay_us":[15,460,2472],"claim_jitter_us":[16,496,2462],"claim_pairs":1531,"cpu_ms":670.5,"involuntary":43,"claims_at_least_1ms_late":3,"trace_sha256":"2651da002d73bbdaca7612a564d07474b7bee98671eb4bbe11b955d7b5a92c2e"},
+    {"batch":"disabled","workers":0,"round":2,"mode":"alternate","tasks":1592,"completed":1476,"dispatched":1484,"missed_slots":8,"dispatch_misses":0,"worker_misses":8,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":108,"timing_pass":false,"claim_handoff_us":[3,398,3211],"claim_delay_us":[15,422,3264],"claim_jitter_us":[21,845,3216],"claim_pairs":1444,"cpu_ms":652.55,"involuntary":94,"claims_at_least_1ms_late":7,"trace_sha256":"422415e110754707109dfec6edb12c03049fc8ad1324f7fcc2944afb7c4a6f17"},
+    {"batch":"disabled","workers":0,"round":2,"mode":"base_alternate","tasks":1592,"completed":1576,"dispatched":1581,"missed_slots":5,"dispatch_misses":0,"worker_misses":5,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":11,"timing_pass":false,"claim_handoff_us":[3,279,3103],"claim_delay_us":[15,315,3109],"claim_jitter_us":[17,420,3104],"claim_pairs":1558,"cpu_ms":646.615,"involuntary":61,"claims_at_least_1ms_late":7,"trace_sha256":"ab7f020522a581de706f5666c81ab3e15cf6276403e1bfd39042903806a7932e"},
+    {"batch":"disabled","workers":0,"round":3,"mode":"base_alternate","tasks":1592,"completed":1332,"dispatched":1369,"missed_slots":38,"dispatch_misses":1,"worker_misses":37,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":222,"timing_pass":false,"claim_handoff_us":[5,730,3663],"claim_delay_us":[18,793,3728],"claim_jitter_us":[21,1021,3711],"claim_pairs":1301,"cpu_ms":707.172,"involuntary":172,"claims_at_least_1ms_late":11,"trace_sha256":"604b37ce53a3cec71375383c84c22117b1cea135f3e75f7920f427b710261644"},
+    {"batch":"disabled","workers":0,"round":3,"mode":"alternate","tasks":1592,"completed":1515,"dispatched":1532,"missed_slots":18,"dispatch_misses":1,"worker_misses":17,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":59,"timing_pass":false,"claim_handoff_us":[3,688,3154],"claim_delay_us":[16,694,3163],"claim_jitter_us":[23,1070,3158],"claim_pairs":1492,"cpu_ms":690.523,"involuntary":163,"claims_at_least_1ms_late":14,"trace_sha256":"a398863d3fa55425a569afec9e51facfc02c091d853ca8cf69ce76e5f121c4e7"},
+    {"batch":"disabled","workers":0,"round":4,"mode":"alternate","tasks":1592,"completed":1480,"dispatched":1494,"missed_slots":19,"dispatch_misses":5,"worker_misses":14,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":93,"timing_pass":false,"claim_handoff_us":[2,475,3278],"claim_delay_us":[15,511,3287],"claim_jitter_us":[20,758,3274],"claim_pairs":1441,"cpu_ms":680.924,"involuntary":68,"claims_at_least_1ms_late":6,"trace_sha256":"4c54f2a92c058a684971bb06cf67cf0aae30dc1a3d86c3e54e634d9ca5bd3711"},
+    {"batch":"disabled","workers":0,"round":4,"mode":"base_alternate","tasks":1592,"completed":1490,"dispatched":1507,"missed_slots":17,"dispatch_misses":0,"worker_misses":17,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":85,"timing_pass":false,"claim_handoff_us":[3,808,3281],"claim_delay_us":[15,833,3286],"claim_jitter_us":[15,1719,3239],"claim_pairs":1456,"cpu_ms":658.246,"involuntary":50,"claims_at_least_1ms_late":11,"trace_sha256":"04d828eac61ad4bdf90e5a407af02da199c3167329371af790cf4c38ffeaf27d"},
+    {"batch":"disabled","workers":4,"round":1,"mode":"base_alternate","tasks":1592,"completed":1406,"dispatched":1429,"missed_slots":33,"dispatch_misses":10,"worker_misses":23,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":153,"timing_pass":false,"claim_handoff_us":[9,1019,3378],"claim_delay_us":[24,1429,3395],"claim_jitter_us":[32,2323,3376],"claim_pairs":1377,"cpu_ms":695.697,"involuntary":224,"claims_at_least_1ms_late":21,"trace_sha256":"e2750aa1d8c0849d17a80b2a35a63a49553de43ba7d3acd9faea659f96f3211e"},
+    {"batch":"disabled","workers":4,"round":1,"mode":"alternate","tasks":1592,"completed":1301,"dispatched":1336,"missed_slots":41,"dispatch_misses":6,"worker_misses":35,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":250,"timing_pass":false,"claim_handoff_us":[11,979,3018],"claim_delay_us":[25,1044,3044],"claim_jitter_us":[34,1075,3004],"claim_pairs":1261,"cpu_ms":691.581,"involuntary":329,"claims_at_least_1ms_late":29,"trace_sha256":"c303883042afa9cf0b74769c66c3c532a7a8af396374690523df15d14bef50a3"},
+    {"batch":"disabled","workers":4,"round":2,"mode":"alternate","tasks":1592,"completed":1517,"dispatched":1529,"missed_slots":19,"dispatch_misses":7,"worker_misses":12,"overruns":2,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":56,"timing_pass":false,"claim_handoff_us":[12,736,3363],"claim_delay_us":[28,895,3375],"claim_jitter_us":[30,1156,3369],"claim_pairs":1485,"cpu_ms":668.417,"involuntary":398,"claims_at_least_1ms_late":13,"trace_sha256":"a43736637148785d06f50200e10a0c912ff989124f453dc58d5a94f274af5452"},
+    {"batch":"disabled","workers":4,"round":2,"mode":"base_alternate","tasks":1592,"completed":1526,"dispatched":1542,"missed_slots":17,"dispatch_misses":1,"worker_misses":16,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":49,"timing_pass":false,"claim_handoff_us":[5,820,1855],"claim_delay_us":[21,844,1860],"claim_jitter_us":[25,942,1844],"claim_pairs":1508,"cpu_ms":687.89,"involuntary":222,"claims_at_least_1ms_late":9,"trace_sha256":"538651ef6d56be1706565e31812400355ebae8cf8da836cc94d9379389a14b94"},
+    {"batch":"disabled","workers":4,"round":3,"mode":"base_alternate","tasks":1592,"completed":1529,"dispatched":1553,"missed_slots":25,"dispatch_misses":1,"worker_misses":24,"overruns":0,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":38,"timing_pass":false,"claim_handoff_us":[5,675,2622],"claim_delay_us":[21,690,2625],"claim_jitter_us":[33,1019,2616],"claim_pairs":1507,"cpu_ms":694.803,"involuntary":192,"claims_at_least_1ms_late":11,"trace_sha256":"359821330d564734f6a7815a9af61cc7e48a10f51fddb8d424d7839b1163b0f5"},
+    {"batch":"disabled","workers":4,"round":3,"mode":"alternate","tasks":1592,"completed":1520,"dispatched":1541,"missed_slots":21,"dispatch_misses":0,"worker_misses":21,"overruns":5,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":51,"timing_pass":false,"claim_handoff_us":[4,1774,2992],"claim_delay_us":[20,1784,3012],"claim_jitter_us":[28,2033,2999],"claim_pairs":1502,"cpu_ms":715.983,"involuntary":211,"claims_at_least_1ms_late":20,"trace_sha256":"2edaf50e08cc8be2eab2f9c74f5a6f300f6b67dccc37eaf454edb71a965c7417"},
+    {"batch":"disabled","workers":4,"round":4,"mode":"alternate","tasks":1592,"completed":1505,"dispatched":1527,"missed_slots":23,"dispatch_misses":1,"worker_misses":22,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":64,"timing_pass":false,"claim_handoff_us":[6,759,2675],"claim_delay_us":[27,767,2688],"claim_jitter_us":[40,1659,2677],"claim_pairs":1483,"cpu_ms":739.536,"involuntary":206,"claims_at_least_1ms_late":10,"trace_sha256":"99037d846cc7e0e002bcf2be5d7f0a7ea16cea74cbf8e72c0adea341a98a4e06"},
+    {"batch":"disabled","workers":4,"round":4,"mode":"base_alternate","tasks":1592,"completed":1570,"dispatched":1574,"missed_slots":5,"dispatch_misses":1,"worker_misses":4,"overruns":1,"deadline_misses":0,"end_to_end_misses":0,"missing_inputs":17,"timing_pass":false,"claim_handoff_us":[5,425,3402],"claim_delay_us":[20,434,3425],"claim_jitter_us":[26,500,3381],"claim_pairs":1554,"cpu_ms":711.998,"involuntary":156,"claims_at_least_1ms_late":2,"trace_sha256":"45d63a0c6ef97a2d12e893ce12baf9bfbe868fb36ee7d092c4494fc91e07a05a"}
+  ]
+}
