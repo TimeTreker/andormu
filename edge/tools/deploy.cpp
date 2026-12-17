@@ -1,14 +1,23 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
 #include <charconv>
+#include <atomic>
+#include <csignal>
 #include <fstream>
 #include <iostream>
 #include <string_view>
 #include <sys/random.h>
 
 using namespace andormu::edge;
+namespace {
+std::atomic<bool> stopped{false};
+static_assert(std::atomic<bool>::is_always_lock_free);
+void interrupt(int) { stopped.store(true,std::memory_order_relaxed); }
+}  // namespace
+
 int deploy_command(const Dag& dag,int argc,char** argv) {
-    Time windows = 1;
+    const bool stream = std::string_view(argv[1])=="stream";
+    Time windows = stream ? 0 : 1;
     const bool events_enabled = argc==9;
     if (events_enabled && std::string_view(argv[8])!="--service-events") return 2;
     if (argc>=8) {
@@ -33,6 +42,44 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
     RunId run{ids[0],ids[1],1,1};
+    if (stream) {
+        std::signal(SIGINT,interrupt);
+        std::signal(SIGTERM,interrupt);
+        StreamHooks hooks;
+        hooks.stop = []{return stopped.load(std::memory_order_relaxed);};
+        hooks.retired = [&](Time index,const DeploymentReport& frame) {
+            std::size_t tasks = 0, completed = 0, events = 0, missing = 0;
+            for (const auto& item : frame.runtime.domains) {
+                const auto& d = item.second;
+                tasks += d.records.size();
+                for (const auto& p : d.records) {
+                    completed += p.second.outcome==CpuOutcome::Completed;
+                    missing += p.second.issue==Error::MissingInput;
+                }
+                for (const auto& t : d.timing) events += t.second.size();
+            }
+            std::cout << "{\"kind\":\"stream_window\",\"mock\":true,\"session\":\"" << run.session
+                      << "\",\"index\":" << index << ",\"activation_us\":" << frame.runtime.activation
+                      << ",\"begin_us\":" << index*dag.window_us << ",\"tasks\":" << tasks
+                      << ",\"completed\":" << completed << ",\"missing_inputs\":" << missing
+                      << ",\"timing_events\":" << events << ",\"workers\":{";
+            for (const auto& [id,pid] : frame.children)
+                std::cout << (id==1 ? "" : ",") << '"' << frame.names.at(id) << "\":" << pid;
+            std::cout << "}}\n";
+            return bool(std::cout.flush());
+        };
+        auto result = deploy_stream(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),
+                                    run,windows,mock_codec(),std::move(hooks));
+        if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
+        const auto& s = std::get<StreamReport>(result);
+        std::cout << "{\"kind\":\"stream_summary\",\"mock\":true,\"windows\":" << s.windows
+                  << ",\"tasks\":" << s.tasks << ",\"completed\":" << s.completed
+                  << ",\"timing_events\":" << s.events << ",\"pool_slots\":" << s.pool_slots
+                  << ",\"requested_stop\":" << std::boolalpha << s.requested_stop
+                  << ",\"timing_pass\":" << s.timing_pass() << "}\n";
+        if (!std::cout.flush()) return 1;
+        return s.timing_pass() ? 0 : 3;
+    }
     if (events_enabled) {
         std::cerr << "{\"kind\":\"attempt\",\"session\":\"" << run.session
                   << "\",\"master_boot\":\"" << run.master_boot << "\"}\n";

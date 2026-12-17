@@ -2,6 +2,7 @@
 #include "andormu/edge/validator.hpp"
 #include "dag_yaml.hpp"
 #include "exchange.hpp"
+#include "rolling_team.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -64,9 +65,80 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     return {};
 }
 
+// All processes derive the same bounded window from the immutable template.
+// Nominal carry-in is used only by the compiler. Both runtime observers
+// independently require the corresponding committed shared generation.
+struct StreamPlan {
+    BoundaryState boundary;
+    detail::Rings rings;
+    detail::Routes banks;
+    std::map<std::string,Time> expires;
+    detail::Outputs required;
+
+    std::optional<Diagnostic> configure(const Dag& dag,const ProcessLayout& layout) {
+        std::map<std::string,const PeriodicTask*> paths;
+        std::map<std::string,std::set<std::string>> readers;
+        for (const auto& t : dag.graph.tasks) {
+            if (t.period>dag.window_us || t.end_tick || t.phase>=dag.window_us ||
+                t.first_tick>(dag.window_us-1-t.phase)/t.period)
+                return Diagnostic{Error::InvalidProgram,t.path,"stream requires every lane in every window"};
+            paths.emplace(t.path,&t);
+        }
+        for (const auto& t : dag.graph.tasks) for (const auto& input : t.inputs) {
+            const auto& name = input.edge.producer;
+            const auto period = paths.at(name)->period;
+            const auto offset = input.edge.timing ? input.edge.timing->visible : 0;
+            if (input.lag>=(INT64_MAX-offset)/period)
+                return Diagnostic{Error::Overflow,t.path,"retention"};
+            auto& ring = rings[name];
+            ring.period = period;
+            ring.retention = std::max(ring.retention,offset+(input.lag+1)*period);
+            readers[name].insert(layout.processes.at(t.lane));
+        }
+        for (auto& [key,ring] : rings) {
+            // One current window, plus every prior release still selectable.
+            const auto current = 1+(dag.window_us-1)/ring.period;
+            const auto previous = (ring.retention-1)/ring.period+1;
+            if (current>100000 || previous>100000 ||
+                static_cast<std::size_t>(current+previous)>layout.slots-banks.size())
+                return Diagnostic{Error::Capacity,key,"stream pool smaller than live version bound"};
+            ring.count = static_cast<std::size_t>(current+previous);
+            const auto& writer = layout.processes.at(paths.at(key)->lane);
+            for (std::size_t i=0; i<ring.count; ++i)
+                banks.emplace(key+"/"+std::to_string(i),detail::Route{writer,readers.at(key),{}});
+        }
+        return {};
+    }
+
+    void advance(const Dag& dag,const Plan& plan,detail::Outputs values,Time end) {
+        required = std::move(values);
+        for (auto it=expires.begin(); it!=expires.end();) {
+            if (it->second>end) { ++it; continue; }
+            boundary.outputs.erase(it->first);
+            it = expires.erase(it);
+        }
+        for (const auto& s : plan.slots()) {
+            const auto& t = s.task;
+            const auto it = rings.find(t.id.substr(0,t.id.rfind('/')));
+            if (it==rings.end()) continue;
+            const auto keep = it->second.retention;
+            const auto until = t.release>INT64_MAX-keep ? INT64_MAX : t.release+keep;
+            if (until<=end) continue;
+            expires.emplace(t.id,until);
+            boundary.outputs.emplace(t.id,required.at(t.id));
+        }
+        boundary.at = end;
+        boundary.revision = dag.graph.revision;
+        for (const auto& t : dag.graph.tasks) boundary.available[t.lane] = end;
+    }
+};
+
 Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,Time horizon,
-                                     detail::Routes& routes) {
-    auto all = expand(dag.graph,{0,horizon});
+                                     detail::Routes& routes,StreamPlan* stream=nullptr) {
+    const auto begin = stream ? stream->boundary.at : 0;
+    if (begin>INT64_MAX-horizon) return Diagnostic{Error::Overflow,{},"stream end"};
+    auto all = stream ? expand(dag.graph,{begin,begin+horizon},stream->boundary)
+                      : expand(dag.graph,{0,horizon});
     if (auto* d = std::get_if<Diagnostic>(&all)) return *d;
     auto full = compile(std::get<Graph>(all));
     if (auto* d = std::get_if<Diagnostic>(&full)) return *d;
@@ -74,9 +146,11 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
     if (auto d = validate(std::get<Graph>(all),original)) return *d;
     std::map<std::string,Graph> parts;
     std::map<std::string,const Slot*> slots;
-    detail::Outputs nominal;
+    auto nominal = original.boundary().outputs;
     for (const auto& slot : original.slots()) {
         const auto& t = slot.task;
+        if (stream && slot.finish>begin+horizon)
+            return Diagnostic{Error::InvalidBoundary,t.id,"reservation crosses stream window"};
         slots.emplace(t.id,&slot);
         auto snapshot = detail::freeze(slot,nominal);
         if (auto* d = std::get_if<Diagnostic>(&snapshot)) return *d;
@@ -84,8 +158,17 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         const auto& process = layout.processes.at(t.lane);
         auto& part = parts[process];
         part.revision = dag.graph.revision;
+        if (begin) {
+            part.boundary.at = begin;
+            part.boundary.revision = part.revision;
+            part.boundary.available[t.lane] = begin;
+        }
         part.tasks.push_back(t);
         for (const auto& input : t.inputs) {
+            if (original.boundary().outputs.count(input.producer)) {
+                part.boundary.outputs.emplace(input.producer,nominal.at(input.producer));
+                continue;
+            }
             const auto& writer = layout.processes.at(slots.at(input.producer)->task.lane);
             if (writer==process) continue;
             const auto& expected = nominal.at(input.producer);
@@ -121,8 +204,70 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         }
         slices.push_back({key,std::move(lanes),std::move(graph),std::move(plan)});
     }
+    if (stream) stream->advance(dag,original,std::move(nominal),begin+horizon);
     return slices;
 }
+
+// The planner owns the nominal boundary from request() until take().
+// It never touches the active exchange or calls a user operator. Each process
+// holds at most one complete successor in addition to the current plan.
+class Lookahead {
+    using Frame = Result<std::vector<Slice>>;
+    const Dag& dag;
+    const ProcessLayout& layout;
+    StreamPlan& plan;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::optional<Frame> pending;
+    std::exception_ptr fault;
+    bool requested = false, closing = false;
+    std::thread thread;
+
+    void work() {
+        try {
+            std::unique_lock lock(mutex);
+            for (;;) {
+                changed.wait(lock,[&]{return requested || closing;});
+                if (closing) return;
+                requested = false;
+                lock.unlock();
+                detail::Routes routes;
+                auto next = partition(dag,layout,dag.window_us,routes,&plan);
+                lock.lock();
+                pending.emplace(std::move(next));
+                changed.notify_one();
+            }
+        } catch (...) {
+            std::lock_guard lock(mutex);
+            fault = std::current_exception();
+            changed.notify_one();
+        }
+    }
+public:
+    Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state)
+        : dag(d),layout(p),plan(state),thread(&Lookahead::work,this) {}
+    ~Lookahead() {
+        {
+            std::lock_guard lock(mutex);
+            closing = true;
+        }
+        changed.notify_one();
+        thread.join();
+    }
+    void request() {
+        std::lock_guard lock(mutex);
+        requested = true;
+        changed.notify_one();
+    }
+    Frame take() {
+        std::unique_lock lock(mutex);
+        changed.wait(lock,[&]{return pending || fault;});
+        if (fault) std::rethrow_exception(fault);
+        auto next = std::move(*pending);
+        pending.reset();
+        return next;
+    }
+};
 
 class Children {
     std::vector<pid_t> pids;
@@ -154,37 +299,89 @@ public:
     ~Children() { finish(0ms); }
 };
 
+std::optional<Diagnostic> execute_slice(ipc::Channel channel,pid_t parent,RunId run,Owner owner,
+                                       Slice& slice,const OperatorRegistry::Binder& bind,
+                                       milliseconds timeout,detail::Exchange* exchange,
+                                       DispatchPhase* trace,detail::CpuRotation* rotation) {
+    CpuProgram program;
+    program.exchange = exchange;
+    for (const auto& task : slice.graph.tasks) {
+        program.cpu_lanes.insert(task.lane);
+        auto fn = bind(task);
+        if (!fn) return Diagnostic{Error::InvalidProgram,task.id,"empty callback"};
+        const auto& b = slice.graph.boundary;
+        for (const auto& input : task.inputs) {
+            if (b.remote.count(input.producer) || b.outputs.count(input.producer)) {
+                fn = exchange->wrap(std::move(fn));
+                break;
+            }
+        }
+        program.callbacks.emplace(task.id,std::move(fn));
+    }
+    auto report = serve_cpu(std::move(channel),parent,run,owner,std::move(slice.graph),
+                            std::move(slice.plan),std::move(program),timeout,{},{},seconds(1),rotation);
+    if (report.status!=ipc::Status::Ok || !report.execution ||
+        !std::holds_alternative<CpuReport>(*report.execution))
+        return Diagnostic{Error::WorkerUnavailable,slice.name,"supervision failed"};
+    if (trace) {
+        for (const auto& record : std::get<CpuReport>(*report.execution).records)
+            trace[slice.trace_index.at(record.task)] =
+                {record.decision,record.retired,record.dispatched,{}};
+    }
+    return {};
+}
+
 int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
            const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
            detail::Exchange* exchange,DispatchPhase* trace) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     if (exchange) exchange->restrict_to(slice.name);
     auto d = registry.execute(dag,[&](const auto& bind) -> std::optional<Diagnostic> {
-        CpuProgram program;
-        program.exchange = exchange;
-        for (const auto& task : slice.graph.tasks) {
-            program.cpu_lanes.insert(task.lane);
-            auto fn = bind(task);
-            if (!fn) return Diagnostic{Error::InvalidProgram,task.id,"empty callback"};
-            for (const auto& b : task.inputs) if (slice.graph.boundary.remote.count(b.producer)) {
-                fn = exchange->wrap(std::move(fn));
-                break;
-            }
-            program.callbacks.emplace(task.id,std::move(fn));
-        }
-        auto report = serve_cpu(std::move(channel),parent,run,owner,std::move(slice.graph),
-                                std::move(slice.plan),std::move(program),timeout);
-        if (report.status!=ipc::Status::Ok || !report.execution ||
-            !std::holds_alternative<CpuReport>(*report.execution))
-            return Diagnostic{Error::WorkerUnavailable,slice.name,"supervision failed"};
-        if (trace) {
-            for (const auto& record : std::get<CpuReport>(*report.execution).records)
-                trace[slice.trace_index.at(record.task)] =
-                    {record.decision,record.retired,record.dispatched,{}};
-        }
-        return {};
+        return execute_slice(std::move(channel),parent,run,owner,slice,bind,timeout,exchange,trace,nullptr);
     },slice.lanes);
     return d ? 1 : 0;
+}
+
+int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& initial,
+                  const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
+                  const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange) {
+    if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
+    exchange.restrict_to(initial.name);
+    const auto execute = [&](const OperatorRegistry::Binder& bind) -> std::optional<Diagnostic> {
+        TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
+        for (const auto& t : dag.graph.tasks)
+            if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
+        Lookahead ahead(dag,layout,plan);
+        detail::CpuRotation rotation;
+        if (auto d = rotation.team.start(local)) return d;
+        bool first = true;
+        for (;;) {
+            ipc::Packet command;
+            if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok)
+                return Diagnostic{Error::WorkerUnavailable,initial.name,"lost stream owner"};
+            if (command==ipc::Packet{0}) return {};
+            if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
+                return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
+            std::vector<Slice> next;
+            Slice* slice = &initial;
+            if (!first) {
+                if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
+                ++run.version;
+                auto result = ahead.take();
+                if (auto* d = std::get_if<Diagnostic>(&result)) return *d;
+                next = std::get<std::vector<Slice>>(std::move(result));
+                slice = &next.at(owner.domain-1);
+                if (slice->name!=initial.name || slice->lanes!=initial.lanes)
+                    return Diagnostic{Error::PlanMismatch,initial.name,"changed placement"};
+            }
+            first = false;
+            exchange.rotate(plan.rings,plan.required);
+            if (command[0]==1) ahead.request();
+            if (auto d = execute_slice(channel.duplicate(),parent,run,owner,*slice,bind,timeout,
+                                       &exchange,nullptr,&rotation)) return d;
+        }
+    };
+    return registry.execute(dag,execute,initial.lanes) ? 1 : 0;
 }
 }  // namespace
 
@@ -279,6 +476,117 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         return result;
     } catch (const std::exception& e) {
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};
+    }
+}
+Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& registry,
+                                   const ProcessLayout& layout,RunId run,Time windows,
+                                   const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+    if (!run.valid() || windows<0 || dag.window_us<=0 || windows>INT64_MAX/dag.window_us ||
+        (windows && static_cast<std::uint64_t>(windows-1)>UINT64_MAX-run.version) ||
+        timeout<=lead || timeout.count()>INT_MAX)
+        return Diagnostic{Error::InvalidProgram,{},"stream arguments"};
+    if (auto d = placement(dag,layout)) return *d;
+    if (auto d = registry.check(dag)) return *d;
+    StreamPlan plan;
+    if (auto d = plan.configure(dag,layout)) return *d;
+    if (!plan.banks.empty() && (!codec.encode || !codec.decode))
+        return Diagnostic{Error::InvalidProgram,{},"missing stream codec"};
+    detail::Routes routes;
+    auto prepared = partition(dag,layout,dag.window_us,routes,&plan);
+    if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
+    auto& slices = std::get<std::vector<Slice>>(prepared);
+    const auto parent = getpid();
+    try {
+        detail::Exchange exchange(plan.banks,layout,codec,run);
+        StreamReport total;
+        total.pool_slots = plan.banks.size();
+        DeploymentReport frame;
+        Children children(slices.size());
+        std::vector<ipc::Channel> links;
+        for (auto& slice : slices) {
+            auto [a,b] = ipc::Channel::pair();
+            Owner owner{links.size()+1,run.session};
+            const auto pid = fork();
+            if (pid<0) return Diagnostic{Error::WorkerUnavailable,slice.name,"fork failed"};
+            if (!pid) {
+                a.close();
+                links.clear();
+                try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
+                                          dag,layout,plan,exchange)); }
+                catch (...) { _exit(1); }
+            }
+            children.add(pid);
+            frame.names.emplace(owner.domain,slice.name);
+            frame.children.emplace(owner.domain,pid);
+            links.push_back(std::move(a));
+        }
+        exchange.restrict_to({});
+        Lookahead ahead(dag,layout,plan);
+        Time origin = 0;
+        while (!windows || total.windows<windows) {
+            if (hooks.stop && hooks.stop()) { total.requested_stop = true; break; }
+            if (total.windows && run.version==UINT64_MAX)
+                return Diagnostic{Error::Overflow,{},"stream version"};
+            // A one-byte control command starts preparation only. Every
+            // handoff still needs a new, credential-checked Activate frame.
+            const bool more = !windows || total.windows+1<windows;
+            for (auto& link : links)
+                if (link.send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
+                    return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
+            if (total.windows) {
+                ++run.version;
+                auto next = ahead.take();
+                if (auto* d = std::get_if<Diagnostic>(&next)) return *d;
+                slices = std::get<std::vector<Slice>>(std::move(next));
+            }
+            if (slices.size()!=links.size())
+                return Diagnostic{Error::PlanMismatch,{},"changed stream membership"};
+            exchange.rotate(plan.rings,plan.required);
+            if (more) ahead.request();
+            std::vector<CpuDomain> domains;
+            for (std::size_t i=0; i<links.size(); ++i) {
+                auto& slice = slices[i];
+                Owner owner{i+1,run.session};
+                if (frame.names.at(i+1)!=slice.name)
+                    return Diagnostic{Error::PlanMismatch,slice.name,"changed process"};
+                domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
+                                   std::move(slice.graph),std::move(slice.plan),&exchange});
+            }
+            frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin);
+            if (frame.runtime.status!=ipc::Status::Ok)
+                return Diagnostic{Error::WorkerUnavailable,std::to_string(frame.runtime.failed_domain),
+                                  "stream supervision failed at window "+std::to_string(total.windows)};
+            if (!origin) origin = frame.runtime.activation;
+            for (const auto& item : frame.runtime.domains) {
+                const auto& d = item.second;
+                if (!d.drained || !d.stopped)
+                    return Diagnostic{Error::Invariant,{},"stream drain not confirmed"};
+                total.tasks += d.records.size();
+                for (const auto& p : d.records) {
+                    const bool success = p.second.outcome==CpuOutcome::Completed;
+                    total.completed += success;
+                    const auto path = p.first.substr(0,p.first.rfind('/'));
+                    if (plan.rings.count(path)) {
+                        const auto at = exchange.published(p.first);
+                        if (bool(at)!=success || (at && *at<*p.second.finished))
+                            return Diagnostic{Error::Invariant,p.first,"unmatched stream publication"};
+                    }
+                }
+                for (const auto& event : d.timing) total.events += event.second.size();
+            }
+            ++total.windows;
+            if (hooks.retired && !hooks.retired(total.windows-1,frame))
+                return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
+        }
+        for (auto& link : links)
+            if (link.send_packet({0})!=ipc::Status::Ok)
+                return Diagnostic{Error::WorkerUnavailable,{},"stream stop failed"};
+        if (!children.finish(timeout)) return Diagnostic{Error::WorkerUnavailable,{},"unclean stream exit"};
+        return total;
+    } catch (const std::exception& e) {
+        return Diagnostic{Error::WorkerUnavailable,{},e.what()};
+    } catch (...) {
+        return Diagnostic{Error::CallbackFailed,{},"stream hook failed"};
     }
 }
 }  // namespace andormu::edge

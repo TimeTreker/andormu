@@ -49,6 +49,15 @@ ReceiptState::ReceiptState(const Plan& plan,const CpuExchange* source)
     : exchange(source),remote(plan.boundary().remote),
       boundary(plan.boundary().at),cpu_admission(plan.cpu().admission.has_value()),
       outputs(plan.boundary().outputs) {
+    if (source && boundary) {
+        // A failed prior producer can be planned without ever publishing.
+        for (auto it=outputs.begin(); it!=outputs.end();) {
+            if (auto at = source->published(it->first)) {
+                it->second.finish = *at;
+                ++it;
+            } else it = outputs.erase(it);
+        }
+    }
     std::map<std::string,std::size_t> counts;
     for (const auto& slot : plan.slots()) {
         slots.emplace(slot.task.id,&slot);

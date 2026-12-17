@@ -1,6 +1,7 @@
 #include "exchange.hpp"
 #include "andormu/edge/mock.hpp"
 #include <atomic>
+#include <charconv>
 #include <cstring>
 #include <fcntl.h>
 #include <new>
@@ -63,7 +64,7 @@ Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const Payloa
         const auto offset = stride*counts.at(route.writer)++;
         auto* cell = new (static_cast<char*>(pool.write)+offset) Cell(session);
         auto* read = reinterpret_cast<const Cell*>(static_cast<const char*>(pool.read)+offset);
-        slots.emplace(id,Entry{&route,read,cell,slots.size()+1,
+        slots.emplace(id,Entry{route,read,cell,slots.size()+1,
                                std::make_shared<const std::any>(View{read})});
     }
 }
@@ -72,8 +73,34 @@ Exchange::~Exchange() = default;
 void Exchange::restrict_to(const std::string& writer) {
     for (auto& [key,pool] : pools) if (key!=writer) pool->drop_writer();
     for (auto& [id,item] : slots) {
-        if (item.route->writer!=writer) item.write = nullptr;
-        if (!writer.empty() && !item.route->readers.count(writer)) item.view.reset();
+        if (item.route.writer!=writer) item.write = nullptr;
+        if (!writer.empty() && !item.route.readers.count(writer)) item.view.reset();
+    }
+}
+
+// Called between complete drain barriers. Each ring includes the entire
+// dependency horizon plus all releases in the next window. Older generation
+// tags remain visible until a successful replacement, never as a fallback.
+void Exchange::rotate(const Rings& rings,const Outputs& required) {
+    if (banks.empty()) banks.swap(slots);
+    slots.clear();
+    std::set<const Cell*> live;
+    for (const auto& [id,prior] : required) {
+        const auto slash = id.rfind('/');
+        if (slash==std::string::npos) throw std::runtime_error("missing pool occurrence");
+        const auto path = id.substr(0,slash);
+        if (!rings.count(path)) continue;
+        std::uint64_t tick = 0;
+        const auto end = id.data()+id.size();
+        const auto parsed = std::from_chars(id.data()+slash+1,end,tick);
+        if (parsed.ec!=std::errc{} || parsed.ptr!=end || tick==UINT64_MAX)
+            throw std::runtime_error("invalid pool occurrence");
+        const auto index = tick%rings.at(path).count;
+        auto entry = banks.at(path+"/"+std::to_string(index));
+        if (!live.insert(entry.read).second) throw std::runtime_error("live version collision");
+        entry.generation = tick+1;
+        entry.route.expected = prior;
+        slots.emplace(id,std::move(entry));
     }
 }
 
@@ -93,9 +120,9 @@ bool Exchange::publish(const CpuRecord& r,Time activation) {
     if (it==slots.end() || r.outcome!=CpuOutcome::Completed) return true;
     const auto& slot = it->second;
     Cell* cell = slot.write;
-    if (!cell || cell->committed.load(std::memory_order_relaxed) || !r.output || !r.snapshot ||
+    if (!cell || cell->committed.load(std::memory_order_relaxed)>=slot.generation || !r.output || !r.snapshot ||
         !r.finished || !activation) return false;
-    const auto& expected = slot.route->expected;
+    const auto& expected = slot.route.expected;
     const auto& stamp = r.snapshot->origin;
     if (expected.stamp.sampled!=stamp.sampled || expected.stamp.clock_epoch!=stamp.clock_epoch ||
         expected.stamp.calibration!=stamp.calibration) return false;

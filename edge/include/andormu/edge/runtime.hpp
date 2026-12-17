@@ -4,6 +4,7 @@
 #include "permit.hpp"
 
 namespace andormu::edge {
+namespace detail { struct CpuRotation; }
 struct CpuDomain {
     Owner owner;
     pid_t pid;
@@ -52,7 +53,8 @@ public:
     // The optional observer runs on the supervision thread. Do not block or throw.
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
-                      const std::string& activation_directory = {}, TimingObserver timing = {});
+                      const std::string& activation_directory = {}, TimingObserver timing = {},
+                      Time rolling_origin = 0);
 private:
     RunId run_;
     std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};
@@ -70,5 +72,6 @@ LocalReport serve_cpu(ipc::Channel channel, pid_t master, RunId run, Owner owner
                       Graph graph, Plan plan, CpuProgram program,
                       std::chrono::milliseconds timeout,const std::string& receipt_directory = {},
                       std::optional<std::uint64_t> required_volume = {},
-                      std::chrono::milliseconds max_lease = std::chrono::seconds(1));
+                      std::chrono::milliseconds max_lease = std::chrono::seconds(1),
+                      detail::CpuRotation* rotation = nullptr);
 }  // namespace andormu::edge

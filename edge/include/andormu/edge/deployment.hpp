@@ -37,4 +37,20 @@ Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const Process
                                 RunId,Time windows,
                                 std::chrono::milliseconds timeout = std::chrono::seconds(3),
                                 const PayloadCodec& codec = {},DispatchTrace* trace = nullptr);
+
+struct StreamHooks {
+    // Only after all domains have acknowledged drain and stopped this window.
+    std::function<bool(Time,const DeploymentReport&)> retired{};
+    std::function<bool()> stop{};
+};
+struct StreamReport {
+    Time windows = 0;
+    std::size_t pool_slots = 0;
+    std::uint64_t tasks = 0, completed = 0, events = 0;
+    bool requested_stop = false;
+    bool timing_pass() const { return tasks && tasks==completed && !events; }
+};
+Result<StreamReport> deploy_stream(const Dag&,const OperatorRegistry&,const ProcessLayout&,
+                                   RunId,Time windows,const PayloadCodec&,StreamHooks = {},
+                                   std::chrono::milliseconds timeout = std::chrono::seconds(3));
 }  // namespace andormu::edge

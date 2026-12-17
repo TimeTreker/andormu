@@ -286,7 +286,7 @@ struct LocalScheduler::Impl {
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
         if (!plan.boundary().remote.empty() &&
-            (!hooks.supervise || !hooks.terminal || !program.exchange || rotation))
+            (!hooks.supervise || !hooks.terminal || !program.exchange))
             return Diagnostic{Error::InvalidProgram,{},"remote inputs need supervised exchange"};
         for (const auto& [id,v] : plan.boundary().remote) {
             outputs.emplace(id,v);
@@ -974,6 +974,14 @@ const Plan& detail::WindowTeam::plan(const LocalScheduler& local) { return local
 Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports) {
     auto& s = *local.impl_;
     for (auto& [id,value] : s.program.imports) {
+        if (s.program.exchange) {
+            if (s.plan.boundary().remote.count(id)) continue;
+            if (auto at = s.program.exchange->published(id)) {
+                s.outputs.at(id).finish = *at;
+                value = s.program.exchange->view(id);
+            }
+            continue;
+        }
         const auto& carried = *imports.at(id);
         if (!carried.value) continue;
         auto& metadata = s.outputs.at(id);

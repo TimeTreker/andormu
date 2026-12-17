@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <system_error>
@@ -185,6 +186,11 @@ std::pair<Channel,Channel> Channel::pair() {
     return channels;
 }
 Channel::Channel(Channel&& other) noexcept : fd_(std::exchange(other.fd_,-1)) {}
+Channel Channel::duplicate() const {
+    const int copy = fcntl(fd_,F_DUPFD_CLOEXEC,0);
+    if (copy<0) throw std::system_error(errno,std::generic_category(),"duplicate channel");
+    return Channel(copy);
+}
 Channel::~Channel() { close(); }
 void Channel::close() {
     if (fd_ >= 0) ::close(std::exchange(fd_,-1));

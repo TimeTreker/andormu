@@ -63,6 +63,7 @@ private:
 class Channel {
 public:
     static std::pair<Channel,Channel> pair(); // throws system_error on OS failure
+    Channel duplicate() const; // same sequenced connection, one protocol owner at a time
     Channel(Channel&& other) noexcept;
     ~Channel();
     void close();

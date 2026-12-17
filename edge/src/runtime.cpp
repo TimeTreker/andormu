@@ -4,6 +4,7 @@
 #include "journal.hpp"
 #include "admission.hpp"
 #include "storage.hpp"
+#include "rolling_team.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -202,7 +203,7 @@ struct Peer {
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
-                 detail::PermitWriter& permit,const TimingObserver& timing) {
+                 detail::PermitWriter& permit,const TimingObserver& timing,Time target) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -327,12 +328,14 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                     if (now()+advance>=monitor.expires || now()+advance>=earliest)
                         return fault(Status::Timeout,SupervisionFault::Supervisor);
                 }
-                result.activation = now()+advance;
+                result.activation = target ? target : now()+advance;
+                if (target && (target<=now()-budget || target>now()+budget))
+                    return fault(Status::Timeout,SupervisionFault::ProgressTimeout);
                 if (manifest && !manifest->save(detail::deployment(result)))
                     return fault(Status::Lost,SupervisionFault::Storage);
                 if (gate && !detail::supervisor_connected(*gate))
                     return fault(Status::Lost,SupervisionFault::Supervisor);
-                if (now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
+                if (!target && now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
                 if (gate) result.startup = StartupStage::Admitted;
                 for (auto& target : peers) {
                     status = target.link.send(Kind::Activate,result.activation,{},monitor.expires);
@@ -354,7 +357,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
                                  milliseconds lead,const std::string& activation_directory,
-                                 TimingObserver timing) {
+                                 TimingObserver timing,Time rolling_origin) {
     RuntimeReport result;
     if (gate_) result.startup = StartupStage::Policy;
     if (used_ || !permit_ || permit_->owner_!=getpid()) return result;
@@ -365,6 +368,13 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
     if (!run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
         lead.count() <= 0 || timeout <= lead) return result;
     std::vector<Peer> peers;
+    Time target = 0;
+    if (rolling_origin) {
+        const auto boundary = domains.front().plan.boundary().at;
+        if (rolling_origin<0 || boundary<=0 || rolling_origin>INT64_MAX-boundary ||
+            gate || !activation_directory.empty() || permit_->watch_) return result;
+        target = rolling_origin+boundary;
+    }
     std::set<std::string> tasks,lanes;
     std::set<pid_t> pids;
     for (const auto& d : domains) {
@@ -381,8 +391,10 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
             local.insert(slot.task.lane);
         }
         lanes.insert(local.begin(),local.end());
+        if ((target && (!d.exchange || d.plan.boundary().at!=target-rolling_origin)) ||
+            (d.exchange && d.plan.boundary().at && !target)) return result;
         if (!d.plan.boundary().remote.empty() &&
-            (!d.exchange || gate || !activation_directory.empty() || d.plan.boundary().at)) return result;
+            (!d.exchange || gate || !activation_directory.empty())) return result;
         peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan,d.exchange),
                          Inbox(report.slice)});
     }
@@ -424,7 +436,7 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
-                              permit,timing);
+                              permit,timing,target);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& d : domains) {
@@ -447,7 +459,8 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
 
 LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
                       Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory,
-                      std::optional<std::uint64_t> required_volume,milliseconds max_lease) {
+                      std::optional<std::uint64_t> required_volume,milliseconds max_lease,
+                      detail::CpuRotation* rotation) {
     if (timeout.count() <= 0 || timeout.count() > INT_MAX) return {Status::Invalid,{}};
     if (required_volume && (!*required_volume || receipt_directory.empty() || max_lease.count()<=0 ||
         max_lease.count()>INT_MAX)) return {Status::Invalid,{}};
@@ -472,7 +485,10 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     if (status != Status::Ok) return {status,{}};
     auto* exchange = program.exchange;
     Time activation = 0;
-    if (exchange && (!receipt_directory.empty() || plan.boundary().at)) return {Status::Invalid,{}};
+    const auto boundary = plan.boundary().at;
+    if (exchange && (!receipt_directory.empty() || (boundary && !rotation))) return {Status::Invalid,{}};
+    if (rotation && (!exchange || bool(rotation->origin)!=bool(boundary) ||
+        rotation->origin>INT64_MAX-boundary)) return {Status::Invalid,{}};
     LocalScheduler local(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
     hooks.arm = [&]() -> std::optional<Clock::time_point> {
@@ -482,7 +498,12 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
         const auto at = now();
-        if (m.activate_at <= at || m.activate_at-at > duration_cast<microseconds>(timeout).count()) {
+        // Subsequent CPU windows must match the established epoch exactly.
+        // A late Ready consumes the original slots. It cannot shift a deadline.
+        const bool next = rotation && rotation->origin;
+        const auto budget = duration_cast<microseconds>(timeout).count();
+        if ((next && (m.activate_at!=rotation->origin+boundary || m.activate_at<=at-budget)) ||
+            (!next && m.activate_at<=at) || m.activate_at-at>budget) {
             status = Status::Invalid;
             return {};
         }
@@ -492,11 +513,12 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             status = Status::Lost;
             return {};
         }
-        if (now()>=m.activate_at) {
+        if (!next && now()>=m.activate_at) {
             status = Status::Timeout;
             return {};
         }
-        activation = m.activate_at;
+        activation = m.activate_at-boundary;
+        if (rotation) rotation->origin = activation;
         return Clock::time_point(microseconds(m.activate_at));
     };
     // Continue journaling completions and cancellations after channel loss.
@@ -544,7 +566,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         notify(Kind::Progress,progress(r));
         return status == Status::Ok;
     };
-    auto execution = local.run(hooks);
+    if (rotation) {
+        if (auto issue = detail::WindowTeam::prepare(local,hooks,rotation->polling))
+            return {Status::Invalid,Result<CpuReport>(*issue)};
+    }
+    auto execution = rotation ? rotation->team.run(local,hooks,{}) : local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {
         if (status==Status::Ok) status = Status::Invalid;
     } else {

@@ -17,6 +17,8 @@ app=applications/autodrive
 ./build/edge_dag check "$app/dag.yaml" "$app/deployment.yaml"
 ./build/edge_dag diagram "$app/dag.yaml" "$app/deployment.yaml"
 ./build/edge_dag demo "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" --windows 3
+# Linux, persistent worker processes. Omit --windows to run until SIGINT or SIGTERM.
+./build/edge_dag stream "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" "$app/processes.yaml" --windows 8
 ```
 
 Use [steady-clock qualification](docs/QUALIFICATION.zh-CN.md) to measure host timing. The command below records every receipt, including missed slots and withheld outputs. Exit 3 means that the trace is complete and the strict timing check failed.

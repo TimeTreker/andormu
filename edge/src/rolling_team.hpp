@@ -44,4 +44,9 @@ public:
     static const Plan& plan(const LocalScheduler&);
     Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&);
 };
+struct CpuRotation {
+    WindowTeam team;
+    Rotation polling;
+    Time origin = 0;
+};
 }  // namespace andormu::edge::detail
