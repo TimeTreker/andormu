@@ -299,6 +299,22 @@ with TemporaryDirectory() as folder:
                                  capture_output=True, text=True, timeout=10)
         assert focused.returncode == 0, focused.stderr
         assert [r["mode"] for r in json.loads(focused.stdout)["runs"]] == ["base_alternate", "alternate"]
+        split = app / "deployment-staggered.yaml"
+        assert subprocess.run(pair + ["--alternate", split, "--base-alternate", split],
+                              capture_output=True).returncode == 2
+        different = subprocess.run(pair + ["--paired", "--base-alternate", app / "deployment-adaptive.yaml",
+                                            "--alternate", split], capture_output=True, text=True, timeout=10)
+        assert different.returncode == 0, different.stderr
+        paired = json.loads(different.stdout)
+        assert paired["plans"]["base_alternate"] != paired["plans"]["alternate"]
+        base, candidate = (r["adaptive_wait"] for r in paired["runs"])
+        assert "worker_lead" not in base and candidate["worker_lead"] == dict(min_us=200, max_us=300)
+        reuse = args + ["--base-alternate", app / "deployment-adaptive.yaml"]
+        reuse[reuse.index("--raw")+1] = path / "reused"
+        reused = subprocess.run(reuse, capture_output=True, text=True, timeout=15)
+        assert reused.returncode == 0, reused.stderr
+        plans = json.loads(reused.stdout)["plans"]
+        assert plans["base_alternate"] == plans["adaptive"] != plans["alternate"]
         if len(os.sched_getaffinity(0)) >= 8:
             limited = subprocess.run(pair + ["--alternate", app / "deployment-limited.yaml", "--worker-time"],
                                      capture_output=True, text=True, timeout=10)

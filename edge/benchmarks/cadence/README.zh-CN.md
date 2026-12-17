@@ -122,6 +122,8 @@ done
 
 定位到一套配置后，可在 `--paired` 模式下添加 `--only default`、`--only fixed`、`--only adaptive` 或 `--only alternate`，为单项复测指定新的原始数据目录。最后一种需要保留 `--alternate` 文件参数。两版在每轮仍按交替顺序运行。
 
+若对照程序尚不支持独立的工作线程提前量，可以同时传入 `--base-alternate build/fair.yaml --alternate applications/autodrive/deployment-staggered.yaml`。此时两套自适应部署分别记录并逐轮检查计划指纹，静态预约、绑定、预算和计算负载仍须一致。两版混合了程序和配置差异，复核配置效果时也可在两端使用同一个新版程序。省略 `--base-alternate` 时同一配对仍须使用相同的部署和指纹。
+
 若旧版无法解析新配置，使用 `--only` 并省略 `--paired`，此时只运行第二个位置的候选程序。例如用 `--only alternate --alternate applications/autodrive/deployment-limited.yaml` 单独检查准入。计时报告的 `lanes` 按通道列出派发次数、派发前错槽、交接后错槽、最长连续交接后错槽及容量拒绝。交接后错槽可能由抢占、唤醒延迟或剩余预算不足导致，不能单凭这一项断定操作系统发生了饥饿。
 
 交接脚本的 `--profile` 支持[节点计算与内存负载](../../applications/autodrive/load.yaml)，逐次校验工作量设置以及同节点、相同执行次数下的校验和。故障注入和 GPU 执行错误会中止比较。wake 是调度决策相对计划时刻的延迟，可能包含同一时刻其他任务的派发时间。单节点的周期误差与整图的启动偏差分别统计。

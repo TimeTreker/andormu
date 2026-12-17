@@ -187,11 +187,16 @@ def compare(cfg, folder):
     adaptive = {"adaptive": cfg.app / "deployment-adaptive.yaml"}
     if cfg.alternate:
         adaptive["alternate"] = cfg.alternate
+    if cfg.base_alternate:
+        adaptive["base_alternate"] = cfg.base_alternate
     with load["competition"](cfg.workers) as workers:
         for i in range(cfg.rounds):
             for mode in order(cfg.paired, cfg.alternate, i, cfg.only):
                 exe = cfg.base if mode.startswith("base") else cfg.candidate
-                dep = adaptive.get(profile(mode), cfg.app / "deployment.yaml")
+                group = mode if mode in adaptive else profile(mode)
+                if group not in adaptive:
+                    group = "default"
+                dep = adaptive.get(group, cfg.app / "deployment.yaml")
                 path = folder / f"{i+1}-{mode}.jsonl"
                 cmd = [exe.resolve(), "qualify", cfg.app / "dag.yaml", dep,
                        cfg.app / "mock.yaml", "--windows", str(cfg.windows), "--profile", cfg.app / "load.yaml"]
@@ -207,7 +212,6 @@ def compare(cfg, folder):
                 if code not in (0, 3) or any(w.poll() is not None for w in workers):
                     raise ValueError(f"probe or load worker failed during {path}")
                 plan, shape, metrics = summarize(path, mode, code, digests, cfg.worker_time)
-                group = profile(mode) if profile(mode) in adaptive else "default"
                 if reference is None:
                     reference = shape
                 if reference != shape or plans.setdefault(group, plan) != plan:
@@ -216,7 +220,10 @@ def compare(cfg, folder):
                 runs.append(dict(round=i+1, mode=mode, cpu_ms=round(cpu*1000, 3),
                                  voluntary=after.ru_nvcsw-before.ru_nvcsw,
                                  involuntary=after.ru_nivcsw-before.ru_nivcsw, **metrics))
-    if len(set(plans.values())) != len(plans):
+    # An explicit reference may reuse the built-in adaptive deployment.
+    # It is still checked for a stable fingerprint on every round.
+    profiles = [plan for key, plan in plans.items() if key != "base_alternate"]
+    if len(set(profiles)) != len(profiles):
         raise ValueError("adaptive plans must have distinct identities")
     return dict(kernel=platform.release(), cpus=sorted(os.sched_getaffinity(0)), workers=cfg.workers,
                 windows=cfg.windows, plans=plans, slots_sha256=reference[0], horizon_us=reference[1],
@@ -232,6 +239,8 @@ def main():
     parser.add_argument("--windows", type=int, default=30)
     parser.add_argument("--app", type=Path, default=ROOT / "applications" / "autodrive")
     parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
+    parser.add_argument("--base-alternate", type=Path,
+                        help="compare --alternate to this adaptive deployment on the base binary")
     parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
     parser.add_argument("--worker-time", action="store_true", help="sample Linux callback wall and CPU times")
     parser.add_argument("--only", choices=("default", "fixed", "adaptive", "alternate"),
@@ -240,6 +249,8 @@ def main():
     cfg = parser.parse_args()
     if cfg.only == "alternate" and not cfg.alternate:
         parser.error("--only alternate needs --alternate")
+    if cfg.base_alternate and not (cfg.paired and cfg.alternate and cfg.only in (None, "alternate")):
+        parser.error("--base-alternate needs --paired and the alternate pair")
     if (not 0 <= cfg.workers <= min(8, len(os.sched_getaffinity(0))) or
             not 1 <= cfg.windows <= 1000 or not 1 <= cfg.rounds <= 20):
         parser.error("invalid workers, windows or rounds")
