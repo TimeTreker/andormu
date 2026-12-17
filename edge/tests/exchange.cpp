@@ -47,16 +47,24 @@ OperatorRegistry registry(Fault fault) {
 void exercise(Fault fault,unsigned id) {
     auto config = layout;
     if (fault==Oversize) config.slot_bytes = 1;
-    auto result = deploy(graph,registry(fault),config,{id,2,1,1},3,2s,mock_codec());
+    DispatchTrace trace;
+    auto result = deploy(graph,registry(fault),config,{id,2,1,1},3,2s,mock_codec(),&trace);
     const auto& r = std::get<DeploymentReport>(result);
     if (fault==Lost || fault==Oversize) {
-        CHECK(!r.clean_exit && r.runtime.status!=ipc::Status::Ok);
+        CHECK(!r.clean_exit && r.runtime.status!=ipc::Status::Ok && trace.empty());
         return;
     }
     CHECK(r.clean_exit && r.runtime.status==ipc::Status::Ok && r.runtime.domains.size()==3);
+    CHECK(trace.size()==9);
     for (const auto& [key,domain] : r.runtime.domains) {
         CHECK(domain.records.size()==3);
         for (const auto& [name,record] : domain.records) {
+            const auto& phase = trace.at(name);
+            CHECK(phase.decision>=record.planned && phase.retired>=phase.decision);
+            CHECK(bool(phase.dispatched)==bool(record.started));
+            CHECK(bool(phase.published)==(key==1 && record.outcome==CpuOutcome::Completed));
+            if (phase.published) CHECK(*phase.published>=phase.retired);
+            if (record.started) CHECK(*phase.dispatched<=*record.started && *record.finished<=phase.retired);
             if (name=="sensor/0" && fault==Drop) CHECK(record.outcome==CpuOutcome::Failed);
             else if (key!=1 && name.back()=='0' && fault!=Normal)
                 CHECK(record.issue==Error::MissingInput && !record.started);

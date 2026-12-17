@@ -7,6 +7,7 @@
 #include <climits>
 #include <csignal>
 #include <limits>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
@@ -23,6 +24,25 @@ struct Slice {
     std::set<std::string> lanes;
     Graph graph;
     Plan plan;
+    std::map<std::string,std::size_t> trace_index{};
+};
+
+// Each child writes its own slice after Stop. The parent only reads after
+// waitpid, so tracing adds neither per-dispatch I/O nor concurrent reads.
+class PhaseBuffer {
+    DispatchPhase* cells = nullptr;
+    std::size_t bytes;
+public:
+    explicit PhaseBuffer(std::size_t count) : bytes(count*sizeof(DispatchPhase)) {
+        if (!count) return;
+        void* data = mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);
+        if (data==MAP_FAILED) throw std::runtime_error("trace mapping unavailable");
+        cells = new (data) DispatchPhase[count]{};
+    }
+    PhaseBuffer(const PhaseBuffer&) = delete;
+    PhaseBuffer& operator=(const PhaseBuffer&) = delete;
+    ~PhaseBuffer() { if (cells) munmap(cells,bytes); }
+    DispatchPhase* data() { return cells; }
 };
 
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
@@ -136,7 +156,7 @@ public:
 
 int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
            const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
-           detail::Exchange* exchange) {
+           detail::Exchange* exchange,DispatchPhase* trace) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     if (exchange) exchange->restrict_to(slice.name);
     auto d = registry.execute(dag,[&](const auto& bind) -> std::optional<Diagnostic> {
@@ -157,6 +177,11 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
         if (report.status!=ipc::Status::Ok || !report.execution ||
             !std::holds_alternative<CpuReport>(*report.execution))
             return Diagnostic{Error::WorkerUnavailable,slice.name,"supervision failed"};
+        if (trace) {
+            for (const auto& record : std::get<CpuReport>(*report.execution).records)
+                trace[slice.trace_index.at(record.task)] =
+                    {record.decision,record.retired,record.dispatched,{}};
+        }
         return {};
     },slice.lanes);
     return d ? 1 : 0;
@@ -192,7 +217,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
 
 Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                                 const ProcessLayout& layout,RunId run,Time windows,milliseconds timeout,
-                                const PayloadCodec& codec) {
+                                const PayloadCodec& codec,DispatchTrace* trace) {
+    if (trace) trace->clear();
     if (!run.valid() || windows<1 || dag.window_us<=0 ||
         windows>std::numeric_limits<Time>::max()/dag.window_us ||
         timeout<=lead || timeout.count()>INT_MAX)
@@ -212,6 +238,14 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
             exchange = std::make_unique<detail::Exchange>(routes,layout,codec,run);
         }
         DeploymentReport result;
+        std::vector<std::string> ids;
+        if (trace) for (auto& slice : slices) {
+            for (const auto& slot : slice.plan.slots()) {
+                slice.trace_index.emplace(slot.task.id,ids.size());
+                ids.push_back(slot.task.id);
+            }
+        }
+        PhaseBuffer phases(ids.size());
         Children children(slices.size());
         std::vector<CpuDomain> domains;
         for (auto& slice : slices) {
@@ -222,7 +256,8 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
             if (!pid) {
                 a.close();
                 domains.clear();
-                try { _exit(worker(std::move(b),parent,run,owner,slice,registry,timeout,dag,exchange.get())); }
+                try { _exit(worker(std::move(b),parent,run,owner,slice,registry,timeout,dag,
+                                   exchange.get(),phases.data())); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -234,6 +269,13 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         if (exchange) exchange->restrict_to({});
         result.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead);
         result.clean_exit = children.finish(timeout);
+        if (trace && result.clean_exit && result.runtime.status==ipc::Status::Ok) {
+            for (std::size_t i=0; i<ids.size(); ++i) {
+                auto& phase = phases.data()[i];
+                if (routes.count(ids[i])) phase.published = exchange->published(ids[i]);
+                trace->emplace(ids[i],phase);
+            }
+        }
         return result;
     } catch (const std::exception& e) {
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};

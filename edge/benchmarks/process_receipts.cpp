@@ -16,8 +16,9 @@ int reject(const Diagnostic& issue) {
 }  // namespace
 
 int main(int argc,char** argv) {
-    if (argc!=6) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS\n";
+    const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
+    if (argc!=6 && !phases) {
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases]\n";
         return 2;
     }
     Time windows = 0;
@@ -36,8 +37,9 @@ int main(int argc,char** argv) {
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return 1;
     RunId run{ids[0],ids[1],1,1};
+    DispatchTrace trace;
     auto attempt = deploy(dag,std::get<OperatorRegistry>(ops),std::get<ProcessLayout>(layout),
-                          run,windows,std::chrono::seconds(3),mock_codec());
+                          run,windows,std::chrono::seconds(3),mock_codec(),phases ? &trace : nullptr);
     if (auto* d = std::get_if<Diagnostic>(&attempt)) return reject(*d);
     const auto& r = std::get<DeploymentReport>(attempt);
     if (!r.clean_exit || r.runtime.status!=ipc::Status::Ok) {
@@ -46,12 +48,42 @@ int main(int argc,char** argv) {
     }
     // Emit only after draining the full plan. Live formatting would perturb dispatch.
     bool pass = !r.runtime.domains.empty();
+    std::map<std::string,Slot> slots;
+    if (phases) {
+        auto full = compile(std::get<Graph>(expand(dag.graph,{0,windows*dag.window_us})));
+        for (const auto& s : std::get<Plan>(full).slots()) slots.emplace(s.task.id,s);
+        std::cout << "task process planned limit decision dispatched claim finish retired published "
+                     "completed missing inputs events\n";
+    }
     for (const auto& item : r.runtime.domains) {
         const auto& domain = item.second;
         for (const auto& [name,p] : domain.records) {
             const bool complete = p.outcome==CpuOutcome::Completed;
             const auto events = domain.timing.find(name);
             pass &= complete && events==domain.timing.end();
+            if (phases) {
+                const auto& phase = trace.at(name);
+                const auto& slot = slots.at(name);
+                std::cout << name << ' ' << r.names.at(item.first) << ' ' << p.planned << ' '
+                          << slot.cpu_start_limit() << ' ' << phase.decision << ' '
+                          << phase.dispatched.value_or(-1) << ' '
+                          << p.started.value_or(p.finished.value_or(-1)) << ' '
+                          << (p.started ? p.finished.value_or(-1) : -1) << ' '
+                          << phase.retired << ' ' << phase.published.value_or(-1) << ' '
+                          << complete << ' ' << (p.issue==Error::MissingInput) << ' ';
+                if (slot.task.inputs.empty()) std::cout << '-';
+                for (std::size_t i=0; i<slot.task.inputs.size(); ++i) {
+                    const auto& b = slot.task.inputs[i];
+                    std::cout << (i ? "," : "") << b.port << '=' << b.producer;
+                }
+                std::cout << ' ';
+                if (events==domain.timing.end()) std::cout << '-';
+                else for (const auto& e : events->second)
+                    std::cout << (&e==&events->second.front() ? "" : ",")
+                              << timing_names.at(static_cast<std::size_t>(e.constraint));
+                std::cout << '\n';
+                continue;
+            }
             std::cout << name << " " << complete << " " << (p.issue==Error::MissingInput)
                       << " " << (p.started ? *p.started-p.planned : -1);
             if (events!=domain.timing.end()) for (const auto& e : events->second)

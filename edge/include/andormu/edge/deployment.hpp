@@ -25,10 +25,16 @@ struct DeploymentReport {
     bool clean_exit = false;
 };
 
+struct DispatchPhase {
+    Time decision = 0, retired = 0;
+    std::optional<Time> dispatched{}, published{};
+};
+using DispatchTrace = std::map<std::string,DispatchPhase>;
+
 // Linux, single-threaded launcher. One fresh run identity per launch.
 // Return only after reaping all children, including on partial startup.
 Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const ProcessLayout&,
                                 RunId,Time windows,
                                 std::chrono::milliseconds timeout = std::chrono::seconds(3),
-                                const PayloadCodec& codec = {});
+                                const PayloadCodec& codec = {},DispatchTrace* trace = nullptr);
 }  // namespace andormu::edge
