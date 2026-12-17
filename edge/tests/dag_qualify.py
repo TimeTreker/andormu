@@ -118,6 +118,23 @@ with TemporaryDirectory() as folder:
     for bad in (dict(entries[0], min_execution_us=2), dict(legacy[0], min_execution_us=1)):
         render([bad, *entries[1:], totals], 1)
     render(entries + [totals], 0)
+    if sys.platform.startswith("linux"):
+        run("--windows", "3", "--worker-time", "--worker-time", bad=True)
+        profiled, summary = run("--windows", "3", "--worker-time")
+        measured = list(profiled.values())
+        render(measured + [summary], 0)
+        result = json.loads(report.read_text())[0]
+        counts = result["counts"]
+        assert counts["worker_samples"] == counts["started"] > 0
+        assert sum(counts.get(phase+"_overruns", 0) for phase in ("pre_body", "body", "post_body")) == summary["overruns"]
+        assert "回调计时" in html.read_text(encoding="utf-8")
+        render(measured + [dict(summary, worker_time=False)], 1)
+        first = next(row for row in measured if row["started_us"] is not None)
+        first["worker_time"]["returned_us"] = first["finished_us"]+1
+        render(measured + [summary], 1)
+        del first["worker_time"]
+        render(measured + [summary], 1)
+        render(entries + [totals], 0)
     handoff = runpy.run_path(str(script.parents[1] / "benchmarks/cadence/handoff.py"))
     plan, row = handoff["summarize"](trace, "candidate", 0)
     assert plan == totals["plan"] and row["completed"] == totals["completed"]
@@ -239,12 +256,15 @@ with TemporaryDirectory() as folder:
         assert focused.returncode == 0, focused.stderr
         assert [r["mode"] for r in json.loads(focused.stdout)["runs"]] == ["base_alternate", "alternate"]
         if len(os.sched_getaffinity(0)) >= 8:
-            limited = subprocess.run(pair + ["--alternate", app / "deployment-limited.yaml"],
+            limited = subprocess.run(pair + ["--alternate", app / "deployment-limited.yaml", "--worker-time"],
                                      capture_output=True, text=True, timeout=10)
             assert limited.returncode == 0, limited.stderr
             single, = json.loads(limited.stdout)["runs"]
             assert single["mode"] == "alternate" and single["admission"]["max_in_flight"] == 6
             assert single["admission"]["peak_in_flight"] <= 6
+            meter = single["worker_time"]
+            assert sum(meter[key] for key in ("pre_body_overruns", "body_overruns", "post_body_overruns")) == single["overruns"]
+            assert len(meter["thread_cpu_ns"]) == len(meter["body_us"]) == 3
         try:
             groups["summarize"](path/"1-adaptive.jsonl", "candidate", 0, {})
         except ValueError:

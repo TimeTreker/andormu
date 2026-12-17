@@ -16,6 +16,7 @@
 #ifdef __linux__
 #include "andormu/edge/runtime.hpp"
 #include <cerrno>
+#include <time.h>
 #include <sys/random.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -24,6 +25,41 @@
 using namespace andormu::edge;
 
 namespace {
+// Opt-in CLI instrumentation. Each instance owns one sample. No table lookups
+// on worker threads, and the reader only runs after all workers have joined.
+struct WorkerTime {
+    Time entered = -1, returned = -1, cpu_ns = -1;
+};
+using WorkerTimes = std::map<std::string,WorkerTime>;
+
+#ifdef __linux__
+Time thread_ns() {
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID,&ts)) return -1;
+    return static_cast<Time>(ts.tv_sec)*1000000000+ts.tv_nsec;
+}
+
+struct MeasureCall {
+    WorkerTime& sample;
+    const CpuCall& call;
+    Time begin;
+
+    Time now() const {
+        return call.boundary_us+std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-*call.epoch).count();
+    }
+    MeasureCall(WorkerTime& s,const CpuCall& c) : sample(s),call(c) {
+        sample.entered = now();
+        begin = thread_ns();
+    }
+    ~MeasureCall() {
+        const auto end = thread_ns();
+        sample.returned = now();
+        if (begin>=0 && end>=begin) sample.cpu_ns = end-begin;
+    }
+};
+#endif
+
 void emit_timing(const TimingEvent& e, const std::string& origin) {
     std::ostringstream line;
     const bool exclusive = e.constraint==TimingLimit::Start || e.constraint==TimingLimit::Cutoff;
@@ -149,7 +185,7 @@ std::string timestamp(std::optional<Time> value) {
 
 // All names come from the restricted YAML identifier alphabet. Emit after join
 // so a pipe, logger or slow filesystem cannot occupy the dispatch thread.
-void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
+void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work,const WorkerTime* times) {
     std::cout << "{\"kind\":\"receipt\",\"task\":\"" << r.task
               << "\",\"lane\":\"" << r.lane << "\",\"release_us\":" << slot.task.release
               << ",\"planned_us\":" << r.planned << ",\"slot_end_us\":" << slot.finish
@@ -184,11 +220,14 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work) {
         std::cout << '}';
     } else std::cout << "null";
     work.write_event(std::cout,r.task);
+    if (times)
+        std::cout << ",\"worker_time\":{\"entered_us\":" << times->entered
+                  << ",\"returned_us\":" << times->returned << ",\"cpu_ns\":" << times->cpu_ns << '}';
     std::cout << "}\n";
 }
 
 int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& work,
-           Time lead, bool monitor, bool events, const std::string& origin = {}) {
+           Time lead, bool monitor, bool events, const WorkerTimes& samples, const std::string& origin = {}) {
     if (work.gpu && !work.gpu->close())
         return reject({Error::Invariant,{},"unresolved GPU reservations"});
     std::map<std::string,const Slot*> slots;
@@ -200,7 +239,11 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
         auto it = slots.find(r.task);
         if (it==slots.end()) return reject({Error::Invariant,r.task,"unexpected receipt"});
         const auto& slot = *it->second;
-        receipt(r,slot,work);
+        const auto* times = r.started && !samples.empty() ? &samples.at(r.task) : nullptr;
+        if (times && (times->cpu_ns<0 || times->entered<*r.started ||
+                      times->returned<times->entered || !r.finished || times->returned>*r.finished))
+            return reject({Error::Invariant,r.task,"invalid worker time sample"});
+        receipt(r,slot,work,times);
         last = std::max(last,r.retired);
         if (r.outcome==CpuOutcome::Completed) ++completed;
         if (r.started && r.overrun) ++overruns;
@@ -220,6 +263,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
               << run.revision << "\",\"plan\":\"" << fingerprint(plan)
               << "\",\"wake_ahead_us\":" << lead << ",\"progress\":" << (monitor ? "true" : "false")
               << ",\"events\":" << (events ? "true" : "false")
+              << ",\"worker_time\":" << (samples.empty() ? "false" : "true")
               << ",\"supervised\":" << (origin.empty() ? "false" : "true") << origin
               << ",\"degraded\":" << (run.degraded ? "true" : "false")
               << ",\"timing_stopped\":" << (run.timing_stopped ? "true" : "false")
@@ -280,13 +324,27 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
     return pass ? 0 : 3;
 }
 
-CpuProgram bind_program(const Graph& graph,const MockOperators& mocks,trial::Work& work,Time lead) {
+CpuProgram bind_program(const Graph& graph,const MockOperators& mocks,trial::Work& work,Time lead,
+                        WorkerTimes* samples) {
     CpuProgram program;
     program.wake_ahead_us = lead;
+#ifndef __linux__
+    (void)samples;
+#endif
     for (const auto& t : graph.tasks) {
         program.cpu_lanes.insert(t.lane);
         const auto node = t.id.substr(0,t.id.find('/'));
-        program.callbacks.emplace(t.id,work.bind(node,t.id,mocks.at(node)));
+        auto callback = work.bind(node,t.id,mocks.at(node));
+#ifdef __linux__
+        if (samples) {
+            auto* sample = &(*samples)[t.id];
+            callback = [sample,inner=std::move(callback)](const CpuCall& call) {
+                MeasureCall measured(*sample,call);
+                return inner(call);
+            };
+        }
+#endif
+        program.callbacks.emplace(t.id,std::move(callback));
     }
     return program;
 }
@@ -295,7 +353,7 @@ CpuProgram bind_program(const Graph& graph,const MockOperators& mocks,trial::Wor
 // One complete YAML slice per worker. Fork before starting any observer or
 // loading a CUDA context. Only the worker ever owns the mock payloads.
 int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const TrialProfile& profile,
-               Time horizon,Time lead,bool events) {
+               Time horizon,Time lead,bool events,bool worker_time) {
     using namespace std::chrono_literals;
     constexpr auto timeout = 10s;
     std::uint64_t ids[3]{};
@@ -325,7 +383,8 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
         auto execute = [&](ipc::Channel channel,const ipc::Channel& gate) -> int {
             trial::Work work;
             if (auto d = work.prepare(profile,graph,plan,run,owner,watch)) return reject(*d);
-            auto program = bind_program(graph,mocks,work,lead);
+            WorkerTimes samples;
+            auto program = bind_program(graph,mocks,work,lead,worker_time ? &samples : nullptr);
             auto local = serve_cpu(std::move(channel),master,run,owner,std::move(graph),plan,
                                    std::move(program),timeout);
             if (!local.execution) return 1;
@@ -335,7 +394,7 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
             if (gate.receive_packet(master,ack,timeout)!=ipc::Status::Ok ||
                 ack!=ipc::Packet{static_cast<std::uint8_t>(result.timing_stopped)} ||
                 (!result.timing_stopped && local.status!=ipc::Status::Ok)) return 1;
-            return report(plan,result,horizon,work,lead,false,events,origin);
+            return report(plan,result,horizon,work,lead,false,events,samples,origin);
         };
         _exit(execute(std::move(worker),approval));
     }
@@ -373,11 +432,12 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
 }  // namespace
 
 int qualify(const Dag& dag, int argc, char** argv) {
-    bool monitor = false, events = false, supervisor = false;
+    bool monitor = false, events = false, supervisor = false, worker_time = false;
     while (argc>7) {
         const std::string arg = argv[argc-1];
         if (arg=="--progress" && !monitor) monitor = true;
         else if (arg=="--events" && !events) events = true;
+        else if (arg=="--worker-time" && !worker_time) worker_time = true;
         else if (arg=="--supervised" && !supervisor) supervisor = true;
         else break;
         --argc;
@@ -395,9 +455,12 @@ int qualify(const Dag& dag, int argc, char** argv) {
     }
     if ((monitor && supervisor) || (argc!=7 && !(argc==9 && std::string(argv[7])=="--profile")) ||
         std::string(argv[5])!="--windows") {
-        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--events] [--progress|--supervised]\n";
+        std::cerr << "Qualification requires --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--worker-time] [--events] [--progress|--supervised]\n";
         return 2;
     }
+#ifndef __linux__
+    if (worker_time) return reject({Error::WorkerUnavailable,{},"--worker-time requires Linux"});
+#endif
     Time windows = 0;
     const std::string count = argv[6];
     const auto end = count.data()+count.size();
@@ -432,7 +495,7 @@ int qualify(const Dag& dag, int argc, char** argv) {
     if (supervisor) {
 #ifdef __linux__
         try {
-            return supervised(std::move(graph),plan,std::get<MockOperators>(mocks),settings,horizon,lead,events);
+            return supervised(std::move(graph),plan,std::get<MockOperators>(mocks),settings,horizon,lead,events,worker_time);
         } catch (const std::system_error& e) {
             return reject({Error::WorkerUnavailable,{},e.what()});
         }
@@ -444,7 +507,8 @@ int qualify(const Dag& dag, int argc, char** argv) {
     // Standalone qualification owns no external resources or reusable grants.
     const auto session = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     if (auto d = work.prepare(settings,graph,plan,{session,1,1,1},{1,1})) return reject(*d);
-    auto program = bind_program(graph,std::get<MockOperators>(mocks),work,lead);
+    WorkerTimes samples;
+    auto program = bind_program(graph,std::get<MockOperators>(mocks),work,lead,worker_time ? &samples : nullptr);
     LocalScheduler engine(std::move(graph),plan,std::move(program),CpuClock::Steady);
     auto execute = [&]() -> Result<CpuReport> {
         if (!monitor && !events) return engine.run();
@@ -459,5 +523,5 @@ int qualify(const Dag& dag, int argc, char** argv) {
     };
     auto run = execute();
     if (const auto* d = std::get_if<Diagnostic>(&run)) return reject(*d);
-    return report(plan,std::get<CpuReport>(run),horizon,work,lead,monitor,events);
+    return report(plan,std::get<CpuReport>(run),horizon,work,lead,monitor,events,samples);
 }

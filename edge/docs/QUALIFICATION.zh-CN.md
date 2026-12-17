@@ -30,6 +30,19 @@ app=applications/autodrive
 
 ## 观察进度并对比报告
 
+### 区分执行、抢占与回执投递
+
+Linux 下在 `qualify` 命令末尾加 `--worker-time`，可与 `--supervised` 一起使用。测量前为每个任务准备独立的记录，线程退出后才写入报告。未启动的回调无样本。开关默认关闭，采样本身有成本。对照时须保持开关一致。
+
+| 字段或区间 | 含义 |
+| --- | --- |
+| started_us 到 worker_time.entered_us | 线程领命至进入测量范围 |
+| worker_time.entered_us 到 returned_us | 单调时钟经过时间，包含测试负载、睡眠、抢占和两次线程时钟采样 |
+| worker_time.cpu_ns | 回调期间 Linux 线程实际消耗的 CPU 纳秒，使用 CLOCK_THREAD_CPUTIME_ID |
+| worker_time.returned_us 到 finished_us | 结果封装、回执投递前的等锁和可能的抢占 |
+
+报告按首次超过预约结束的阶段将每次超预算归入入口前、回调内或返回后。每个阶段单独求分位数，不可直接相加。回调经过时间与线程 CPU 时间之差也包含主动等待和设备阻塞，无法仅凭差值证明内核抢占或锁竞争。
+
 ### 运行中接收超时事件
 
 事件的 `action` 给出[实际生效的策略](CPU_EXEC.zh-CN.md#超时策略)。仅 warn 为 warning，其他动作为 error。关闭观察不会关闭超时处理。汇总中的 degraded 和 timing_stopped 分别标明降级和停止。停止时未来任务可以在预约前取消，这些记录保留在总数中，排除在决策时延样本之外。无论策略如何，超预算仍导致严格计时检查失败。

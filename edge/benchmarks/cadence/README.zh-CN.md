@@ -106,6 +106,7 @@ done
 | dispatch_misses、worker_misses | 派发前与交接后发生的错槽，合计等于 missed_slots |
 | longest_worker_miss_streak | 按工作通道分别计算连续交接后错槽次数，取本次运行中最长的一段。未交接任务不计入次数，也不清零。进入回调即清零 |
 | capacity_rejections、admission | 未交接的容量拒绝次数，以及启用准入时的配置与在途峰值。报告根据派发和回收时间检查峰值范围，同一微秒内的先后允许两种顺序 |
+| worker_time | 加 `--worker-time` 时，给出[各阶段分位数及超预算次数](../../docs/QUALIFICATION.zh-CN.md#区分执行抢占与回执投递)。线程 CPU 时间是纳秒，其他阶段是微秒 |
 | voluntary、involuntary | Linux getrusage 记录的自愿与非自愿上下文切换次数，覆盖探针进程全部线程的完整生命周期，排除尚未退出的竞争进程 |
 
 非自愿切换数可以反映调度压力，不能把每次切换直接归因到某个任务或推算暂停时长。阶段统计只覆盖已启动的任务，较多错槽可能使这些分位数偏低。比较时还需检查完成数、缺输入、超预算和整图通过情况。

@@ -37,10 +37,11 @@ with TemporaryDirectory() as work:
     consume: {result: in.id}
 """)
 
-    def run(profile, code, events=False, supervised=False, deadline_action="drop"):
+    def run(profile, code, events=False, supervised=False, deadline_action="drop", worker_time=False):
         file = write("Qualification", profile)
         proc = subprocess.run([exe, "qualify", dag, deployment, mock, "--windows", "5",
                                "--profile", file, *(["--events"] if events else []),
+                               *(["--worker-time"] if worker_time else []),
                                *(["--supervised"] if supervised else [])],
                               capture_output=True, text=True, timeout=20)
         assert proc.returncode == code, (proc.stderr, proc.stdout)
@@ -51,6 +52,9 @@ with TemporaryDirectory() as work:
         summary = records.pop()
         assert summary["tasks"] == len(records) == 10
         assert summary["clock"] == "steady" and summary["supervised"] == supervised
+        assert summary["worker_time"] == worker_time
+        for row in records:
+            assert ("worker_time" in row) == (worker_time and row["started_us"] is not None)
         if events:
             stream = [json.loads(line) for line in proc.stderr.splitlines()]
             assert summary["events"] and len(stream) == 2, stream
@@ -183,7 +187,10 @@ with TemporaryDirectory() as work:
             "  cpu:\n    admission: {max_in_flight: 1, reserve_cpus: 0}\n"))
         for supervised in (False, True):
             data, totals = run("  faults: [{source: source, tick: 1, action: delay, delay_us: 80000}]",
-                               3, supervised=supervised)
+                               3, supervised=supervised, worker_time=True)
+            sample = data["source/1"]["worker_time"]
+            wall = sample["returned_us"] - sample["entered_us"]
+            assert wall >= 79999 and 0 <= sample["cpu_ns"] < (wall - 40000)*1000
             assert totals["cpu"]["admission"] == dict(max_in_flight=1, reserve_cpus=0, peak_in_flight=1)
             assert totals["capacity_rejections"] == 1 and totals["missed_slots"] == 0
             assert data["sink/1"]["issue"] == "capacity" and data["sink/1"]["dispatched_us"] is None

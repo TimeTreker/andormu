@@ -47,6 +47,12 @@ Xeon w9-3475X 开发机，Linux 7.0.0-48-generic，普通优先级。仅测试�
 
 正常测量没有触发容量拒绝。另用[阻塞回调](../tests/cpu_schedule.cpp)和[本地及跨进程延迟注入](../tests/dag_trial.py)验证容量耗尽。把上限设为 1，首个回调延迟 80 ms，在 60 ms 时到期的独立任务被拒绝，后续预约恢复。超预算和超期通知均不释放名额。[预算边界测试](../tests/timing_events.cpp)验证剩余 4 µs 可启动、3 µs 拒绝。[Master 复核测试](../tests/runtime_timing.cpp)检查不一致的事件和回执。
 
+## 回调阶段复测
+
+另用 [Linux 工作线程计时](../docs/QUALIFICATION.zh-CN.md#区分执行抢占与回执投递)在 8 个竞争进程下运行新版。参数与配对测试相同，开启 `--worker-time`，只运行候选程序。[8 轮记录](worker-time.json)中，12736 项预约有 9060 项启动，共 427 次超预算。其中 1 次在回调入口前越界，28 次在回调内越界，398 次在返回后至回执投递之间越界。8 轮均未通过严格计时检查。这里的计数不能用于重分类前面未插桩的 361 次超预算。
+
+各轮 P99 的中位数分别为领命到入口 2 µs、回调经过时间 289.5 µs、回调线程 CPU 时间 288197.5 ns、返回至投递 2320 µs。最后一段包括封装、抢占和获得调度锁的等待。单看这些时间无法断定具体原因。进一步优化应保持真实投递时刻，避免把回调返回时刻当作可消费时刻。
+
 ## 复测
 
 在 Edge 目录下运行。将原版 Release 程序放在 build/base/edge_dag，新版放在 build/edge_dag。每次复测使用新的输出目录。
@@ -65,4 +71,7 @@ for n in 0 4 7 8; do
     --only alternate --alternate applications/autodrive/deployment-limited.yaml \
     --workers "$n" --windows 20 --rounds 4 --raw "build/limit-$n" > "build/limit-$n.json"
 done
+taskset -c 12-19 python3 benchmarks/cadence/groups.py build/base/edge_dag build/edge_dag \
+  --only alternate --alternate build/fair.yaml --workers 8 --windows 20 --rounds 8 \
+  --worker-time --raw build/meter > build/meter.json
 ```

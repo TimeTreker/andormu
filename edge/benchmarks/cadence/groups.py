@@ -90,13 +90,14 @@ def simultaneous(rows):
                 all_groups_p99_us=coverage_p99(tail, len(tail)+missing))
 
 
-def summarize(path, mode, code, digests):
+def summarize(path, mode, code, digests, worker_time=False):
     measured = report["measure"](path)
     s = measured["summary"]
     lead = 500 if mode.endswith("_fixed") else 0
     cpu = s.get("cpu", {})
     adaptive = cpu.get("adaptive_wait")
-    if (s["wake_ahead_us"] != lead or bool(adaptive) != (profile(mode) in ("adaptive", "alternate")) or
+    if (s.get("worker_time", False) != worker_time or s["wake_ahead_us"] != lead or
+            bool(adaptive) != (profile(mode) in ("adaptive", "alternate")) or
             cpu.get("workers") or set(cpu)-{"workers", "adaptive_wait", "admission"} or
             s["supervised"] or s["events"] or s["progress"] or s["fault_events"] or
             not s["workloads"] or code != (0 if s["timing_pass"] else 3)):
@@ -121,6 +122,15 @@ def summarize(path, mode, code, digests):
     metrics["capacity_rejections"] = measured["counts"]["capacity_rejections"]
     if "admission" in cpu:
         metrics["admission"] = cpu["admission"]
+    if worker_time:
+        timed = [(r, r["worker_time"]) for r in rows if "worker_time" in r]
+        metrics["worker_time"] = dict(
+            pre_body_us=quantiles([t["entered_us"]-r["started_us"] for r, t in timed]),
+            body_us=quantiles([t["returned_us"]-t["entered_us"] for _, t in timed]),
+            thread_cpu_ns=quantiles([t["cpu_ns"] for _, t in timed]),
+            post_body_us=quantiles([r["finished_us"]-t["returned_us"] for r, t in timed]),
+            **{key: measured["counts"].get(key, 0) for key in
+               ("pre_body_overruns", "body_overruns", "post_body_overruns")})
     if not metrics["complete_groups"] and not metrics["incomplete_groups"]:
         raise ValueError("DAG has no simultaneous releases")
     for k in ("tasks", "completed", "missed_slots", "overruns", "deadline_misses",
@@ -147,6 +157,8 @@ def compare(cfg, folder):
                        cfg.app / "mock.yaml", "--windows", str(cfg.windows), "--profile", cfg.app / "load.yaml"]
                 if mode.endswith("_fixed"):
                     cmd += ["--wake-ahead-us", "500"]
+                if cfg.worker_time:
+                    cmd += ["--worker-time"]
                 with path.open("x", encoding="utf-8") as out:
                     # Competitors stay alive. Only the probe is reaped here.
                     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -154,7 +166,7 @@ def compare(cfg, folder):
                     after = resource.getrusage(resource.RUSAGE_CHILDREN)
                 if code not in (0, 3) or any(w.poll() is not None for w in workers):
                     raise ValueError(f"probe or load worker failed during {path}")
-                plan, shape, metrics = summarize(path, mode, code, digests)
+                plan, shape, metrics = summarize(path, mode, code, digests, cfg.worker_time)
                 group = profile(mode) if profile(mode) in adaptive else "default"
                 if reference is None:
                     reference = shape
@@ -181,6 +193,7 @@ def main():
     parser.add_argument("--app", type=Path, default=ROOT / "applications" / "autodrive")
     parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
     parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
+    parser.add_argument("--worker-time", action="store_true", help="sample Linux callback wall and CPU times")
     parser.add_argument("--only", choices=("default", "fixed", "adaptive", "alternate"),
                         help="run one candidate profile, or both versions with --paired")
     parser.add_argument("--raw", type=Path)

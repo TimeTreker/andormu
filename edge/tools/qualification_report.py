@@ -176,6 +176,24 @@ def measure(path):
                 metrics["start"].append(start-planned)
                 metrics["handoff"].append(start-dispatch)
                 metrics["callback"].append(finish-start)
+            if "worker_time" in row:
+                time = row["worker_time"]
+                require(start is not None and isinstance(time, dict) and
+                        all(type(time.get(k)) is int and time[k] >= 0
+                            for k in ("entered_us", "returned_us", "cpu_ns")),
+                        f"invalid worker sample at {task}")
+                entered, returned = time["entered_us"], time["returned_us"]
+                require(start <= entered <= returned <= finish, f"invalid worker interval at {task}")
+                metrics["pre_body"].append(entered-start)
+                metrics["body"].append(returned-entered)
+                metrics["thread_cpu_ns"].append(time["cpu_ns"])
+                metrics["post_body"].append(finish-returned)
+                counts["worker_samples"] += 1
+                if finish > slot_end:
+                    phase = ("pre_body" if entered > slot_end else
+                             "body" if returned > slot_end else "post_body")
+                    counts[phase+"_overruns"] += 1
+                    modules[node][phase+"_overruns"] += 1
             for parent in row["bindings"].values():
                 require(parent in terminal, f"unknown input {parent} at {task}")
                 if start is not None:
@@ -225,6 +243,9 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
+    timed = summary.get("worker_time", False)
+    require(type(timed) is bool and counts["worker_samples"] == (counts["started"] if timed else 0),
+            "missing or unexpected worker samples")
     check_cpu(summary, counts, peak)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
@@ -243,7 +264,10 @@ def measure(path):
     for node, metrics in samples.items():
         if metrics["gpu"]:
             modules[node]["gpu_p99"] = percentile(metrics["gpu"], 99)
-        for key in ("decision", "start", "handoff", "callback", "end_to_end"):
+        keys = ["decision", "start", "handoff", "callback", "end_to_end"]
+        if timed:
+            keys.extend(("pre_body", "body", "thread_cpu_ns", "post_body"))
+        for key in keys:
             values = metrics[key]
             modules[node][key+"_p99"] = percentile(values, 99)
             modules[node][key+"_max"] = max(values, default=None)
@@ -302,6 +326,14 @@ def details(run, index):
         "dispatched", "dispatch_misses", "worker_misses", "longest_worker_miss_streak",
         "capacity_rejections")] for name, m in sorted(run["lanes"].items())]
     extra = "<h3>工作线程交接</h3>" + table("通道 已交接 派发前错槽 交接后错槽 最长连续交接后错槽 容量拒绝", workers)
+    if s.get("worker_time"):
+        phases = [[escape(name)] + [show(m.get(key)) for key in (
+            "pre_body_p99", "body_p99", "thread_cpu_ns_p99", "post_body_p99")] +
+            [show(m.get(phase+"_overruns", 0)) for phase in ("pre_body", "body", "post_body")]
+            for name, m in sorted(run["modules"].items())]
+        extra += ("<h3>回调计时</h3><p>各列独立计算。返回到投递包含结果封装、抢占和等锁。"
+                  "线程 CPU 时间不包含睡眠和被调度出去的时间。</p>" + table(
+                      "节点 领命到入口P99µs 回调P99µs 线程CPUP99ns 返回到投递P99µs 入口前超预算 回调中超预算 返回后超预算", phases))
     if run["faults"]:
         events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",
                    show(f["delay_us"]), escape(f["issue"] or "—")] for f in run["faults"]]

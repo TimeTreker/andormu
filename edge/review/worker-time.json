@@ -1,0 +1,827 @@
+{
+  "kernel": "7.0.0-48-generic",
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "workers": 8,
+  "windows": 20,
+  "plans": {
+    "alternate": "2261577815712058305"
+  },
+  "slots_sha256": "b9c7c8c64b8af9efe60e381bec55852e8d86cfb7bb47f59eb2bca2e478c07923",
+  "horizon_us": 2000000,
+  "workloads": {
+    "image_preprocess": {
+      "cpu_iterations": 12000,
+      "memory_bytes": 131072
+    },
+    "localization": {
+      "cpu_iterations": 4000,
+      "memory_bytes": 4096
+    },
+    "planning": {
+      "cpu_iterations": 50000,
+      "memory_bytes": 65536
+    },
+    "point_cloud_preprocess": {
+      "cpu_iterations": 18000,
+      "memory_bytes": 131072
+    },
+    "sensor_fusion": {
+      "cpu_iterations": 8000,
+      "memory_bytes": 32768
+    }
+  },
+  "metrics_us": [
+    "p50",
+    "p99",
+    "max"
+  ],
+  "runs": [
+    {
+      "round": 1,
+      "mode": "alternate",
+      "cpu_ms": 662.265,
+      "voluntary": 2734,
+      "involuntary": 197,
+      "started": 1021,
+      "start": [
+        8,
+        1397,
+        3398
+      ],
+      "complete_groups": 76,
+      "incomplete_groups": 204,
+      "last_start": [
+        40,
+        3398,
+        3398
+      ],
+      "skew": [
+        25,
+        3396,
+        3396
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 45,
+      "worker_misses": 45,
+      "decision": [
+        1,
+        394,
+        2396
+      ],
+      "handoff": [
+        5,
+        771,
+        3396
+      ],
+      "execution": [
+        5,
+        3285,
+        4406
+      ],
+      "retire": [
+        1,
+        2,
+        3
+      ],
+      "longest_worker_miss_streak": 3,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          12
+        ],
+        "body_us": [
+          3,
+          551,
+          839
+        ],
+        "thread_cpu_ns": [
+          2198,
+          546853,
+          645156
+        ],
+        "post_body_us": [
+          0,
+          3281,
+          4397
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 2,
+        "post_body_overruns": 42
+      },
+      "tasks": 1592,
+      "completed": 988,
+      "missed_slots": 90,
+      "overruns": 44,
+      "deadline_misses": 33,
+      "end_to_end_misses": 0,
+      "missing_inputs": 481,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1919,
+        "increases": 348,
+        "decreases": 1293,
+        "worker_polls": 869,
+        "worker_fallbacks": 20,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "f417e51668a7454e90ef85e514a3a0681cfea75d0bedfab086491777aca42439"
+    },
+    {
+      "round": 2,
+      "mode": "alternate",
+      "cpu_ms": 621.14,
+      "voluntary": 2684,
+      "involuntary": 173,
+      "started": 1225,
+      "start": [
+        6,
+        1054,
+        2178
+      ],
+      "complete_groups": 100,
+      "incomplete_groups": 180,
+      "last_start": [
+        25,
+        1627,
+        2178
+      ],
+      "skew": [
+        16,
+        1625,
+        2176
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 15,
+      "worker_misses": 46,
+      "decision": [
+        0,
+        78,
+        832
+      ],
+      "handoff": [
+        2,
+        996,
+        2175
+      ],
+      "execution": [
+        5,
+        2168,
+        4193
+      ],
+      "retire": [
+        1,
+        2,
+        4
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          3
+        ],
+        "body_us": [
+          3,
+          290,
+          3167
+        ],
+        "thread_cpu_ns": [
+          2005,
+          288423,
+          294507
+        ],
+        "post_body_us": [
+          0,
+          2114,
+          4188
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 1,
+        "post_body_overruns": 22
+      },
+      "tasks": 1592,
+      "completed": 1208,
+      "missed_slots": 61,
+      "overruns": 23,
+      "deadline_misses": 17,
+      "end_to_end_misses": 0,
+      "missing_inputs": 305,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1873,
+        "increases": 232,
+        "decreases": 1492,
+        "worker_polls": 893,
+        "worker_fallbacks": 13,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "c83f6b70ad0394d87614815be72c249c45800207a0a80807f863402394e73fbb"
+    },
+    {
+      "round": 3,
+      "mode": "alternate",
+      "cpu_ms": 608.479,
+      "voluntary": 2716,
+      "involuntary": 260,
+      "started": 1096,
+      "start": [
+        5,
+        1992,
+        2999
+      ],
+      "complete_groups": 95,
+      "incomplete_groups": 185,
+      "last_start": [
+        24,
+        2991,
+        2991
+      ],
+      "skew": [
+        17,
+        2985,
+        2985
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 40,
+      "worker_misses": 25,
+      "decision": [
+        0,
+        183,
+        1993
+      ],
+      "handoff": [
+        2,
+        1000,
+        2989
+      ],
+      "execution": [
+        5,
+        2379,
+        3938
+      ],
+      "retire": [
+        0,
+        2,
+        4
+      ],
+      "longest_worker_miss_streak": 2,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          11
+        ],
+        "body_us": [
+          2,
+          362,
+          1022
+        ],
+        "thread_cpu_ns": [
+          1789,
+          358341,
+          395905
+        ],
+        "post_body_us": [
+          0,
+          2375,
+          3935
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 13,
+        "post_body_overruns": 55
+      },
+      "tasks": 1592,
+      "completed": 1065,
+      "missed_slots": 65,
+      "overruns": 68,
+      "deadline_misses": 31,
+      "end_to_end_misses": 0,
+      "missing_inputs": 431,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1903,
+        "increases": 330,
+        "decreases": 1336,
+        "worker_polls": 934,
+        "worker_fallbacks": 15,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "45e7efa5865737d205eda887bb411604986dcae8f71b72718615ce8b7597278d"
+    },
+    {
+      "round": 4,
+      "mode": "alternate",
+      "cpu_ms": 601.609,
+      "voluntary": 2716,
+      "involuntary": 156,
+      "started": 1186,
+      "start": [
+        4,
+        998,
+        3010
+      ],
+      "complete_groups": 102,
+      "incomplete_groups": 178,
+      "last_start": [
+        13,
+        2998,
+        2999
+      ],
+      "skew": [
+        9,
+        2997,
+        2998
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 25,
+      "worker_misses": 26,
+      "decision": [
+        0,
+        34,
+        1003
+      ],
+      "handoff": [
+        1,
+        925,
+        2998
+      ],
+      "execution": [
+        5,
+        2382,
+        3945
+      ],
+      "retire": [
+        1,
+        2,
+        3
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          3
+        ],
+        "body_us": [
+          2,
+          287,
+          2380
+        ],
+        "thread_cpu_ns": [
+          1855,
+          285452,
+          301620
+        ],
+        "post_body_us": [
+          0,
+          2013,
+          3942
+        ],
+        "pre_body_overruns": 1,
+        "body_overruns": 3,
+        "post_body_overruns": 46
+      },
+      "tasks": 1592,
+      "completed": 1151,
+      "missed_slots": 51,
+      "overruns": 50,
+      "deadline_misses": 35,
+      "end_to_end_misses": 0,
+      "missing_inputs": 355,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1951,
+        "increases": 431,
+        "decreases": 1277,
+        "worker_polls": 957,
+        "worker_fallbacks": 7,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "2c0fb29e0955ed0d01eb5e21e611a969cc4203ffa8595343ac479bb73a6006b9"
+    },
+    {
+      "round": 5,
+      "mode": "alternate",
+      "cpu_ms": 568.62,
+      "voluntary": 2702,
+      "involuntary": 253,
+      "started": 1162,
+      "start": [
+        5,
+        1035,
+        3029
+      ],
+      "complete_groups": 127,
+      "incomplete_groups": 153,
+      "last_start": [
+        29,
+        3028,
+        3029
+      ],
+      "skew": [
+        22,
+        3022,
+        3026
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 49,
+      "worker_misses": 31,
+      "decision": [
+        0,
+        65,
+        1038
+      ],
+      "handoff": [
+        4,
+        683,
+        3026
+      ],
+      "execution": [
+        5,
+        2039,
+        4016
+      ],
+      "retire": [
+        0,
+        1,
+        6
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          10
+        ],
+        "body_us": [
+          2,
+          289,
+          1926
+        ],
+        "thread_cpu_ns": [
+          1709,
+          287972,
+          295671
+        ],
+        "post_body_us": [
+          0,
+          2035,
+          4012
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 0,
+        "post_body_overruns": 44
+      },
+      "tasks": 1592,
+      "completed": 1129,
+      "missed_slots": 80,
+      "overruns": 44,
+      "deadline_misses": 33,
+      "end_to_end_misses": 1,
+      "missing_inputs": 350,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1803,
+        "increases": 306,
+        "decreases": 1256,
+        "worker_polls": 808,
+        "worker_fallbacks": 29,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "084de0e278c7ba10faa0db184d27126ec9ec966f1d53bb1ec5992e631b824356"
+    },
+    {
+      "round": 6,
+      "mode": "alternate",
+      "cpu_ms": 625.419,
+      "voluntary": 2719,
+      "involuntary": 70,
+      "started": 1247,
+      "start": [
+        4,
+        717,
+        1720
+      ],
+      "complete_groups": 141,
+      "incomplete_groups": 139,
+      "last_start": [
+        27,
+        1711,
+        1720
+      ],
+      "skew": [
+        19,
+        1708,
+        1715
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 8,
+      "worker_misses": 35,
+      "decision": [
+        0,
+        31,
+        713
+      ],
+      "handoff": [
+        1,
+        711,
+        1719
+      ],
+      "execution": [
+        6,
+        2523,
+        3933
+      ],
+      "retire": [
+        1,
+        2,
+        3
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          4
+        ],
+        "body_us": [
+          3,
+          286,
+          3750
+        ],
+        "thread_cpu_ns": [
+          2039,
+          284636,
+          329653
+        ],
+        "post_body_us": [
+          0,
+          2265,
+          3930
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 1,
+        "post_body_overruns": 51
+      },
+      "tasks": 1592,
+      "completed": 1225,
+      "missed_slots": 43,
+      "overruns": 52,
+      "deadline_misses": 22,
+      "end_to_end_misses": 0,
+      "missing_inputs": 302,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1971,
+        "increases": 111,
+        "decreases": 1304,
+        "worker_polls": 1054,
+        "worker_fallbacks": 3,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "a1015711480340873fd33fae6f82e90256fc0345961ac3ee9d3bef29d32d22e1"
+    },
+    {
+      "round": 7,
+      "mode": "alternate",
+      "cpu_ms": 618.464,
+      "voluntary": 2764,
+      "involuntary": 183,
+      "started": 1078,
+      "start": [
+        3,
+        997,
+        3995
+      ],
+      "complete_groups": 74,
+      "incomplete_groups": 206,
+      "last_start": [
+        13,
+        2991,
+        2991
+      ],
+      "skew": [
+        9,
+        2987,
+        2987
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 30,
+      "worker_misses": 35,
+      "decision": [
+        0,
+        85,
+        1993
+      ],
+      "handoff": [
+        1,
+        991,
+        2989
+      ],
+      "execution": [
+        5,
+        3448,
+        4953
+      ],
+      "retire": [
+        1,
+        2,
+        3
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          2,
+          3
+        ],
+        "body_us": [
+          3,
+          284,
+          864
+        ],
+        "thread_cpu_ns": [
+          1884,
+          283273,
+          291079
+        ],
+        "post_body_us": [
+          1,
+          3444,
+          4951
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 6,
+        "post_body_overruns": 78
+      },
+      "tasks": 1592,
+      "completed": 1031,
+      "missed_slots": 65,
+      "overruns": 84,
+      "deadline_misses": 47,
+      "end_to_end_misses": 0,
+      "missing_inputs": 449,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 2029,
+        "increases": 372,
+        "decreases": 1404,
+        "worker_polls": 1090,
+        "worker_fallbacks": 9,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "924b9adf727ac42b52bbddaee140e17869af4ba06604ef61a563996d15a21165"
+    },
+    {
+      "round": 8,
+      "mode": "alternate",
+      "cpu_ms": 620.213,
+      "voluntary": 2691,
+      "involuntary": 205,
+      "started": 1045,
+      "start": [
+        6,
+        1032,
+        3050
+      ],
+      "complete_groups": 74,
+      "incomplete_groups": 206,
+      "last_start": [
+        10,
+        1082,
+        1082
+      ],
+      "skew": [
+        6,
+        1024,
+        1024
+      ],
+      "all_slots_p99_us": null,
+      "all_groups_p99_us": null,
+      "dispatch_misses": 45,
+      "worker_misses": 36,
+      "decision": [
+        1,
+        77,
+        2030
+      ],
+      "handoff": [
+        2,
+        605,
+        2073
+      ],
+      "execution": [
+        6,
+        3025,
+        4034
+      ],
+      "retire": [
+        1,
+        6,
+        22
+      ],
+      "longest_worker_miss_streak": 1,
+      "capacity_rejections": 0,
+      "worker_time": {
+        "pre_body_us": [
+          1,
+          5,
+          13
+        ],
+        "body_us": [
+          3,
+          290,
+          1738
+        ],
+        "thread_cpu_ns": [
+          2399,
+          288718,
+          291302
+        ],
+        "post_body_us": [
+          1,
+          3021,
+          4031
+        ],
+        "pre_body_overruns": 0,
+        "body_overruns": 2,
+        "post_body_overruns": 60
+      },
+      "tasks": 1592,
+      "completed": 997,
+      "missed_slots": 81,
+      "overruns": 62,
+      "deadline_misses": 48,
+      "end_to_end_misses": 0,
+      "missing_inputs": 466,
+      "timing_pass": false,
+      "adaptive_wait": {
+        "min_us": 200,
+        "max_us": 500,
+        "max_polling_workers": 2,
+        "samples": 1901,
+        "increases": 322,
+        "decreases": 1305,
+        "worker_polls": 893,
+        "worker_fallbacks": 35,
+        "min_lead_us": 200,
+        "max_lead_us": 500
+      },
+      "trace_sha256": "3674e8d5fd1117763cfd2109367e416671680d32ae7c074aae8d05fe4f2956ea"
+    }
+  ],
+  "executable_sha256": "04273a61cb7724c1ecc4549989dd0a059882ad520f979c9d9f002e16fa3cf5e4",
+  "deployment_sha256": "17971232a48fbc1cbdcc5070ae7c97583115b759fa8d00cefb8f3995d4b3097e"
+}
