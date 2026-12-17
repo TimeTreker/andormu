@@ -152,6 +152,40 @@ def simultaneous(rows):
                 all_groups_p99_us=coverage_p99(tail, len(tail)+missing))
 
 
+def worker_metrics(rows, counts):
+    timed = [(r, r["worker_time"]) for r in rows if "worker_time" in r]
+    return dict(
+        pre_body_us=quantiles([t["entered_us"]-r["started_us"] for r, t in timed]),
+        body_us=quantiles([t["returned_us"]-t["entered_us"] for _, t in timed]),
+        thread_cpu_ns=quantiles([t["cpu_ns"] for _, t in timed]),
+        wall_minus_cpu_ns=quantiles([max(0, (t["returned_us"]-t["entered_us"])*1000-t["cpu_ns"])
+                                     for _, t in timed]),
+        post_body_us=quantiles([r["finished_us"]-t["returned_us"] for r, t in timed]),
+        return_to_retire_us=quantiles([r["retired_us"]-t["returned_us"] for r, t in timed]),
+        retired_after_slot=sum(r["retired_us"] > r["slot_end_us"] for r, _ in timed),
+        **{key: counts.get(key, 0) for key in ("pre_body_overruns", "body_overruns", "post_body_overruns")})
+
+
+def node_metrics(rows, modules, worker_time):
+    # Multiple periodic nodes can share a worker. Compare a node with its
+    # own previous occurrence, never with an intervening peer on that lane.
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["task"].rsplit("/", 1)[0]].append(row)
+    result = {}
+    for node, entries in groups.items():
+        counts = modules[node]
+        item = {k: counts[k] for k in ("tasks", "started", "completed", "dispatched", "missing_inputs",
+                                       "missed_slots", "worker_misses", "overruns", "deadline_misses",
+                                       "end_to_end_misses")}
+        item["dispatch_misses"] = counts["missed_slots"]-counts["worker_misses"]
+        item.update(claims(entries))
+        if worker_time:
+            item["worker_time"] = worker_metrics(entries, counts)
+        result[node] = item
+    return result
+
+
 def summarize(path, mode, code, digests, worker_time=False):
     measured = report["measure"](path)
     s = measured["summary"]
@@ -180,6 +214,7 @@ def summarize(path, mode, code, digests, worker_time=False):
     metrics = simultaneous(rows)
     metrics.update(phases(rows))
     metrics.update(claims(rows))
+    metrics["by_node"] = node_metrics(rows, measured["modules"], worker_time)
     metrics["longest_worker_miss_streak"] = max(
         lane["longest_worker_miss_streak"] for lane in measured["lanes"].values())
     metrics["worker_misses_by_lane"] = {
@@ -191,18 +226,7 @@ def summarize(path, mode, code, digests, worker_time=False):
     if "admission" in cpu:
         metrics["admission"] = cpu["admission"]
     if worker_time:
-        timed = [(r, r["worker_time"]) for r in rows if "worker_time" in r]
-        metrics["worker_time"] = dict(
-            pre_body_us=quantiles([t["entered_us"]-r["started_us"] for r, t in timed]),
-            body_us=quantiles([t["returned_us"]-t["entered_us"] for _, t in timed]),
-            thread_cpu_ns=quantiles([t["cpu_ns"] for _, t in timed]),
-            wall_minus_cpu_ns=quantiles([max(0, (t["returned_us"]-t["entered_us"])*1000-t["cpu_ns"])
-                                         for _, t in timed]),
-            post_body_us=quantiles([r["finished_us"]-t["returned_us"] for r, t in timed]),
-            return_to_retire_us=quantiles([r["retired_us"]-t["returned_us"] for r, t in timed]),
-            retired_after_slot=sum(r["retired_us"] > r["slot_end_us"] for r, _ in timed),
-            **{key: measured["counts"].get(key, 0) for key in
-               ("pre_body_overruns", "body_overruns", "post_body_overruns")})
+        metrics["worker_time"] = worker_metrics(rows, measured["counts"])
     if not metrics["complete_groups"] and not metrics["incomplete_groups"]:
         raise ValueError("DAG has no simultaneous releases")
     for k in ("tasks", "completed", "missed_slots", "overruns", "deadline_misses",

@@ -351,6 +351,15 @@ with TemporaryDirectory() as folder:
         assert claims["claim_handoff_us"] == [1, 7, 7] and claims["claim_delay_us"] == [2, 8, 8]
         assert claims["claim_jitter_us"] == [6]*3 and claims["claim_pairs"] == 2
         assert groups["claims"]([])["claim_jitter_us"] == [None]*3
+        # One worker handles both nodes. An unissued b must not break a's
+        # consecutive claims, and an unissued a must not be bridged.
+        shared_lane = [dict(task=task, lane="one", planned_us=at, dispatched_us=at if delay else None,
+                            started_us=at+delay if delay else None)
+                       for task, at, delay in (("a/0", 0, 1), ("b/0", 5, None), ("a/1", 10, 4),
+                                               ("a/2", 20, None), ("a/3", 30, 15))]
+        nodes = groups["node_metrics"](shared_lane, {"a": Counter(), "b": Counter()}, False)
+        assert nodes["a"]["claim_jitter_us"] == [3]*3 and nodes["a"]["claim_pairs"] == 1
+        assert nodes["b"]["claim_delay_us"] == [None]*3
         for index, phase in enumerate(("decision", "handoff", "execution", "retire"), 1):
             assert stats[phase] == [index]*3
         assert groups["order"](False, True, 0) == (*groups["MODES"], "alternate")
@@ -373,6 +382,12 @@ with TemporaryDirectory() as folder:
         assert 80 <= shared["min_lead_us"] <= shared["max_lead_us"] == 250
         for row in comparison["runs"]:
             assert "cpu_load" not in row
+            nodes = row["by_node"]
+            assert {"imu", "vehicle_status", "control"} <= nodes.keys()
+            for key in ("completed", "started", "dispatched", "missed_slots", "overruns", "worker_misses",
+                        "dispatch_misses", "deadline_misses", "end_to_end_misses", "missing_inputs"):
+                assert sum(node[key] for node in nodes.values()) == row[key]
+            assert all("worker_time" not in node for node in nodes.values())
             assert row["receipts"]["inline_retired"] == row["dispatched"]
             if row["mode"] not in ("base_alternate", "alternate"):
                 assert row["receipts"]["scheduler_syncs"] <= 1
@@ -429,6 +444,11 @@ with TemporaryDirectory() as folder:
             assert single["mode"] == "alternate" and single["admission"]["max_in_flight"] == 6
             assert single["admission"]["peak_in_flight"] <= 6
             meter = single["worker_time"]
+            for item in single["by_node"].values():
+                per_node = item["worker_time"]
+                assert sum(per_node[p+"_overruns"] for p in ("pre_body", "body", "post_body")) == item["overruns"]
+                assert (per_node["body_us"][1] is None) == (item["started"] == 0)
+            assert sum(item["worker_time"]["retired_after_slot"] for item in single["by_node"].values()) == meter["retired_after_slot"]
             assert all(gap is None or 0 <= gap <= elapsed*1000
                        for gap, elapsed in zip(meter["wall_minus_cpu_ns"], meter["body_us"]))
             assert meter["retired_after_slot"] >= single["overruns"]
