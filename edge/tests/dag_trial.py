@@ -173,13 +173,14 @@ with TemporaryDirectory() as work:
     if sys.platform.startswith("linux"):
         deployment.write_text(deployment.read_text().replace("  lanes:",
             "  cpu:\n    adaptive_wait: {min_us: 300, max_us: 500, max_polling_workers: 1, "
-            "worker_lead: {min_us: 50, max_us: 200}, pressure: {window: 1, late_us: 40000, "
+            "poll_policy: fair_share, worker_lead: {min_us: 50, max_us: 200}, pressure: {window: 1, late_us: 40000, "
             "enter: 1, exit: 0, dispatcher_min_us: 400, worker_max_us: 100}}\n  lanes:"))
         data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
                            3, events=True, supervised=True, deadline_action="stop")
         wait = totals["cpu"]["adaptive_wait"]
         assert wait["samples"] > 0
         assert wait["worker_lead"] == dict(min_us=50, max_us=200)
+        assert wait["poll_policy"] == "fair_share"
         assert wait["pressure"]["late"] == 0  # callback delay alone does not count
         assert wait["pressure"]["samples"] == sum(
             r["dispatched_us"] is not None or r["issue"] == "missed_slot" for r in data.values())

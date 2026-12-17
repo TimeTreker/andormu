@@ -4,6 +4,7 @@ import argparse
 from collections import Counter, defaultdict
 import heapq
 from html import escape
+from itertools import groupby
 import json
 from pathlib import Path
 import sys
@@ -159,6 +160,43 @@ def check_cpu(summary, counts, peak, claims):
     return changes
 
 
+def check_offers(settings, timers):
+    """Reconstruct the plan's choices, independent of runtime wake order."""
+    if "poll_policy" not in settings:
+        require(all(t[3] is None for t in timers), "unexpected polling offer")
+        return {}
+    policy, limit = settings["poll_policy"], settings["max_polling_workers"]
+    require(policy in ("oldest", "fair_share") and (limit or policy == "oldest"),
+            "invalid polling policy")
+    last, balance, skipped = Counter(), Counter(), Counter()
+    unit = 1 << 24
+    stats = {}
+    for at, entries in groupby(timers, key=lambda t: t[0]):
+        group = list(entries)
+        if not at or not limit or len(group) <= limit:
+            require(all(t[3] is None for t in group), "uncontested polling offer")
+            continue
+        require(len({t[1] for t in group}) == len(group), "duplicate lane in polling group")
+        # Equal-start receipts already have stable plan order. The timestamp
+        # is a strictly increasing ticket across contested groups.
+        group.sort(key=lambda t: (-balance[t[1]], last[t[1]], t[2]))
+        share = (unit*limit + len(group)//2)//len(group)
+        for rank, (_, lane, _, offer) in enumerate(group):
+            require(offer is (rank < limit), f"incorrect polling offer for {lane} at {at}")
+            if policy == "fair_share":
+                balance[lane] = max(-unit, min(unit, balance[lane]+share-unit*offer))
+            if offer:
+                last[lane] = at
+                skipped[lane] = 0
+            else:
+                skipped[lane] += 1
+            item = stats.setdefault(lane, dict(contested=0, offered=0, longest_skip=0))
+            item["contested"] += 1
+            item["offered"] += offer
+            item["longest_skip"] = max(item["longest_skip"], skipped[lane])
+    return stats
+
+
 def observe_lane(stats, row):
     # A skipped dispatch never reaches the worker. Count consecutive failed
     # handoffs within one lane, even if other lanes make progress in between.
@@ -182,6 +220,7 @@ def measure(path):
     samples = defaultdict(lambda: defaultdict(list))
     terminal = {}
     claims = {}
+    timers = []
     origins = {}
     generations = Counter()
     faults = []
@@ -213,6 +252,9 @@ def measure(path):
             require(order < (planned, task) and 0 <= row["release_us"] <= planned < slot_end <= deadline,
                     f"invalid plan order or reservation at {task}")
             order = planned, task
+            if "poll_offer" in row:
+                require(type(row["poll_offer"]) is bool, f"invalid poll_offer at {task}")
+            timers.append((planned, row["lane"], entry_limit, row.get("poll_offer")))
             cancelled = row["outcome"] == "cancelled"
             require(0 <= decision <= retired and (cancelled or planned <= decision),
                     f"invalid decision at {task}")
@@ -349,6 +391,7 @@ def measure(path):
     require(type(timed) is bool and counts["worker_samples"] == (counts["started"] if timed else 0),
             "missing or unexpected worker samples")
     changes = check_cpu(summary, counts, peak, claims)
+    offers = check_offers(summary.get("cpu", {}).get("adaptive_wait", {}), timers)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
@@ -376,7 +419,7 @@ def measure(path):
     for lane in lanes.values():
         lane.pop("streak", None)
     return dict(name=path.stem, summary=summary, counts=dict(counts), modules=dict(modules), lanes=dict(lanes),
-                faults=faults, bins=dict(bins), pressure_transitions=changes)
+                faults=faults, bins=dict(bins), pressure_transitions=changes, poll_offers=offers)
 
 
 
@@ -456,6 +499,12 @@ def details(run, index):
         "dispatched", "dispatch_misses", "worker_misses", "longest_worker_miss_streak",
         "capacity_rejections")] for name, m in sorted(run["lanes"].items())]
     extra = "<h3>工作线程交接</h3>" + table("通道 已交接 派发前错槽 交接后错槽 最长连续交接后错槽 容量拒绝", workers)
+    if offers := run["poll_offers"]:
+        policy = s["cpu"]["adaptive_wait"]["poll_policy"]
+        rows = [[escape(name), show(m["contested"]), show(m["offered"]), show(m["longest_skip"])]
+                for name, m in sorted(offers.items())]
+        extra += (f"<h3>提前等待机会 · {policy}</h3><p>只统计有竞争的预约。获得机会后仍可能迟醒或回退。</p>"
+                  + table("通道 参与次数 获得机会 最长连续未获机会", rows))
     if s.get("worker_time"):
         phases = [[escape(name)] + [show(m.get(key)) for key in (
             "pre_body_p99", "body_p99", "thread_cpu_ns_p99", "post_body_p99",

@@ -43,14 +43,20 @@ struct WakePressure {
     }
 };
 
+enum class PollPolicy : std::uint8_t { Oldest, FairShare };
+inline constexpr std::array poll_policy_names{"oldest","fair_share"};
+
 struct AdaptiveWait {
     int min_us = 0;
     int max_us = 0;
     int max_polling_workers = 0; // excludes the dispatcher's own wait
     std::optional<WorkerLead> worker_lead{}; // mailbox workers only
     std::optional<WakePressure> pressure{};
+    PollPolicy poll_policy = PollPolicy::Oldest;
 
     bool valid() const {
+        if (poll_policy>PollPolicy::FairShare ||
+            (poll_policy==PollPolicy::FairShare && !max_polling_workers)) return false;
         if (pressure) {
             const auto& p = *pressure;
             const auto worker = worker_lead.value_or(WorkerLead{min_us,max_us});
@@ -65,7 +71,7 @@ struct AdaptiveWait {
     bool operator==(const AdaptiveWait& other) const {
         return min_us==other.min_us && max_us==other.max_us &&
                max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead &&
-               pressure==other.pressure;
+               pressure==other.pressure && poll_policy==other.poll_policy;
     }
 };
 

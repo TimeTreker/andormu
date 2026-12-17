@@ -103,7 +103,7 @@ struct Lane {
     bool armed = false;
     std::atomic<std::size_t> decided{0};
     detail::WaitWindow waiting;
-    std::size_t last_turn = 0;
+    detail::PollAccount polling;
 };
 }  // namespace
 
@@ -299,9 +299,13 @@ struct LocalScheduler::Impl {
                 burst.clear();
                 while (i<commands.size() && commands[i].slot->start==at) {
                     auto& cmd = commands[i++];
-                    burst.push_back({&cmd.lane->last_turn,cmd.slot->cpu_start_limit(),&cmd.park});
+                    burst.push_back({&cmd.lane->polling,cmd.slot->cpu_start_limit(),&cmd.record->poll_offer});
                 }
-                if (at>plan.boundary().at) detail::assign_timers(burst,limit,i);
+                if (at>plan.boundary().at && burst.size()>limit) {
+                    detail::assign_timers(burst,limit,i,wait->poll_policy);
+                    for (auto j=i-burst.size(); j<i; ++j)
+                        commands[j].park = !*commands[j].record->poll_offer;
+                }
             }
         }
         if (inline_receipts) {

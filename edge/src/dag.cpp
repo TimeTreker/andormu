@@ -96,7 +96,7 @@ CpuSchedule schedule(const Node& n) {
         cpu.admission = CpuAdmission{static_cast<int>(cap),static_cast<int>(reserve)};
     }
     if (const auto wait = n["adaptive_wait"]) {
-        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead","pressure"});
+        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead","pressure","poll_policy"});
         const auto low = number(wait,"min_us",1);
         const auto high = number(wait,"max_us",1);
         const auto workers = number(wait,"max_polling_workers",0);
@@ -104,6 +104,15 @@ CpuSchedule schedule(const Node& n) {
             throw std::invalid_argument("adaptive_wait needs 1..1000 us and 0..1024 polling workers");
         cpu.adaptive_wait = AdaptiveWait{static_cast<int>(low),static_cast<int>(high),
                                          static_cast<int>(workers)};
+        if (const auto policy = wait["poll_policy"]) {
+            const auto value = name(policy);
+            const auto it = std::find(poll_policy_names.begin(),poll_policy_names.end(),value);
+            if (it==poll_policy_names.end())
+                throw std::invalid_argument("unknown poll_policy: "+value);
+            cpu.adaptive_wait->poll_policy = static_cast<PollPolicy>(it-poll_policy_names.begin());
+            if (!cpu.adaptive_wait->valid())
+                throw std::invalid_argument("fair_share needs a polling worker");
+        }
         if (const auto lead = wait["worker_lead"]) {
             fields(lead,{"min_us","max_us"});
             const auto first = number(lead,"min_us",1);

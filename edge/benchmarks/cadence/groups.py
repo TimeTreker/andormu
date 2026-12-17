@@ -178,6 +178,8 @@ def summarize(path, mode, code, digests, worker_time=False):
         metrics[k] = s[k]
     if adaptive:
         metrics["adaptive_wait"] = adaptive
+    if measured["poll_offers"]:
+        metrics["poll_offers"] = measured["poll_offers"]
     return s["plan"], (shape.hexdigest(), s["horizon_us"], work), metrics
 
 

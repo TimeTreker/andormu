@@ -104,7 +104,7 @@ with TemporaryDirectory() as folder:
             checks["measure"](trace)
         except ValueError:
             return
-        raise AssertionError("invalid pressure trace accepted")
+        raise AssertionError("invalid scheduling trace accepted")
 
     def render(entries, expected):
         trace.write_text("".join(json.dumps(entry)+"\n" for entry in entries))
@@ -120,6 +120,7 @@ with TemporaryDirectory() as folder:
         render([*timed.values(), corrupt], 1)
     receipts, controlled = run("--windows", "3", deployment="deployment-pressure.yaml")
     mode = controlled["cpu"]["adaptive_wait"]
+    assert mode["poll_policy"] == "oldest"
     pressure = mode["pressure"]
     rows = list(receipts.values())
     issued = [r for r in rows if r["dispatched_us"] is not None or r["issue"] == "missed_slot"]
@@ -132,6 +133,30 @@ with TemporaryDirectory() as folder:
     spans = [dict(active=i%2 == 0, retired_us=at)
              for i, at in enumerate((5, 20, 25, 25, 27, 29, 29))]
     assert checks["pressure_bars"](spans, 35, 10, 4) == [5, 10, 3, 5]
+    fair, fair_summary = run("--windows", "3", deployment="deployment-fair.yaml")
+    fair_mode = fair_summary["cpu"]["adaptive_wait"]
+    assert fair_mode["poll_policy"] == "fair_share" and controlled["plan"] != fair_summary["plan"]
+    render([*fair.values(), fair_summary], 0)
+    assert "提前等待机会" in html.read_text(encoding="utf-8")
+    offers = checks["measure"](trace)["poll_offers"]
+    assert sum(v["offered"] for v in offers.values()) == 2*sum(
+        at > 0 and size > 2 for at, size in Counter(r["planned_us"] for r in fair.values()).items())
+    assert offers["imu_io"]["longest_skip"] > 0
+    selected = next(r for r in fair.values() if r.get("poll_offer"))
+    for bad in (False, 1, None):
+        reject([*(dict(r, poll_offer=bad) if r is selected else r for r in fair.values()), fair_summary])
+    early = next(r for r in fair.values() if r["planned_us"] == 0)
+    reject([*(dict(r, poll_offer=False) if r is early else r for r in fair.values()), fair_summary])
+    reject([{k: v for k, v in selected.items() if k != "poll_offer"} if r is selected else r
+            for r in fair.values()] + [fair_summary])
+    for policy in ("oldest", "wrong", None):
+        altered = dict(fair_summary, cpu=dict(adaptive_wait=dict(fair_mode, poll_policy=policy)))
+        reject([*fair.values(), altered])
+    # A trace recorded before polling attribution had neither field.
+    prior = dict(mode)
+    del prior["poll_policy"]
+    render([{k: v for k, v in row.items() if k != "poll_offer"} for row in rows]
+           + [dict(controlled, cpu=dict(adaptive_wait=prior))], 0)
     for bad in (dict(enter=1), dict(window=0), dict(late_us=True), dict(worker_max_us=501),
                 dict(dispatch_misses=pressure["dispatch_misses"]+1),
                 dict(dispatcher_min_us=199), dict(samples=len(issued)+1), dict(late=pressure["late"]+1),

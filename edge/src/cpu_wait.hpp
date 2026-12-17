@@ -99,23 +99,40 @@ struct WaitWindow {
     }
 };
 
-// Assign early timers before activation. Oldest opportunity first, with
-// the slot end and stable plan order breaking ties. A frequently scheduled
-// lane cannot take every early wake from a slower peer in a repeated burst.
-struct PollTurn {
-    std::size_t* last;
-    Time finish;
-    bool* park;
+// Only contested releases affect a lane's account. Never charge a lane
+// for a release in which it did not participate.
+struct PollAccount {
+    std::size_t last = 0;
+    std::int64_t credit = 0;
 };
 
-inline void assign_timers(std::vector<PollTurn>& burst,std::size_t limit,std::size_t ticket) {
+struct PollTurn {
+    PollAccount* account;
+    Time finish;
+    std::optional<bool>* offer;
+};
+
+inline void assign_timers(std::vector<PollTurn>& burst,std::size_t limit,std::size_t ticket,
+                          PollPolicy policy) {
     if (burst.size()<=limit) return;
-    std::stable_sort(burst.begin(),burst.end(),[](const auto& a,const auto& b) {
-        return *a.last!=*b.last ? *a.last<*b.last : a.finish<b.finish;
+    // The share is identical for every participant, so apply it after
+    // sorting. Use integer rounding to keep independent plans identical.
+    constexpr std::int64_t unit = 1LL<<24;
+    const auto width = static_cast<std::int64_t>(burst.size());
+    const auto share = (unit*static_cast<std::int64_t>(limit)+width/2)/width;
+    std::stable_sort(burst.begin(),burst.end(),[policy](const auto& a,const auto& b) {
+        const auto& x = *a.account;
+        const auto& y = *b.account;
+        if (policy==PollPolicy::FairShare && x.credit!=y.credit) return x.credit>y.credit;
+        return x.last!=y.last ? x.last<y.last : a.finish<b.finish;
     });
     for (std::size_t j=0; j<burst.size(); ++j) {
-        *burst[j].park = j>=limit;
-        if (j<limit) *burst[j].last = ticket;
+        auto& account = *burst[j].account;
+        const bool selected = j<limit;
+        *burst[j].offer = selected;
+        if (selected) account.last = ticket;
+        if (policy==PollPolicy::FairShare)
+            account.credit = std::clamp(account.credit+share-(selected ? unit : 0),-unit,unit);
     }
 }
 

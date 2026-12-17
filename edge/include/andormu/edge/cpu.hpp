@@ -67,6 +67,7 @@ struct CpuRecord {
     std::optional<Snapshot> snapshot;
     CpuValue output;
     std::size_t pressure_order = 0; // 1-based receipt order when sampling is enabled
+    std::optional<bool> poll_offer{}; // contested timers only, fixed before activation
 };
 struct CpuPressureStats {
     std::size_t samples = 0, late = 0, active_samples = 0, entries = 0, exits = 0;

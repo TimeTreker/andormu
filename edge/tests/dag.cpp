@@ -95,6 +95,21 @@ int main(int argc, char** argv) {
     const auto plan = std::get<Plan>(compile(adaptive));
     CHECK((plan.cpu().adaptive_wait==AdaptiveWait{80,500,4}));
     CHECK(fingerprint(plan)!=fingerprint(std::get<Plan>(compiled)));
+    const std::string polling = "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
+                                "poll_policy: ";
+    auto fair = std::get<Dag>(with_cpu(polling+"fair_share}}"));
+    auto fair_graph = std::get<Graph>(expand(fair.graph,{0,3*dag.window_us}));
+    const auto fair_plan = std::get<Plan>(compile(fair_graph));
+    CHECK(fair_plan.cpu().adaptive_wait->poll_policy==PollPolicy::FairShare);
+    CHECK(fingerprint(fair_plan)!=fingerprint(plan));
+    CHECK(validate(adaptive,fair_plan)->code==Error::PlanMismatch);
+    const auto oldest = std::get<Dag>(with_cpu(polling+"oldest}}"));
+    CHECK(oldest.graph.cpu.adaptive_wait==plan.cpu().adaptive_wait);
+    for (const auto* invalid : {"null","true","{}","fair","oldest, poll_policy: fair_share"})
+        CHECK(failed(with_cpu(polling+invalid+"}}"),Error::InvalidGraph));
+    CHECK(failed(with_cpu(change(polling,"workers: 4","workers: 0")+"fair_share}}"),Error::InvalidGraph));
+    fair_graph.cpu.adaptive_wait->poll_policy = static_cast<PollPolicy>(99);
+    CHECK(failed(compile(fair_graph),Error::InvalidGraph));
     auto split = std::get<Dag>(with_cpu("{adaptive_wait: {min_us: 80, max_us: 500, "
         "max_polling_workers: 4, worker_lead: {min_us: 10, max_us: 70}}}"));
     auto split_graph = std::get<Graph>(expand(split.graph,{0,3*dag.window_us}));

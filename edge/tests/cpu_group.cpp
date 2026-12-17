@@ -375,22 +375,56 @@ void poll_contention() {
     tokens.release();
 }
 
-void adaptive() {
-    std::array<std::size_t,5> last{}, offered{};
+void rotation(PollPolicy policy) {
+    std::array<detail::PollAccount,5> accounts{};
+    std::array<std::size_t,5> offered{};
     for (std::size_t tick=1; tick<=100; ++tick) {
-        std::array<bool,5> park{};
+        std::array<std::optional<bool>,5> offers{};
         std::vector<detail::PollTurn> burst;
-        for (std::size_t j=0;j<last.size();++j)
-            burst.push_back({&last[j],j==4 ? 10 : 20,&park[j]});
-        detail::assign_timers(burst,2,tick);
-        if (tick==1) CHECK(!park[4] && !park[0]);
-        CHECK(std::count(park.begin(),park.end(),false)==2);
-        for (std::size_t j=0;j<last.size();++j) {
-            if (!park[j]) ++offered[j];
-            CHECK(tick-last[j]<=2);
+        for (std::size_t j=0;j<accounts.size();++j)
+            burst.push_back({&accounts[j],j==4 ? 10 : 20,&offers[j]});
+        detail::assign_timers(burst,2,tick,policy);
+        if (tick==1) CHECK(offers[4]==true && offers[0]==true);
+        CHECK(std::count(offers.begin(),offers.end(),true)==2);
+        for (std::size_t j=0;j<accounts.size();++j) {
+            CHECK(offers[j].has_value());
+            if (*offers[j]) ++offered[j];
+            CHECK(tick-accounts[j].last<=2);
         }
     }
-    for (auto n : offered) CHECK(n>=33);
+    if (policy==PollPolicy::Oldest)
+        CHECK((offered==std::array<std::size_t,5>{50,34,33,33,50}));
+    else
+        for (auto n : offered) CHECK(n==40);
+}
+
+void multi_rate_timers() {
+    // Two regular lanes and two alternating lanes compete for one timer.
+    // Every lane should receive one third of its own opportunities.
+    std::array<detail::PollAccount,4> accounts{};
+    std::array<int,4> offered{};
+    for (std::size_t tick=1; tick<=600; ++tick) {
+        std::array<std::optional<bool>,4> offers{};
+        std::vector<detail::PollTurn> burst;
+        for (const auto j : {0u,1u,2u+static_cast<unsigned>(tick%2)})
+            burst.push_back({&accounts[j],100,&offers[j]});
+        detail::assign_timers(burst,1,tick,PollPolicy::FairShare);
+        CHECK(std::count(offers.begin(),offers.end(),true)==1);
+        CHECK(!offers[2+(tick+1)%2].has_value());
+        for (std::size_t j=0; j<offers.size(); ++j) offered[j] += offers[j].value_or(false);
+    }
+    CHECK((offered==std::array<int,4>{200,200,100,100}));
+    std::optional<bool> sole;
+    std::vector<detail::PollTurn> burst{{&accounts[0],100,&sole}};
+    const auto before = accounts[0];
+    detail::assign_timers(burst,1,601,PollPolicy::FairShare);
+    CHECK(!sole && accounts[0].credit==before.credit && accounts[0].last==before.last);
+}
+
+void adaptive() {
+    rotation(PollPolicy::Oldest);
+    rotation(PollPolicy::FairShare);
+    multi_rate_timers();
     detail::WaitWindow w;
     w.configure({80,500,1});
     CHECK(w.lead(10)==500);

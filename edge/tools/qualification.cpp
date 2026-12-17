@@ -203,6 +203,7 @@ void receipt(const CpuRecord& r, const Slot& slot, const trial::Work& work,const
     if (r.issue) std::cout << '"' << issue(r.issue->code) << '"';
     else std::cout << "null";
     if (r.pressure_order) std::cout << ",\"pressure_order\":" << r.pressure_order;
+    if (r.poll_offer) std::cout << ",\"poll_offer\":" << (*r.poll_offer ? "true" : "false");
     std::cout << ",\"overrun\":" << (r.started && r.overrun ? "true" : "false")
               << ",\"bindings\":{";
     const char* sep = "";
@@ -308,6 +309,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
             std::cout << ",\"adaptive_wait\":{\"min_us\":" << wait->min_us
                       << ",\"max_us\":" << wait->max_us
                       << ",\"max_polling_workers\":" << wait->max_polling_workers
+                      << ",\"poll_policy\":\"" << poll_policy_names.at(static_cast<std::size_t>(wait->poll_policy)) << '"'
                       << ",\"samples\":" << stats.samples
                       << ",\"increases\":" << stats.increases
                       << ",\"decreases\":" << stats.decreases
