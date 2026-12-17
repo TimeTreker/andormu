@@ -120,6 +120,7 @@ struct LocalScheduler::Impl {
     // workers only need commit to publish their result and close the slot.
     std::mutex commit;
     std::size_t terminal_waiters = 0;
+    bool draining = false; // under commit, once dispatch has reached the end
     std::condition_variable changed;
     std::condition_variable terminal_changed;
     bool used = false, stopping = false, shutdown = false;
@@ -528,21 +529,23 @@ struct LocalScheduler::Impl {
                     } catch (...) {
                         error = std::current_exception();
                     }
-                    // Synchronize a possible sleep only after retirement.
-                    // Other workers can publish while this one waits.
+                    // A future release already has a timer. Only a drain,
+                    // an explicit waiter or the sole adaptive timer needs
+                    // a handshake when the last active callback returns.
+                    if (ok) ++report.receipts.inline_retired;
                     const bool observed = terminal_waiters!=0;
-                    if (ok && in_flight && !observed) continue;
+                    const bool sole_timer = early() && !worker_hints();
+                    if (ok && !observed && (in_flight || (!draining && !sole_timer))) continue;
                     post.unlock();
                     Lock control(mutex);
+                    ++report.receipts.scheduler_syncs;
                     if (error) dispatch_error = error;
                     else if (!ok) dispatch_issue = Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
                     if (observed) terminal_changed.notify_all();
-                    // With no early workers the adaptive dispatcher is the
-                    // only timer. Give it one recheck per drained burst.
-                    const bool sole_timer = early() && !worker_hints();
                     wake = (!in_flight && (next==commands.size() || sole_timer)) ||
                            dispatch_issue || dispatch_error;
                 } else {
+                    ++report.receipts.scheduler_syncs;
                     wake = receipts.empty();
                     receipts.push_back(&lane);
                 }
@@ -745,6 +748,13 @@ struct LocalScheduler::Impl {
                 notifications.clear();
             }
             if (next == commands.size()) {
+                if (inline_receipts) {
+                    // Close the check-to-sleep race. A worker that saw
+                    // draining=false has already decremented in_flight.
+                    // A later last worker must take mutex before waking us.
+                    Lock check(commit);
+                    draining = true;
+                }
                 if (in_flight) {
                     if (check_at==Steady::time_point::max()) changed.wait(lock);
                     else changed.wait_until(lock,check_at);

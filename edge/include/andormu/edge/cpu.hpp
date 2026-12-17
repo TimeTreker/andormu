@@ -72,6 +72,12 @@ struct CpuWaitStats {
     std::size_t worker_polls = 0, worker_fallbacks = 0;
     Time min_lead_us = 0, max_lead_us = 0;
 };
+struct CpuReceiptStats {
+    std::size_t inline_retired = 0;
+    // Worker acquisitions of the scheduler mutex on the receipt path,
+    // including synchronization after an inline retirement.
+    std::size_t scheduler_syncs = 0;
+};
 struct CpuReport {
     std::string revision;
     std::vector<CpuRecord> records;
@@ -80,6 +86,7 @@ struct CpuReport {
     bool timing_stopped = false;
     CpuWaitStats waiting{}; // aggregated after workers have joined
     std::size_t peak_in_flight = 0;
+    CpuReceiptStats receipts{};
 };
 
 enum class TimingOutput { Pending, Published, Suppressed };

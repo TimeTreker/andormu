@@ -273,6 +273,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
               << ",\"deadline_misses\":" << late << ",\"missing_inputs\":" << missing
               << ",\"end_to_end_misses\":" << stale
               << ",\"capacity_rejections\":" << capacity
+              << ",\"receipts\":{\"inline_retired\":" << run.receipts.inline_retired
+              << ",\"scheduler_syncs\":" << run.receipts.scheduler_syncs << '}'
               << ",\"fault_events\":" << work.events.size() << ",\"applied_events\":" << injected
               << ",\"timing_pass\":" << (pass ? "true" : "false");
     const auto& cpu = plan.cpu();

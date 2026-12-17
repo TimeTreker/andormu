@@ -52,6 +52,9 @@ void simultaneous(unsigned width,Time lead,std::optional<AdaptiveWait> wait = {}
         if (!wait->max_polling_workers) CHECK(!stats.worker_polls && !stats.worker_fallbacks);
     } else CHECK(!stats.samples && !stats.max_lead_us && !stats.worker_polls);
     CHECK(result.records.size()==width*2 && calls==2*(width-1));
+    CHECK(result.receipts.inline_retired==2*(width-1));
+    if (!wait || wait->max_polling_workers)
+        CHECK(result.receipts.scheduler_syncs<=1);
     Time last = 0;
     for (const auto& r : result.records) {
         CHECK(r.decision>=r.planned && r.decision>=last && r.sequence==r.released);
@@ -180,12 +183,43 @@ void completion_burst(bool observed) {
     CHECK(run.wait_for(2s)==std::future_status::ready);
     const auto result = std::get<CpuReport>(run.get());
     CHECK(result.records.size()==8 && notified.size()==(observed ? 8u : 0u));
+    CHECK(result.receipts.inline_retired==(observed ? 0u : 8u));
+    if (observed) CHECK(result.receipts.scheduler_syncs==8);
     for (const auto& r : result.records) {
         CHECK(r.started && r.finished && r.retired>=*r.finished && r.released==1);
         if (r.task=="3") CHECK(r.outcome==CpuOutcome::Failed && !r.output);
         else CHECK(r.outcome==CpuOutcome::Completed &&
                    std::to_string(std::any_cast<unsigned>(*r.output))==r.task);
     }
+}
+
+// Wait on an intermediate terminal while the dispatcher has a distant
+// timer. The final drain cannot supply the notification for these waiters.
+void terminal_waiters() {
+    Graph g{"waiters",{fixtures::source("a","L",0,150000,500000),
+                        fixtures::source("b","R",0,150000,65000000)}};
+    g.tasks[0].release = 20000;
+    g.tasks[1].release = 60000000;
+    CpuProgram p;
+    p.cpu_lanes = {"L","R"};
+    p.callbacks["a"] = [](const CpuCall&){return 7;};
+    p.callbacks["b"] = [](const CpuCall&){CHECK(false); return 0;};
+    LocalScheduler scheduler(g,std::get<Plan>(compile(g)),p);
+    CHECK(!scheduler.wait_terminal("a",0ms));
+    std::array<std::future<bool>,4> waiting;
+    for (auto& waiter : waiting)
+        waiter = std::async(std::launch::async,[&]{return scheduler.wait_terminal("a",2s);});
+    auto result = std::async(std::launch::async,[&]{return scheduler.run();});
+    for (auto& waiter : waiting) {
+        CHECK(waiter.wait_for(1s)==std::future_status::ready);
+        CHECK(waiter.get());
+    }
+    CHECK(!scheduler.cancel("a"));
+    scheduler.request_stop();
+    CHECK(result.wait_for(2s)==std::future_status::ready);
+    const auto report = std::get<CpuReport>(result.get());
+    CHECK(report.receipts.inline_retired==1 && report.receipts.scheduler_syncs<=1);
+    CHECK(report.records[0].output && report.records[1].outcome==CpuOutcome::Cancelled);
 }
 
 void staggered(std::optional<AdaptiveWait> wait = {}) {
@@ -270,6 +304,7 @@ void adaptive() {
     CHECK(failed(LocalScheduler(g,plan,p).run(),Error::InvalidProgram));
     p.wake_ahead_us = 0;
     auto report = std::get<CpuReport>(LocalScheduler(g,plan,p).run());
+    CHECK(!report.receipts.inline_retired && report.receipts.scheduler_syncs==2);
     CHECK(report.waiting.max_lead_us==500 && !report.waiting.worker_polls);
     for (const auto& r : report.records)
         CHECK(r.outcome==CpuOutcome::Completed && r.started && *r.started>=r.planned);
@@ -279,6 +314,7 @@ void adaptive() {
 }  // namespace
 
 int main() {
+    terminal_waiters();
     completion_burst(false);
     completion_burst(true);
     stop_from_batch({});

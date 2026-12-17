@@ -120,6 +120,9 @@ def summarize(path, mode, code, digests, worker_time=False):
     metrics["longest_worker_miss_streak"] = max(
         lane["longest_worker_miss_streak"] for lane in measured["lanes"].values())
     metrics["capacity_rejections"] = measured["counts"]["capacity_rejections"]
+    metrics["dispatched"] = measured["counts"]["dispatched"]
+    if "receipts" in s:
+        metrics["receipts"] = s["receipts"]
     if "admission" in cpu:
         metrics["admission"] = cpu["admission"]
     if worker_time:

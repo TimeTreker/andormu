@@ -44,6 +44,16 @@ class InFlight:
 def check_cpu(summary, counts, peak):
     cpu = summary.get("cpu", {})
     require(isinstance(cpu, dict), "invalid CPU settings")
+    if "receipts" in summary:
+        stats = summary["receipts"]
+        require(isinstance(stats, dict) and all(type(stats.get(key)) is int and stats[key] >= 0
+                for key in ("inline_retired", "scheduler_syncs")), "invalid receipt statistics")
+        inline, syncs = stats["inline_retired"], stats["scheduler_syncs"]
+        issued = counts["dispatched"]
+        observed = (summary.get("supervised") or summary.get("progress") or summary.get("events") or
+                    cpu.get("dispatcher") or cpu.get("workers") or cpu.get("timer_slack_ns"))
+        require(inline in (0, issued) and (not observed or not inline) and
+                issued-inline <= syncs <= issued, "inconsistent receipt path")
     capacity = summary.get("capacity_rejections", 0)
     require(type(capacity) is int and capacity == counts["capacity_rejections"] and
             (not capacity or "admission" in cpu), "inconsistent capacity rejections")
@@ -364,6 +374,9 @@ def details(run, index):
                    f' · 定时样本 {a["samples"]} · 轮询 {a["worker_polls"]} · 回退 {a["worker_fallbacks"]}')
         if a["max_lead_us"]:
             waiting += f' · 实际提前量 {a["min_lead_us"]}–{a["max_lead_us"]} µs'
+    if stats := s.get("receipts"):
+        waiting += (f' · 工作线程直接回收 {stats["inline_retired"]}/{c["dispatched"]}'
+                    f' · 回执路径取得调度锁 {stats["scheduler_syncs"]} 次')
     if cap := s.get("cpu", {}).get("admission"):
         waiting += (f' · 在途峰值 {cap["peak_in_flight"]}/{cap["max_in_flight"]}'
                     f' · CPU 余量要求 {cap["reserve_cpus"]} · 容量拒绝 {c["capacity_rejections"]}')

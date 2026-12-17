@@ -193,6 +193,12 @@ with TemporaryDirectory() as work:
             assert wall >= 79999 and 0 <= sample["cpu_ns"] < (wall - 40000)*1000
             assert totals["cpu"]["admission"] == dict(max_in_flight=1, reserve_cpus=0, peak_in_flight=1)
             assert totals["capacity_rejections"] == 1 and totals["missed_slots"] == 0
+            stats = totals["receipts"]
+            assert stats["inline_retired"] == (0 if supervised else 9)
+            if supervised:
+                assert stats["scheduler_syncs"] == 9
+            else:
+                assert stats["scheduler_syncs"] <= 1
             assert data["sink/1"]["issue"] == "capacity" and data["sink/1"]["dispatched_us"] is None
             assert data["sink/1"]["cpu_start_limit_us"] == 184001
             assert data["sink/2"]["output"] == {"result": 2}

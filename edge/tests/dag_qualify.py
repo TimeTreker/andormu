@@ -117,7 +117,13 @@ with TemporaryDirectory() as folder:
     render(legacy + [totals], 0)
     for bad in (dict(entries[0], min_execution_us=2), dict(legacy[0], min_execution_us=1)):
         render([bad, *entries[1:], totals], 1)
-    render(entries + [totals], 0)
+    issued = sum(r["dispatched_us"] is not None for r in entries)
+    assert totals["receipts"] == dict(inline_retired=0, scheduler_syncs=issued)
+    for invalid in (dict(inline_retired=issued, scheduler_syncs=0),
+                    dict(inline_retired=0, scheduler_syncs=issued+1),
+                    dict(inline_retired=0, scheduler_syncs=-1)):
+        render(entries + [dict(totals, receipts=invalid)], 1)
+    render(entries + [{k: v for k, v in totals.items() if k != "receipts"}], 0)
     if sys.platform.startswith("linux"):
         run("--windows", "3", "--worker-time", "--worker-time", bad=True)
         profiled, summary = run("--windows", "3", "--worker-time")
@@ -146,7 +152,7 @@ with TemporaryDirectory() as folder:
         render(measured + [summary], 1)
         del first["worker_time"]
         render(measured + [summary], 1)
-        render(entries + [totals], 0)
+    render(entries + [totals], 0)
     handoff = runpy.run_path(str(script.parents[1] / "benchmarks/cadence/handoff.py"))
     plan, row = handoff["summarize"](trace, "candidate", 0)
     assert plan == totals["plan"] and row["completed"] == totals["completed"]
@@ -249,6 +255,9 @@ with TemporaryDirectory() as folder:
         assert shared["max_polling_workers"] == shared["worker_polls"] == 0
         assert 80 <= shared["min_lead_us"] <= shared["max_lead_us"] == 250
         for row in comparison["runs"]:
+            assert row["receipts"]["inline_retired"] == row["dispatched"]
+            if row["mode"] not in ("base_alternate", "alternate"):
+                assert row["receipts"]["scheduler_syncs"] <= 1
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
             assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
