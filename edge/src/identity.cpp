@@ -11,6 +11,13 @@ std::uint64_t fingerprint(const Plan& plan) {
     for (const auto& [id,o] : b.outputs) {
         h.add(id); h.add(o.type); h.add(o.finish); h.add(o.stamp);
     }
+    if (!b.remote.empty()) {
+        h.add(std::string("remote-v1"));
+        h.add(b.remote.size());
+        for (const auto& [id,o] : b.remote) {
+            h.add(id); h.add(o.type); h.add(o.finish); h.add(o.stamp);
+        }
+    }
     h.add(plan.slots().size());
     for (const auto& slot : plan.slots()) {
         const auto& t = slot.task;

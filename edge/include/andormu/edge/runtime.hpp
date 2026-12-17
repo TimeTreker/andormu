@@ -10,6 +10,7 @@ struct CpuDomain {
     ipc::Channel channel;
     Graph graph;
     Plan plan;
+    const CpuExchange* exchange = nullptr;
 };
 struct DomainReport {
     ipc::Slice slice;

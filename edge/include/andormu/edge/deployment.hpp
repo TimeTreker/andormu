@@ -7,8 +7,16 @@ namespace andormu::edge {
 struct ProcessLayout {
     std::string revision;
     std::map<std::string,std::string> processes; // lane -> process
+    std::size_t slots = 0, slot_bytes = 0;
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
+
+// Payload bytes only. A zero length or empty decode rejects the transfer.
+struct PayloadCodec {
+    std::function<std::size_t(const std::string&,const std::any&,void*,std::size_t)> encode;
+    std::function<std::any(const std::string&,const void*,std::size_t)> decode;
+};
+PayloadCodec mock_codec();
 
 struct DeploymentReport {
     RuntimeReport runtime;
@@ -21,5 +29,6 @@ struct DeploymentReport {
 // Return only after reaping all children, including on partial startup.
 Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const ProcessLayout&,
                                 RunId,Time windows,
-                                std::chrono::milliseconds timeout = std::chrono::seconds(3));
+                                std::chrono::milliseconds timeout = std::chrono::seconds(3),
+                                const PayloadCodec& codec = {});
 }  // namespace andormu::edge

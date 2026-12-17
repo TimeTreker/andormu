@@ -285,6 +285,13 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
+        if (!plan.boundary().remote.empty() &&
+            (!hooks.supervise || !hooks.terminal || !program.exchange || rotation))
+            return Diagnostic{Error::InvalidProgram,{},"remote inputs need supervised exchange"};
+        for (const auto& [id,v] : plan.boundary().remote) {
+            outputs.emplace(id,v);
+            publications.emplace(id,&program.imports[id]);
+        }
         const bool local = clock==CpuClock::Steady && !plan.cpu().has_thread_settings() &&
                            !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy;
         direct = local && counts.size()==1 &&
@@ -664,6 +671,19 @@ struct LocalScheduler::Impl {
         return true;
     }
 
+    bool freeze(Command& cmd) {
+        if (program.exchange) for (const auto& b : cmd.slot->task.inputs) {
+            if (!plan.boundary().remote.count(b.producer)) continue;
+            auto& value = program.imports.at(b.producer);
+            if (value) continue;
+            if (auto at = program.exchange->published(b.producer)) {
+                outputs.at(b.producer).finish = *at;
+                value = program.exchange->view(b.producer);
+            }
+        }
+        return cmd.freeze();
+    }
+
     bool dispatch(Command& cmd,Steady::time_point permit_until) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
@@ -690,7 +710,7 @@ struct LocalScheduler::Impl {
                    (in_flight>=static_cast<std::size_t>(cap->max_in_flight) ||
                     (lane.pin && busy_cpus.test(*lane.pin)))) {
             cmd.reject(Error::Capacity,"CPU capacity held by prior handoff");
-        } else if (cmd.freeze()) {
+        } else if (freeze(cmd)) {
             if (!inline_receipts && !direct) inbox.lock();
             // Freezing a large snapshot or a suspended dispatcher can
             // consume the remaining lease after the control check.

@@ -15,9 +15,11 @@ bool same(const BoundaryState& a, const BoundaryState& b) {
     if (a.at != b.at || a.revision != b.revision ||
         a.available != b.available || a.outputs.size() != b.outputs.size())
         return false;
-    for (const auto& [id,x] : a.outputs) {
-        const auto it = b.outputs.find(id);
-        if (it == b.outputs.end()) return false;
+    if (a.remote.size()!=b.remote.size()) return false;
+    for (const auto* source : {&a.outputs,&a.remote}) for (const auto& [id,x] : *source) {
+        const auto& target = source==&a.outputs ? b.outputs : b.remote;
+        const auto it = target.find(id);
+        if (it == target.end()) return false;
         const auto& y = it->second;
         if (x.finish != y.finish || x.type != y.type || !same(x.stamp,y.stamp)) return false;
     }
@@ -73,6 +75,10 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
         if (id.empty() || v.type.empty() || v.stamp.sampled < 0 ||
             v.finish < v.stamp.sampled || v.finish > boundary.at)
             return Diagnostic{Error::InvalidBoundary,id,"imported output"};
+    for (const auto& [id,v] : boundary.remote)
+        if (id.empty() || v.type.empty() || v.stamp.sampled<0 || v.finish<=boundary.at ||
+            v.finish<v.stamp.sampled || !outputs.emplace(id,v).second)
+            return Diagnostic{Error::InvalidBoundary,id,"remote output"};
 
     std::map<std::string,const Task*> expected;
     for (const auto& t : graph.tasks)

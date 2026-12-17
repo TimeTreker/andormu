@@ -88,10 +88,13 @@ struct BoundaryState {
     std::map<std::string, PriorOutput> outputs{};
     std::map<std::string, Time> available{};  // Earliest usable time by lane.
     std::string revision{};  // Required for any carry-in.
+    // Planned current-window outputs from another CPU domain. A live
+    // publication must be observed separately before each first use.
+    std::map<std::string, PriorOutput> remote{};
 
     bool applies_to(const std::string& graph_revision) const {
         if (!revision.empty()) return revision == graph_revision;
-        return at == 0 && outputs.empty() && available.empty();
+        return at == 0 && outputs.empty() && available.empty() && remote.empty();
     }
 };
 

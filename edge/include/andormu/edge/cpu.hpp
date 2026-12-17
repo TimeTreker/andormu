@@ -36,6 +36,16 @@ struct CpuCall {
 };
 using CpuCallback = std::function<std::any(const CpuCall&)>;
 
+struct CpuRecord;
+class CpuExchange {
+public:
+    virtual ~CpuExchange() = default;
+    // Read-only, nonblocking metadata and prebound immutable payload handles.
+    virtual std::optional<Time> published(const std::string&) const = 0;
+    virtual CpuValue view(const std::string&) const = 0;
+    virtual bool publish(const CpuRecord&,Time activation_us) = 0;
+};
+
 struct CpuProgram {
     std::set<std::string> cpu_lanes;  // explicit allowlist, one worker per active lane
     std::map<std::string,CpuCallback> callbacks;  // exact occurrence IDs
@@ -45,6 +55,7 @@ struct CpuProgram {
     // Opt-in steady-clock experiment. Wake the dispatcher and idle workers
     // early for bounded polling. No early handoff or input freeze.
     Time wake_ahead_us = 0;
+    CpuExchange* exchange = nullptr; // borrowed for one supervised run
 };
 
 enum class CpuClock { Steady, Manual };

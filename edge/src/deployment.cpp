@@ -1,6 +1,7 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/validator.hpp"
 #include "dag_yaml.hpp"
+#include "exchange.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -19,7 +20,7 @@ constexpr auto lead = 50ms;
 
 struct Slice {
     std::string name;
-    Dag dag;
+    std::set<std::string> lanes;
     Graph graph;
     Plan plan;
 };
@@ -27,6 +28,9 @@ struct Slice {
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
+    if (layout.slots>100000 || layout.slot_bytes>1048576 || bool(layout.slots)!=bool(layout.slot_bytes) ||
+        layout.slots*(layout.slot_bytes+128)>64*1024*1024)
+        return Diagnostic{Error::Capacity,{},"invalid pool or over 64 MiB"};
     std::set<std::string> lanes,names;
     for (const auto& t : dag.graph.tasks) {
         auto it = layout.processes.find(t.lane);
@@ -40,41 +44,62 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     return {};
 }
 
-Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,Time horizon) {
+Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,Time horizon,
+                                     detail::Routes& routes) {
     auto all = expand(dag.graph,{0,horizon});
     if (auto* d = std::get_if<Diagnostic>(&all)) return *d;
     auto full = compile(std::get<Graph>(all));
     if (auto* d = std::get_if<Diagnostic>(&full)) return *d;
-    std::map<std::string,Dag> parts;
-    std::map<std::string,std::string> owners;
-    for (const auto& t : dag.graph.tasks) owners.emplace(t.path,layout.processes.at(t.lane));
-    for (const auto& t : dag.graph.tasks) {
-        const auto& process = owners.at(t.path);
-        for (const auto& input : t.inputs)
-            if (owners.at(input.edge.producer)!=process)
-                return Diagnostic{Error::InvalidProgram,t.path,"cross-process input needs shared transport"};
+    const auto& original = std::get<Plan>(full);
+    if (auto d = validate(std::get<Graph>(all),original)) return *d;
+    std::map<std::string,Graph> parts;
+    std::map<std::string,const Slot*> slots;
+    detail::Outputs nominal;
+    for (const auto& slot : original.slots()) {
+        const auto& t = slot.task;
+        slots.emplace(t.id,&slot);
+        auto snapshot = detail::freeze(slot,nominal);
+        if (auto* d = std::get_if<Diagnostic>(&snapshot)) return *d;
+        nominal.emplace(t.id,PriorOutput{t.output_type,slot.finish,std::get<Snapshot>(snapshot).origin});
+        const auto& process = layout.processes.at(t.lane);
         auto& part = parts[process];
-        part.window_us = dag.window_us;
-        part.graph.revision = dag.graph.revision;
-        part.graph.tasks.push_back(t);
-        part.operators.emplace(t.path,dag.operators.at(t.path));
+        part.revision = dag.graph.revision;
+        part.tasks.push_back(t);
+        for (const auto& input : t.inputs) {
+            const auto& writer = layout.processes.at(slots.at(input.producer)->task.lane);
+            if (writer==process) continue;
+            const auto& expected = nominal.at(input.producer);
+            part.boundary.revision = part.revision;
+            part.boundary.remote.emplace(input.producer,expected);
+            auto& route = routes.try_emplace(input.producer,detail::Route{writer,{},expected}).first->second;
+            route.readers.insert(process);
+            if (routes.size()>layout.slots)
+                return Diagnostic{Error::Capacity,t.id,"insufficient shared pool slots"};
+        }
     }
     if (parts.size()>1 && dag.graph.cpu.admission)
         return Diagnostic{Error::InvalidProgram,{},"global CPU admission cannot be divided"};
     std::vector<Slice> slices;
-    for (auto& [key,part] : parts) {
-        auto& cpu = part.graph.cpu;
-        cpu = dag.graph.cpu;
-        for (const auto& [lane,owner] : layout.processes)
-            if (owner!=key) cpu.workers.erase(lane);
-        auto expanded = expand(part.graph,{0,horizon});
-        if (auto* d = std::get_if<Diagnostic>(&expanded)) return *d;
-        auto& graph = std::get<Graph>(expanded);
+    for (auto& [key,graph] : parts) {
+        std::set<std::string> lanes;
+        graph.cpu = dag.graph.cpu;
+        for (const auto& [lane,owner] : layout.processes) {
+            if (owner!=key) graph.cpu.workers.erase(lane);
+            else lanes.insert(lane);
+        }
+        if (lanes.size()>CpuProgram{}.max_workers)
+            return Diagnostic{Error::Capacity,key,"worker capacity"};
         auto compiled = compile(graph);
         if (auto* d = std::get_if<Diagnostic>(&compiled)) return *d;
         auto& plan = std::get<Plan>(compiled);
         if (auto d = validate(graph,plan)) return *d;
-        slices.push_back({key,std::move(part),std::move(graph),std::move(plan)});
+        for (const auto& s : plan.slots()) {
+            const auto& target = *slots.at(s.task.id);
+            if (s.start!=target.start || s.finish!=target.finish || s.sequence!=target.sequence ||
+                s.end_to_end_deadline!=target.end_to_end_deadline)
+                return Diagnostic{Error::PlanMismatch,s.task.id,"slice differs from global reservation"};
+        }
+        slices.push_back({key,std::move(lanes),std::move(graph),std::move(plan)});
     }
     return slices;
 }
@@ -110,13 +135,22 @@ public:
 };
 
 int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
-           const OperatorRegistry& registry,milliseconds timeout) {
+           const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
+           detail::Exchange* exchange) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
-    auto d = registry.execute(slice.dag,[&](const auto& bind) -> std::optional<Diagnostic> {
+    if (exchange) exchange->restrict_to(slice.name);
+    auto d = registry.execute(dag,[&](const auto& bind) -> std::optional<Diagnostic> {
         CpuProgram program;
+        program.exchange = exchange;
         for (const auto& task : slice.graph.tasks) {
             program.cpu_lanes.insert(task.lane);
-            program.callbacks.emplace(task.id,bind(task));
+            auto fn = bind(task);
+            if (!fn) return Diagnostic{Error::InvalidProgram,task.id,"empty callback"};
+            for (const auto& b : task.inputs) if (slice.graph.boundary.remote.count(b.producer)) {
+                fn = exchange->wrap(std::move(fn));
+                break;
+            }
+            program.callbacks.emplace(task.id,std::move(fn));
         }
         auto report = serve_cpu(std::move(channel),parent,run,owner,std::move(slice.graph),
                                 std::move(slice.plan),std::move(program),timeout);
@@ -124,7 +158,7 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
             !std::holds_alternative<CpuReport>(*report.execution))
             return Diagnostic{Error::WorkerUnavailable,slice.name,"supervision failed"};
         return {};
-    });
+    },slice.lanes);
     return d ? 1 : 0;
 }
 }  // namespace
@@ -133,7 +167,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes"});
+        fields(doc["spec"],{"processes","pool"});
+        if (auto pool = doc["spec"]["pool"]) {
+            fields(pool,{"slots","slot_bytes"});
+            layout.slots = static_cast<std::size_t>(number(pool,"slots",1));
+            layout.slot_bytes = static_cast<std::size_t>(number(pool,"slot_bytes",1));
+        }
         auto groups = doc["spec"]["processes"];
         fields(groups);
         for (const auto& entry : groups) {
@@ -152,18 +191,26 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
 }
 
 Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
-                                const ProcessLayout& layout,RunId run,Time windows,milliseconds timeout) {
+                                const ProcessLayout& layout,RunId run,Time windows,milliseconds timeout,
+                                const PayloadCodec& codec) {
     if (!run.valid() || windows<1 || dag.window_us<=0 ||
         windows>std::numeric_limits<Time>::max()/dag.window_us ||
         timeout<=lead || timeout.count()>INT_MAX)
         return Diagnostic{Error::InvalidProgram,{},"deployment arguments"};
     if (auto d = placement(dag,layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
-    auto prepared = partition(dag,layout,windows*dag.window_us);
+    detail::Routes routes;
+    auto prepared = partition(dag,layout,windows*dag.window_us,routes);
     if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
     auto& slices = std::get<std::vector<Slice>>(prepared);
     const auto parent = getpid();
     try {
+        std::unique_ptr<detail::Exchange> exchange;
+        if (!routes.empty()) {
+            if (!codec.encode || !codec.decode)
+                return Diagnostic{Error::InvalidProgram,{},"missing shared payload codec"};
+            exchange = std::make_unique<detail::Exchange>(routes,layout,codec,run);
+        }
         DeploymentReport result;
         Children children(slices.size());
         std::vector<CpuDomain> domains;
@@ -175,14 +222,16 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
             if (!pid) {
                 a.close();
                 domains.clear();
-                try { _exit(worker(std::move(b),parent,run,owner,slice,registry,timeout)); }
+                try { _exit(worker(std::move(b),parent,run,owner,slice,registry,timeout,dag,exchange.get())); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
             result.names.emplace(owner.domain,slice.name);
             result.children.emplace(owner.domain,pid);
-            domains.push_back({owner,pid,std::move(a),std::move(slice.graph),std::move(slice.plan)});
+            domains.push_back({owner,pid,std::move(a),std::move(slice.graph),std::move(slice.plan),
+                               exchange.get()});
         }
+        if (exchange) exchange->restrict_to({});
         result.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead);
         result.clean_exit = children.finish(timeout);
         return result;

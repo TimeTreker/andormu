@@ -1,0 +1,166 @@
+#include "exchange.hpp"
+#include "andormu/edge/mock.hpp"
+#include <atomic>
+#include <cstring>
+#include <fcntl.h>
+#include <new>
+#include <stdexcept>
+#include <sys/mman.h>
+#include <unistd.h>
+
+namespace andormu::edge::detail {
+struct alignas(64) Exchange::Cell {
+    std::atomic<std::uint64_t> committed{0};
+    std::uint64_t session;
+    Time at = 0;
+    std::size_t length = 0;
+    explicit Cell(std::uint64_t id) : session(id) {}
+};
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+
+// A writer inherits a writable mapping created before sealing. All readers
+// receive only mappings created after sealing and cannot add write access.
+struct Exchange::Mapping {
+    void* read = MAP_FAILED;
+    void* write = MAP_FAILED;
+    std::size_t bytes;
+
+    explicit Mapping(std::size_t size) : bytes(size) {
+        const int fd = memfd_create("edge-cpu",MFD_ALLOW_SEALING|MFD_CLOEXEC);
+        if (fd<0) throw std::runtime_error("memfd unavailable");
+        if (!ftruncate(fd,static_cast<off_t>(size)))
+            write = mmap(nullptr,size,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
+        if (write!=MAP_FAILED && fcntl(fd,F_ADD_SEALS,
+                F_SEAL_GROW|F_SEAL_SHRINK|F_SEAL_FUTURE_WRITE|F_SEAL_SEAL)==0)
+            read = mmap(nullptr,size,PROT_READ,MAP_SHARED,fd,0);
+        close(fd);
+        if (read==MAP_FAILED) {
+            if (write!=MAP_FAILED) munmap(write,bytes);
+            throw std::runtime_error("sealed pool unavailable");
+        }
+    }
+    void drop_writer() {
+        if (write!=MAP_FAILED && munmap(write,bytes)) throw std::runtime_error("pool restriction");
+        write = MAP_FAILED;
+    }
+    ~Mapping() {
+        if (write!=MAP_FAILED) munmap(write,bytes);
+        munmap(read,bytes);
+    }
+};
+
+Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const PayloadCodec& c,RunId run)
+    : codec(c),capacity(layout.slot_bytes),session(run.session) {
+    std::map<std::string,std::size_t> counts;
+    for (const auto& item : routes) ++counts[item.second.writer];
+    const auto stride = sizeof(Cell)+((capacity+63)/64)*64;
+    for (auto& [key,n] : counts) {
+        pools[key] = std::make_unique<Mapping>(stride*n);
+        n = 0;
+    }
+    for (const auto& [id,route] : routes) {
+        auto& pool = *pools.at(route.writer);
+        const auto offset = stride*counts.at(route.writer)++;
+        auto* cell = new (static_cast<char*>(pool.write)+offset) Cell(session);
+        auto* read = reinterpret_cast<const Cell*>(static_cast<const char*>(pool.read)+offset);
+        slots.emplace(id,Entry{&route,read,cell,slots.size()+1,
+                               std::make_shared<const std::any>(View{read})});
+    }
+}
+Exchange::~Exchange() = default;
+
+void Exchange::restrict_to(const std::string& writer) {
+    for (auto& [key,pool] : pools) if (key!=writer) pool->drop_writer();
+    for (auto& [id,item] : slots) {
+        if (item.route->writer!=writer) item.write = nullptr;
+        if (!writer.empty() && !item.route->readers.count(writer)) item.view.reset();
+    }
+}
+
+std::optional<Time> Exchange::published(const std::string& id) const {
+    const auto& slot = slots.at(id);
+    const auto& c = *slot.read;
+    if (c.committed.load(std::memory_order_acquire)!=slot.generation ||
+        c.session!=session || !c.length || c.length>capacity) return {};
+    return c.at;
+}
+CpuValue Exchange::view(const std::string& id) const {
+    return published(id) ? slots.at(id).view : CpuValue{};
+}
+
+bool Exchange::publish(const CpuRecord& r,Time activation) {
+    const auto it = slots.find(r.task);
+    if (it==slots.end() || r.outcome!=CpuOutcome::Completed) return true;
+    const auto& slot = it->second;
+    Cell* cell = slot.write;
+    if (!cell || cell->committed.load(std::memory_order_relaxed) || !r.output || !r.snapshot ||
+        !r.finished || !activation) return false;
+    const auto& expected = slot.route->expected;
+    const auto& stamp = r.snapshot->origin;
+    if (expected.stamp.sampled!=stamp.sampled || expected.stamp.clock_epoch!=stamp.clock_epoch ||
+        expected.stamp.calibration!=stamp.calibration) return false;
+    cell->length = codec.encode(expected.type,*r.output,cell+1,capacity);
+    if (!cell->length || cell->length>capacity) return false;
+    using namespace std::chrono;
+    cell->at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()-activation;
+    if (cell->at<*r.finished) return false;
+    cell->committed.store(slot.generation,std::memory_order_release);
+    return true;
+}
+
+CpuCallback Exchange::wrap(CpuCallback callback) const {
+    // Decode only after a legal freeze, outside the scheduler lock, with
+    // the original execution budget and a local copy of the typed payload.
+    return [this,fn=std::move(callback)](const CpuCall& c)->std::any {
+        CpuValues inputs = c.inputs;
+        for (const auto& b : c.slot.task.inputs) {
+            auto& value = inputs.at(b.port);
+            const auto* descriptor = std::any_cast<View>(value.get());
+            if (!descriptor) continue;
+            const auto* cell = descriptor->cell;
+            if (cell!=slots.at(b.producer).read || !published(b.producer)) return {};
+            auto decoded = codec.decode(b.type,cell+1,cell->length);
+            if (!decoded.has_value()) return {};
+            value = std::make_shared<const std::any>(std::move(decoded));
+        }
+        return fn({c.slot,c.snapshot,inputs,c.epoch,c.started_us,c.boundary_us});
+    };
+}
+}  // namespace andormu::edge::detail
+
+namespace andormu::edge {
+PayloadCodec mock_codec() {
+    return {
+        [](const std::string&,const std::any& value,void* out,std::size_t limit) -> std::size_t {
+            const auto& fields = std::any_cast<const MockData&>(value);
+            auto* buf = static_cast<unsigned char*>(out);
+            std::size_t used = 0;
+            for (const auto& [key,v] : fields) {
+                if (key.empty() || key.size()>128 || limit-used<1+key.size()+sizeof(v)) return 0;
+                buf[used++] = static_cast<unsigned char>(key.size());
+                std::memcpy(buf+used,key.data(),key.size());
+                used += key.size();
+                std::memcpy(buf+used,&v,sizeof(v));
+                used += sizeof(v);
+            }
+            return used;
+        },
+        [](const std::string&,const void* data,std::size_t size) -> std::any {
+            auto* buf = static_cast<const unsigned char*>(data);
+            MockData fields;
+            for (std::size_t pos=0; pos<size;) {
+                std::int64_t v;
+                const auto n = buf[pos++];
+                if (!n || n>128 || size-pos<n+sizeof(v)) return {};
+                std::string key(reinterpret_cast<const char*>(buf+pos),n);
+                pos += n;
+                std::memcpy(&v,buf+pos,sizeof(v));
+                pos += sizeof(v);
+                if (!fields.emplace(std::move(key),v).second) return {};
+            }
+            if (fields.empty()) return {};
+            return fields;
+        }
+    };
+}
+}  // namespace andormu::edge

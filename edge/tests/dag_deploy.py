@@ -36,3 +36,17 @@ with TemporaryDirectory() as tmp:
         save("Processes", "  processes: " + bad)
         p = subprocess.run(cmd, capture_output=True, timeout=5)
         assert p.returncode == 1 and not p.stdout and p.stderr
+    dag.write_text(dag.read_text().replace(
+        "y: {operator: measure, source: true,",
+        "y: {operator: relay, inputs: {p: {from: x, type: Count, max_age: 90000}},").replace(
+            "budget: 50000", "budget: 35000"))
+    save("Mock", "  operators: {measure: {number: tick}, relay: {out: p.number}}")
+    for size, status in ((2, 1), (3, 0), (100001, 1)):
+        save("Processes", "  processes: {alpha: [first], beta: [second]}\n"
+             "  pool: {slots: " + str(size) + ", slot_bytes: 64}")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+        assert p.returncode == status, (p.stderr, p.stdout)
+        if not status:
+            assert json.loads(p.stdout.splitlines()[-1])["completed"] == 6
+        else:
+            assert not p.stdout and p.stderr

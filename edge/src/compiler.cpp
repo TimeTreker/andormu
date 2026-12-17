@@ -42,9 +42,15 @@ Result<Plan> compile(Graph graph) {
             prior.finish < prior.stamp.sampled || prior.finish > boundary.at)
             return Diagnostic{Error::InvalidBoundary, id, "prior output"};
     }
+    auto imports = boundary.outputs;
+    for (const auto& [id,v] : boundary.remote) {
+        if (id.empty() || v.type.empty() || v.stamp.sampled<0 || v.finish<=boundary.at ||
+            v.finish<v.stamp.sampled || !imports.emplace(id,v).second)
+            return Diagnostic{Error::InvalidBoundary,id,"remote output"};
+    }
     for (auto& t : graph.tasks) {
         if (!t.timeout.valid()) return issue(Error::InvalidGraph,t,"invalid timeout policy");
-        if (boundary.outputs.count(t.id) || (boundary.at && t.release < boundary.at) ||
+        if (imports.count(t.id) || (boundary.at && t.release < boundary.at) ||
             (boundary.at && !boundary.available.count(t.lane)))
             return issue(Error::InvalidBoundary, t, "identity, release or lane");
         if (t.id.empty() || t.lane.empty() || t.output_type.empty() ||
@@ -74,8 +80,8 @@ Result<Plan> compile(Graph graph) {
             if (b.port.empty() || b.port == previous)
                 return issue(Error::InvalidPort, *t, b.port);
             previous = b.port;
-            const auto prior = boundary.outputs.find(b.producer);
-            const bool imported = prior != boundary.outputs.end();
+            const auto prior = imports.find(b.producer);
+            const bool imported = prior != imports.end();
             if (!imported && !tasks.count(b.producer))
                 return issue(Error::UnknownProducer, *t, b.producer);
             if (!imported && !t->timeout.skip_on_degrade && tasks.at(b.producer)->timeout.skip_on_degrade)
@@ -131,8 +137,8 @@ Result<Plan> compile(Graph graph) {
             start = std::max(start, nodes.at(n.resource_parent).finish);
         std::vector<Arrival> arrivals;
         for (const auto& b : t.inputs) {
-            const auto prior = plan.boundary().outputs.find(b.producer);
-            const bool imported = prior != plan.boundary().outputs.end();
+            const auto prior = imports.find(b.producer);
+            const bool imported = prior != imports.end();
             const Time finish = imported ? prior->second.finish : nodes.at(b.producer).finish;
             const Stamp origin = imported ? prior->second.stamp : nodes.at(b.producer).origin;
             if (finish > limit - b.transfer)
@@ -167,8 +173,8 @@ Result<Plan> compile(Graph graph) {
         const auto& n = nodes.at(t.id);
         Time latest = n.latest_finish - t.budget;
         for (const auto& b : t.inputs) {
-            const auto prior = plan.boundary().outputs.find(b.producer);
-            const Time sampled = prior == plan.boundary().outputs.end()
+            const auto prior = imports.find(b.producer);
+            const Time sampled = prior == imports.end()
                 ? nodes.at(b.producer).origin.sampled : prior->second.stamp.sampled;
             // A mathematical bound above the representable horizon cannot tighten it.
             if (b.max_age && *b.max_age <= limit - sampled)
@@ -181,7 +187,7 @@ Result<Plan> compile(Graph graph) {
             parent.latest_finish = std::min(parent.latest_finish,latest);
         }
         for (const auto& b : t.inputs) {
-            if (plan.boundary().outputs.count(b.producer)) continue;
+            if (imports.count(b.producer)) continue;
             auto& parent = nodes.at(b.producer);
             const Time bound = b.timing ? b.timing->cutoff - b.timing->guard : latest;
             parent.latest_finish = std::min(parent.latest_finish, bound - b.transfer);

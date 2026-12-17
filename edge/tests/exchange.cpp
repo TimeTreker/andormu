@@ -1,0 +1,102 @@
+#include "../src/exchange.hpp"
+#include "andormu/edge/mock.hpp"
+#include "check.hpp"
+
+#include <thread>
+#include <unistd.h>
+
+using namespace andormu::edge;
+using namespace std::chrono_literals;
+namespace {
+const Dag graph{{"flow@1",{
+    {"sensor","io",150000,0,50000,120000,"Reading",SourceClock{3,4},{}},
+    {"compute","calc",150000,0,60000,145000,"Result",{},
+     {{{"x","sensor","Reading"},0}}},
+    {"copy","reader",150000,0,60000,145000,"Result",{},
+     {{{"x","sensor","Reading"},0}}}}},
+    {{"sensor","read"},{"compute","check"},{"copy","check"}},150000};
+const ProcessLayout layout{"flow@1",{{"io","a"},{"calc","b"},{"reader","c"}},3,128};
+enum Fault { Normal, Late, Lost, Drop, Oversize };
+class Test final : public StatefulOperator {
+    Fault fault;
+public:
+    explicit Test(Fault f) : fault(f) {}
+    std::any process(const CpuCall& c) override {
+        const auto time = c.slot.task.release;
+        if (c.inputs.empty()) {
+            if (!time && fault==Late) std::this_thread::sleep_for(70ms);
+            if (!time && fault==Lost) _exit(4);
+            if (!time && fault==Drop) return {};
+            return MockData{{"tick",time},{"writer",getpid()}};
+        }
+        const auto& data = std::any_cast<const MockData&>(*c.inputs.at("x"));
+        CHECK(data.at("tick")==time && data.at("writer")!=getpid());
+        CHECK(c.snapshot.origin.sampled==time && c.snapshot.origin.calibration==4);
+        CHECK(c.snapshot.inputs.at(0).registered>=time && c.snapshot.inputs.at(0).registered<=c.slot.start);
+        return data;
+    }
+};
+
+OperatorRegistry registry(Fault fault) {
+    OperatorRegistry ops;
+    auto factory = [fault](const PeriodicTask&){return std::make_unique<Test>(fault);};
+    CHECK(!ops.add("read",{{},"Reading"},factory));
+    CHECK(!ops.add("check",{{{"x","Reading"}},"Result"},factory));
+    return ops;
+}
+void exercise(Fault fault,unsigned id) {
+    auto config = layout;
+    if (fault==Oversize) config.slot_bytes = 1;
+    auto result = deploy(graph,registry(fault),config,{id,2,1,1},3,2s,mock_codec());
+    const auto& r = std::get<DeploymentReport>(result);
+    if (fault==Lost || fault==Oversize) {
+        CHECK(!r.clean_exit && r.runtime.status!=ipc::Status::Ok);
+        return;
+    }
+    CHECK(r.clean_exit && r.runtime.status==ipc::Status::Ok && r.runtime.domains.size()==3);
+    for (const auto& [key,domain] : r.runtime.domains) {
+        CHECK(domain.records.size()==3);
+        for (const auto& [name,record] : domain.records) {
+            if (name=="sensor/0" && fault==Drop) CHECK(record.outcome==CpuOutcome::Failed);
+            else if (key!=1 && name.back()=='0' && fault!=Normal)
+                CHECK(record.issue==Error::MissingInput && !record.started);
+            else CHECK(record.outcome==CpuOutcome::Completed);
+        }
+    }
+}
+
+void permissions() {
+    const auto codec = mock_codec();
+    detail::Routes routes{{"sensor/0",{"a",{"b"},{"Reading",50000,{0,3,4}}}}};
+    detail::Exchange reader(routes,layout,codec,{1,1,1,1});
+    reader.restrict_to("b");
+    CpuRecord r;
+    r.task = "sensor/0";
+    r.outcome = CpuOutcome::Completed;
+    r.output = std::make_shared<const std::any>(MockData{{"tick",1}});
+    r.snapshot = Snapshot{{0,3,4},{}};
+    r.finished = 1;
+    CHECK(!reader.publish(r,1) && !reader.view(r.task));
+    detail::Exchange writer(routes,layout,codec,{2,1,1,1});
+    writer.restrict_to("a");
+    CHECK(writer.publish(r,1) && writer.published(r.task) && !writer.view(r.task));
+    CHECK(!writer.publish(r,1));
+    CHECK(!reader.published(r.task));
+    detail::Exchange next(routes,layout,codec,{3,1,1,1});
+    next.restrict_to("b");
+    CHECK(!next.view(r.task) && !next.published(r.task));
+}
+}  // namespace
+int main() {
+    permissions();
+    auto ops = registry(Normal);
+    RunId run{5,1,1,1};
+    CHECK(failed(deploy(graph,ops,layout,run,4,2s,mock_codec()),Error::Capacity));
+    CHECK(failed(deploy(graph,ops,layout,run,3),Error::InvalidProgram));
+    exercise(Normal,6);
+    exercise(Drop,7);
+    exercise(Late,8);
+    exercise(Oversize,9);
+    exercise(Lost,10);
+    exercise(Normal,11);
+}

@@ -381,7 +381,9 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
             local.insert(slot.task.lane);
         }
         lanes.insert(local.begin(),local.end());
-        peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan),
+        if (!d.plan.boundary().remote.empty() &&
+            (!d.exchange || gate || !activation_directory.empty() || d.plan.boundary().at)) return result;
+        peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan,d.exchange),
                          Inbox(report.slice)});
     }
     if (gate) {
@@ -423,6 +425,23 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
                               permit,timing);
+    // Peers can report out of order. A published slot must ultimately match
+    // the producer's own successful receipt before the run can be accepted.
+    if (result.status==Status::Ok) for (const auto& d : domains) {
+        for (const auto& [id,expected] : d.plan.boundary().remote) {
+            const auto at = d.exchange->published(id);
+            const Progress* producer = nullptr;
+            for (const auto& [other,domain] : result.domains) {
+                const auto it = domain.records.find(id);
+                if (other!=d.owner.domain && it!=domain.records.end()) producer = &it->second;
+            }
+            if (!producer || bool(at)!=(producer->outcome==CpuOutcome::Completed) ||
+                (at && (*at<*producer->finished || *at<expected.stamp.sampled))) {
+                result.status = Status::Conflict;
+                return result;
+            }
+        }
+    }
     return result;
 }
 
@@ -451,6 +470,9 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     auto status = link.send(Kind::Register);
     if (status == Status::Ok) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
+    auto* exchange = program.exchange;
+    Time activation = 0;
+    if (exchange && (!receipt_directory.empty() || plan.boundary().at)) return {Status::Invalid,{}};
     LocalScheduler local(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
     hooks.arm = [&]() -> std::optional<Clock::time_point> {
@@ -474,6 +496,7 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             status = Status::Timeout;
             return {};
         }
+        activation = m.activate_at;
         return Clock::time_point(microseconds(m.activate_at));
     };
     // Continue journaling completions and cancellations after channel loss.
@@ -513,6 +536,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         if (status!=Status::Ok) channel.close();
     };
     hooks.terminal = [&](const CpuRecord& r) {
+        if (exchange && status==Status::Ok && !exchange->publish(r,activation)) {
+            status = Status::Invalid;
+            channel.close();
+            return false;
+        }
         notify(Kind::Progress,progress(r));
         return status == Status::Ok;
     };

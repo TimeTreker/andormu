@@ -45,8 +45,9 @@ bool valid(const Progress& p,const Slot& slot) {
 }
 }  // namespace
 
-ReceiptState::ReceiptState(const Plan& plan)
-    : boundary(plan.boundary().at),cpu_admission(plan.cpu().admission.has_value()),
+ReceiptState::ReceiptState(const Plan& plan,const CpuExchange* source)
+    : exchange(source),remote(plan.boundary().remote),
+      boundary(plan.boundary().at),cpu_admission(plan.cpu().admission.has_value()),
       outputs(plan.boundary().outputs) {
     std::map<std::string,std::size_t> counts;
     for (const auto& slot : plan.slots()) {
@@ -56,11 +57,25 @@ ReceiptState::ReceiptState(const Plan& plan)
     for (const auto& [lane,count] : counts) lanes.try_emplace(lane,count);
 }
 
+void ReceiptState::refresh(const Slot& slot) {
+    if (!exchange) return;
+    for (const auto& b : slot.task.inputs) {
+        auto it = remote.find(b.producer);
+        if (it==remote.end()) continue;
+        if (auto at = exchange->published(b.producer)) {
+            it->second.finish = *at;
+            outputs.emplace(*it);
+            remote.erase(it);
+        }
+    }
+}
+
 // Terminal notifications from a single dispatcher must prove each handoff.
 // A rejected later reservation can arrive before the active one completes.
 bool ReceiptState::reconcile(const Progress& p,const Slot& slot) {
     auto& lane = lanes.at(p.lane);
     if (!p.finished) return lane.timeline.cancel(slot.sequence);
+    refresh(slot);
     auto frozen = detail::freeze(slot,outputs);
     const auto* snapshot = std::get_if<Snapshot>(&frozen);
     if (!snapshot || lane.free_at > slot.start || !lane.timeline.start(slot.sequence) ||

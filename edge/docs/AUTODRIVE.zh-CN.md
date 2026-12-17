@@ -2,6 +2,8 @@
 
 审阅入口为 [dag.yaml](../applications/autodrive/dag.yaml)、[deployment.yaml](../applications/autodrive/deployment.yaml) 和 [mock.yaml](../applications/autodrive/mock.yaml)。三份文件分别声明数据流、主机执行通道和各模块的测试数据。当前 15 个模块全部使用 Mock。控制链终点是进程内的测试请求，未接车辆执行器。
 
+Linux 多进程运行还需 [processes.yaml](../applications/autodrive/processes.yaml)，按采集、感知、驾驶三个工作进程拆分，见[共享池与进程图](PROCESSES.zh-CN.md)。
+
 ## 数据流
 
 圆角节点是独立输入源，箭头标注消费者端口。图由 `edge_dag diagram` 生成，[回归测试](../tests/dag.cpp)逐字核对连线。车辆状态来自独立采样，同一时刻的控制结果不会作为本次状态输入。

@@ -40,7 +40,8 @@ std::optional<Diagnostic> OperatorRegistry::check(const Dag& dag) const {
     return validate(graph,std::get<Plan>(compiled));
 }
 
-std::optional<Diagnostic> OperatorRegistry::execute(const Dag& dag,const Execution& run) const {
+std::optional<Diagnostic> OperatorRegistry::execute(const Dag& dag,const Execution& run,
+                                                  const std::set<std::string>& lanes) const {
     if (!run) return Diagnostic{Error::InvalidProgram,{},"missing operator execution"};
     if (auto d = check(dag)) return d;
     struct Session {
@@ -57,6 +58,7 @@ std::optional<Diagnostic> OperatorRegistry::execute(const Dag& dag,const Executi
     try {
         session.instances.reserve(dag.graph.tasks.size());
         for (const auto& t : dag.graph.tasks) {
+            if (!lanes.empty() && !lanes.count(t.lane)) continue;
             path = t.path;
             auto instance = entries.at(dag.operators.at(path)).factory(t);
             if (!instance) return Diagnostic{Error::InvalidProgram,path,"null operator"};

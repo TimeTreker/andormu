@@ -38,7 +38,8 @@ public:
     // A synchronous scope. No bound callback may escape or remain in flight.
     using Binder = std::function<CpuCallback(const Task&)>;
     using Execution = std::function<std::optional<Diagnostic>(const Binder&)>;
-    std::optional<Diagnostic> execute(const Dag&,const Execution&) const;
+    std::optional<Diagnostic> execute(const Dag&,const Execution&,
+                                      const std::set<std::string>& lanes = {}) const;
 };
 
 // The registry exclusively supplies the binder. The deployment sets window_us.

@@ -31,7 +31,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
     RunId run{ids[0],ids[1],1,1};
-    auto result = deploy(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),run,windows);
+    auto result = deploy(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),run,windows,
+                         std::chrono::seconds(3),mock_codec());
     if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
     const auto& r = std::get<DeploymentReport>(result);
     if (!r.clean_exit || r.runtime.status!=ipc::Status::Ok) {

@@ -32,6 +32,7 @@ Status ReceiptState::observe(const Message& m,Time activation,DomainReport& repo
     const auto found = slots.find(e.task);
     if (found==slots.end() || report.records.count(e.task)) return Status::Invalid;
     const auto& slot = *found->second;
+    refresh(slot);
     const auto elapsed = m.sent_at-activation;
     if (e.lane!=slot.task.lane || slot.start-boundary>elapsed ||
         slot.task.timeout[e.constraint]!=e.action ||
