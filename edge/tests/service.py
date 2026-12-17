@@ -1,4 +1,5 @@
 """Interrupt only descendants of this test and reconcile two real launch generations."""
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,37 @@ def exercise(root, mode):
         victim = workers[0] if mode == "worker" else master
         assert os.getpgid(victim) == master and os.getpgid(master) == master
         assert int(Path(f"/proc/{master}/stat").read_text().rsplit(")", 1)[1].split()[1]) == p.pid
+        if mode.startswith("resume"):
+            assert subprocess.run([*cmd, "--resume"], capture_output=True, timeout=5).returncode == 1
+            sent = time.monotonic_ns() // 1000
+            p.kill()
+            assert p.wait(timeout=5) == -signal.SIGKILL
+            for pid in [master, *workers]:
+                assert os.waitpid(pid, 0)[0] == pid
+            if mode == "resume_journal":
+                next(state.glob("*-intent.json")).write_text("{}")
+            elif mode == "resume_output":
+                (state / "master-0.jsonl").write_text("{}")
+            elif mode == "resume_pending":
+                (state / ".pending").write_text("{}")
+            elif mode == "resume_exhausted":
+                cmd[-1] = "2"
+            elif mode == "resume_config":
+                files[-1].write_text(original + "\n")
+            result = subprocess.run([*cmd, "--resume"], text=True, capture_output=True, timeout=6)
+            if mode == "resume_config":
+                files[-1].write_text(original)
+            if mode != "resume":
+                assert result.returncode == 1 and len(list(state.glob("*-running.json"))) == 1
+                return
+            assert result.returncode == 0, result
+            end = json.loads(result.stdout)
+            assert end["state"] == "completed" and end["attempt"] == 1
+            assert end["session"] != json.loads((state / "master-0.stderr").read_text())["session"]
+            assert read(sorted(state.glob("*-reaped.json"))[0])["proof"] == "lease_released"
+            print("supervisor", "signal_to_activation_us", end["activation_us"] - sent)
+            assert subprocess.run([*cmd, "--resume"], capture_output=True, timeout=6).returncode == 1
+            return
         sent = time.monotonic_ns() // 1000
         os.kill(victim, signal.SIGKILL)
         out, err = p.communicate(timeout=10)
@@ -69,6 +101,7 @@ def exercise(root, mode):
     assert subprocess.run(cmd, capture_output=True, timeout=5).returncode == 1
 
 
+assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0  # Reap this test's orphaned descendants.
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     files = []
@@ -90,5 +123,6 @@ with TemporaryDirectory() as tmp:
         path.write_text(f"apiVersion: andormu.edge/v1\nkind: {kind}\nname: test\nrevision: 1\nspec:\n{spec}")
         files.append(path)
     original = files[-1].read_text()
-    for case in ("worker", "master", "exhausted", "changed", "journal"):
+    for case in ("worker", "master", "exhausted", "changed", "journal", "resume",
+                 "resume_journal", "resume_config", "resume_output", "resume_pending", "resume_exhausted"):
         exercise(root, case)

@@ -1,11 +1,13 @@
 """Linux supervisor for one finite, stateless Edge Mock deployment."""
 import argparse
 import ctypes
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -24,13 +26,22 @@ def digest(path):
 
 
 class Journal:
-    """A new directory is the exclusive lease. Never adopt an uncertain run."""
-    def __init__(self, path, inputs):
-        path.mkdir(mode=0o700)
+    """An inherited open file description fences every live generation."""
+    def __init__(self, path, inputs, resume):
+        if not resume:
+            path.mkdir(mode=0o700)
+        self.lease = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        st = os.fstat(self.lease)
+        if st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            raise ValueError("expected a private state directory")
         self.path = path
         self.inputs = {p: digest(p) for p in inputs}
         self.records = {}
-        self.sync(path.parent)
+        self.committed = None
+        self.boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if not resume:
+            self.sync(path.parent)
 
     @staticmethod
     def sync(path):
@@ -41,15 +52,103 @@ class Journal:
             os.close(fd)
 
     def check(self):
-        if any(digest(path) != h for path, h in self.records.items()):
+        if self.committed is not None and self.committed != (self.path / "head").read_bytes():
+            raise ValueError("journal head changed")
+        if any(not self.regular(path) or digest(path) != h for path, h in self.records.items()):
             raise ValueError("journal changed")
         if any(digest(path) != h for path, h in self.inputs.items()):
             raise ValueError("deployment input changed")
 
+    @staticmethod
+    def regular(path):
+        st = path.lstat()
+        return stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+
+    def head(self):
+        # Hash all committed evidence. A torn tail or stale head blocks adoption.
+        contents = {p.name: sha for p, sha in self.records.items()}
+        return (json.dumps(contents, sort_keys=True) + "\n").encode()
+
+    def resume(self, config, sessions):
+        # Only adopt an interrupted running attempt. Never signal saved PIDs.
+        head = self.path / "head"
+        if not self.regular(head):
+            raise ValueError("invalid head")
+        inventory = json.loads(head.read_bytes())
+        if not isinstance(inventory, dict) or not 3 <= len(inventory) <= 64:
+            raise ValueError("invalid inventory")
+        for name, sha in inventory.items():
+            if Path(name).name != name or name in ("", ".", "..", "head", ".pending"):
+                raise ValueError("invalid journal path")
+            self.records[self.path / name] = sha
+        self.check()
+        if self.head() != head.read_bytes():
+            raise ValueError("invalid journal head")
+        self.committed = self.head()
+        events = []
+        for path in sorted(self.records):
+            if path.suffix != ".json":
+                continue
+            event = json.loads(path.read_bytes())
+            if path.name != f"{len(events):03d}-{event['state']}.json":
+                raise ValueError("journal gap")
+            events.append(event)
+        initial = events[0].copy()
+        del initial["at_us"]
+        if initial != dict(state="configured", attempt=0, **config):
+            raise ValueError("deployment or boot changed")
+        if events[-1]["state"] != "running":
+            raise ValueError("no interrupted running attempt")
+        attempt = events[-1]["attempt"]
+        if type(attempt) is not int or not 0 <= attempt < config["restarts"]:
+            raise ValueError("restart budget exhausted")
+        states = [("configured", 0)]
+        logs = set()
+        for i in range(attempt+1):
+            states += [("intent", i), ("running", i)]
+            if i < attempt:
+                states += [("reaped", i), ("lost", i)]
+            out, err = (self.path / f"master-{i}.{ext}" for ext in ("jsonl", "stderr"))
+            logs.update((out, err))
+            if i == attempt:
+                if (not self.regular(out) or not self.regular(err) or
+                        out.stat().st_size or err.stat().st_size > 1024):
+                    raise ValueError("ambiguous attempt output")
+            elif out not in self.records or err not in self.records:
+                raise ValueError("missing logs")
+            lines = err.read_bytes().splitlines()
+            if i == attempt and not lines:
+                raise ValueError("missing interrupted attempt identity")
+            if lines:
+                identity = json.loads(lines[0])
+                session = identity["session"]
+                if (identity["kind"] != "attempt" or not int(session) or
+                        not int(identity["master_boot"]) or session in sessions or
+                        (i == attempt and len(lines) != 1)):
+                    raise ValueError("invalid interrupted attempt")
+                sessions.add(session)
+        prior_logs = logs - {out, err}
+        if ([(e["state"], e["attempt"]) for e in events] != states or
+                set(self.path.iterdir()) != set(self.records) | {out, err, head} or
+                {p for p in self.records if p.suffix != ".json"} != prior_logs):
+            raise ValueError("incomplete or conflicting history")
+        observed = now()
+        for path in (out, err):
+            with path.open("rb") as f:
+                os.fsync(f.fileno())
+            self.records[path] = digest(path)
+        self.record("reaped", attempt, code=None, observed_us=observed, proof="lease_released",
+                    stdout=self.records[out], stderr=self.records[err])
+        self.record("lost", attempt, cause="supervisor_lost")
+        return attempt+1, next((e["observed_us"] for e in events if e["state"] == "reaped"), observed)
+
     def record(self, state, attempt, **fields):
+        if self.committed is not None and self.committed != (self.path / "head").read_bytes():
+            raise ValueError("journal head changed")
         event = dict(state=state, attempt=attempt, at_us=now(), **fields)
         data = (json.dumps(event, sort_keys=True) + "\n").encode()
-        path = self.path / f"{len(self.records):03d}-{state}.json"
+        seq = sum(p.suffix == ".json" for p in self.records)
+        path = self.path / f"{seq:03d}-{state}.json"
         pending = self.path / ".pending"
         with pending.open("xb") as f:
             f.write(data)
@@ -59,6 +158,13 @@ class Journal:
         pending.unlink()
         self.sync(self.path)
         self.records[path] = hashlib.sha256(data).hexdigest()
+        self.committed = self.head()
+        with pending.open("xb") as f:
+            f.write(self.committed)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(pending, self.path / "head")
+        self.sync(self.path)
         return event
 
 
@@ -78,7 +184,7 @@ def attempt_run(journal, attempt, command, timeout, sessions):
     with log.open("xb") as out, errors.open("xb") as err:
         start = now()
         child = subprocess.Popen(command, start_new_session=True, preexec_fn=guard,
-                                 stdout=out, stderr=err)
+                                 pass_fds=(journal.lease,), stdout=out, stderr=err)
         try:
             journal.record("running", attempt, master=child.pid)
             deadline = start + timeout * 1000000
@@ -149,6 +255,7 @@ def main():
     for name in ("dag", "deployment", "mock", "processes"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true", help="reconcile an interrupted Mock supervisor")
     parser.add_argument("--windows", type=int, required=True)
     parser.add_argument("--restarts", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=30, help="seconds per attempt")
@@ -159,14 +266,19 @@ def main():
     if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
         raise OSError("cannot supervise orphaned workers")
     args.binary = args.binary.resolve(strict=True)
-    configs = [args.dag, args.deployment, args.mock, args.processes]
-    journal = Journal(args.state, [args.binary, *configs])
-    journal.record("configured", 0, inputs={str(k): v for k, v in journal.inputs.items()},
-                   windows=args.windows, restarts=args.restarts, timeout_s=args.timeout)
+    configs = [p.resolve(strict=True) for p in (args.dag, args.deployment, args.mock, args.processes)]
+    inputs = [args.binary, *configs]
+    journal = Journal(args.state, inputs, args.resume)
+    config = dict(inputs=[[str(p), journal.inputs[p]] for p in inputs], boot=journal.boot,
+                  windows=args.windows, restarts=args.restarts, timeout_s=args.timeout)
     command = [args.binary, "deploy", *configs, "--windows", str(args.windows), "--service-events"]
-    failed_at = None
     sessions = set()
-    for attempt in range(args.restarts + 1):
+    first, failed_at = 0, None
+    if args.resume:
+        first, failed_at = journal.resume(config, sessions)
+    else:
+        journal.record("configured", 0, **config)
+    for attempt in range(first, args.restarts + 1):
         journal.record("intent", attempt, mode="fresh_mock")
         journal.check()
         result, observed = attempt_run(journal, attempt, command, args.timeout, sessions)
