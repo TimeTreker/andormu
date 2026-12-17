@@ -71,6 +71,8 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 [本机对照报告](../../review/GROUP_WAKEUP.zh-CN.md)列出两批测量的尾延迟、错槽、不完整组数与 CPU 时间。
 
+[IMU、车辆状态和控制对照](../../review/PREEMPTION.zh-CN.md)用 `by_node` 检查各节点的领命抖动和超预算，另用原始 JSONL 比较同一轮双方都交接的相邻实例。未交接会减少有效样本，需要同时查看完成数、缺输入和错槽。
+
 [轮询名额对照](../../review/WAKE_FAIRNESS.zh-CN.md)用同一程序比较默认轮换和按参与份额轮换。返回的 `poll_offers` 按通道列出同刻竞争次数、获得的提前等待机会和连续未获机会的最长次数。将它与 `worker_misses_by_lane` 一起看，能检查机会分配发生变化的通道是否也减少了交接后错槽。
 
 [压力感知的配对测量](../../review/WAKE_PRESSURE.zh-CN.md)分别比较共用范围、始终错开和根据调度偏差切换三种配置。用 [pressure.py](pressure.py) 在同一次运行中增加和撤掉竞争进程，可以检查调度器是否进入压力模式并恢复。详见[试验步骤与分段误差](../../docs/QUALIFICATION.zh-CN.md#对照工作线程唤醒延迟)。
