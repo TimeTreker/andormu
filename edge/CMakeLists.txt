@@ -60,6 +60,9 @@ if(ANDORMU_EDGE_YAML)
       add_test(NAME service COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/service.py
         $<TARGET_FILE:edge_dag> ${CMAKE_CURRENT_SOURCE_DIR}/tools/service.py)
       set_tests_properties(service PROPERTIES TIMEOUT 45)
+      add_test(NAME release COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/release.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/tools/release.py)
+      set_tests_properties(release PROPERTIES TIMEOUT 15)
     endif()
     add_test(NAME cadence COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cadence.py
       $<TARGET_FILE:edge_cadence>)

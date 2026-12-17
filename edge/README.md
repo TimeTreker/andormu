@@ -1,6 +1,6 @@
 # Andormu Edge
 
-See the [delivery checklist](docs/DELIVERY.zh-CN.md) and [continuous CPU execution](docs/ROLLING.zh-CN.md) for the steady-clock `edge_dag run` command.
+Follow the [delivery checklist](docs/DELIVERY.zh-CN.md) for verified scope and open production checks. See [continuous CPU execution](docs/ROLLING.zh-CN.md), [operator registration](docs/OPERATORS.zh-CN.md), [Linux deployment](docs/PROCESSES.zh-CN.md), [Mock service recovery](docs/SERVICE.zh-CN.md) and the [candidate release process](docs/RELEASE.zh-CN.md).
 
 **C++17 · Architecture v0.11 · Host reference implementation**
 
