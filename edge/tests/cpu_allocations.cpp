@@ -79,6 +79,48 @@ int main() {
     std::cout << "ordinary allocations from arm through join: " << allocations.load() << '\n';
     CHECK(allocations.load()==0);
 
+    // An empty producer result and a missing input both have long diagnostic
+    // strings. A later independent callback marks the end of the measured
+    // interval. The returned report must still own all strings after join.
+    const std::string consumer = "long_consumer_identifier";
+    Graph faults{"faults",{fixtures::source(left,"lane",0,50000,400000),
+                           fixtures::after(consumer,left,"lane",1,50000,400000),
+                           fixtures::source("last","lane",2,50000,400000)}};
+    faults.tasks[1].inputs.front().port = port;
+    const auto fault_plan = std::get<Plan>(compile(faults));
+    for (bool observed : {false,true}) {
+        CpuProgram callbacks;
+        callbacks.cpu_lanes = {"lane"};
+        callbacks.callbacks[left] = [](const CpuCall&){return std::any{};};
+        callbacks.callbacks[consumer] = [](const CpuCall&){CHECK(false); return 1;};
+        callbacks.callbacks["last"] = [](const CpuCall&){counting.store(false); return 1;};
+        auto verify = [&](const CpuRecord& r) {
+            if (r.task=="last") CHECK(!r.issue && r.output);
+            else {
+                CHECK(r.issue && r.issue->task==r.task && !r.output);
+                if (r.task==left) {
+                    CHECK(r.issue->code==Error::CallbackFailed);
+                    CHECK(r.issue->detail=="exception or empty output");
+                } else {
+                    CHECK(r.task==consumer && r.issue->code==Error::MissingInput);
+                    CHECK(r.issue->detail==port);
+                }
+            }
+        };
+        CpuHooks options;
+        int notified = 0;
+        if (observed) options.terminal = [&](const CpuRecord& r){ verify(r); ++notified; return true; };
+        else options.arm = [] {
+            counting.store(true);
+            return std::chrono::steady_clock::now();
+        };
+        auto result = LocalScheduler(faults,fault_plan,std::move(callbacks)).run(options);
+        CHECK(!counting && allocations==0 && notified==(observed ? 3 : 0));
+        const auto& report = std::get<CpuReport>(result);
+        CHECK(report.records.size()==3 && report.receipts.inline_retired==(observed ? 0 : 2));
+        for (const auto& record : report.records) verify(record);
+    }
+
     // One lane cannot prepare its output owners. No arm or callback is
     // allowed, and startup must join every other lane before propagating.
     auto plan = std::get<Plan>(compile(graph));

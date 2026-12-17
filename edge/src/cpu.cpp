@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <limits>
 #include <mutex>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <tuple>
@@ -56,20 +57,46 @@ struct Command {
     std::size_t batch = 1;
     std::size_t group = SIZE_MAX;
     bool park = false;
+    std::string_view issue_detail{};
 
-    Result<Snapshot> freeze() {
+    // Only borrow literals, slot fields or record fields. They outlive
+    // all workers. Never borrow the text of a temporary resolver error.
+    void reject(Error code,std::string_view detail) {
+        record->issue = Diagnostic{code,{},{}};
+        issue_detail = detail;
+    }
+
+    void complete_issue() {
+        if (!issue_detail.data()) return;
+        record->issue->task = record->task;
+        record->issue->detail = issue_detail;
+        issue_detail = {};
+    }
+
+    bool freeze() {
         const auto& task = slot->task;
         for (std::size_t i=0; i<ports.size(); ++i) {
             const auto& port = ports[i];
             const auto& binding = task.inputs[i];
             // Only a successful receipt can publish a value. Metadata slots
             // exist before activation, even for producers that never run.
-            if (!*port.published) return Diagnostic{Error::MissingInput,task.id,binding.port};
-            if (!detail::register_input(arrivals[i],binding,*port.metadata))
-                return Diagnostic{Error::Overflow,task.id,binding.port};
+            if (!*port.published) {
+                reject(Error::MissingInput,binding.port);
+                return false;
+            }
+            if (!detail::register_input(arrivals[i],binding,*port.metadata)) {
+                reject(Error::Overflow,binding.port);
+                return false;
+            }
             *port.input = *port.published;
         }
-        return resolve(task,slot->start,std::move(arrivals));
+        auto frozen = resolve(task,slot->start,std::move(arrivals));
+        if (auto* error = std::get_if<Diagnostic>(&frozen)) {
+            record->issue = std::move(*error);
+            return false;
+        }
+        record->snapshot = std::get<Snapshot>(std::move(frozen));
+        return true;
     }
 };
 struct Receipt {
@@ -569,6 +596,9 @@ struct LocalScheduler::Impl {
 
     void terminal(Command& cmd, Lane& lane) {
         auto& r = *cmd.record;
+        // Queued receipts can be consumed by timing and terminal hooks
+        // before join. Only unobserved local receipts may postpone copies.
+        if (!inline_receipts) cmd.complete_issue();
         r.retired = now();
         r.released = lane.timeline.released();
         *cmd.state = State::Terminal;
@@ -594,15 +624,15 @@ struct LocalScheduler::Impl {
         r.overrun = ack.finished > s.finish;
         if (!ack.started) {
             r.outcome = CpuOutcome::Rejected;
-            r.issue = Diagnostic{Error::MissedSlot,r.task,"worker missed reservation"};
+            lane.active->reject(Error::MissedSlot,"worker missed reservation");
         } else if (!ack.output) {
             r.outcome = CpuOutcome::Failed;
-            r.issue = Diagnostic{Error::CallbackFailed,r.task,"exception or empty output"};
+            lane.active->reject(Error::CallbackFailed,"exception or empty output");
         } else if (auto expired = s.expiry(ack.finished)) {
             // Never destroy a user payload under the scheduler mutex.
             discarded.push_back(ack.output);
             r.outcome = CpuOutcome::Expired;
-            r.issue = Diagnostic{*expired,r.task,"late output"};
+            lane.active->reject(*expired,"late output");
         } else {
             r.outcome = CpuOutcome::Completed;
             r.output = ack.output;
@@ -634,47 +664,42 @@ struct LocalScheduler::Impl {
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
         } else if (r.decision >= s.cpu_start_limit()) {
-            r.issue = Diagnostic{Error::MissedSlot,r.task,"dispatcher missed reservation"};
+            cmd.reject(Error::MissedSlot,"dispatcher missed reservation");
             // No worker will claim this slot. Preserve the actual decision
             // delay so a stalled dispatcher cannot hide scheduling pressure.
             if (const auto& wait = plan.cpu().adaptive_wait; wait && wait->pressure)
                 r.pressure_order = pressure.observe(*wait->pressure,r.decision-s.start,report.pressure);
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
-            r.issue = Diagnostic{Error::Blocked,r.task,r.lane};
+            cmd.reject(Error::Blocked,r.lane);
         } else if (const auto& cap = plan.cpu().admission; cap &&
                    (in_flight>=static_cast<std::size_t>(cap->max_in_flight) ||
                     (lane.pin && busy_cpus.test(*lane.pin)))) {
-            r.issue = Diagnostic{Error::Capacity,r.task,"CPU capacity held by prior handoff"};
-        } else {
-            auto frozen = cmd.freeze();
-            if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
-            else {
-                r.snapshot = std::get<Snapshot>(std::move(frozen));
-                if (!inline_receipts && !direct) inbox.lock();
-                // Freezing a large snapshot or a suspended dispatcher can
-                // consume the remaining lease after the control check.
-                if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
-                    stopping = report.supervision_stopped = true;
-                    r.snapshot.reset();
-                    r.outcome = CpuOutcome::Cancelled;
-                } else {
-                    if (lane.active || lane.pending || lane.receipt || !lane.timeline.start(s.sequence))
-                        return false;
-                    state = State::HandedOff;
-                    const auto active = ++in_flight;
-                    if (lane.pin) busy_cpus.set(*lane.pin);
-                    report.peak_in_flight = std::max(report.peak_in_flight,active);
-                    r.dispatched = now();
-                    lane.active = &cmd;
-                    if (direct) return true;
-                    lane.pending = &cmd;
-                    lane.started.reset();
-                    if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
-                    if (inline_receipts) publication.unlock();
-                    inbox.unlock();
-                    lane.ready.notify_one();
-                    return true;
-                }
+            cmd.reject(Error::Capacity,"CPU capacity held by prior handoff");
+        } else if (cmd.freeze()) {
+            if (!inline_receipts && !direct) inbox.lock();
+            // Freezing a large snapshot or a suspended dispatcher can
+            // consume the remaining lease after the control check.
+            if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
+                stopping = report.supervision_stopped = true;
+                r.snapshot.reset();
+                r.outcome = CpuOutcome::Cancelled;
+            } else {
+                if (lane.active || lane.pending || lane.receipt || !lane.timeline.start(s.sequence))
+                    return false;
+                state = State::HandedOff;
+                const auto active = ++in_flight;
+                if (lane.pin) busy_cpus.set(*lane.pin);
+                report.peak_in_flight = std::max(report.peak_in_flight,active);
+                r.dispatched = now();
+                lane.active = &cmd;
+                if (direct) return true;
+                lane.pending = &cmd;
+                lane.started.reset();
+                if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                if (inline_receipts) publication.unlock();
+                inbox.unlock();
+                lane.ready.notify_one();
+                return true;
             }
         }
         if (worker_hints() && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
@@ -891,6 +916,8 @@ struct LocalScheduler::Impl {
         finish(lock);
         discarded.clear();
         if (issue) return *issue;
+        if (inline_receipts)
+            for (auto& cmd : commands) cmd.complete_issue();
         return std::move(report);
     }
 };
