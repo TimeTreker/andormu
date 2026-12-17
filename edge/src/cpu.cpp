@@ -84,7 +84,8 @@ struct Lane {
     Timeline timeline;
     Time free_at = 0;
     std::thread worker;
-    // Scheduler mutex protects the timeline, active command and receipt.
+    // Local execution protects these with the commit lock. Observed paths
+    // retain the scheduler lock through receipt collection.
     Command* active = nullptr;
     std::optional<Receipt> receipt;
 
@@ -114,6 +115,11 @@ struct LocalScheduler::Impl {
     std::atomic<Time> manual;
     Steady::time_point epoch{};
     std::mutex mutex;
+    // Local dispatch takes mutex, the lane inbox, then commit. Never wait
+    // for a mailbox or notify a worker while holding commit. Returning
+    // workers only need commit to publish their result and close the slot.
+    std::mutex commit;
+    std::size_t terminal_waiters = 0;
     std::condition_variable changed;
     std::condition_variable terminal_changed;
     bool used = false, stopping = false, shutdown = false;
@@ -137,7 +143,7 @@ struct LocalScheduler::Impl {
     std::vector<Command*> notifications;
     std::vector<Lane*> receipts;
     std::vector<TimingEvent> events;
-    std::size_t in_flight = 0;
+    std::atomic<std::size_t> in_flight{0};
     std::bitset<1024> busy_cpus;
     std::size_t ready_workers = 0;
     std::size_t next = 0; // Ordered dispatch cursor, protected by mutex.
@@ -511,19 +517,26 @@ struct LocalScheduler::Impl {
             }
             bool wake = false;
             {
-                Lock post(mutex);
+                Lock post(inline_receipts ? commit : mutex);
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
                 if (inline_receipts) {
-                    // The posting thread already owns the scheduling lock.
-                    // Commit here so a descheduled dispatcher cannot hold
-                    // the watermark back. No observer runs on this path.
+                    bool ok = false;
+                    std::exception_ptr error;
                     try {
-                        if (!collect(lane))
-                            dispatch_issue = Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
+                        ok = collect(lane);
                     } catch (...) {
-                        dispatch_error = std::current_exception();
+                        error = std::current_exception();
                     }
+                    // Synchronize a possible sleep only after retirement.
+                    // Other workers can publish while this one waits.
+                    const bool observed = terminal_waiters!=0;
+                    if (ok && in_flight && !observed) continue;
+                    post.unlock();
+                    Lock control(mutex);
+                    if (error) dispatch_error = error;
+                    else if (!ok) dispatch_issue = Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
+                    if (observed) terminal_changed.notify_all();
                     // With no early workers the adaptive dispatcher is the
                     // only timer. Give it one recheck per drained burst.
                     const bool sole_timer = early() && !worker_hints();
@@ -545,7 +558,7 @@ struct LocalScheduler::Impl {
         r.released = lane.timeline.released();
         *cmd.state = State::Terminal;
         if (!inline_receipts) notifications.push_back(&cmd);
-        terminal_changed.notify_all();
+        if (!inline_receipts || !r.dispatched) terminal_changed.notify_all();
     }
 
     bool collect(Lane& lane) {
@@ -580,9 +593,9 @@ struct LocalScheduler::Impl {
         auto* completed = lane.active;
         lane.active = nullptr;
         lane.receipt.reset();
-        --in_flight;
         if (lane.pin) busy_cpus.reset(*lane.pin);
         terminal(*completed,lane);
+        --in_flight;
         return true;
     }
 
@@ -591,6 +604,12 @@ struct LocalScheduler::Impl {
         auto& r = *cmd.record;
         auto& state = *cmd.state;
         Lane& lane = *cmd.lane;
+        Lock inbox(lane.inbox,std::defer_lock);
+        Lock publication(commit,std::defer_lock);
+        if (inline_receipts) {
+            inbox.lock();
+            publication.lock();
+        }
         r.decision = now();
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
@@ -607,8 +626,7 @@ struct LocalScheduler::Impl {
             if (auto* error = std::get_if<Diagnostic>(&frozen)) r.issue = *error;
             else {
                 r.snapshot = std::get<Snapshot>(std::move(frozen));
-                Lock inbox(lane.inbox,std::defer_lock);
-                if (!direct) inbox.lock();
+                if (!inline_receipts && !direct) inbox.lock();
                 // Freezing a large snapshot or a suspended dispatcher can
                 // consume the remaining lease after the control check.
                 if (permit_until!=Steady::time_point::max() && Steady::now()>=permit_until) {
@@ -619,15 +637,16 @@ struct LocalScheduler::Impl {
                     if (lane.active || lane.pending || lane.receipt || !lane.timeline.start(s.sequence))
                         return false;
                     state = State::HandedOff;
-                    ++in_flight;
+                    const auto active = ++in_flight;
                     if (lane.pin) busy_cpus.set(*lane.pin);
-                    report.peak_in_flight = std::max(report.peak_in_flight,in_flight);
+                    report.peak_in_flight = std::max(report.peak_in_flight,active);
                     r.dispatched = now();
                     lane.active = &cmd;
                     if (direct) return true;
                     lane.pending = &cmd;
                     lane.started.reset();
                     if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                    if (inline_receipts) publication.unlock();
                     inbox.unlock();
                     lane.ready.notify_one();
                     return true;
@@ -859,6 +878,7 @@ Result<CpuReport> LocalScheduler::run(CpuHooks hooks) {
 
 bool LocalScheduler::cancel(const std::string& task) {
     Lock lock(impl_->mutex);
+    Lock publication(impl_->commit);
     auto it = impl_->states.find(task);
     if (impl_->shutdown || impl_->stopping || it == impl_->states.end() ||
         it->second != State::Pending) return false;
@@ -882,9 +902,15 @@ bool LocalScheduler::wait_terminal(const std::string& task,std::chrono::millisec
     Lock lock(impl_->mutex);
     auto it = impl_->states.find(task);
     if (it == impl_->states.end()) return false;
+    Lock publication(impl_->commit);
+    ++impl_->terminal_waiters;
+    publication.unlock();
     impl_->terminal_changed.wait_for(lock,timeout,[&] {
+        Lock check(impl_->commit);
         return impl_->shutdown || it->second == State::Terminal;
     });
+    publication.lock();
+    --impl_->terminal_waiters;
     return it->second == State::Terminal;
 }
 }  // namespace andormu::edge

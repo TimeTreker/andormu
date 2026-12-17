@@ -62,6 +62,45 @@ void simultaneous(unsigned width,Time lead,std::optional<AdaptiveWait> wait = {}
     }
 }
 
+// A worker can request stop before the last wake syscall of its own batch.
+// All eight claims are irrevocable. A delayed wake must never authorize a
+// later command on a reused mailbox.
+void stop_from_batch(std::optional<AdaptiveWait> wait) {
+    Graph g{"stop-from-batch",{}};
+    g.cpu.adaptive_wait = wait;
+    CpuProgram p;
+    LocalScheduler* scheduler = nullptr;
+    std::atomic<unsigned> calls{0};
+    for (unsigned i=0; i<8; ++i) {
+        const auto lane = std::to_string(i);
+        auto first = fixtures::source("a"+lane,lane,0,200000,500000);
+        first.release = 20000;
+        auto later = fixtures::source("b"+lane,lane,1,200000,2000000);
+        later.release = 1000000;
+        g.tasks.push_back(first);
+        g.tasks.push_back(later);
+        p.cpu_lanes.insert(lane);
+        p.callbacks[first.id] = [&,i](const CpuCall&) {
+            if (++calls==1) scheduler->request_stop();
+            return i;
+        };
+        p.callbacks[later.id] = [](const CpuCall&){ CHECK(false); return 0; };
+    }
+    LocalScheduler engine(g,std::get<Plan>(compile(g)),p);
+    scheduler = &engine;
+    const auto report = std::get<CpuReport>(engine.run());
+    CHECK(calls==8 && report.records.size()==16);
+    for (const auto& r : report.records) {
+        if (r.sequence==1) {
+            CHECK(r.dispatched && r.started && r.finished && r.retired>=*r.finished);
+            CHECK(r.outcome==CpuOutcome::Completed && r.output);
+            CHECK(std::to_string(std::any_cast<unsigned>(*r.output))==r.lane);
+        } else {
+            CHECK(!r.dispatched && !r.started && r.outcome==CpuOutcome::Cancelled);
+        }
+    }
+}
+
 void stop_waiters(std::optional<AdaptiveWait> wait = {}) {
     Graph g{"stop",{fixtures::source("a","A",0,10000,70000000),
                     fixtures::source("b","B",0,10000,70000000)}};
@@ -242,6 +281,9 @@ void adaptive() {
 int main() {
     completion_burst(false);
     completion_burst(true);
+    stop_from_batch({});
+    stop_from_batch(AdaptiveWait{80,500,2});
+    stop_from_batch(AdaptiveWait{80,500,0});
     staggered();
     staggered(AdaptiveWait{100,500,1});
     staggered(AdaptiveWait{80,250,0});
