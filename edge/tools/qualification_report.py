@@ -230,8 +230,98 @@ def observe_lane(stats, row):
     stats["longest_worker_miss_streak"] = max(stats["longest_worker_miss_streak"], stats["streak"])
 
 
-def measure(path):
+def read_events(path):
+    """Group supervised events by task while preserving the order within each task."""
+    alerts = defaultdict(dict)
+    identity = None
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            e = json.loads(line)
+            require(e["kind"] == "timing", "expected supervised timing event")
+            current = event_identity(e)
+            if identity is None:
+                identity = current
+            require(identity == current, "mixed event sessions")
+            task, key = e["task"], e["constraint"]
+            require(key not in alerts[task], f"duplicate {key} at {task}")
+            alerts[task][key] = e
+    return alerts, identity
+
+
+def event_identity(row):
+    domain = row["domain"]
+    ids = row["session"], row["boot"]
+    require(type(domain) is int and 0 < domain < 2**64 and all(
+        type(v) is str and v.isascii() and v.isdecimal() and not v.startswith("0") and
+        len(v) <= 20 and int(v) < 2**64 for v in ids), "invalid event identity")
+    return domain, *ids
+
+
+def check_events(row, alerts):
+    """Match the full set of crossings to this receipt, including pre-post rejection."""
+    task = row["task"]
+    terminal = row["finished_us"]
+    expected = {}
+    issue = row["issue"]
+    if issue == "missed_slot":
+        expected[issue] = row["cpu_start_limit_us"]
+        if terminal is None:
+            terminal = row["decision_us"]
+    elif issue in ("not_visible", "age", "skew", "cutoff"):
+        # Receipt files identify the failed constraint. The Master also has
+        # the full binding and verifies the exact transfer and sample ages.
+        expected["visibility" if issue == "not_visible" else issue] = (
+            row["planned_us"] if issue == "not_visible" else None)
+    elif row["started_us"] is not None:
+        for key, field in (("budget", "slot_end_us"), ("deadline", "deadline_us"),
+                           ("end_to_end", "end_to_end_deadline_us")):
+            if row[field] is not None and terminal > row[field]:
+                expected[key] = row[field]
+    require(alerts.keys() == expected.keys(), f"incomplete or unexpected events at {task}")
+    previous = None
+    for key, e in alerts.items():
+        bound, at = e["limit_us"], e["observed_us"]
+        exclusive = key in ("missed_slot", "cutoff")
+        live, action = e["in_flight"], e["action"]
+        require(e["lane"] == row["lane"] and type(live) is bool and
+                action in ("warn", "drop", "degrade") and
+                e["severity"] == ("warning" if action == "warn" else "error") and
+                (action != "warn" or key == "budget"), f"invalid event policy at {task}")
+        require(all(type(v) is int and 0 <= v < 2**63 for v in (at, bound, e["excess_us"])) and
+                (expected[key] is None or bound == expected[key]) and e["exclusive"] is exclusive and
+                at - bound == e["excess_us"] and (exclusive or at > bound),
+                f"invalid {key} crossing at {task}")
+        port = key in ("cutoff", "visibility", "age")
+        require((e["port"] in row["bindings"] if port else e["port"] == ""), f"wrong port at {task}")
+        if key in ("deadline", "end_to_end"):
+            require(previous and previous["observed_us"] <= at and (previous["in_flight"] or not live),
+                    f"invalid crossing order at {task}")
+        if live:
+            require(key in ("missed_slot", "budget", "deadline", "end_to_end"),
+                    f"in-flight freeze failure at {task}")
+            require(row["dispatched_us"] is not None and row["dispatched_us"] <= at <= terminal and
+                    (row["started_us"] is None or row["started_us"] <= at),
+                    f"in-flight observation outside handoff at {task}")
+        elif terminal is not None:
+            require(at == terminal, f"terminal event time mismatch at {task}")
+        output = "suppressed"
+        if key == "budget" and action == "warn":
+            if live and at <= row["deadline_us"] and (
+                    row["end_to_end_deadline_us"] is None or at <= row["end_to_end_deadline_us"]):
+                output = "pending"
+            elif not live and row["output"] is not None:
+                output = "published"
+        require(e["output"] == output and (output != "suppressed" or row["output"] is None),
+                f"event publication mismatch at {task}")
+        previous = e
+
+
+def measure(path, event_log=None):
     """Check a complete run, retaining only timing samples and compact dependency facts."""
+    if event_log:
+        alerts, identity = read_events(event_log)
+        verified_events = sum(map(len, alerts.values()))
+        degraded = any(e["action"] == "degrade" for group in alerts.values() for e in group.values())
     counts = Counter()
     modules = defaultdict(Counter)
     lanes = defaultdict(Counter)
@@ -387,6 +477,8 @@ def measure(path):
                 require(row["outcome"] == "rejected" and start is None and
                         (finish if dispatch is not None else decision) >= entry_limit,
                         f"premature missed slot at {task}")
+            if event_log:
+                check_events(row, alerts.pop(task, {}))
             observe_lane(lanes[row["lane"]], row)
             event = row.get("fault")
             if event:
@@ -406,6 +498,13 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
+    if event_log:
+        observed_identity = event_identity(summary)
+        require(summary["supervised"] is True and summary["events"] is True and
+                summary["timing_stopped"] is False and summary["degraded"] is degraded and not alerts and
+                (identity is None or identity == observed_identity),
+                "event stream requires a complete supervised run with matching identity")
+        counts["verified_events"] = verified_events
     timed = summary.get("worker_time", False)
     require(type(timed) is bool and counts["worker_samples"] == (counts["started"] if timed else 0),
             "missing or unexpected worker samples")
@@ -574,6 +673,8 @@ def details(run, index):
     if stats := s.get("receipts"):
         waiting += (f' · 工作线程直接回收 {stats["inline_retired"]}/{c["dispatched"]}'
                     f' · 回执路径取得调度锁 {stats["scheduler_syncs"]} 次')
+    if "verified_events" in c:
+        waiting += f' · 已对账监督事件 {c["verified_events"]} 条'
     if cap := s.get("cpu", {}).get("admission"):
         waiting += (f' · 在途峰值 {cap["peak_in_flight"]}/{cap["max_in_flight"]}'
                     f' · CPU 余量要求 {cap["reserve_cpus"]} · 容量拒绝 {c["capacity_rejections"]}')
@@ -630,20 +731,29 @@ def main():
     parser.add_argument("traces", type=Path, nargs="+")
     parser.add_argument("--html", type=Path)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--event-log", type=Path, help="cross-check a single supervised --events log")
+    parser.add_argument("--require-pass", action="store_true", help="return 3 if any timing check failed")
     args = parser.parse_args()
+    if args.event_log and len(args.traces) != 1:
+        parser.error("--event-log requires exactly one trace")
     outputs = [p.resolve() for p in (args.html, args.json) if p]
-    if len(outputs) != len(set(outputs)) or set(outputs).intersection(p.resolve() for p in args.traces):
+    inputs = [*args.traces, args.event_log] if args.event_log else args.traces
+    if len(outputs) != len(set(outputs)) or set(outputs).intersection(p.resolve() for p in inputs):
         parser.error("output paths must be distinct from each other and all inputs")
     try:
-        runs = [measure(path) for path in args.traces]
+        runs = [measure(path, args.event_log) for path in args.traces]
         for run in runs:
             s = run["summary"]
             print(f'{run["name"]}: completed={s["completed"]}/{s["tasks"]} '
                   f'missed={s["missed_slots"]} overrun={s["overruns"]} timing_pass={s["timing_pass"]}')
+            if args.event_log:
+                print(f'verified_events={run["counts"]["verified_events"]}')
         if args.html:
             args.html.write_text(render(runs), encoding="utf-8")
         if args.json:
             args.json.write_text(json.dumps(runs, indent=2), encoding="utf-8")
+        if args.require_pass and any(not run["summary"]["timing_pass"] for run in runs):
+            return 3
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"Invalid measurement or output: {exc}", file=sys.stderr)
         return 1

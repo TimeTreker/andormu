@@ -97,6 +97,21 @@ with TemporaryDirectory() as folder:
     script = Path(__file__).resolve().parents[1]/"tools"/"qualification_report.py"
     checks = runpy.run_path(str(script))
 
+    # A rejected mailbox claim may precede the scheduler's next observation.
+    claim = dict(task="job/0", lane="unit", issue="missed_slot", cpu_start_limit_us=7, output=None,
+                 dispatched_us=1, started_us=None, finished_us=8, bindings={})
+    alert = dict(lane="unit", limit_us=7, observed_us=8, excess_us=1, in_flight=True, action="drop",
+                 severity="error", output="suppressed", exclusive=True, port="")
+    checks["check_events"](claim, {"missed_slot": alert})
+    checks["check_events"](claim, {"missed_slot": dict(alert, observed_us=7, excess_us=0)})
+    for invalid in (dict(observed_us=12, excess_us=5), dict(in_flight=False, observed_us=7, excess_us=0),
+                    dict(limit_us=8, excess_us=0), dict(output="pending"), dict(action="warn", severity="warning")):
+        try:
+            checks["check_events"](claim, {"missed_slot": {**alert, **invalid}})
+        except ValueError:
+            continue
+        raise AssertionError("inconsistent missed start accepted")
+
     def reject(entries):
         trace.write_text("".join(json.dumps(entry)+"\n" for entry in entries))
         try:

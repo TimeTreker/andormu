@@ -68,7 +68,8 @@ app=applications/autodrive
 ./build/edge_dag qualify "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" \
   --windows 10 --profile "$app/faults.yaml" --wake-ahead-us 500 --supervised --events \
   > build/supervised.jsonl 2> build/supervised-events.jsonl
-python3 tools/qualification_report.py --html build/supervised.html build/supervised.jsonl
+python3 tools/qualification_report.py --html build/supervised.html \
+  --event-log build/supervised-events.jsonl --require-pass build/supervised.jsonl
 ```
 
 - `--supervised` 启用[主机参考监督](RUNTIME.zh-CN.md#跨进程时间事件)。父进程运行 Master，单个子进程执行整张图。每次运行随机分配会话和启动标识，激活提前量 50 ms，进度超时 10 s。它与本地进度选项 `--progress` 互斥。此命令不启用台架准入或持久化，也不拆分跨进程数据依赖。若配置 CUDA，子进程在 fork 后创建合成负载。
@@ -76,6 +77,12 @@ python3 tools/qualification_report.py --html build/supervised.html build/supervi
 - 要比较策略，可在 DAG 副本的 `spec.nodes.vehicle_status` 下加入 `timeout_policy: {deadline: stop}`。默认 drop 时只抑制失效结果，后续新输入仍可执行。stop 时 `timing_stopped` 为 true。Master 收到触发停止的事件后结束监督，此后的本地排空回执仍在标准输出中。事件流可以短于本地越界总数。先核对 `fault.applied`，主机抖动可能在目标注入前触发停止。
 
 ### 汇总与观察
+
+报告工具默认以退出码 0 表示记录校验和报告生成成功。用于自动验收时加 `--require-pass`，输入的任一轮未通过严格计时就返回 3，仍保留结果文件。无效数据返回 1，命令行用法错误返回 2。故障注入也执行相同计时检查。
+
+`--event-log` 只配合单次 `--supervised --events` 完整记录使用。按任务核对每种越界是否存在且唯一、事件顺序、边界、观测时刻和发布状态。每个事件必须与摘要的会话、启动标识和域一致。报告在 `counts.verified_events` 中给出条数。没有越界时允许空日志，此时没有独立的事件身份可核对。策略停止后的日志可能不完整，不能据此通过对账，仍可单独读取回执诊断。
+
+离线对账只覆盖记录间一致性。输入时效和传输约束仅检查事件自身的越界关系、失败类型、适用端口及可从回执恢复的边界。完整阈值与动作仍由持有计划的 Master 核对。离线文件不证明来源或目标平台符合生产要求。
 
 将 `--progress` 放在命令末尾可启用进度观察。调度线程只在收到终态后更新计数，观察线程约每秒向标准错误输出一次，在结束时输出最后一条。retired 表示已关闭的槽，affected 是未完成或超预算的任务并集。观察钩子有成本，比较两种方案时应保持观察开关一致。默认关闭。
 

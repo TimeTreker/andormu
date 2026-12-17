@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -37,6 +38,37 @@ with TemporaryDirectory() as work:
     consume: {result: in.id}
 """)
 
+    script = Path(__file__).resolve().parents[1] / "tools" / "qualification_report.py"
+    checks = runpy.run_path(str(script))
+
+    def verify_events(proc, stream, stopped):
+        trace = root / "supervised.jsonl"
+        log = root / "events.jsonl"
+        trace.write_text(proc.stdout)
+        log.write_text(proc.stderr)
+        cmd = [sys.executable, script, "--event-log", log, "--require-pass", trace]
+        verdict = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        assert verdict.returncode == (1 if stopped else proc.returncode), verdict
+        if stopped:
+            return
+        assert checks["measure"](trace, log)["counts"]["verified_events"] == len(stream)
+        if not stream:
+            return
+        warn, late = stream
+        different = "1" if warn["session"] != "1" else "2"
+        for invalid in ([], [warn], [late, warn], [warn, warn, late],
+                        [warn, dict(late, task="other/0")], [dict(warn, output="published"), late],
+                        [warn, dict(late, boot="0")], [dict(warn, domain=True), late],
+                        [dict(warn, session=different), dict(late, session=different)],
+                        [warn, dict(late, excess_us=-1)], [warn, dict(late, exclusive=True)],
+                        [dict(warn, action="drop"), late], [warn, dict(late, in_flight=1)]):
+            log.write_text("".join(json.dumps(e)+"\n" for e in invalid))
+            try:
+                checks["measure"](trace, log)
+            except ValueError:
+                continue
+            raise AssertionError(f"invalid event stream accepted: {invalid}")
+
     def run(profile, code, events=False, supervised=False, deadline_action="drop", worker_time=False):
         file = write("Qualification", profile)
         proc = subprocess.run([exe, "qualify", dag, deployment, mock, "--windows", "5",
@@ -57,6 +89,11 @@ with TemporaryDirectory() as work:
             assert ("worker_time" in row) == (worker_time and row["started_us"] is not None)
         if events:
             stream = [json.loads(line) for line in proc.stderr.splitlines()]
+            if supervised:
+                verify_events(proc, stream, summary["timing_stopped"])
+            if code == 0:
+                assert not stream and summary["events"]
+                return {r["task"]: r for r in records}, summary
             assert summary["events"] and len(stream) == 2, stream
             assert [e["constraint"] for e in stream] == ["budget", "deadline"]
             assert [e["severity"] for e in stream] == ["warning", "error"]
@@ -148,6 +185,8 @@ with TemporaryDirectory() as work:
     # Policies apply without the JSONL event observer. A stopped run retires
     # unissued slots early and must remain readable by the report tool.
     spec = dag.read_text()
+    if sys.platform.startswith("linux"):
+        run("  workloads: {source: {cpu_iterations: 30}}", 0, events=True, supervised=True)
     for action in ("degrade", "stop"):
         dag.write_text(spec.replace("  nodes:", f"  timeout_policy: {{deadline: {action}}}\n  nodes:")
                            .replace("operator: consume", "operator: consume\n      skip_on_degrade: true"))
@@ -159,7 +198,6 @@ with TemporaryDirectory() as work:
         assert data["source/4"]["outcome"] == ("cancelled" if action == "stop" else "completed")
         trace = root / "run.jsonl"
         trace.write_text("".join(json.dumps(r)+"\n" for r in [*data.values(), totals]))
-        script = Path(__file__).resolve().parents[1] / "tools" / "qualification_report.py"
         subprocess.run([sys.executable, script, "--html", root / "report.html", trace], check=True)
         if sys.platform.startswith("linux"):
             data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
