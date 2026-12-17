@@ -2,6 +2,7 @@
 """Validate Edge steady-clock JSONL and render an offline comparison."""
 import argparse
 from collections import Counter, defaultdict
+import heapq
 from html import escape
 import json
 from pathlib import Path
@@ -19,7 +20,28 @@ def percentile(items, percent):
     return sorted(items)[(len(items)*percent-1)//100]
 
 
-def check_cpu(summary, counts):
+class InFlight:
+    """Bound the peak despite ties in microsecond timestamps under the scheduler lock."""
+    def __init__(self):
+        self.definite, self.possible = [], []
+        self.low = self.high = 0
+        self.last = -1
+
+    def handoff(self, dispatch, retired):
+        require(self.last <= dispatch <= retired, "out-of-order CPU handoff")
+        self.last = dispatch
+        # At equal times a receipt could have been retired on either side of this handoff.
+        while self.definite and self.definite[0] <= dispatch:
+            heapq.heappop(self.definite)
+        while self.possible and self.possible[0] < dispatch:
+            heapq.heappop(self.possible)
+        heapq.heappush(self.definite, retired)
+        heapq.heappush(self.possible, retired)
+        self.low = max(self.low, len(self.definite))
+        self.high = max(self.high, len(self.possible))
+
+
+def check_cpu(summary, counts, peak):
     cpu = summary.get("cpu", {})
     require(isinstance(cpu, dict), "invalid CPU settings")
     capacity = summary.get("capacity_rejections", 0)
@@ -31,8 +53,7 @@ def check_cpu(summary, counts):
                 for k in ("max_in_flight", "reserve_cpus", "peak_in_flight")),
                 "invalid CPU admission fields")
         require(1 <= cap["max_in_flight"] <= 1024-cap["reserve_cpus"] and
-                cap["peak_in_flight"] <= min(cap["max_in_flight"], counts["dispatched"]) and
-                bool(cap["peak_in_flight"]) == bool(counts["dispatched"]) and
+                peak.low <= cap["peak_in_flight"] <= min(cap["max_in_flight"], peak.high) and
                 (not capacity or cap["peak_in_flight"]), "invalid CPU admission counts")
     if "adaptive_wait" not in cpu:
         return
@@ -52,10 +73,26 @@ def check_cpu(summary, counts):
             "invalid adaptive wait bounds")
 
 
+def observe_lane(stats, row):
+    # A skipped dispatch never reaches the worker. Count consecutive failed
+    # handoffs within one lane, even if other lanes make progress in between.
+    missed = row["issue"] == "missed_slot"
+    dispatched = row["dispatched_us"] is not None
+    stats["dispatched"] += int(dispatched)
+    stats["dispatch_misses"] += int(missed and not dispatched)
+    stats["capacity_rejections"] += int(row["issue"] == "capacity")
+    stats["worker_misses"] += int(missed and dispatched)
+    if dispatched:
+        stats["streak"] = stats["streak"]+1 if missed else 0
+    stats["longest_worker_miss_streak"] = max(stats["longest_worker_miss_streak"], stats["streak"])
+
+
 def measure(path):
     """Check a complete run, retaining only timing samples and compact dependency facts."""
     counts = Counter()
     modules = defaultdict(Counter)
+    lanes = defaultdict(Counter)
+    peak = InFlight()
     samples = defaultdict(lambda: defaultdict(list))
     terminal = {}
     origins = {}
@@ -94,6 +131,8 @@ def measure(path):
                     f"invalid decision at {task}")
             if dispatch is not None:
                 require(decision <= dispatch <= finish <= retired, f"invalid receipt at {task}")
+                peak.handoff(dispatch, retired)
+                require(start is not None or row["issue"] == "missed_slot", f"unstarted handoff at {task}")
             else:
                 require(start is None and finish is None, f"unissued callback at {task}")
             last = max(last, retired)
@@ -164,8 +203,10 @@ def measure(path):
                 require(row["outcome"] == "rejected" and dispatch is None and decision < entry_limit,
                         f"invalid capacity rejection at {task}")
             if missed:
-                require(start is None and (finish if dispatch is not None else decision) >= entry_limit,
+                require(row["outcome"] == "rejected" and start is None and
+                        (finish if dispatch is not None else decision) >= entry_limit,
                         f"premature missed slot at {task}")
+            observe_lane(lanes[row["lane"]], row)
             event = row.get("fault")
             if event:
                 faults.append(dict(task=task, issue=row["issue"], **event))
@@ -184,7 +225,7 @@ def measure(path):
     require(summary and terminal and summary["clock"] == "steady" and summary["mock"] is True,
             "missing or incompatible summary")
     require(summary["last_retired_us"] == last, "incorrect retirement time")
-    check_cpu(summary, counts)
+    check_cpu(summary, counts, peak)
     require(summary.get("end_to_end_misses", 0) == counts["end_to_end_misses"],
             "inconsistent end-to-end misses")
     require(not counts["early_cancel"] or summary.get("timing_stopped") is True,
@@ -206,7 +247,9 @@ def measure(path):
             values = metrics[key]
             modules[node][key+"_p99"] = percentile(values, 99)
             modules[node][key+"_max"] = max(values, default=None)
-    return dict(name=path.stem, summary=summary, counts=dict(counts), modules=dict(modules),
+    for lane in lanes.values():
+        lane.pop("streak", None)
+    return dict(name=path.stem, summary=summary, counts=dict(counts), modules=dict(modules), lanes=dict(lanes),
                 faults=faults, bins=dict(bins))
 
 
@@ -255,7 +298,10 @@ def details(run, index):
             "end_to_end_misses", "missing_inputs", "decision_p99", "handoff_p99", "start_p99",
             "start_max", "callback_p99", "end_to_end_p99")])
     body = table("节点 总计 完成 错槽 其中线程错槽 容量拒绝 超预算 超期 端到端超期 缺输入 决策P99 交接P99 启动P99 启动最大 执行P99 端到端P99", rows)
-    extra = ""
+    workers = [[escape(name)] + [show(m[key]) for key in (
+        "dispatched", "dispatch_misses", "worker_misses", "longest_worker_miss_streak",
+        "capacity_rejections")] for name, m in sorted(run["lanes"].items())]
+    extra = "<h3>工作线程交接</h3>" + table("通道 已交接 派发前错槽 交接后错槽 最长连续交接后错槽 容量拒绝", workers)
     if run["faults"]:
         events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",
                    show(f["delay_us"]), escape(f["issue"] or "—")] for f in run["faults"]]

@@ -1,6 +1,8 @@
 """Check the steady-clock trace without assuming a quiet CI host."""
 
 import json
+import os
+from collections import Counter
 import runpy
 from pathlib import Path
 import subprocess
@@ -132,6 +134,27 @@ with TemporaryDirectory() as folder:
     run_data = json.loads(report.read_text())[0]
     assert run_data["summary"] == totals
     assert run_data["modules"]["control"]["tasks"] == 22
+    assert sum(m["worker_misses"] for m in run_data["lanes"].values()) == run_data["counts"]["worker_misses"]
+    assert sum(m["dispatched"] for m in run_data["lanes"].values()) == run_data["counts"]["dispatched"]
+    checks = runpy.run_path(str(script))
+    worker = Counter()
+    for at, issue in [(1, "missed_slot"), (None, "capacity"), (None, "missed_slot"),
+                      (5, "missed_slot"), (9, None), (12, "missed_slot")]:
+        checks["observe_lane"](worker, dict(dispatched_us=at, issue=issue))
+    assert worker == dict(dispatched=4, worker_misses=3, longest_worker_miss_streak=2,
+                          dispatch_misses=1, capacity_rejections=1, streak=1)
+    peak = checks["InFlight"]()
+    for at, end in [(1, 4), (2, 5), (4, 7), (8, 8)]:
+        peak.handoff(at, end)
+    assert (peak.low, peak.high) == (2, 3)
+    for invalid in (1, 4):
+        try:
+            checks["check_cpu"](dict(cpu=dict(admission=dict(max_in_flight=4, reserve_cpus=0,
+                                                             peak_in_flight=invalid))), Counter(), peak)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("impossible occupancy accepted")
     assert run_data["counts"]["affected"] == sum(run_data["bins"].values())
     assert "imu" in html.read_text(encoding="utf-8") and totals["plan"] in html.read_text(encoding="utf-8")
     render(entries, 1)
@@ -182,6 +205,8 @@ with TemporaryDirectory() as folder:
         assert groups["order"](True, False, 1) == (
             "candidate_fixed", "base_fixed", "adaptive", "base_adaptive", "candidate", "base")
         assert groups["order"](True, True, 1, "alternate") == ("alternate", "base_alternate")
+        assert groups["order"](False, False, 1, "default") == ("candidate",)
+        assert groups["order"](False, False, 1, "fixed") == ("candidate_fixed",)
         args = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1",
                 "--workers", "1", "--raw", path, "--alternate", app / "deployment-shared.yaml", "--paired"]
         probe = subprocess.run(args, text=True, capture_output=True, timeout=15)
@@ -198,6 +223,8 @@ with TemporaryDirectory() as folder:
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
             assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
+            assert row["longest_worker_miss_streak"] <= row["worker_misses"]
+            assert row["capacity_rejections"] == 0
             assert row["voluntary"] >= 0 and row["involuntary"] >= 0
             assert len(row["retire"]) == 3
             assert (row["all_slots_p99_us"] is not None) == (row["started"]*100 >= row["tasks"]*99)
@@ -211,6 +238,13 @@ with TemporaryDirectory() as folder:
                                  capture_output=True, text=True, timeout=10)
         assert focused.returncode == 0, focused.stderr
         assert [r["mode"] for r in json.loads(focused.stdout)["runs"]] == ["base_alternate", "alternate"]
+        if len(os.sched_getaffinity(0)) >= 8:
+            limited = subprocess.run(pair + ["--alternate", app / "deployment-limited.yaml"],
+                                     capture_output=True, text=True, timeout=10)
+            assert limited.returncode == 0, limited.stderr
+            single, = json.loads(limited.stdout)["runs"]
+            assert single["mode"] == "alternate" and single["admission"]["max_in_flight"] == 6
+            assert single["admission"]["peak_in_flight"] <= 6
         try:
             groups["summarize"](path/"1-adaptive.jsonl", "candidate", 0, {})
         except ValueError:

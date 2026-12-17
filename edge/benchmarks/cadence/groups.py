@@ -47,6 +47,8 @@ def phases(rows):
 
 def order(paired, alternate, turn, only=None):
     if not paired:
+        if only:
+            return ({"default": "candidate", "fixed": "candidate_fixed"}.get(only, only),)
         modes = MODES + (("alternate",) if alternate else ())
         index = turn % len(modes)
         return modes[index:]+modes[:index]
@@ -89,12 +91,13 @@ def simultaneous(rows):
 
 
 def summarize(path, mode, code, digests):
-    s = report["measure"](path)["summary"]
+    measured = report["measure"](path)
+    s = measured["summary"]
     lead = 500 if mode.endswith("_fixed") else 0
     cpu = s.get("cpu", {})
     adaptive = cpu.get("adaptive_wait")
     if (s["wake_ahead_us"] != lead or bool(adaptive) != (profile(mode) in ("adaptive", "alternate")) or
-            cpu.get("workers") or set(cpu)-{"workers", "adaptive_wait"} or
+            cpu.get("workers") or set(cpu)-{"workers", "adaptive_wait", "admission"} or
             s["supervised"] or s["events"] or s["progress"] or s["fault_events"] or
             not s["workloads"] or code != (0 if s["timing_pass"] else 3)):
         raise ValueError(f"unexpected configuration or timing verdict in {path}")
@@ -109,8 +112,15 @@ def summarize(path, mode, code, digests):
     shape = sha256()
     for row in rows:
         shape.update(json.dumps([row[k] for k in STATIC], sort_keys=True).encode())
+        if row.get("min_execution_us", 1) != 1:
+            shape.update(f'entry={row["min_execution_us"]}'.encode())
     metrics = simultaneous(rows)
     metrics.update(phases(rows))
+    metrics["longest_worker_miss_streak"] = max(
+        lane["longest_worker_miss_streak"] for lane in measured["lanes"].values())
+    metrics["capacity_rejections"] = measured["counts"]["capacity_rejections"]
+    if "admission" in cpu:
+        metrics["admission"] = cpu["admission"]
     if not metrics["complete_groups"] and not metrics["incomplete_groups"]:
         raise ValueError("DAG has no simultaneous releases")
     for k in ("tasks", "completed", "missed_slots", "overruns", "deadline_misses",
@@ -172,11 +182,11 @@ def main():
     parser.add_argument("--alternate", type=Path, help="also measure a second adaptive deployment")
     parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
     parser.add_argument("--only", choices=("default", "fixed", "adaptive", "alternate"),
-                        help="restrict a paired retest to one profile")
+                        help="run one candidate profile, or both versions with --paired")
     parser.add_argument("--raw", type=Path)
     cfg = parser.parse_args()
-    if cfg.only and (not cfg.paired or (cfg.only == "alternate" and not cfg.alternate)):
-        parser.error("--only needs --paired and the selected deployment")
+    if cfg.only == "alternate" and not cfg.alternate:
+        parser.error("--only alternate needs --alternate")
     if (not 0 <= cfg.workers <= min(8, len(os.sched_getaffinity(0))) or
             not 1 <= cfg.windows <= 1000 or not 1 <= cfg.rounds <= 20):
         parser.error("invalid workers, windows or rounds")
