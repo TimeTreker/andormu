@@ -6,6 +6,7 @@
 #include "cpu_schedule.hpp"
 #include "cpu_admission.hpp"
 #include "cpu_wait.hpp"
+#include "rolling_team.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -238,7 +239,7 @@ struct LocalScheduler::Impl {
         lock.lock();
     }
 
-    std::optional<Diagnostic> prepare(const CpuHooks& hooks) {
+    std::optional<Diagnostic> prepare(const CpuHooks& hooks,detail::Rotation* rotation=nullptr) {
         if (!plan.cpu().empty() && clock!=CpuClock::Steady)
             return Diagnostic{Error::InvalidProgram,{},"CPU schedule requires steady clock"};
         if (program.wake_ahead_us<0 || program.wake_ahead_us>1000 ||
@@ -274,8 +275,11 @@ struct LocalScheduler::Impl {
         outputs = plan.boundary().outputs;
         std::map<std::string,const CpuValue*> publications;
         for (const auto& [id,prior] : outputs) {
+            // The planner can predict bindings, never publication. Reserve
+            // stable cells and populate them only after predecessor drain.
+            if (rotation) program.imports.try_emplace(id);
             const auto it = program.imports.find(id);
-            if (it == program.imports.end() || !it->second || !it->second->has_value())
+            if (it == program.imports.end() || (!rotation && (!it->second || !it->second->has_value())))
                 return Diagnostic{Error::InvalidProgram,id,"missing imported value"};
             publications.emplace(id,&it->second);
         }
@@ -288,6 +292,7 @@ struct LocalScheduler::Impl {
         inline_receipts = local && !direct;
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
+            if (rotation) lane.polling = rotation->lanes[name];
             if (plan.cpu().admission) lane.pin = detail::pinned_cpu(plan.cpu(),name);
             // A direct lane owns the dispatch timer and never waits on a mailbox.
             if (const auto& config = plan.cpu().adaptive_wait)
@@ -315,7 +320,10 @@ struct LocalScheduler::Impl {
             commands.push_back({slot,&r,&program.callbacks.at(r.task),&states.at(r.task),
                                 &lanes.at(r.lane),&metadata});
             commands.back().lane->slots.push_back(&commands.back());
+            if (rotation) commands.back().storage = std::make_shared<std::any>();
         }
+        const auto offset = rotation ? rotation->ticket : 0;
+        if (commands.size()>SIZE_MAX-offset) return Diagnostic{Error::Overflow,{},"poll ticket"};
         if (const auto& wait = plan.cpu().adaptive_wait; wait && worker_hints() &&
             static_cast<std::size_t>(wait->normal_limit())<lanes.size()) {
             const auto limit = static_cast<std::size_t>(wait->normal_limit());
@@ -328,12 +336,16 @@ struct LocalScheduler::Impl {
                     auto& cmd = commands[i++];
                     burst.push_back({&cmd.lane->polling,cmd.slot->cpu_start_limit(),&cmd.record->poll_offer});
                 }
-                if (at>plan.boundary().at && burst.size()>limit) {
-                    detail::assign_timers(burst,limit,i,wait->poll_policy);
+                if (at>(rotation ? 0 : plan.boundary().at) && burst.size()>limit) {
+                    detail::assign_timers(burst,limit,offset+i,wait->poll_policy);
                     for (auto j=i-burst.size(); j<i; ++j)
                         commands[j].poll_rank = commands[j].lane->polling.rank;
                 }
             }
+        }
+        if (rotation) {
+            rotation->ticket += commands.size();
+            for (const auto& [id,lane] : lanes) rotation->lanes[id] = lane.polling;
         }
         if (inline_receipts) {
             // Bound work under one lock. Large releases retain individual
@@ -499,7 +511,8 @@ struct LocalScheduler::Impl {
         // Prepare the owners on the threads that fill them. This also keeps
         // first use of a per-thread allocator outside the activation window.
         try {
-            for (auto* cmd : lane.slots) cmd->storage = std::make_shared<std::any>();
+            for (auto* cmd : lane.slots)
+                if (!cmd->storage) cmd->storage = std::make_shared<std::any>();
         } catch (...) {
             Lock lock(mutex);
             dispatch_error = std::current_exception();
@@ -842,7 +855,7 @@ struct LocalScheduler::Impl {
         return {};
     }
 
-    void finish(Lock& lock) {
+    void finish(Lock& lock,detail::WindowTeam* team) {
         shutdown = true;
         if (direct) changed.notify_all();
         terminal_changed.notify_all();
@@ -854,6 +867,7 @@ struct LocalScheduler::Impl {
             item.second.ready.notify_one();
         }
         lock.unlock();
+        if (team) team->drain();
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();
         if (plan.cpu().adaptive_wait) {
@@ -872,7 +886,7 @@ struct LocalScheduler::Impl {
         }
     }
 
-    Result<CpuReport> run(const CpuHooks& hooks) {
+    Result<CpuReport> run(const CpuHooks& hooks,detail::WindowTeam* team=nullptr) {
         Lock lock(mutex);
         if (used) return Diagnostic{Error::InvalidProgram,{},"scheduler already used"};
         used = true;
@@ -880,21 +894,22 @@ struct LocalScheduler::Impl {
             return Diagnostic{Error::InvalidProgram,{},"supervision requires a steady clock"};
         std::optional<Diagnostic> issue;
         try {
-            issue = prepare(hooks);
+            if (!team) issue = prepare(hooks);
             if (!issue) {
                 if (hooks.timing || monitor_policy) events.reserve(3*lanes.size()+3);
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
-                    lane.worker = std::thread([this,&lane]{ execute(lane); });
+                    if (team) team->submit(item.first,[this,&lane]{ execute(lane); });
+                    else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
                 // Thread creation and initial scheduling do not consume the first slot.
                 changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
                 if (dispatch_error) std::rethrow_exception(dispatch_error);
-                for (const auto& [name,params] : plan.cpu().workers) {
+                if (!team) for (const auto& [name,params] : plan.cpu().workers) {
                     issue = detail::configure_thread(params,name,&lanes.at(name).worker);
                     if (issue) break;
                 }
-                if (!issue) issue = detail::configure_dispatcher(plan.cpu());
+                if (!issue && !team) issue = detail::configure_dispatcher(plan.cpu());
                 if (!issue && hooks.arm) {
                     lock.unlock();
                     const auto activation = hooks.arm();
@@ -913,10 +928,10 @@ struct LocalScheduler::Impl {
             issue = Diagnostic{Error::WorkerUnavailable,{},"CPU worker or wait unavailable"};
         } catch (...) {
             if (!lock.owns_lock()) lock.lock();
-            finish(lock);
+            finish(lock,team);
             throw;
         }
-        finish(lock);
+        finish(lock,team);
         discarded.clear();
         if (issue) return *issue;
         if (inline_receipts)
@@ -928,6 +943,54 @@ struct LocalScheduler::Impl {
 LocalScheduler::LocalScheduler(Graph g,Plan p,CpuProgram program,CpuClock clock)
     : impl_(std::make_unique<Impl>(std::move(g),std::move(p),std::move(program),clock)) {}
 LocalScheduler::~LocalScheduler() = default;
+
+std::optional<Diagnostic> detail::WindowTeam::prepare(LocalScheduler& local,const CpuHooks& hooks,
+                                                      Rotation& rotation) {
+    return local.impl_->prepare(hooks,&rotation);
+}
+
+const Plan& detail::WindowTeam::plan(const LocalScheduler& local) { return local.impl_->plan; }
+
+Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports) {
+    auto& s = *local.impl_;
+    for (auto& [id,value] : s.program.imports) {
+        const auto& carried = *imports.at(id);
+        if (!carried.value) continue;
+        auto& metadata = s.outputs.at(id);
+        const auto& stamp = carried.stamp;
+        if (metadata.stamp.sampled!=stamp.sampled || metadata.stamp.clock_epoch!=stamp.clock_epoch ||
+            metadata.stamp.calibration!=stamp.calibration)
+            return Diagnostic{Error::InvalidBoundary,id,"rolling origin mismatch"};
+        metadata.finish = carried.finish;
+        value = carried.value;
+    }
+    auto copy_pressure = [](PressureMonitor& to,const PressureMonitor& from) {
+        to.active.store(from.active.load(std::memory_order_relaxed),std::memory_order_relaxed);
+        to.count = from.count;
+        to.late = from.late;
+        to.previous_high = from.previous_high;
+    };
+    copy_pressure(s.pressure,pressure);
+    s.report.degraded = degraded;
+    if (dispatcher_estimate) s.dispatch_wait.predicted = dispatcher_estimate;
+    for (auto& [name,lane] : s.lanes) {
+        lane.free_at = free_at.at(name);
+        if (const auto lead = estimates.at(name))
+            lane.waiting.predicted = std::clamp(lead,lane.waiting.low,lane.waiting.high);
+    }
+    auto result = s.run(hooks,this);
+    if (const auto* report = std::get_if<CpuReport>(&result)) {
+        degraded = report->degraded;
+        copy_pressure(pressure,s.pressure);
+        dispatcher_estimate = s.dispatch_wait.predicted;
+        for (const auto& [name,lane] : s.lanes) {
+            free_at.at(name) = lane.free_at;
+            estimates.at(name) = lane.waiting.predicted;
+        }
+    }
+    return result;
+}
+
 Result<CpuReport> LocalScheduler::run(CpuHooks hooks) {
     const auto& cpu = impl_->plan.cpu();
     if (!cpu.dispatcher && !cpu.timer_slack_ns) return impl_->run(hooks);

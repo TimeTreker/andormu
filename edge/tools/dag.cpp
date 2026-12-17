@@ -2,6 +2,7 @@
 #include "andormu/edge/validator.hpp"
 #include "demo.hpp"
 #include "qualification.hpp"
+#include "continuous.hpp"
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -19,8 +20,9 @@ int fail(const Diagnostic& d) {
 int main(int argc, char** argv) {
     const std::string mode = argc>1 ? argv[1] : "";
     if (!(argc==4 && (mode=="check" || mode=="diagram")) &&
-        !(argc>=5 && (mode=="demo" || mode=="qualify"))) {
+        !(argc>=5 && (mode=="demo" || mode=="qualify" || mode=="run"))) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
+                     "       edge_dag run DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--receipts]\n"
                      "       edge_dag demo DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--slowdown N]\n"
                      "       edge_dag qualify DAG.yaml DEPLOYMENT.yaml MOCK.yaml --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--worker-time] [--events] [--progress|--supervised]\n";
         return 2;
@@ -34,6 +36,7 @@ int main(int argc, char** argv) {
     if (auto* d = std::get_if<Diagnostic>(&config)) return fail(*d);
     auto& dag = std::get<Dag>(config);
     if (mode=="demo") return run_demo(std::move(dag),argc,argv);
+    if (mode=="run") return continuous(dag,argc,argv);
     if (mode=="qualify") return qualify(dag,argc,argv);
     if (mode=="diagram") {
         write_mermaid(dag,std::cout);

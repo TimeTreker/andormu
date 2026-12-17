@@ -1,4 +1,5 @@
 #include "qualification.hpp"
+#include "continuous.hpp"
 #include "workload.hpp"
 #include "andormu/edge/identity.hpp"
 #include "andormu/edge/mock.hpp"
@@ -467,6 +468,10 @@ int supervised(Graph graph,const Plan& plan,const MockOperators& mocks,const Tri
 }
 #endif
 }  // namespace
+
+void rolling_receipt(const CpuRecord& r,const Slot& slot) {
+    receipt(r,slot,trial::Work{},nullptr);
+}
 
 int qualify(const Dag& dag, int argc, char** argv) {
     bool monitor = false, events = false, supervisor = false, worker_time = false;

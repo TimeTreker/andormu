@@ -1,0 +1,47 @@
+#pragma once
+
+#include "andormu/edge/rolling.hpp"
+#include "cpu_wait.hpp"
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+namespace andormu::edge::detail {
+struct Transfer {
+    CpuValue value;
+    Time finish = 0;
+    Stamp stamp{};
+};
+using Imports = std::map<std::string,std::shared_ptr<Transfer>>;
+
+// The planner only writes Rotation. Feedback belongs to the dispatcher.
+struct Rotation {
+    std::map<std::string,PollAccount> lanes;
+    std::size_t ticket = 0;
+};
+class WindowTeam {
+    struct Worker {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::function<void()> job;
+        bool closing = false;
+        std::thread thread;
+
+        void work();
+        ~Worker();
+    };
+    std::map<std::string,Worker> workers;
+    std::map<std::string,Time> free_at;
+    std::map<std::string,Time> estimates;
+    Time dispatcher_estimate = 0;
+    PressureMonitor pressure;
+    bool degraded = false;
+public:
+    std::optional<Diagnostic> start(const TemplateGraph& graph);
+    void submit(const std::string& lane,std::function<void()> job);
+    void drain();
+    static std::optional<Diagnostic> prepare(LocalScheduler&,const CpuHooks&,Rotation&);
+    static const Plan& plan(const LocalScheduler&);
+    Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&);
+};
+}  // namespace andormu::edge::detail

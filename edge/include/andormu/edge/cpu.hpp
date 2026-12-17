@@ -9,6 +9,7 @@
 #include <set>
 
 namespace andormu::edge {
+namespace detail { class WindowTeam; }
 
 // Payloads are immutable by contract. The references in a call expire on return.
 using CpuValue = std::shared_ptr<const std::any>;
@@ -141,6 +142,7 @@ public:
     bool wait_terminal(const std::string& task, std::chrono::milliseconds timeout);
 
 private:
+    friend class detail::WindowTeam;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

@@ -1,5 +1,7 @@
 # Andormu Edge
 
+See the [delivery checklist](docs/DELIVERY.zh-CN.md) and [continuous CPU execution](docs/ROLLING.zh-CN.md) for the steady-clock `edge_dag run` command.
+
 **C++17 · Architecture v0.11 · Host reference implementation**
 
 Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one exclusive GPU lane, including a Linux worker in a separate process. This reference sends no vehicle commands.

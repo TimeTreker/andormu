@@ -3,7 +3,7 @@ project(andormu_edge LANGUAGES CXX)
 option(ANDORMU_EDGE_WITNESS "Build the Linux GPU journal witness and TLS client" OFF)
 add_library(andormu_edge
   src/inputs.cpp src/timeline.cpp src/compiler.cpp src/simulator.cpp
-  src/periodic.cpp src/validator.cpp src/cpu.cpp src/identity.cpp
+  src/periodic.cpp src/validator.cpp src/cpu.cpp src/rolling.cpp src/identity.cpp
   src/global.cpp src/gpu.cpp src/pool.cpp src/modes.cpp src/state.cpp src/transition.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp
@@ -32,7 +32,7 @@ if(ANDORMU_EDGE_YAML)
   find_package(yaml-cpp CONFIG REQUIRED)
   add_library(andormu_edge_dag src/dag.cpp src/trial.cpp)
   target_link_libraries(andormu_edge_dag PUBLIC andormu_edge PRIVATE yaml-cpp::yaml-cpp)
-  add_executable(edge_dag tools/dag.cpp tools/demo.cpp tools/qualification.cpp tools/workload.cpp)
+  add_executable(edge_dag tools/dag.cpp tools/demo.cpp tools/continuous.cpp tools/qualification.cpp tools/workload.cpp)
   target_link_libraries(edge_dag PRIVATE andormu_edge_dag)
   add_executable(edge_cadence benchmarks/cadence/edge.cpp)
   target_link_libraries(edge_cadence PRIVATE andormu_edge_dag)
@@ -53,7 +53,9 @@ if(ANDORMU_EDGE_YAML)
     add_test(NAME dag_check COMMAND edge_dag check ${autodrive_dir}/dag.yaml ${autodrive_dir}/deployment.yaml)
     add_test(NAME dag_demo COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_demo.py
       $<TARGET_FILE:edge_dag> ${autodrive_dir})
-    set_tests_properties(dag_demo PROPERTIES TIMEOUT 30)
+    add_test(NAME dag_rolling COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_rolling.py
+      $<TARGET_FILE:edge_dag> ${autodrive_dir})
+    set_tests_properties(dag_demo dag_rolling PROPERTIES TIMEOUT 30)
     add_test(NAME dag_qualify COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_qualify.py
       $<TARGET_FILE:edge_dag> ${autodrive_dir})
     add_test(NAME cadence_groups COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/cadence_groups.py
@@ -114,12 +116,12 @@ if(ANDORMU_EDGE_WITNESS)
   endif()
 endif()
 if(BUILD_TESTING)
-  foreach(name IN ITEMS transition state modes pool gpu global contracts compiler simulator multirate periodic validator cpu cpu_allocations cpu_handoff cpu_parallel cpu_direct cpu_group timing_events ${linux_tests})
+  foreach(name IN ITEMS transition state modes pool gpu global contracts compiler simulator multirate periodic rolling validator cpu cpu_allocations cpu_handoff cpu_parallel cpu_direct cpu_group timing_events ${linux_tests})
     add_executable(test_${name} tests/${name}.cpp)
     target_link_libraries(test_${name} PRIVATE andormu_edge)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
-  set_tests_properties(global cpu cpu_allocations cpu_handoff cpu_parallel cpu_direct cpu_group timing_events ${linux_tests} PROPERTIES TIMEOUT 15)
+  set_tests_properties(global rolling cpu cpu_allocations cpu_handoff cpu_parallel cpu_direct cpu_group timing_events ${linux_tests} PROPERTIES TIMEOUT 15)
   if(TARGET test_storage_witness)
     set_tests_properties(storage_witness PROPERTIES SKIP_RETURN_CODE 77)
   endif()
