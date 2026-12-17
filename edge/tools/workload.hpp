@@ -37,7 +37,7 @@ struct Work {
         const andormu::edge::Graph&,const andormu::edge::Plan&,andormu::edge::RunId,
         andormu::edge::Owner,andormu::edge::Watch watch={});
     andormu::edge::CpuCallback bind(const std::string& node, const std::string& id,
-                                    const andormu::edge::CpuCallback& op);
+                                    andormu::edge::CpuCallback op);
     void write_event(std::ostream& out, const std::string& id) const;
     void write_loads(std::ostream& out) const;
 };

@@ -1,6 +1,7 @@
 #include "workload.hpp"
 #include <ostream>
 #include <thread>
+#include <utility>
 
 using namespace andormu::edge;
 
@@ -56,12 +57,12 @@ std::optional<Diagnostic> Work::prepare(const TrialProfile& profile,const Graph&
     return {};
 }
 
-CpuCallback Work::bind(const std::string& node, const std::string& id, const CpuCallback& op) {
+CpuCallback Work::bind(const std::string& node, const std::string& id, CpuCallback op) {
     auto* load = loads.count(node) ? &loads.at(node) : nullptr;
     auto* event = events.count(id) ? &events.at(id) : nullptr;
-    if (!load && !event) return CpuCallback(std::cref(op));
+    if (!load && !event) return op;
     auto* prior = event && !event->earlier.empty() ? &events.at(event->earlier) : nullptr;
-    return [load,event,prior,&op,device=gpu.get()](const CpuCall& call) -> std::any {
+    return [load,event,prior,op=std::move(op),device=gpu.get()](const CpuCall& call) -> std::any {
         if (load && !load->execute(call,device)) return {};
         if (!event) return op(call);
         switch (event->fault.action) {

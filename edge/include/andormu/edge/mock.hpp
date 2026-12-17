@@ -8,4 +8,7 @@ namespace andormu::edge {
 using MockData = std::map<std::string,std::int64_t>;
 using MockOperators = std::map<std::string,CpuCallback>;
 Result<MockOperators> load_mocks(const Dag& dag, std::istream& profile);
+// Allocate independent output storage for one expanded occurrence before arm.
+// A bound YAML mock is single-use. Non-YAML callbacks are copied unchanged.
+CpuCallback bind_mock(const MockOperators& operators, const std::string& task);
 }  // namespace andormu::edge

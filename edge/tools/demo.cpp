@@ -87,7 +87,7 @@ std::optional<Diagnostic> window(const Dag& dag, const MockOperators& ops, const
         // Only completed callbacks below supply the stamp and payload.
         next.boundary.outputs.emplace(task.id,PriorOutput{task.output_type,slot.finish,{}});
         program.cpu_lanes.insert(task.lane);
-        program.callbacks.emplace(task.id,std::cref(ops.at(task.id.substr(0,task.id.find('/')))));
+        program.callbacks.emplace(task.id,bind_mock(ops,task.id));
     }
     for (const auto& entry : graph.boundary.outputs)
         program.imports.emplace(entry.first,previous.values.at(entry.first));

@@ -8,6 +8,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace andormu::edge {
 namespace yaml_detail {
@@ -177,6 +178,41 @@ struct MockField {
     std::vector<std::int64_t> samples;
 };
 
+using MockFields = std::map<std::string,MockField>;
+
+struct MockTemplate {
+    std::shared_ptr<const MockFields> fields;
+
+    std::any storage() const {
+        std::any value(std::in_place_type<MockData>);
+        auto& output = std::any_cast<MockData&>(value);
+        for (const auto& field : *fields) output.emplace_hint(output.end(),field.first,0);
+        return value;
+    }
+
+    std::any fill(std::any value,std::int64_t tick,const CpuCall& call) const {
+        // Both ordered maps have identical keys by construction. Only the
+        // shape was prepared earlier. Read inputs from this exact snapshot.
+        auto out = std::any_cast<MockData&>(value).begin();
+        for (const auto& field : *fields) {
+            const auto& f = field.second;
+            if (!f.port.empty()) {
+                const auto& input = std::any_cast<const MockData&>(*call.inputs.at(f.port));
+                out->second = input.at(f.field);
+            } else if (!f.samples.empty()) {
+                out->second = f.samples[static_cast<std::uint64_t>(tick)%f.samples.size()];
+            } else out->second = tick;
+            ++out;
+        }
+        return value;
+    }
+
+    std::any operator()(const CpuCall& call) const {
+        const auto& id = call.slot.task.id;
+        return fill(storage(),std::stoll(id.substr(id.rfind('/')+1)),call);
+    }
+};
+
 std::int64_t sample(const Node& n) {
     if (n.IsScalar()) {
         const auto& s = n.Scalar();
@@ -284,7 +320,7 @@ Result<MockOperators> load_mocks(const Dag& dag, std::istream& profile) {
         fields(doc["spec"],{"operators"});
         const auto ops = doc["spec"]["operators"];
         fields(ops);
-        std::map<std::string,std::map<std::string,MockField>> templates;
+        std::map<std::string,MockFields> templates;
         for (const auto& op : ops) {
             path = name(op.first);
             fields(op.second);
@@ -315,20 +351,7 @@ Result<MockOperators> load_mocks(const Dag& dag, std::istream& profile) {
                 read.insert(f.port);
             }
             if (read.size()!=ports.size()) throw std::invalid_argument("unused mock input port");
-            result.emplace(path,[outputs=templates.at(op)](const CpuCall& call) {
-                const auto& id = call.slot.task.id;
-                const auto tick = std::stoll(id.substr(id.rfind('/')+1));
-                MockData data;
-                for (const auto& [key,f] : outputs) {
-                    if (!f.port.empty()) {
-                        const auto& input = std::any_cast<const MockData&>(*call.inputs.at(f.port));
-                        data.emplace(key,input.at(f.field));
-                    } else if (!f.samples.empty()) {
-                        data.emplace(key,f.samples[static_cast<std::uint64_t>(tick)%f.samples.size()]);
-                    } else data.emplace(key,tick);
-                }
-                return data;
-            });
+            result.emplace(path,MockTemplate{std::make_shared<const MockFields>(templates.at(op))});
         }
         if (used.size()!=templates.size()) throw std::invalid_argument("unused mock operator");
         return result;
@@ -337,6 +360,23 @@ Result<MockOperators> load_mocks(const Dag& dag, std::istream& profile) {
     } catch (const std::invalid_argument& ex) {
         return Diagnostic{Error::InvalidProgram,path,ex.what()};
     }
+}
+
+CpuCallback bind_mock(const MockOperators& operators,const std::string& task) {
+    const auto slash = task.rfind('/');
+    if (slash==std::string::npos) throw std::invalid_argument("missing mock tick");
+    const auto end = task.data()+task.size();
+    std::int64_t tick = 0;
+    const auto parsed = std::from_chars(task.data()+slash+1,end,tick);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end || tick<0)
+        throw std::invalid_argument("invalid mock tick");
+    const auto& op = operators.at(task.substr(0,slash));
+    const auto* mock = op.target<MockTemplate>();
+    if (!mock) return op;
+    return [task,tick,spec=*mock,value=mock->storage()](const CpuCall& call) mutable -> std::any {
+        if (call.slot.task.id!=task || !value.has_value()) return {};
+        return spec.fill(std::exchange(value,std::any{}),tick,call);
+    };
 }
 
 void write_mermaid(const Dag& dag, std::ostream& out) {

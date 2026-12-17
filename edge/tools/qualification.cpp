@@ -366,7 +366,7 @@ CpuProgram bind_program(const Graph& graph,const MockOperators& mocks,trial::Wor
     for (const auto& t : graph.tasks) {
         program.cpu_lanes.insert(t.lane);
         const auto node = t.id.substr(0,t.id.find('/'));
-        auto callback = work.bind(node,t.id,mocks.at(node));
+        auto callback = work.bind(node,t.id,bind_mock(mocks,t.id));
 #ifdef __linux__
         if (samples) {
             auto* sample = &(*samples)[t.id];

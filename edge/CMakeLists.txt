@@ -46,6 +46,10 @@ if(ANDORMU_EDGE_YAML)
     target_link_libraries(test_dag PRIVATE andormu_edge_dag)
     add_test(NAME dag COMMAND test_dag ${autodrive_dir}/dag.yaml
       ${autodrive_dir}/deployment.yaml ${CMAKE_CURRENT_SOURCE_DIR}/docs/AUTODRIVE.zh-CN.md)
+    add_executable(test_mock_allocations tests/mock_allocations.cpp)
+    target_link_libraries(test_mock_allocations PRIVATE andormu_edge_dag)
+    add_test(NAME mock_allocations COMMAND test_mock_allocations ${autodrive_dir}/dag.yaml
+      ${autodrive_dir}/deployment.yaml ${autodrive_dir}/mock.yaml)
     add_test(NAME dag_check COMMAND edge_dag check ${autodrive_dir}/dag.yaml ${autodrive_dir}/deployment.yaml)
     add_test(NAME dag_demo COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_demo.py
       $<TARGET_FILE:edge_dag> ${autodrive_dir})
