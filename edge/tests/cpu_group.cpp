@@ -184,6 +184,21 @@ void staggered(std::optional<AdaptiveWait> wait = {}) {
 }
 
 void adaptive() {
+    std::array<std::size_t,5> last{}, offered{};
+    for (std::size_t tick=1; tick<=100; ++tick) {
+        std::array<bool,5> park{};
+        std::vector<detail::PollTurn> burst;
+        for (std::size_t j=0;j<last.size();++j)
+            burst.push_back({&last[j],j==4 ? 10 : 20,&park[j]});
+        detail::assign_timers(burst,2,tick);
+        if (tick==1) CHECK(!park[4] && !park[0]);
+        CHECK(std::count(park.begin(),park.end(),false)==2);
+        for (std::size_t j=0;j<last.size();++j) {
+            if (!park[j]) ++offered[j];
+            CHECK(tick-last[j]<=2);
+        }
+    }
+    for (auto n : offered) CHECK(n>=33);
     detail::WaitWindow w;
     w.configure({80,500,1});
     CHECK(w.lead(10)==500);

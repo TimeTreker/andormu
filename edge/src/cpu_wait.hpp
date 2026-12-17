@@ -54,8 +54,27 @@ struct WaitWindow {
     }
 };
 
-// A contended token is optional. Fall back to mailbox sleep immediately,
-// without retrying a CAS while other lanes are trying to start.
+// Assign early timers before activation. Oldest opportunity first, with
+// the slot end and stable plan order breaking ties. A frequently scheduled
+// lane cannot take every early wake from a slower peer in a repeated burst.
+struct PollTurn {
+    std::size_t* last;
+    Time finish;
+    bool* park;
+};
+
+inline void assign_timers(std::vector<PollTurn>& burst,std::size_t limit,std::size_t ticket) {
+    if (burst.size()<=limit) return;
+    std::stable_sort(burst.begin(),burst.end(),[](const auto& a,const auto& b) {
+        return *a.last!=*b.last ? *a.last<*b.last : a.finish<b.finish;
+    });
+    for (std::size_t j=0; j<burst.size(); ++j) {
+        *burst[j].park = j>=limit;
+        if (j<limit) *burst[j].last = ticket;
+    }
+}
+
+// Timers for adjacent releases can overlap. Never spin on a contended token.
 class PollLimit {
     std::atomic<int> active{0};
 public:

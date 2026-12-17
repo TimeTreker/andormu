@@ -54,6 +54,7 @@ struct Command {
     detail::TimingFlags sent{};
     std::size_t batch = 1;
     std::size_t group = SIZE_MAX;
+    bool park = false;
 
     Result<Snapshot> freeze() {
         const auto& task = slot->task;
@@ -99,6 +100,7 @@ struct Lane {
     bool armed = false;
     std::atomic<std::size_t> decided{0};
     detail::WaitWindow waiting;
+    std::size_t last_turn = 0;
 };
 }  // namespace
 
@@ -271,6 +273,21 @@ struct LocalScheduler::Impl {
                                 &lanes.at(r.lane),&metadata});
             commands.back().lane->slots.push_back(&commands.back());
         }
+        if (const auto& wait = plan.cpu().adaptive_wait; wait && worker_hints() &&
+            static_cast<std::size_t>(wait->max_polling_workers)<lanes.size()) {
+            const auto limit = static_cast<std::size_t>(wait->max_polling_workers);
+            std::vector<detail::PollTurn> burst;
+            burst.reserve(lanes.size());
+            for (std::size_t i=0; i<commands.size();) {
+                const auto at = commands[i].slot->start;
+                burst.clear();
+                while (i<commands.size() && commands[i].slot->start==at) {
+                    auto& cmd = commands[i++];
+                    burst.push_back({&cmd.lane->last_turn,cmd.slot->finish,&cmd.park});
+                }
+                if (at>plan.boundary().at) detail::assign_timers(burst,limit,i);
+            }
+        }
         if (inline_receipts) {
             // Bound work under one lock. Large releases retain individual
             // decisions, as do supervised or observed plans.
@@ -346,17 +363,19 @@ struct LocalScheduler::Impl {
             }
             const auto* cmd = lane.slots[hint];
             const auto at = cmd->slot->start;
-            const auto lead = lead_for(lane.waiting,at);
+            const auto lead = cmd->park ? 0 : lead_for(lane.waiting,at);
             const auto wall = Steady::now();
             const auto due = release_time(at,wall);
             const auto wake = due-Micros(lead);
             if (wall<wake) {
-                if (!lane.ready.wait_until(lock,wake,ready)) sample(lane.waiting,wake);
+                if (!lane.ready.wait_until(lock,wake,ready) && !cmd->park)
+                    sample(lane.waiting,wake);
                 continue;
             }
             ++hint;
             const auto grace = (config || cmd->group!=SIZE_MAX) ? std::min<Time>(lead,50) : lead;
             const auto until = due+Micros(grace);
+            if (cmd->park) ++lane.waiting.stats.worker_fallbacks;
             if (wall>=until) {
                 // A late timer can still assist, but never spin again.
                 if (cmd->group!=SIZE_MAX) {
@@ -369,6 +388,12 @@ struct LocalScheduler::Impl {
             if (config) {
                 if (!polling.acquire(config->max_polling_workers)) {
                     ++lane.waiting.stats.worker_fallbacks;
+                    if (wall<due) lane.ready.wait_until(lock,due,ready);
+                    if (!ready() && cmd->group!=SIZE_MAX) {
+                        lock.unlock();
+                        assist(cmd->group);
+                        lock.lock();
+                    }
                     continue;
                 }
                 ++lane.waiting.stats.worker_polls;
