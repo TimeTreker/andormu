@@ -40,6 +40,14 @@ with TemporaryDirectory() as tmp:
     copy.write_text(cmd[-1].read_text().replace("slots: 4096", "slots: 1"))
     p = subprocess.run([*cmd[:-1], copy, "--windows", "3"], capture_output=True, timeout=5)
     assert p.returncode == 1 and not p.stdout and b"pool" in p.stderr
+    for delay in (-1, 100000, 2500, 99999):
+        copy.write_text(cmd[-1].read_text().replace("spec:", f"spec:\n  planner_delay_us: {delay}"))
+        p = subprocess.run([*cmd[:-1], copy, "--windows", "4"], capture_output=True, text=True, timeout=8)
+        if 0 <= delay < 100000:
+            assert p.returncode in (0, 3), p.stderr
+            assert check(p.stdout.splitlines(), p.returncode)["windows"] == 4
+        else:
+            assert p.returncode == 1 and not p.stdout
 
 for sig in (signal.SIGINT, signal.SIGTERM):
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as p:

@@ -50,6 +50,8 @@ public:
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
+    if (layout.planner_delay_us<0 || layout.planner_delay_us>=dag.window_us)
+        return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
     if (layout.slots>100000 || layout.slot_bytes>1048576 || bool(layout.slots)!=bool(layout.slot_bytes) ||
         layout.slots*(layout.slot_bytes+128)>64*1024*1024)
         return Diagnostic{Error::Capacity,{},"invalid pool or over 64 MiB"};
@@ -221,7 +223,8 @@ class Lookahead {
     std::condition_variable changed;
     std::optional<Frame> pending;
     std::exception_ptr fault;
-    bool requested = false, closing = false;
+    bool requested = false, closing = false, needed = false;
+    steady_clock::time_point earliest{};
     std::thread thread;
 
     void work() {
@@ -231,6 +234,12 @@ class Lookahead {
                 changed.wait(lock,[&]{return requested || closing;});
                 if (closing) return;
                 requested = false;
+                // Keep optional planning work away from a simultaneous release.
+                // A drained window can ask for its successor immediately.
+                if (earliest!=steady_clock::time_point{}) {
+                    changed.wait_until(lock,earliest,[&]{return closing || needed;});
+                    if (closing) return;
+                }
                 lock.unlock();
                 detail::Routes routes;
                 auto next = partition(dag,layout,dag.window_us,routes,&plan);
@@ -255,13 +264,25 @@ public:
         changed.notify_one();
         thread.join();
     }
-    void request() {
+    void request(Time origin,Time begin) {
         std::lock_guard lock(mutex);
+        earliest = {};
+        needed = false;
+        if (origin && layout.planner_delay_us) {
+            const auto limit = duration_cast<microseconds>(steady_clock::duration::max()).count();
+            if (begin>limit-origin || layout.planner_delay_us>limit-origin-begin)
+                throw std::overflow_error("planner horizon");
+            earliest = steady_clock::time_point(microseconds(origin+begin+layout.planner_delay_us));
+        }
         requested = true;
         changed.notify_one();
     }
     Frame take() {
         std::unique_lock lock(mutex);
+        if (layout.planner_delay_us) {
+            needed = true;
+            changed.notify_one();
+        }
         changed.wait(lock,[&]{return pending || fault;});
         if (fault) std::rethrow_exception(fault);
         auto next = std::move(*pending);
@@ -389,7 +410,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             }
             first = false;
             exchange.rotate(plan.rings,plan.required);
-            if (command[0]==1) ahead.request();
+            if (command[0]==1) ahead.request(rotation.origin,slice->plan.boundary().at);
             if (auto d = execute_slice(channel.duplicate(),parent,run,owner,*slice,bind,timeout,
                                        &exchange,nullptr,&rotation)) return d;
         }
@@ -402,7 +423,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes","pool"});
+        fields(doc["spec"],{"processes","pool","planner_delay_us"});
+        if (doc["spec"]["planner_delay_us"])
+            layout.planner_delay_us = number(doc["spec"],"planner_delay_us");
         if (auto pool = doc["spec"]["pool"]) {
             fields(pool,{"slots","slot_bytes"});
             layout.slots = static_cast<std::size_t>(number(pool,"slots",1));
@@ -576,7 +599,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.required.insert(boundary.outputs.begin(),boundary.outputs.end());
             }
             exchange.rotate(plan.rings,plan.required);
-            if (more) ahead.request();
+            if (more) ahead.request(origin,slices.front().plan.boundary().at);
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {
                 auto& slice = slices[i];

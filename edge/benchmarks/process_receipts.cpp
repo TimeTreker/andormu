@@ -17,8 +17,9 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    if (argc!=6 && !phases) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases]\n";
+    const bool stream = argc==7 && std::string_view(argv[6])=="--stream";
+    if (argc!=6 && !phases && !stream) {
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream]\n";
         return 2;
     }
     Time windows = 0;
@@ -37,6 +38,28 @@ int main(int argc,char** argv) {
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return 1;
     RunId run{ids[0],ids[1],1,1};
+    if (stream) {
+        StreamHooks hooks;
+        hooks.retired = [](Time index,const DeploymentReport& frame) {
+            for (const auto& item : frame.runtime.domains) {
+                const auto& domain = item.second;
+                for (const auto& [name,p] : domain.records) {
+                    std::cout << index << ' ' << name << ' ' << (p.outcome==CpuOutcome::Completed)
+                              << ' ' << (p.issue==Error::MissingInput) << ' '
+                              << (p.started ? *p.started-p.planned : -1);
+                    const auto events = domain.timing.find(name);
+                    if (events!=domain.timing.end()) for (const auto& e : events->second)
+                        std::cout << " " << timing_names.at(static_cast<std::size_t>(e.constraint));
+                    std::cout << '\n';
+                }
+            }
+            return bool(std::cout.flush());
+        };
+        auto result = deploy_stream(dag,std::get<OperatorRegistry>(ops),std::get<ProcessLayout>(layout),
+                                    run,windows,mock_codec(),std::move(hooks));
+        if (auto* d = std::get_if<Diagnostic>(&result)) return reject(*d);
+        return std::get<StreamReport>(result).timing_pass() ? 0 : 3;
+    }
     DispatchTrace trace;
     auto attempt = deploy(dag,std::get<OperatorRegistry>(ops),std::get<ProcessLayout>(layout),
                           run,windows,std::chrono::seconds(3),mock_codec(),phases ? &trace : nullptr);

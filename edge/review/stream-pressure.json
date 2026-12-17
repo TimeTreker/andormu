@@ -1,0 +1,588 @@
+{
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "windows": 30,
+  "inputs": {
+    "a_binary": "84bd31846b74adfd02ff7a3b7aad4ab1cce2a828a4bbcf03e00e429c1ad1c140",
+    "b_binary": "84bd31846b74adfd02ff7a3b7aad4ab1cce2a828a4bbcf03e00e429c1ad1c140",
+    "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+    "a": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+    "b": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+    "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+    "a_processes": "ac0b3258bc7443d82076f5857b9620124a2474d8fbb34420da5031f0f9920651",
+    "b_processes": "baf651c11bb49cbeeb4b020c6603a08ff209feb8dea2439ff7d32c25ca8cc059"
+  },
+  "runs": [
+    {
+      "load": 0,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.138,
+      "sha256": "41c0e1328b2e411fce1de1df1a174fecbbab780c5de22571daf09236eea6d809",
+      "total": {
+        "tasks": 2392,
+        "completed": 1182,
+        "missing": 1029,
+        "started": 1182,
+        "events": {
+          "missed_slot": 181
+        },
+        "p99_us": 427,
+        "max_us": 943
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.137,
+      "sha256": "9cbe54279ad16162052913b1f7f37a1e0c0ca057e85151027250c11d178ced87",
+      "total": {
+        "tasks": 2392,
+        "completed": 2372,
+        "missing": 13,
+        "started": 2372,
+        "events": {
+          "missed_slot": 7,
+          "budget": 1
+        },
+        "p99_us": 423,
+        "max_us": 1025
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.138,
+      "sha256": "8e21e014b350e997d13bfba59f1248a048f0e24a689424a436a7356c98652d50",
+      "total": {
+        "tasks": 2392,
+        "completed": 2365,
+        "missing": 18,
+        "started": 2365,
+        "events": {
+          "missed_slot": 9
+        },
+        "p99_us": 323,
+        "max_us": 4059
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.142,
+      "sha256": "81d5a3fa9ab29a61cec299b1398e73612f97f92f219b90f47cf1b16ac2b9c722",
+      "total": {
+        "tasks": 2392,
+        "completed": 1173,
+        "missing": 1043,
+        "started": 1173,
+        "events": {
+          "missed_slot": 176,
+          "budget": 1
+        },
+        "p99_us": 360,
+        "max_us": 999
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.132,
+      "sha256": "2efce6cfb347a880e17cd007b0955945621c386b94db2f231ab15dfa2cd2a1fb",
+      "total": {
+        "tasks": 2392,
+        "completed": 1073,
+        "missing": 969,
+        "started": 1073,
+        "events": {
+          "missed_slot": 350,
+          "budget": 1
+        },
+        "p99_us": 321,
+        "max_us": 567
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.134,
+      "sha256": "d7e7ce505175b21ce4c944c31ae8f20701e67c61c43a40a509d456581f4f5abb",
+      "total": {
+        "tasks": 2392,
+        "completed": 1505,
+        "missing": 657,
+        "started": 1509,
+        "events": {
+          "missed_slot": 225,
+          "budget": 9,
+          "deadline": 4
+        },
+        "p99_us": 833,
+        "max_us": 7116
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.13,
+      "sha256": "5b4c6331612b8a2cbe3bfbaabaef3a3aa3d94b54ee6429566107df028469d14d",
+      "total": {
+        "tasks": 2392,
+        "completed": 1526,
+        "missing": 605,
+        "started": 1526,
+        "events": {
+          "missed_slot": 260,
+          "budget": 4,
+          "visibility": 1
+        },
+        "p99_us": 568,
+        "max_us": 6952
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.13,
+      "sha256": "937d44d70fe927ef19d064d561bc24f0d5341691841d8e62ed723ad36d95e1fa",
+      "total": {
+        "tasks": 2392,
+        "completed": 992,
+        "missing": 901,
+        "started": 995,
+        "events": {
+          "missed_slot": 496,
+          "budget": 11,
+          "deadline": 3
+        },
+        "p99_us": 492,
+        "max_us": 2051
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.137,
+      "sha256": "95c8283fe6f2644853633e3ee236b6f3141971b5ee3aacb73d6740c3acb04f93",
+      "total": {
+        "tasks": 2392,
+        "completed": 1349,
+        "missing": 889,
+        "started": 1358,
+        "events": {
+          "missed_slot": 145,
+          "budget": 13,
+          "deadline": 9
+        },
+        "p99_us": 640,
+        "max_us": 926
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.132,
+      "sha256": "893ee97b28c74551b2ccf67aec8a37dce799761238aa617d7ceb639e5a79aef1",
+      "total": {
+        "tasks": 2392,
+        "completed": 1330,
+        "missing": 880,
+        "started": 1336,
+        "events": {
+          "missed_slot": 175,
+          "budget": 13,
+          "deadline": 6,
+          "visibility": 1
+        },
+        "p99_us": 957,
+        "max_us": 7652
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 3.132,
+      "sha256": "a43febbc7b5969868453acebfbf27358168be274d7943676ea634714f89ed989",
+      "total": {
+        "tasks": 2392,
+        "completed": 1698,
+        "missing": 580,
+        "started": 1709,
+        "events": {
+          "missed_slot": 103,
+          "budget": 16,
+          "deadline": 11
+        },
+        "p99_us": 1794,
+        "max_us": 5741
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 3.133,
+      "sha256": "585ef2b587a80f899887b829c7431ad759888855cd6e929a44e3ba920ac15747",
+      "total": {
+        "tasks": 2392,
+        "completed": 1214,
+        "missing": 965,
+        "started": 1229,
+        "events": {
+          "missed_slot": 198,
+          "budget": 15,
+          "deadline": 15
+        },
+        "p99_us": 439,
+        "max_us": 1892
+      }
+    }
+  ],
+  "groups": [
+    {
+      "load": 0,
+      "deployment": "a",
+      "total": {
+        "tasks": 4784,
+        "completed": 2355,
+        "missing": 2072,
+        "started": 2355,
+        "events": {
+          "missed_slot": 357,
+          "budget": 1
+        },
+        "p99_us": 380,
+        "max_us": 999
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1147,
+          "missing": 0,
+          "started": 1147,
+          "events": {
+            "missed_slot": 53
+          },
+          "p99_us": 308,
+          "max_us": 427
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 546,
+          "missing": 0,
+          "started": 546,
+          "events": {
+            "missed_slot": 54
+          },
+          "p99_us": 374,
+          "max_us": 450
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 12,
+          "missing": 524,
+          "started": 12,
+          "events": {
+            "missed_slot": 48
+          },
+          "p99_us": 246,
+          "max_us": 246
+        }
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "total": {
+        "tasks": 4784,
+        "completed": 4737,
+        "missing": 31,
+        "started": 4737,
+        "events": {
+          "missed_slot": 16,
+          "budget": 1
+        },
+        "p99_us": 340,
+        "max_us": 4059
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1185,
+          "missing": 0,
+          "started": 1185,
+          "events": {
+            "missed_slot": 15,
+            "budget": 1
+          },
+          "p99_us": 307,
+          "max_us": 497
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 599,
+          "missing": 0,
+          "started": 599,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 336,
+          "max_us": 417
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 569,
+          "missing": 15,
+          "started": 569,
+          "events": {},
+          "p99_us": 306,
+          "max_us": 978
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "total": {
+        "tasks": 4784,
+        "completed": 2065,
+        "missing": 1870,
+        "started": 2068,
+        "events": {
+          "missed_slot": 846,
+          "budget": 12,
+          "deadline": 3
+        },
+        "p99_us": 454,
+        "max_us": 2051
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1028,
+          "missing": 0,
+          "started": 1030,
+          "events": {
+            "missed_slot": 170,
+            "budget": 6,
+            "deadline": 2
+          },
+          "p99_us": 416,
+          "max_us": 496
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 485,
+          "missing": 0,
+          "started": 486,
+          "events": {
+            "budget": 6,
+            "missed_slot": 114,
+            "deadline": 1
+          },
+          "p99_us": 471,
+          "max_us": 494
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 6,
+          "missing": 480,
+          "started": 6,
+          "events": {
+            "missed_slot": 98
+          },
+          "p99_us": 125,
+          "max_us": 125
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "total": {
+        "tasks": 4784,
+        "completed": 3031,
+        "missing": 1262,
+        "started": 3035,
+        "events": {
+          "missed_slot": 485,
+          "budget": 13,
+          "deadline": 4,
+          "visibility": 1
+        },
+        "p99_us": 814,
+        "max_us": 7116
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1046,
+          "missing": 0,
+          "started": 1049,
+          "events": {
+            "missed_slot": 150,
+            "budget": 6,
+            "deadline": 3
+          },
+          "p99_us": 429,
+          "max_us": 496
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 502,
+          "missing": 0,
+          "started": 503,
+          "events": {
+            "missed_slot": 97,
+            "budget": 4,
+            "deadline": 1
+          },
+          "p99_us": 472,
+          "max_us": 496
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 128,
+          "missing": 403,
+          "started": 128,
+          "events": {
+            "missed_slot": 53
+          },
+          "p99_us": 503,
+          "max_us": 550
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "total": {
+        "tasks": 4784,
+        "completed": 2563,
+        "missing": 1854,
+        "started": 2587,
+        "events": {
+          "missed_slot": 343,
+          "budget": 28,
+          "deadline": 24
+        },
+        "p99_us": 543,
+        "max_us": 1892
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1126,
+          "missing": 0,
+          "started": 1134,
+          "events": {
+            "budget": 11,
+            "deadline": 8,
+            "missed_slot": 66
+          },
+          "p99_us": 227,
+          "max_us": 498
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 526,
+          "missing": 0,
+          "started": 537,
+          "events": {
+            "budget": 11,
+            "deadline": 11,
+            "missed_slot": 63
+          },
+          "p99_us": 295,
+          "max_us": 492
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 34,
+          "missing": 514,
+          "started": 34,
+          "events": {
+            "missed_slot": 36
+          },
+          "p99_us": 878,
+          "max_us": 878
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "total": {
+        "tasks": 4784,
+        "completed": 3028,
+        "missing": 1460,
+        "started": 3045,
+        "events": {
+          "missed_slot": 278,
+          "budget": 29,
+          "deadline": 17,
+          "visibility": 1
+        },
+        "p99_us": 1029,
+        "max_us": 7652
+      },
+      "nodes": {
+        "imu": {
+          "tasks": 1200,
+          "completed": 1107,
+          "missing": 0,
+          "started": 1113,
+          "events": {
+            "missed_slot": 87,
+            "budget": 6,
+            "deadline": 6
+          },
+          "p99_us": 87,
+          "max_us": 434
+        },
+        "vehicle_status": {
+          "tasks": 600,
+          "completed": 542,
+          "missing": 0,
+          "started": 550,
+          "events": {
+            "missed_slot": 50,
+            "budget": 8,
+            "deadline": 8
+          },
+          "p99_us": 219,
+          "max_us": 467
+        },
+        "control": {
+          "tasks": 584,
+          "completed": 122,
+          "missing": 439,
+          "started": 122,
+          "events": {
+            "missed_slot": 23
+          },
+          "p99_us": 897,
+          "max_us": 946
+        }
+      }
+    }
+  ]
+}

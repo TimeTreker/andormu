@@ -14,6 +14,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     h.add(dag.window_us);
     h.add(layout.slots);
     h.add(layout.slot_bytes);
+    if (layout.planner_delay_us) {
+        h.add("planner-delay-us");
+        h.add(layout.planner_delay_us);
+    }
     for (const auto& t : dag.graph.tasks) {
         h.add(t.path);
         h.add(dag.operators.at(t.path));
