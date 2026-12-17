@@ -281,6 +281,22 @@ with TemporaryDirectory() as folder:
     if sys.platform.startswith("linux"):
         script = script.parents[1] / "benchmarks/cadence/groups.py"
         groups = runpy.run_path(str(script))
+        counters = path / "stat"
+        counters.write_text("cpu 999\ncpu0 999\ncpu2 10 0 0 0 0 0 0 0 2 0\ncpu5 0 0 1 0 0 0 0 0\n")
+        initial = groups["cpu_ticks"]([2, 5], counters)
+        counters.write_text("cpu2 12 1 1 3 1 1 1 0 3 1\ncpu5 0 0 2 8 0 0 0 1\n")
+        final = groups["cpu_ticks"]([2, 5], counters)
+        assert groups["cpu_load"](initial, final) == dict(busy_ticks=7, total_ticks=20, busy_percent=35)
+        for check, inputs in [(groups["cpu_ticks"], ([2, 4], counters)),
+                              (groups["cpu_load"], (initial, initial)),
+                              (groups["cpu_load"], (initial, {"cpu2": final["cpu2"]})),
+                              (groups["cpu_load"], (final, initial))]:
+            try:
+                check(*inputs)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid CPU load sample accepted")
         phases = runpy.run_path(str(script.with_name("pressure.py")))["phases"]
         series = [dict(pressure_order=i, retired_us=at) for i, at in
                   enumerate([9, 10, 20, 29, 30, 50, 60], 1)]
@@ -356,6 +372,7 @@ with TemporaryDirectory() as folder:
         assert shared["max_polling_workers"] == shared["worker_polls"] == 0
         assert 80 <= shared["min_lead_us"] <= shared["max_lead_us"] == 250
         for row in comparison["runs"]:
+            assert "cpu_load" not in row
             assert row["receipts"]["inline_retired"] == row["dispatched"]
             if row["mode"] not in ("base_alternate", "alternate"):
                 assert row["receipts"]["scheduler_syncs"] <= 1
@@ -379,10 +396,15 @@ with TemporaryDirectory() as folder:
         pair = [sys.executable, script, exe, exe, "--windows", "1", "--rounds", "1", "--only", "alternate"]
         assert subprocess.run(pair, capture_output=True).returncode == 2
         assert subprocess.run(pair + ["--paired"], capture_output=True).returncode == 2
-        focused = subprocess.run(pair + ["--paired", "--alternate", app / "deployment-shared.yaml"],
+        focused = subprocess.run(pair + ["--paired", "--cpu-load", "--alternate", app / "deployment-shared.yaml"],
                                  capture_output=True, text=True, timeout=10)
         assert focused.returncode == 0, focused.stderr
-        assert [r["mode"] for r in json.loads(focused.stdout)["runs"]] == ["base_alternate", "alternate"]
+        runs = json.loads(focused.stdout)["runs"]
+        assert [r["mode"] for r in runs] == ["base_alternate", "alternate"]
+        for row in runs:
+            sample = row["cpu_load"]
+            assert 0 <= sample["busy_ticks"] <= sample["total_ticks"]
+            assert sample["busy_percent"] == round(100*sample["busy_ticks"]/sample["total_ticks"], 2)
         split = app / "deployment-staggered.yaml"
         assert subprocess.run(pair + ["--alternate", split, "--base-alternate", split],
                               capture_output=True).returncode == 2

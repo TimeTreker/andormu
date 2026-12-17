@@ -67,6 +67,8 @@ python3 benchmarks/cadence/handoff.py build/base/edge_dag build/edge_dag \
 
 ## 同刻多节点唤醒
 
+加上 `--cpu-load` 可以检查本轮实际负载。脚本在子进程启动前和退出后读取 Linux `/proc/stat`，只累计脚本亲和性范围内各逻辑 CPU 的计数差。`cpu_load.busy_percent` 为用户态、nice、内核态、硬中断和软中断合计占前八个计数总增量的百分比。保留分子 `busy_ticks` 和分母 `total_ticks`。缺少 CPU、采样时亲和性变化、计数倒退或某个 CPU 无增量时拒绝本次比较。此指标包括探针、竞争进程和其他负载。即使没有额外竞争进程，机器也可能繁忙。只看探针开销请用 `cpu_ms`。
+
 [本机对照报告](../../review/GROUP_WAKEUP.zh-CN.md)列出两批测量的尾延迟、错槽、不完整组数与 CPU 时间。
 
 [压力感知的配对测量](../../review/WAKE_PRESSURE.zh-CN.md)分别比较共用范围、始终错开和根据调度偏差切换三种配置。用 [pressure.py](pressure.py) 在同一次运行中增加和撤掉竞争进程，可以检查调度器是否进入压力模式并恢复。详见[试验步骤与分段误差](../../docs/QUALIFICATION.zh-CN.md#对照工作线程唤醒延迟)。

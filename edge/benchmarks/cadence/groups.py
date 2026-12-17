@@ -26,6 +26,38 @@ def quantiles(samples):
     return [report["percentile"](samples, p) for p in (50, 99, 100)]
 
 
+def cpu_ticks(cpus, source=Path("/proc/stat")):
+    """Read only CPUs available to the probe. Guest ticks are already included in user/nice."""
+    selected = {f"cpu{cpu}" for cpu in cpus}
+    ticks = {}
+    for line in source.read_text().splitlines():
+        fields = line.split()
+        if not fields or fields[0] not in selected:
+            continue
+        values = tuple(map(int, fields[1:9]))
+        if len(values) != 8 or min(values) < 0 or fields[0] in ticks:
+            raise ValueError(f"invalid CPU counters for {fields[0]}")
+        ticks[fields[0]] = values
+    if not ticks or ticks.keys() != selected:
+        raise ValueError("missing CPU counters for probe affinity")
+    return ticks
+
+
+def cpu_load(before, after):
+    if not before or before.keys() != after.keys():
+        raise ValueError("CPU set changed during probe")
+    busy = total = 0
+    for cpu, start in before.items():
+        delta = [end-begin for end, begin in zip(after[cpu], start)]
+        # Linux can revise iowait down. Reject that interval instead of
+        # interpreting a negative delta as additional execution time.
+        if min(delta) < 0 or not sum(delta):
+            raise ValueError(f"invalid CPU counter interval for {cpu}")
+        total += sum(delta)
+        busy += sum(delta[:3]) + delta[5] + delta[6]  # exclude idle, iowait and steal
+    return dict(busy_ticks=busy, total_ticks=total, busy_percent=round(100*busy/total, 2))
+
+
 def coverage_p99(samples, planned):
     """Smallest delay covering 99% of all reservations, counting absent starts last."""
     rank = (99*planned+99)//100
@@ -186,6 +218,7 @@ def summarize(path, mode, code, digests, worker_time=False):
 def compare(cfg, folder):
     digests, plans, runs = {}, {}, []
     reference = None
+    cpus = sorted(os.sched_getaffinity(0))
     adaptive = {"adaptive": cfg.app / "deployment-adaptive.yaml"}
     if cfg.alternate:
         adaptive["alternate"] = cfg.alternate
@@ -208,12 +241,20 @@ def compare(cfg, folder):
                     cmd += ["--worker-time"]
                 with path.open("x", encoding="utf-8") as out:
                     # Competitors stay alive. Only the probe is reaped here.
+                    if cfg.cpu_load:
+                        if set(cpus) != os.sched_getaffinity(0):
+                            raise ValueError("CPU set changed between probes")
+                        ticks = cpu_ticks(cpus)
                     before = resource.getrusage(resource.RUSAGE_CHILDREN)
                     code = subprocess.run(cmd, stdout=out, timeout=15+cfg.windows).returncode
                     after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    if cfg.cpu_load:
+                        load_sample = cpu_load(ticks, cpu_ticks(os.sched_getaffinity(0)))
                 if code not in (0, 3) or any(w.poll() is not None for w in workers):
                     raise ValueError(f"probe or load worker failed during {path}")
                 plan, shape, metrics = summarize(path, mode, code, digests, cfg.worker_time)
+                if cfg.cpu_load:
+                    metrics["cpu_load"] = load_sample
                 if reference is None:
                     reference = shape
                 if reference != shape or plans.setdefault(group, plan) != plan:
@@ -227,7 +268,7 @@ def compare(cfg, folder):
     profiles = [plan for key, plan in plans.items() if key != "base_alternate"]
     if len(set(profiles)) != len(profiles):
         raise ValueError("adaptive plans must have distinct identities")
-    return dict(kernel=platform.release(), cpus=sorted(os.sched_getaffinity(0)), workers=cfg.workers,
+    return dict(kernel=platform.release(), cpus=cpus, workers=cfg.workers,
                 windows=cfg.windows, plans=plans, slots_sha256=reference[0], horizon_us=reference[1],
                 workloads=reference[2], metrics_us=["p50", "p99", "max"], runs=runs)
 
@@ -245,6 +286,8 @@ def main():
                         help="compare --alternate to this adaptive deployment on the base binary")
     parser.add_argument("--paired", action="store_true", help="run both versions on every deployment")
     parser.add_argument("--worker-time", action="store_true", help="sample Linux callback wall and CPU times")
+    parser.add_argument("--cpu-load", action="store_true",
+                        help="measure aggregate system CPU use on the Linux probe affinity set")
     parser.add_argument("--only", choices=("default", "fixed", "adaptive", "alternate"),
                         help="run one candidate profile, or both versions with --paired")
     parser.add_argument("--raw", type=Path)
