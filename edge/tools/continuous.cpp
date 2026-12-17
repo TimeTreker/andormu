@@ -38,13 +38,12 @@ int continuous(const Dag& dag,int argc,char** argv) {
     }
     std::ifstream file(argv[4]);
     if (!file) return fail({Error::InvalidProgram,{},"cannot open Mock profile"});
-    auto loaded = load_mocks(dag,file);
+    auto loaded = load_mock_registry(dag,file);
     if (auto* d = std::get_if<Diagnostic>(&loaded)) return fail(*d);
-    const auto& ops = std::get<MockOperators>(loaded);
+    const auto& ops = std::get<OperatorRegistry>(loaded);
     std::signal(SIGINT,interrupt);
     std::signal(SIGTERM,interrupt);
     RollingHooks hooks;
-    hooks.bind = [&](const Task& task){return bind_mock(ops,task.id);};
     hooks.stop = []{return stopping.load(std::memory_order_relaxed);};
     hooks.retired = [&](const Plan& plan,const CpuReport& report) {
         std::map<std::string_view,const Slot*> slots;
@@ -70,7 +69,7 @@ int continuous(const Dag& dag,int argc,char** argv) {
                   << ",\"timing_stopped\":" << report.timing_stopped << "}\n";
         return bool(std::cout.flush());
     };
-    auto result = run_rolling(dag.graph,options,std::move(hooks));
+    auto result = run_registered(dag,ops,options,std::move(hooks));
     if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
     const auto& s = std::get<RollingReport>(result);
     std::cout << "{\"kind\":\"rolling_summary\",\"clock\":\"steady\",\"mock\":true,\"windows\":"
