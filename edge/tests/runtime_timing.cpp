@@ -2,6 +2,7 @@
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/receipts.hpp"
+#include "../src/cpu_timing.hpp"
 #include <poll.h>
 #include <thread>
 
@@ -236,6 +237,43 @@ void inject(Fault fault, Status expected) {
 }
 }  // namespace
 
+void delayed_rejection() {
+    Graph g{"claim",{fixtures::source("job","lane",0,10,30)}};
+    g.tasks.front().min_execution_us = 4;
+    const auto plan = std::get<Plan>(compile(g));
+    const auto& slot = plan.slots().front();
+    const Slice id{run,owner,fingerprint(plan)};
+    CpuRecord accepted;
+    CHECK(detail::observe_claim(slot,accepted,6,12)==12 && accepted.started==6);
+    const std::optional<Time> claims[] = {{},7,8,15};
+    for (auto claim : claims) {
+        CpuRecord r;
+        r.task = "job"; r.lane = "lane";
+        detail::TimingFlags sent;
+        std::vector<TimingEvent> events;
+        const Time observed = detail::observe_claim(slot,r,claim,12);
+        detail::observe_timing(slot,r,{},sent,observed,true,events);
+        CHECK(!r.started && events.size()==1 && events.front().in_flight);
+        CHECK(events.front().constraint==TimingLimit::Start);
+        const Time finished = claim.value_or(16);
+        CHECK(events.front().observed==std::min<Time>(finished,12));
+        r.finished = finished;
+        r.issue = Diagnostic{Error::MissedSlot,r.task,{}};
+        detail::observe_timing(slot,r,{},sent,20,false,events);
+        CHECK(events.size()==1);
+        DomainReport domain;
+        domain.ready = true;
+        detail::ReceiptState state(plan);
+        Message alert{id,Kind::Timing,1,120};
+        alert.timing = events.front();
+        CHECK(state.observe(alert,100,domain)==Status::Ok);
+        Progress p{"job","lane",1,0,{},finished,CpuOutcome::Rejected,{},Error::MissedSlot};
+        CHECK(state.matches_timing(p,domain));
+        domain.timing.at("job").front().observed = finished+1;
+        CHECK(!state.matches_timing(p,domain));
+    }
+}
+
 void entry_limit() {
     Graph g{"entry",{fixtures::source("job","lane",0,10,30)}};
     g.tasks.front().min_execution_us = 4;
@@ -261,6 +299,7 @@ void entry_limit() {
 }
 
 int main() {
+    delayed_rejection();
     entry_limit();
     late_input(false);
     late_input(true);

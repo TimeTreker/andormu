@@ -121,7 +121,7 @@ struct Lane {
     std::mutex inbox;
     std::condition_variable ready;
     Command* pending = nullptr;
-    std::optional<Time> started;
+    std::optional<Time> claimed;
     bool closed = false;
     // Immutable assignment order for worker setup and wake hints.
     // Presence here never authorizes execution.
@@ -534,11 +534,12 @@ struct LocalScheduler::Impl {
                 cmd = lane.pending;
                 lane.pending = nullptr;
             }
-            // Close cannot retract a command. Publish the start under the
-            // same lock as the claim to avoid reporting a false missed slot.
+            // Publish both successful and rejected claims under the inbox
+            // lock, before contending for the receipt lock.
             const Time start = now();
+            lane.claimed = start;
             Receipt receipt{cmd,{},start,{}};
-            if (start < cmd->slot->cpu_start_limit()) lane.started = receipt.started = start;
+            if (start < cmd->slot->cpu_start_limit()) receipt.started = start;
             lock.unlock();
             if (receipt.started) {
                 try {
@@ -694,7 +695,7 @@ struct LocalScheduler::Impl {
                 lane.active = &cmd;
                 if (direct) return true;
                 lane.pending = &cmd;
-                lane.started.reset();
+                lane.claimed.reset();
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
@@ -760,12 +761,13 @@ struct LocalScheduler::Impl {
                 for (auto& [name,lane] : lanes) {
                     if (!lane.active) continue;
                     auto& cmd = *lane.active;
+                    Time observed = at;
                     if (!cmd.record->started && at>=cmd.slot->cpu_start_limit()) {
                         Lock inbox(lane.inbox);
-                        cmd.record->started = lane.started;
+                        observed = detail::observe_claim(*cmd.slot,*cmd.record,lane.claimed,at);
                     }
                     due = std::min(due,detail::observe_timing(*cmd.slot,*cmd.record,outputs,
-                                                             cmd.sent,at,true,events));
+                                                             cmd.sent,observed,true,events));
                 }
                 for (auto* cmd : notifications)
                     detail::observe_timing(*cmd->slot,*cmd->record,outputs,cmd->sent,at,false,events);

@@ -12,6 +12,16 @@ struct TimingFlags {
     bool end_to_end = false;
 };
 
+// The worker can reject entry under the inbox lock, then wait for the
+// scheduler lock to post that exact claim as its terminal timestamp.
+// An in-flight alert must never be later than that terminal.
+inline Time observe_claim(const Slot& slot,CpuRecord& record,std::optional<Time> claimed,Time at) {
+    if (!claimed) return at;
+    if (*claimed>=slot.cpu_start_limit()) return std::min(at,*claimed);
+    record.started = claimed;
+    return at;
+}
+
 // Observe after collecting ready receipts. A late dispatcher must compare
 // against actual worker completion, never against receipt retirement.
 inline Time observe_timing(const Slot& s, const CpuRecord& r, const Outputs& outputs,
