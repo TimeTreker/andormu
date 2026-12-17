@@ -129,6 +129,8 @@ def summarize(path, mode, code, digests, worker_time=False):
             body_us=quantiles([t["returned_us"]-t["entered_us"] for _, t in timed]),
             thread_cpu_ns=quantiles([t["cpu_ns"] for _, t in timed]),
             post_body_us=quantiles([r["finished_us"]-t["returned_us"] for r, t in timed]),
+            return_to_retire_us=quantiles([r["retired_us"]-t["returned_us"] for r, t in timed]),
+            retired_after_slot=sum(r["retired_us"] > r["slot_end_us"] for r, _ in timed),
             **{key: measured["counts"].get(key, 0) for key in
                ("pre_body_overruns", "body_overruns", "post_body_overruns")})
     if not metrics["complete_groups"] and not metrics["incomplete_groups"]:

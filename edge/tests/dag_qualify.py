@@ -126,6 +126,18 @@ with TemporaryDirectory() as folder:
         result = json.loads(report.read_text())[0]
         counts = result["counts"]
         assert counts["worker_samples"] == counts["started"] > 0
+        assert counts["retired_after_slot"] == sum(
+            r["retired_us"] > r["slot_end_us"] for r in measured if "worker_time" in r)
+        for name, module in result["modules"].items():
+            times = [r["retired_us"]-r["worker_time"]["returned_us"] for r in measured
+                     if "worker_time" in r and r["task"].split("/")[0] == name]
+            assert module["return_to_retire_max"] == max(times, default=None)
+        # A producer can post on time but cannot feed a decision before retirement.
+        consumer = next(r for r in entries if r["bindings"] and r["started_us"] is not None)
+        parent = next(iter(consumer["bindings"].values()))
+        later = consumer["decision_us"]+1
+        render([dict(r, retired_us=later) if r["task"] == parent else r for r in entries] +
+               [dict(totals, last_retired_us=max(later, totals["last_retired_us"]))], 1)
         assert sum(counts.get(phase+"_overruns", 0) for phase in ("pre_body", "body", "post_body")) == summary["overruns"]
         assert "回调计时" in html.read_text(encoding="utf-8")
         render(measured + [dict(summary, worker_time=False)], 1)
@@ -263,6 +275,10 @@ with TemporaryDirectory() as folder:
             assert single["mode"] == "alternate" and single["admission"]["max_in_flight"] == 6
             assert single["admission"]["peak_in_flight"] <= 6
             meter = single["worker_time"]
+            assert meter["retired_after_slot"] >= single["overruns"]
+            assert all(total is None or (total >= post and total >= retire)
+                       for total, post, retire in zip(meter["return_to_retire_us"],
+                                                       meter["post_body_us"], single["retire"]))
             assert sum(meter[key] for key in ("pre_body_overruns", "body_overruns", "post_body_overruns")) == single["overruns"]
             assert len(meter["thread_cpu_ns"]) == len(meter["body_us"]) == 3
         try:

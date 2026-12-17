@@ -188,6 +188,9 @@ def measure(path):
                 metrics["body"].append(returned-entered)
                 metrics["thread_cpu_ns"].append(time["cpu_ns"])
                 metrics["post_body"].append(finish-returned)
+                metrics["retire"].append(retired-finish)
+                metrics["return_to_retire"].append(retired-returned)
+                counts["retired_after_slot"] += int(retired > slot_end)
                 counts["worker_samples"] += 1
                 if finish > slot_end:
                     phase = ("pre_body" if entered > slot_end else
@@ -198,7 +201,8 @@ def measure(path):
                 require(parent in terminal, f"unknown input {parent} at {task}")
                 if start is not None:
                     published = terminal[parent]
-                    require(published is not None and published <= planned, f"invalid input {parent} at {task}")
+                    require(published is not None and published[0] <= planned and published[1] <= decision,
+                            f"invalid input {parent} at {task}")
             origin = min((origins[p] for p in row["bindings"].values()), default=row["release_us"])
             origins[task] = origin
             if start is not None and "origin_us" in row:
@@ -212,7 +216,7 @@ def measure(path):
             require(not (completed and stale), f"stale publication at {task}")
             if start is not None:
                 metrics["end_to_end"].append(finish-origin)
-            terminal[task] = finish if completed else None
+            terminal[task] = (finish, retired) if completed else None
             overrun = start is not None and finish > slot_end
             require(row["overrun"] is overrun, f"inconsistent overrun at {task}")
             missed = row["issue"] == "missed_slot"
@@ -266,7 +270,7 @@ def measure(path):
             modules[node]["gpu_p99"] = percentile(metrics["gpu"], 99)
         keys = ["decision", "start", "handoff", "callback", "end_to_end"]
         if timed:
-            keys.extend(("pre_body", "body", "thread_cpu_ns", "post_body"))
+            keys.extend(("pre_body", "body", "thread_cpu_ns", "post_body", "retire", "return_to_retire"))
         for key in keys:
             values = metrics[key]
             modules[node][key+"_p99"] = percentile(values, 99)
@@ -328,12 +332,14 @@ def details(run, index):
     extra = "<h3>工作线程交接</h3>" + table("通道 已交接 派发前错槽 交接后错槽 最长连续交接后错槽 容量拒绝", workers)
     if s.get("worker_time"):
         phases = [[escape(name)] + [show(m.get(key)) for key in (
-            "pre_body_p99", "body_p99", "thread_cpu_ns_p99", "post_body_p99")] +
+            "pre_body_p99", "body_p99", "thread_cpu_ns_p99", "post_body_p99",
+            "retire_p99", "return_to_retire_p99")] +
             [show(m.get(phase+"_overruns", 0)) for phase in ("pre_body", "body", "post_body")]
             for name, m in sorted(run["modules"].items())]
         extra += ("<h3>回调计时</h3><p>各列独立计算。返回到投递包含结果封装、抢占和等锁。"
                   "线程 CPU 时间不包含睡眠和被调度出去的时间。</p>" + table(
-                      "节点 领命到入口P99µs 回调P99µs 线程CPUP99ns 返回到投递P99µs 入口前超预算 回调中超预算 返回后超预算", phases))
+                      "节点 领命到入口P99µs 回调P99µs 线程CPUP99ns 返回到投递P99µs 投递到回收P99µs 返回到回收P99µs "
+                      "入口前超预算 回调中超预算 返回后超预算", phases))
     if run["faults"]:
         events = [[escape(f["task"]), escape(f["action"]), "已执行" if f["applied"] else "未执行",
                    show(f["delay_us"]), escape(f["issue"] or "—")] for f in run["faults"]]
