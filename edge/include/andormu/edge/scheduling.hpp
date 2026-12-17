@@ -24,18 +24,28 @@ struct ThreadSchedule {
     }
 };
 
+struct WorkerLead {
+    int min_us = 0, max_us = 0;
+    bool valid() const { return 1<=min_us && min_us<=max_us && max_us<=1000; }
+    bool operator==(const WorkerLead& other) const {
+        return min_us==other.min_us && max_us==other.max_us;
+    }
+};
+
 struct AdaptiveWait {
     int min_us = 0;
     int max_us = 0;
     int max_polling_workers = 0; // excludes the dispatcher's own wait
+    std::optional<WorkerLead> worker_lead{}; // mailbox workers only
 
     bool valid() const {
         return 1<=min_us && min_us<=max_us && max_us<=1000 &&
-               0<=max_polling_workers && max_polling_workers<=1024;
+               0<=max_polling_workers && max_polling_workers<=1024 &&
+               (!worker_lead || (max_polling_workers && worker_lead->valid()));
     }
     bool operator==(const AdaptiveWait& other) const {
         return min_us==other.min_us && max_us==other.max_us &&
-               max_polling_workers==other.max_polling_workers;
+               max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead;
     }
 };
 

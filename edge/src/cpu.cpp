@@ -261,7 +261,8 @@ struct LocalScheduler::Impl {
         for (const auto& [name,count] : counts) {
             auto& lane = lanes.try_emplace(name,count).first->second;
             if (plan.cpu().admission) lane.pin = detail::pinned_cpu(plan.cpu(),name);
-            if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config);
+            // A direct lane owns the dispatch timer and never waits on a mailbox.
+            if (const auto& config = plan.cpu().adaptive_wait) lane.waiting.configure(*config,!direct);
             lane.slots.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
@@ -808,8 +809,18 @@ struct LocalScheduler::Impl {
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();
         if (plan.cpu().adaptive_wait) {
-            dispatch_wait.merge(report.waiting);
-            for (const auto& item : lanes) item.second.waiting.merge(report.waiting);
+            auto& stats = report.waiting;
+            for (const auto& item : lanes) item.second.waiting.merge(stats);
+            if (!direct) {
+                stats.worker_min_us = stats.min_lead_us;
+                stats.worker_max_us = stats.max_lead_us;
+            }
+            dispatch_wait.merge(stats);
+            // The scheduler can still time later releases while a direct
+            // callback is outstanding. Both waits use the dispatch range.
+            const auto& timer = direct ? stats : dispatch_wait.stats;
+            stats.dispatcher_min_us = timer.min_lead_us;
+            stats.dispatcher_max_us = timer.max_lead_us;
         }
     }
 

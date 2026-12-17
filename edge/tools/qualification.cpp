@@ -310,7 +310,16 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                       << ",\"worker_polls\":" << stats.worker_polls
                       << ",\"worker_fallbacks\":" << stats.worker_fallbacks
                       << ",\"min_lead_us\":" << stats.min_lead_us
-                      << ",\"max_lead_us\":" << stats.max_lead_us << '}';
+                      << ",\"max_lead_us\":" << stats.max_lead_us;
+            if (const auto& worker = wait->worker_lead) {
+                std::cout << ",\"worker_lead\":{\"min_us\":" << worker->min_us
+                          << ",\"max_us\":" << worker->max_us << '}'
+                          << ",\"dispatcher_min_us\":" << stats.dispatcher_min_us
+                          << ",\"dispatcher_max_us\":" << stats.dispatcher_max_us
+                          << ",\"worker_min_us\":" << stats.worker_min_us
+                          << ",\"worker_max_us\":" << stats.worker_max_us;
+            }
+            std::cout << '}';
         }
         if (cpu.dispatcher) { std::cout << ",\"dispatcher\":"; describe(*cpu.dispatcher); }
         std::cout << '}';

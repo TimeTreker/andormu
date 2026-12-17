@@ -78,9 +78,29 @@ def check_cpu(summary, counts, peak):
     require(a["increases"] + a["decreases"] <= a["samples"] and
             polls <= summary["tasks"] and (a["max_polling_workers"] or not polls),
             "invalid adaptive wait counts")
-    require((a["min_us"] <= a["min_lead_us"] <= a["max_lead_us"] == a["max_us"]) or
-            a["min_lead_us"] == a["max_lead_us"] == polls == a["samples"] == 0,
-            "invalid adaptive wait bounds")
+    role_fields = ("dispatcher_min_us", "dispatcher_max_us", "worker_min_us", "worker_max_us")
+    if "worker_lead" not in a:
+        require(not any(k in a for k in role_fields) and
+                ((a["min_us"] <= a["min_lead_us"] <= a["max_lead_us"] == a["max_us"]) or
+                 a["min_lead_us"] == a["max_lead_us"] == polls == a["samples"] == 0),
+                "invalid adaptive wait bounds")
+        return
+    worker = a["worker_lead"]
+    require(a["max_polling_workers"] and isinstance(worker, dict) and
+            all(type(worker.get(k)) is int for k in ("min_us", "max_us")) and
+            1 <= worker["min_us"] <= worker["max_us"] <= 1000 and
+            all(type(a.get(k)) is int for k in role_fields), "invalid worker lead")
+    lows, highs = [], []
+    for role, config in (("dispatcher", a), ("worker", worker)):
+        low, high = a[role+"_min_us"], a[role+"_max_us"]
+        if low == high == 0:
+            continue
+        require(config["min_us"] <= low <= high == config["max_us"], f"invalid {role} timer bounds")
+        lows.append(low)
+        highs.append(high)
+    require(a["min_lead_us"] == min(lows, default=0) and a["max_lead_us"] == max(highs, default=0)
+            and (a["worker_max_us"] or not a["worker_polls"]) and (highs or not a["samples"]),
+            "inconsistent timer ranges")
 
 
 def observe_lane(stats, row):
@@ -372,7 +392,11 @@ def details(run, index):
     if a := s.get("cpu", {}).get("adaptive_wait"):
         waiting = (f'自适应 {a["min_us"]}–{a["max_us"]} µs · 工作线程轮询上限 {a["max_polling_workers"]}'
                    f' · 定时样本 {a["samples"]} · 轮询 {a["worker_polls"]} · 回退 {a["worker_fallbacks"]}')
-        if a["max_lead_us"]:
+        if worker := a.get("worker_lead"):
+            waiting += (f' · 工作线程配置 {worker["min_us"]}–{worker["max_us"]} µs'
+                        f' · 调度实际 {a["dispatcher_min_us"]}–{a["dispatcher_max_us"]} µs'
+                        f' · 工作线程实际 {a["worker_min_us"]}–{a["worker_max_us"]} µs')
+        elif a["max_lead_us"]:
             waiting += f' · 实际提前量 {a["min_lead_us"]}–{a["max_lead_us"]} µs'
     if stats := s.get("receipts"):
         waiting += (f' · 工作线程直接回收 {stats["inline_retired"]}/{c["dispatched"]}'

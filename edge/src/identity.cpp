@@ -77,6 +77,11 @@ std::uint64_t fingerprint(const Plan& plan) {
             h.add(wait->min_us);
             h.add(wait->max_us);
             h.add(wait->max_polling_workers);
+            if (const auto& lead = wait->worker_lead) {
+                h.add("worker-lead-v1");
+                h.add(lead->min_us);
+                h.add(lead->max_us);
+            }
         }
     }
     return h.value;

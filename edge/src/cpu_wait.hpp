@@ -13,9 +13,10 @@ struct WaitWindow {
     Time release = -1, selected = 0;
     CpuWaitStats stats{};
 
-    void configure(const AdaptiveWait& config) {
-        low = config.min_us;
-        high = predicted = config.max_us;
+    void configure(const AdaptiveWait& config,bool mailbox=false) {
+        const auto* lead = mailbox && config.worker_lead ? &*config.worker_lead : nullptr;
+        low = lead ? lead->min_us : config.min_us;
+        high = predicted = lead ? lead->max_us : config.max_us;
     }
 
     Time lead(Time at) {

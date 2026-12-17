@@ -69,6 +69,7 @@ int main() {
     run(false,0);   // local retirement, blocking waits
     run(false,500);
     run(false,0,AdaptiveWait{200,500,2});
+    run(false,0,AdaptiveWait{300,500,2,WorkerLead{100,200}});
     run(false,0,AdaptiveWait{80,250,0});
     graph.cpu.adaptive_wait.reset();
     CHECK(retained && std::any_cast<int>(*retained)==25);

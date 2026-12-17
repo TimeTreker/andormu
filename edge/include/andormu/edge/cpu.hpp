@@ -71,6 +71,8 @@ struct CpuWaitStats {
     std::size_t samples = 0, increases = 0, decreases = 0;
     std::size_t worker_polls = 0, worker_fallbacks = 0;
     Time min_lead_us = 0, max_lead_us = 0;
+    Time dispatcher_min_us = 0, dispatcher_max_us = 0;
+    Time worker_min_us = 0, worker_max_us = 0;
 };
 struct CpuReceiptStats {
     std::size_t inline_retired = 0;

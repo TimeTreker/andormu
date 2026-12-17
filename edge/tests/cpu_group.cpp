@@ -48,7 +48,12 @@ void simultaneous(unsigned width,Time lead,std::optional<AdaptiveWait> wait = {}
     const auto& stats = result.waiting;
     CHECK(stats.increases+stats.decreases<=stats.samples);
     if (wait) {
-        CHECK(stats.min_lead_us>=wait->min_us && stats.max_lead_us<=wait->max_us);
+        if (const auto& worker = wait->worker_lead) {
+            CHECK(stats.worker_min_us>=worker->min_us && stats.worker_max_us==worker->max_us);
+            CHECK(stats.dispatcher_min_us>=wait->min_us && stats.dispatcher_max_us==wait->max_us);
+            CHECK(stats.min_lead_us==std::min(stats.worker_min_us,stats.dispatcher_min_us));
+            CHECK(stats.max_lead_us==std::max(stats.worker_max_us,stats.dispatcher_max_us));
+        } else CHECK(stats.min_lead_us>=wait->min_us && stats.max_lead_us<=wait->max_us);
         if (!wait->max_polling_workers) CHECK(!stats.worker_polls && !stats.worker_fallbacks);
     } else CHECK(!stats.samples && !stats.max_lead_us && !stats.worker_polls);
     CHECK(result.records.size()==width*2 && calls==2*(width-1));
@@ -284,6 +289,18 @@ void adaptive() {
     CHECK(w.lead(13)==250);
     w.observe(100000);
     CHECK(w.lead(14)==500 && w.stats.increases==2);
+    const AdaptiveWait separate{300,500,2,WorkerLead{100,200}};
+    detail::WaitWindow dispatch, worker;
+    dispatch.configure(separate);
+    worker.configure(separate,true);
+    CHECK(dispatch.lead(5000)==500 && worker.lead(5000)==200);
+    for (int i=0; i<100; ++i) {
+        dispatch.observe(1);
+        worker.observe(1);
+    }
+    CHECK(worker.lead(5000)==200 && worker.lead(6000)==100 && dispatch.lead(6000)==300);
+    worker.observe(900);
+    CHECK(worker.lead(7000)==200 && dispatch.lead(7000)==300);
     detail::PollLimit tokens;
     CHECK(!tokens.acquire(0) && tokens.acquire(1) && !tokens.acquire(1));
     tokens.release();
@@ -308,6 +325,13 @@ void adaptive() {
     CHECK(report.waiting.max_lead_us==500 && !report.waiting.worker_polls);
     for (const auto& r : report.records)
         CHECK(r.outcome==CpuOutcome::Completed && r.started && *r.started>=r.planned);
+    g.cpu.adaptive_wait = separate;
+    plan = std::get<Plan>(compile(g));
+    report = std::get<CpuReport>(LocalScheduler(g,plan,p).run());
+    CHECK(report.waiting.dispatcher_max_us==500 && !report.waiting.worker_max_us);
+    g.cpu.adaptive_wait->max_polling_workers = 0;
+    CHECK(failed(compile(g),Error::InvalidGraph));
+    g.cpu.adaptive_wait = separate;
     g.cpu.adaptive_wait->max_us = 1001;
     CHECK(failed(compile(g),Error::InvalidGraph));
 }
@@ -335,4 +359,10 @@ int main() {
     stop_waiters(wait);
     stop_waiters(AdaptiveWait{80,250,0});
     revoke(wait);
+    const AdaptiveWait separate{300,500,2,WorkerLead{100,200}};
+    simultaneous(8,0,separate);
+    simultaneous(8,0,AdaptiveWait{30,80,1,WorkerLead{250,250}});
+    stop_from_batch(separate);
+    stop_waiters(separate);
+    revoke(separate);
 }

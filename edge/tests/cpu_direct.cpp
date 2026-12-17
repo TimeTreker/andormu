@@ -57,11 +57,12 @@ void normal(Time lead) {
     for (const auto& tick : r) CHECK(tick.released==tick.sequence);
 }
 
-void stalled(bool stop) {
+void stalled(bool stop,bool adaptive=false) {
     auto g = ticks();
     CpuProgram p;
     p.cpu_lanes.insert("timer");
-    p.wake_ahead_us = 500;
+    if (adaptive) g.cpu.adaptive_wait = AdaptiveWait{300,500,1,WorkerLead{50,80}};
+    else p.wake_ahead_us = 500;
     std::promise<void> entered, release;
     auto started = entered.get_future();
     auto gate = release.get_future();
@@ -85,6 +86,11 @@ void stalled(bool stop) {
     CHECK(engine.wait_terminal("3",2s) && !engine.wait_terminal("0",0ms));
     release.set_value();
     const auto report = std::get<CpuReport>(pending.get());
+    if (adaptive) {
+        CHECK(report.waiting.dispatcher_max_us==500 && report.waiting.dispatcher_min_us>=300);
+        CHECK(report.waiting.dispatcher_min_us==report.waiting.min_lead_us);
+        CHECK(!report.waiting.worker_max_us && !report.waiting.worker_polls);
+    }
     const auto& active = report.records[0];
     CHECK(active.released==4 && active.started && active.finished);
     if (!stop) CHECK(active.outcome==CpuOutcome::Expired && !active.output);
@@ -103,4 +109,5 @@ int main() {
     normal(500);
     stalled(false);
     stalled(true);
+    stalled(false,true);
 }

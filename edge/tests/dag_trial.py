@@ -172,10 +172,15 @@ with TemporaryDirectory() as work:
 
     if sys.platform.startswith("linux"):
         deployment.write_text(deployment.read_text().replace("  lanes:",
-            "  cpu:\n    adaptive_wait: {min_us: 50, max_us: 500, max_polling_workers: 1}\n  lanes:"))
+            "  cpu:\n    adaptive_wait: {min_us: 300, max_us: 500, max_polling_workers: 1, "
+            "worker_lead: {min_us: 50, max_us: 200}}\n  lanes:"))
         data, totals = run("  faults: [{source: source, tick: 3, action: delay, delay_us: 45000}]",
                            3, events=True, supervised=True, deadline_action="stop")
-        assert totals["cpu"]["adaptive_wait"]["samples"] > 0
+        wait = totals["cpu"]["adaptive_wait"]
+        assert wait["samples"] > 0
+        assert wait["worker_lead"] == dict(min_us=50, max_us=200)
+        assert 50 <= wait["worker_min_us"] <= wait["worker_max_us"] == 200
+        assert 300 <= wait["dispatcher_min_us"] <= wait["dispatcher_max_us"] == 500
         assert totals["timing_stopped"] and data["source/4"]["outcome"] == "cancelled"
 
         # Independent lanes, disjoint nominal reservations. A late callback
@@ -202,7 +207,15 @@ with TemporaryDirectory() as work:
             assert data["sink/1"]["issue"] == "capacity" and data["sink/1"]["dispatched_us"] is None
             assert data["sink/1"]["cpu_start_limit_us"] == 184001
             assert data["sink/2"]["output"] == {"result": 2}
+            def changed_wait(**updates):
+                cpu = totals["cpu"]
+                return dict(totals, cpu=dict(cpu, adaptive_wait={**cpu["adaptive_wait"], **updates}))
+
             for total, expected in ((totals, 0), (dict(totals, capacity_rejections=0), 1),
+                                    (changed_wait(worker_max_us=201), 1),
+                                    (changed_wait(dispatcher_min_us=299), 1),
+                                    (changed_wait(max_lead_us=200), 1),
+                                    (changed_wait(worker_lead={"min_us": 0, "max_us": 200}), 1),
                                     (dict(totals, cpu={}), 1)):
                 trace.write_text("".join(json.dumps(r)+"\n" for r in [*data.values(), total]))
                 cli = subprocess.run([sys.executable, script, "--html", root / "report.html", trace],

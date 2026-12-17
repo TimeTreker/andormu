@@ -95,11 +95,28 @@ int main(int argc, char** argv) {
     const auto plan = std::get<Plan>(compile(adaptive));
     CHECK((plan.cpu().adaptive_wait==AdaptiveWait{80,500,4}));
     CHECK(fingerprint(plan)!=fingerprint(std::get<Plan>(compiled)));
-    for (const auto& changed : {AdaptiveWait{79,500,4},AdaptiveWait{80,501,4},AdaptiveWait{80,500,0}}) {
+    auto split = std::get<Dag>(with_cpu("{adaptive_wait: {min_us: 80, max_us: 500, "
+        "max_polling_workers: 4, worker_lead: {min_us: 10, max_us: 70}}}"));
+    auto split_graph = std::get<Graph>(expand(split.graph,{0,3*dag.window_us}));
+    const auto separate = std::get<Plan>(compile(split_graph));
+    CHECK((separate.cpu().adaptive_wait==AdaptiveWait{80,500,4,WorkerLead{10,70}}));
+    CHECK(validate(adaptive,separate)->code==Error::PlanMismatch);
+    CHECK(fingerprint(plan)!=fingerprint(separate));
+    for (const auto& changed : {AdaptiveWait{79,500,4},AdaptiveWait{80,501,4},AdaptiveWait{80,500,0},
+                                AdaptiveWait{80,500,4,WorkerLead{11,70}},
+                                AdaptiveWait{80,500,4,WorkerLead{10,71}}}) {
         adaptive.cpu.adaptive_wait = changed;
         CHECK(validate(adaptive,plan)->code==Error::PlanMismatch);
-        CHECK(fingerprint(std::get<Plan>(compile(adaptive)))!=fingerprint(plan));
+        const auto id = fingerprint(std::get<Plan>(compile(adaptive)));
+        CHECK(id!=fingerprint(plan) && id!=fingerprint(separate));
     }
+    for (const auto* bad : {"null","{}","{min_us: 20}","{min_us: 0, max_us: 20}",
+                            "{min_us: 2, max_us: 1}","{min_us: 2, max_us: 1001}",
+                            "{min_us: 2, max_us: 4294967297}","{min_us: 2, max_us: 3, typo: 0}"})
+        CHECK(failed(with_cpu("{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
+                              "worker_lead: "+std::string(bad)+"}}"),Error::InvalidGraph));
+    CHECK(failed(with_cpu("{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 0, "
+                          "worker_lead: {min_us: 5, max_us: 5}}}"),Error::InvalidGraph));
     for (const auto* bad : {"min_us: 0, max_us: 10, max_polling_workers: 0",
                             "min_us: 2, max_us: 1, max_polling_workers: 1",
                             "min_us: 1, max_us: 1001, max_polling_workers: 1",

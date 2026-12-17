@@ -91,6 +91,8 @@ python3 tools/qualification_report.py --html build/report.html --json build/repo
 
 也可以改用[自适应部署示例](../applications/autodrive/deployment-adaptive.yaml)，省略固定提前量。此时指纹包含等待配置，比较时应核对各实例的计划时间、通道与绑定。摘要 `cpu.adaptive_wait` 中 samples 是定时迟醒采样次数，increases 与 decreases 是估计上调和下调次数，worker_polls 与 worker_fallbacks 是邮箱线程取得与未取得轮询名额的次数。min_lead_us 和 max_lead_us 是选用的提前量范围，均为零表示没有选择过等待窗口。退出码 3 仍表示存在未完成实例或超预算。
 
+[错开唤醒的部署示例](../applications/autodrive/deployment-staggered.yaml)使用可选的 `worker_lead`，分别输出 `dispatcher_min_us`、`dispatcher_max_us` 和 `worker_min_us`、`worker_max_us`。这些值表示选用的计时提前量，实际唤醒可能更晚。单通道直接等待计入调度范围。报告分别验证两个区间及其合并结果，未选择窗口的角色以两个零表示。
+
 ```sh
 ./build/edge_dag qualify "$app/dag.yaml" "$app/deployment-adaptive.yaml" "$app/mock.yaml" \
   --windows 30 --profile "$app/load.yaml" > build/adaptive.jsonl
