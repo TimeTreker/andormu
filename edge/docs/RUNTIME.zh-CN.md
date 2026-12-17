@@ -49,6 +49,8 @@
 
 ## 跨进程时间事件
 
+CPU 的 `min_execution_us` 与可选的 [CPU 准入参数](CPU_EXEC.zh-CN.md#可选-cpu-准入)参与切片指纹。Start 事件的界限为首个禁入微秒，Master 同样用该界限复核实际启动时刻。Progress 错误表末尾追加 Capacity，表示启用准入后在交接前拒绝。该终态无开始、完成或输入快照，不能发布输出。Master 可以校验配置和回执形态，无法从单条终态回执独立证明当时有多少在途任务。需要一起升级两端才能启用该配置。
+
 [工作进程与 Master](../src/runtime.cpp)共同使用展开后各实例的[超时策略](CPU_EXEC.zh-CN.md#超时策略)。在 Linux 上同时升级两端。serve_cpu 自动启用时间事件。RuntimeMaster::run 的第五个参数为可选的 TimingObserver。即使省略观察者，Master 仍会校验事件并执行策略。观察者在监督线程上同步调用，只应将事件复制到有界缓冲区，不得阻塞或抛出异常。
 
 ```cpp

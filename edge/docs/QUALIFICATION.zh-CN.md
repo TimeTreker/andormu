@@ -21,7 +21,9 @@ app=applications/autodrive
 
 - 每条 `receipt` 含任务、通道、计划绑定、时间、终态、错误和实际发布的测试值。绑定表示计划需要的实例，只有成功回调才有输出。无相应事件的时间为 null。时间单位为微秒，相对于同一时钟原点。
 - `decision_us − planned_us` 是调度决策延迟。`started_us − dispatched_us` 是线程交接等待。`finished_us − started_us` 包含回调和回执投递开销。工作线程拿到过期指令时会投递回执，此时有 finished_us 而没有 started_us。
-- `missed_slots` 表示调度器或工作线程错过预约起点到右端之间的有效区间。`overruns` 只统计已开始且超过预约结束才完成的任务。`deadline_misses` 只统计已开始且超过任务期限的任务，两者可能重叠。`missing_inputs` 统计冻结输入时缺少指定上游结果的任务。
+- `missed_slots` 表示调度器或工作线程错过有效启动区间。每个节点可设 `min_execution_us`，实际启动必须严格早于 `cpu_start_limit_us = slot_end_us - min_execution_us + 1`。历史记录未提供这对字段时按 1 微秒处理。离线报告的 `lanes` 按通道区分派发前和交接后错槽，并统计连续多少次交接都没能启动回调。
+- `overruns` 只统计已开始且超过预约结束才完成的任务。`deadline_misses` 只统计已开始且超过任务期限的任务，两者可能重叠。`missing_inputs` 统计冻结输入时缺少指定上游结果的任务。
+- [配置 CPU 准入](CPU_EXEC.zh-CN.md#可选-cpu-准入)后，`capacity_rejections` 统计名额或显式绑定的 CPU 仍被占用而拒绝的次数。报告根据派发和回收时刻复核 `cpu.admission.peak_in_flight`。同一微秒内可能先回收，也可能先交接，报告只接受这两种顺序能解释的范围。
 - `summary` 给出图版本、计划指纹、释放范围、最后回收时刻和汇总计数。不同窗口数会产生不同的计划指纹。指纹只用于核对计划，不能认证运行环境或测量来源。
 
 每次运行受 [expand](PERIODIC.zh-CN.md) 的 10 万实例及 100 万条边上限约束。主机保留本次全部结果。运行通过只说明该次指定条件下的表现，无法证明最坏延迟或实车负载。
