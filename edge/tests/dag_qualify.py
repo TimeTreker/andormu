@@ -130,6 +130,20 @@ with TemporaryDirectory() as folder:
     render([*rows, controlled], 0)
     assert "压力模式" in html.read_text(encoding="utf-8")
     assert 'class="bars pressure"' in html.read_text(encoding="utf-8")
+    short, short_summary = run("--windows", "3", deployment="deployment-short-poll.yaml")
+    config = short_summary["cpu"]["adaptive_wait"]
+    assert controlled["plan"] != short_summary["plan"] and short.keys() == receipts.keys()
+    assert config["worker_lead"] == dict(min_us=55, max_us=90)
+    assert config["pressure"]["worker_max_us"] == 55
+    assert max(Counter(r["planned_us"] for r in short.values()).values()) == config["max_polling_workers"] == 6
+    for task, row in short.items():
+        assert "poll_offer" not in row
+        for key in ("lane", "planned_us", "release_us", "slot_end_us", "cpu_start_limit_us",
+                    "min_execution_us", "deadline_us", "end_to_end_deadline_us", "bindings"):
+            assert row[key] == receipts[task][key]
+        if row["output"] is not None and receipts[task]["output"] is not None:
+            assert row["output"] == receipts[task]["output"]
+    render([*short.values(), short_summary], 0)
     spans = [dict(active=i%2 == 0, retired_us=at)
              for i, at in enumerate((5, 20, 25, 25, 27, 29, 29))]
     assert checks["pressure_bars"](spans, 35, 10, 4) == [5, 10, 3, 5]
