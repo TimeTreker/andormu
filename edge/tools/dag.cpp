@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     if (!(argc==4 && (mode=="check" || mode=="diagram")) &&
         !(argc>=5 && (mode=="demo" || mode=="qualify" || mode=="run"))
 #ifdef __linux__
-        && !(mode=="deploy" && (argc==6 || argc==8))
+        && !(mode=="deploy" && (argc==6 || argc==8 || argc==9))
 #endif
         ) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"

@@ -9,7 +9,9 @@
 using namespace andormu::edge;
 int deploy_command(const Dag& dag,int argc,char** argv) {
     Time windows = 1;
-    if (argc==8) {
+    const bool events_enabled = argc==9;
+    if (events_enabled && std::string_view(argv[8])!="--service-events") return 2;
+    if (argc>=8) {
         const std::string_view s = argv[7];
         const auto end = s.data()+s.size();
         auto parsed = std::from_chars(s.data(),end,windows);
@@ -31,11 +33,24 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
     RunId run{ids[0],ids[1],1,1};
+    if (events_enabled) {
+        std::cerr << "{\"kind\":\"attempt\",\"session\":\"" << run.session
+                  << "\",\"master_boot\":\"" << run.master_boot << "\"}\n";
+        if (!std::cerr.flush()) return 1;
+    }
     auto result = deploy(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),run,windows,
                          std::chrono::seconds(3),mock_codec());
     if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
     const auto& r = std::get<DeploymentReport>(result);
     if (!r.clean_exit || r.runtime.status!=ipc::Status::Ok) {
+        if (events_enabled) {
+            const auto f = r.runtime.fault;
+            const bool lost = (f==SupervisionFault::Worker && r.runtime.status==ipc::Status::Lost)
+                           || f==SupervisionFault::ProgressTimeout;
+            std::cerr << "{\"kind\":\"fault\",\"domain\":" << r.runtime.failed_domain
+                      << ",\"retryable\":" << std::boolalpha << lost << "}\n";
+            return 1;
+        }
         std::cerr << "Deployment failed, domain " << r.runtime.failed_domain << ", status "
                   << static_cast<int>(r.runtime.status) << '\n';
         return 1;
