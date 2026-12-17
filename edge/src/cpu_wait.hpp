@@ -151,4 +151,24 @@ public:
     }
     void release() { active.fetch_sub(1,std::memory_order_relaxed); }
 };
+
+// A permit covers spinning only. A worker that takes over dispatch can
+// block on another inbox and must hand its permit back before doing so.
+class PollPermit {
+    PollLimit* held;
+public:
+    PollPermit(PollLimit& pool,int limit) : held(pool.acquire(limit) ? &pool : nullptr) {}
+    PollPermit(const PollPermit&) = delete;
+    PollPermit& operator=(const PollPermit&) = delete;
+    ~PollPermit() { release(); }
+    explicit operator bool() const { return held!=nullptr; }
+    void release() {
+        if (held) held->release();
+        held = nullptr;
+    }
+};
+
+inline Time poll_grace(Time lead,const Slot& slot) {
+    return std::min<Time>({lead,50,slot.cpu_start_limit()-slot.start});
+}
 }  // namespace andormu::edge::detail

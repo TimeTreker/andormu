@@ -344,11 +344,12 @@ struct LocalScheduler::Impl {
 
     // Called without the inbox lock, only for prevalidated local releases.
     // The cursor prevents duplicate claims. The mailbox is still mandatory.
-    void assist(std::size_t first) {
+    void assist(std::size_t first,detail::PollPermit* permit=nullptr) {
         Lock schedule_lock(mutex,std::try_to_lock);
         if (!schedule_lock || shutdown || stopping || next!=first || in_flight ||
             !notifications.empty() || dispatch_error || dispatch_issue ||
             now()<commands[first].slot->start) return;
+        if (permit) permit->release();
         try {
             dispatch_due(Steady::time_point::max());
         } catch (...) {
@@ -393,7 +394,8 @@ struct LocalScheduler::Impl {
                 continue;
             }
             ++hint;
-            const auto grace = (config || cmd->group!=SIZE_MAX) ? std::min<Time>(lead,50) : lead;
+            const auto grace = config ? detail::poll_grace(lead,*cmd->slot) :
+                               cmd->group!=SIZE_MAX ? std::min<Time>(lead,50) : lead;
             const auto until = due+Micros(grace);
             if (cmd->park) ++lane.waiting.stats.worker_fallbacks;
             if (wall>=until) {
@@ -405,8 +407,9 @@ struct LocalScheduler::Impl {
                 }
                 continue;
             }
+            detail::PollPermit permit(polling,config ? config->max_polling_workers : 0);
             if (config) {
-                if (!polling.acquire(config->max_polling_workers)) {
+                if (!permit) {
                     ++lane.waiting.stats.worker_fallbacks;
                     if (wall<due) lane.ready.wait_until(lock,due,ready);
                     if (!ready() && cmd->group!=SIZE_MAX) {
@@ -422,13 +425,15 @@ struct LocalScheduler::Impl {
             if (cmd->group!=SIZE_MAX) {
                 while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<due)
                     pause_worker();
-                if (lane.decided.load(std::memory_order_relaxed)<hint) assist(cmd->group);
+                if (lane.decided.load(std::memory_order_relaxed)<hint) assist(cmd->group,&permit);
             }
             // A peer may already be dispatching the group. Keep the same
             // permit briefly to avoid parking just before its handoff.
-            while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<until)
-                pause_worker();
-            if (config) polling.release();
+            if (!config || permit) {
+                while (lane.decided.load(std::memory_order_relaxed)<hint && Steady::now()<until)
+                    pause_worker();
+                permit.release();
+            }
             lock.lock();
             // The dispatcher can be suspended beyond the hint. Block for a
             // command instead of polling again for this same reservation.

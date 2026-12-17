@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <future>
+#include <limits>
 #include <thread>
 
 using namespace andormu::edge;
@@ -375,6 +376,41 @@ void poll_contention() {
     tokens.release();
 }
 
+void polling_lifetime() {
+    detail::PollLimit pool;
+    {
+        detail::PollPermit leader(pool,1);
+        CHECK(leader);
+        {
+            detail::PollPermit fallback(pool,1);
+            CHECK(!fallback);
+        }
+        CHECK(!pool.acquire(1));
+        // An adjacent timer can use the permit while dispatch is still
+        // running. Cleanup must not give that same permit away twice.
+        leader.release();
+        CHECK(!leader && pool.acquire(1));
+    }
+    CHECK(!pool.acquire(1));
+    pool.release();
+    {
+        detail::PollPermit peer(pool,1);
+        CHECK(peer && !pool.acquire(1));
+    }
+    CHECK(pool.acquire(1));
+    pool.release();
+
+    constexpr auto end = std::numeric_limits<Time>::max();
+    Slot slot{fixtures::source("a","A",0,100,end),end-100,end,end-100,1};
+    CHECK(detail::poll_grace(500,slot)==50);
+    CHECK(detail::poll_grace(20,slot)==20);
+    slot.task.min_execution_us = 94;
+    CHECK(detail::poll_grace(500,slot)==7);
+    slot.task.min_execution_us = 100;
+    CHECK(detail::poll_grace(500,slot)==1);
+    CHECK(detail::poll_grace(0,slot)==0);
+}
+
 void rotation(PollPolicy policy) {
     std::array<detail::PollAccount,5> accounts{};
     std::array<std::size_t,5> offered{};
@@ -509,11 +545,13 @@ int main() {
     revoke();
     adaptive();
     poll_contention();
+    polling_lifetime();
     pressure_windows();
     light_load();
     simultaneous(8,0,AdaptiveWait{100,500,2,{},WakePressure{1,1,1,0,300,250}});
     const AdaptiveWait wait{80,500,1};
     simultaneous(8,0,wait);
+    simultaneous(8,0,AdaptiveWait{80,500,2,{},{},PollPolicy::FairShare});
     simultaneous(8,0,AdaptiveWait{80,500,0});
     stop_waiters(wait);
     stop_waiters(AdaptiveWait{80,250,0});
