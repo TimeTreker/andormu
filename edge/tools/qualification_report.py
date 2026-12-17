@@ -21,7 +21,7 @@ def percentile(items, percent):
 
 
 class InFlight:
-    """Bound the peak despite ties in microsecond timestamps under the scheduler lock."""
+    """Bound the peak when serialized handoffs and retirements share a microsecond."""
     def __init__(self):
         self.definite, self.possible = [], []
         self.low = self.high = 0

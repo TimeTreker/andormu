@@ -35,8 +35,18 @@ def coverage_p99(samples, planned):
 def phases(rows):
     started = [r for r in rows if r["started_us"] is not None]
     missed = [r for r in rows if r["issue"] == "missed_slot"]
-    before = sum(r["dispatched_us"] is None for r in missed)
-    result = dict(dispatch_misses=before, worker_misses=len(missed)-before)
+    worker = [r for r in missed if r["dispatched_us"] is not None]
+    # An unstarted command has no start latency. Measure how much of its
+    # legal start window remained at handoff, before the worker missed it.
+    remaining = []
+    with_half = 0
+    for r in worker:
+        limit = r.get("cpu_start_limit_us", r["slot_end_us"])
+        left = max(0, limit-r["dispatched_us"])
+        remaining.append(left)
+        with_half += 2*left >= limit-r["planned_us"]
+    result = dict(dispatch_misses=len(missed)-len(worker), worker_misses=len(worker),
+                  missed_start_window_us=quantiles(remaining), worker_misses_with_half_window=with_half)
     for name, first, last in (("decision", "planned_us", "decision_us"),
                               ("handoff", "dispatched_us", "started_us"),
                               ("execution", "started_us", "finished_us"),
@@ -119,6 +129,8 @@ def summarize(path, mode, code, digests, worker_time=False):
     metrics.update(phases(rows))
     metrics["longest_worker_miss_streak"] = max(
         lane["longest_worker_miss_streak"] for lane in measured["lanes"].values())
+    metrics["worker_misses_by_lane"] = {
+        name: lane["worker_misses"] for name, lane in measured["lanes"].items() if lane["worker_misses"]}
     metrics["capacity_rejections"] = measured["counts"]["capacity_rejections"]
     metrics["dispatched"] = measured["counts"]["dispatched"]
     if "receipts" in s:

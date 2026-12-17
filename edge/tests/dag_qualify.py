@@ -232,8 +232,13 @@ with TemporaryDirectory() as folder:
             dict(issue=None, planned_us=4, decision_us=5, dispatched_us=6,
                  started_us=8, finished_us=11, retired_us=15),
             dict(issue="missed_slot", dispatched_us=None, started_us=None),
-            dict(issue="missed_slot", dispatched_us=8, started_us=None)])
-        assert stats["dispatch_misses"] == stats["worker_misses"] == 1
+            dict(issue="missed_slot", planned_us=4, dispatched_us=8, started_us=None, slot_end_us=12),
+            dict(issue="missed_slot", planned_us=4, dispatched_us=8, started_us=None, slot_end_us=12,
+                 cpu_start_limit_us=11),
+            dict(issue="missed_slot", planned_us=4, dispatched_us=13, started_us=None, slot_end_us=12)])
+        assert stats["dispatch_misses"] == 1 and stats["worker_misses"] == 3
+        assert stats["worker_misses_with_half_window"] == 1 and stats["missed_start_window_us"] == [3, 4, 4]
+        assert groups["phases"]([])["missed_start_window_us"] == [None]*3
         for index, phase in enumerate(("decision", "handoff", "execution", "retire"), 1):
             assert stats[phase] == [index]*3
         assert groups["order"](False, True, 0) == (*groups["MODES"], "alternate")
@@ -261,6 +266,9 @@ with TemporaryDirectory() as folder:
             assert row["complete_groups"] + row["incomplete_groups"] > 0
             assert row["completed"] <= row["started"] <= row["tasks"] and row["cpu_ms"] >= 0
             assert row["dispatch_misses"] + row["worker_misses"] == row["missed_slots"]
+            assert sum(row["worker_misses_by_lane"].values()) == row["worker_misses"]
+            assert 0 <= row["worker_misses_with_half_window"] <= row["worker_misses"]
+            assert (row["missed_start_window_us"][0] is None) == (row["worker_misses"] == 0)
             assert row["longest_worker_miss_streak"] <= row["worker_misses"]
             assert row["capacity_rejections"] == 0
             assert row["voluntary"] >= 0 and row["involuntary"] >= 0

@@ -102,8 +102,11 @@ done
 | 指标 | 统计范围 |
 |---|---|
 | decision、handoff | 已启动回调从预约到决策、从派发到开始的偏差 |
-| execution、retire | 从启动到投递回执、从投递到关闭预约的时间。前者包含回调、返回值封装和等待调度锁 |
+| execution、retire | 从启动到投递回执、从投递到关闭预约的时间。前者包含回调、返回值封装和等待提交锁或调度锁 |
+| dispatched、receipts | 已交接数、工作线程直接回收数和回执路径取得调度锁的次数。旧版没有 receipts 时保留缺失，详见[回执延迟对照](../../review/RECEIPT_LATENCY.zh-CN.md) |
 | dispatch_misses、worker_misses | 派发前与交接后发生的错槽，合计等于 missed_slots |
+| worker_misses_by_lane | 交接后发生错槽的通道及次数，未错槽通道省略 |
+| missed_start_window_us、worker_misses_with_half_window | 仅看交接后错槽的命令。前者统计交接时距离首个禁入时刻还剩多少微秒，已到期按零计。后者统计交接时至少还剩一半启动窗口的次数。窗口从计划开始到首个禁入时刻，受最小执行预算影响 |
 | longest_worker_miss_streak | 按工作通道分别计算连续交接后错槽次数，取本次运行中最长的一段。未交接任务不计入次数，也不清零。进入回调即清零 |
 | capacity_rejections、admission | 未交接的容量拒绝次数，以及启用准入时的配置与在途峰值。报告根据派发和回收时间检查峰值范围，同一微秒内的先后允许两种顺序 |
 | worker_time | 加 `--worker-time` 时，给出[各阶段分位数及超预算次数](../../docs/QUALIFICATION.zh-CN.md#区分执行抢占与回执投递)。线程 CPU 时间是纳秒，其他阶段是微秒 |

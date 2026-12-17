@@ -31,7 +31,7 @@
 | 独立校验 | [validator.cpp](../src/validator.cpp) | [validator](../tests/validator.cpp) |
 | [CPU 运行时](CPU_EXEC.zh-CN.md) | [cpu.cpp](../src/cpu.cpp) · [线程启动校验](../src/cpu_schedule.hpp) | [cpu](../tests/cpu.cpp) · [cpu_parallel](../tests/cpu_parallel.cpp) · [cpu_schedule](../tests/cpu_schedule.cpp) |
 | [单通道唤醒](CPU_EXEC.zh-CN.md#本地单通道源任务) | [负载对照](../benchmarks/cadence/README.zh-CN.md#负载下的周期抖动) | [cpu_direct](../tests/cpu_direct.cpp) · [cpu_allocations](../tests/cpu_allocations.cpp) · [cpu_handoff](../tests/cpu_handoff.cpp) |
-| [本地回执与多通道调度](CPU_EXEC.zh-CN.md#本地回执回收) | [自适应等待](../src/cpu_wait.hpp) · [配对测量](../benchmarks/cadence/groups.py) | [cpu_group](../tests/cpu_group.cpp) · [重载对照](../review/PRESSURE.zh-CN.md) |
+| [本地回执与多通道调度](CPU_EXEC.zh-CN.md#本地回执回收) | [自适应等待](../src/cpu_wait.hpp) · [配对测量](../benchmarks/cadence/groups.py) | [cpu_group](../tests/cpu_group.cpp) · [重载对照](../review/PRESSURE.zh-CN.md) · [回执延迟与调度锁](../review/RECEIPT_LATENCY.zh-CN.md) |
 | [CPU 准入与执行预算](CPU_EXEC.zh-CN.md#可选-cpu-准入) | [静态容量](../src/cpu_admission.hpp) · [部署示例](../applications/autodrive/deployment-limited.yaml) | [跨进程过载](../tests/dag_trial.py) · [轮询机会与容量实测](../review/CPU_CAPACITY.zh-CN.md) |
 | [端到端时限与监督](RUNTIME.zh-CN.md#跨进程时间事件) | [时限事件](../src/cpu_timing.hpp) · [Master 复核](../src/runtime_timing.cpp) | [timing_events](../tests/timing_events.cpp) · [runtime_timing](../tests/runtime_timing.cpp) |
 | [YAML GPU 负载](QUALIFICATION.zh-CN.md) | [CUDA 与 GPU Exec](../tools/cuda_workload.cpp) | [dag_trial](../tests/dag_trial.py) |
