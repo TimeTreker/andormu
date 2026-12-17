@@ -63,7 +63,7 @@ sequenceDiagram
 - 前序水位不足或实际物理释放晚于本次计划开始，当前实例拒绝。DAG 节点可设 `min_execution_us`，范围为 1 到 `budget`，默认 1。派发和工作线程领命时都要求 `finish - now >= min_execution_us`。例如预约 [0,10) 至少要 4 微秒时，6 仍能启动，7 起触发 `missed_slot` 策略，禁止补跑。报告和 Master 以 7 为首个禁入时刻 `cpu_start_limit_us`。轮询机会相同时优先考虑禁入时刻更早的通道。静态 latest_start 仍仅供分析。
 - `CpuCall::budget_at_start_us()` 给出领命时的剩余预约时间。单调时钟下，回调可在每个工作阶段前查询 `remaining_budget_us()`，耗尽后返回 0，手动时钟下返回空值。计时包含被抢占的时间。该门槛不保证后续 CPU 时间，也不会强制中断已启动的回调。超预算后的发布仍遵循原有超时策略和硬期限。
 - 成功交接后不可取消。回调在锁外执行。工作线程取得提交锁或调度锁并投递回执时记录 finished，含返回值封装和等锁开销。只有活动命令地址相同、状态为 HandedOff 且 Timeline 接受该序号，回收方才能推进水位。该身份只在本对象内有效。
-- 记录中的 decision、dispatched、started、finished、retired 可分别定位调度迟醒、交接等待、执行占用和回执处理延迟。缺失时间表示相应阶段没有发生。工作线程拒绝过期命令时会投递回执，started 为空。overrun 表示回执晚于预约结束。超过任务 deadline 的输出不得发布。
+- 记录中的 decision、dispatched、started、finished、retired 可分别定位调度迟醒、交接等待、执行占用和回执处理延迟。缺失时间表示相应阶段没有发生。工作线程拒绝过期命令时会投递回执，started 为空，finished 保留领命时判定错槽的时刻。已启动任务的 overrun 表示投递晚于预约结束。超过任务 deadline 的输出不得发布。
 
 ### 本地回执回收
 

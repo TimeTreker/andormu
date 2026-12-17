@@ -58,8 +58,8 @@ struct CpuRecord {
     Time decision = 0;
     std::optional<Time> dispatched;
     std::optional<Time> started;
-    std::optional<Time> finished;  // worker completion published to its mailbox
-    Time retired = 0;             // scheduler observed and closed the slot
+    std::optional<Time> finished;  // posting time, or claim time if the worker missed its slot
+    Time retired = 0;             // slot closed by the worker or scheduler
     std::size_t released = 0;
     bool overrun = false;
     CpuOutcome outcome = CpuOutcome::Rejected;

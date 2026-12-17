@@ -1,0 +1,78 @@
+{
+  "base": "a3abea0",
+  "candidate": "bc87e02",
+  "base_sha256": "7be41cf3256c477e01baa2cb07928b001759e14cd218e8e2909fedc5c206362b",
+  "candidate_sha256": "ae00bb90c2483fbe447f17f43cd06208e96f19b9327677774d0a89944b79c3aa",
+  "deployment_sha256": "17971232a48fbc1cbdcc5070ae7c97583115b759fa8d00cefb8f3995d4b3097e",
+  "kernel": "7.0.0-48-generic",
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "windows": 20,
+  "plans": {
+    "alternate": "2261577815712058305"
+  },
+  "slots_sha256": "b9c7c8c64b8af9efe60e381bec55852e8d86cfb7bb47f59eb2bca2e478c07923",
+  "horizon_us": 2000000,
+  "workloads": {
+    "image_preprocess": {
+      "cpu_iterations": 12000,
+      "memory_bytes": 131072
+    },
+    "localization": {
+      "cpu_iterations": 4000,
+      "memory_bytes": 4096
+    },
+    "planning": {
+      "cpu_iterations": 50000,
+      "memory_bytes": 65536
+    },
+    "point_cloud_preprocess": {
+      "cpu_iterations": 18000,
+      "memory_bytes": 131072
+    },
+    "sensor_fusion": {
+      "cpu_iterations": 8000,
+      "memory_bytes": 32768
+    }
+  },
+  "metrics_us": [
+    "p50",
+    "p99",
+    "max"
+  ],
+  "probe": "post_begin_us",
+  "runs": [
+    {"workers":8,"round":1,"mode":"base_alternate","started":1254,"completed":1225,"worker_misses":27,"dispatch_misses":28,"overruns":78,"deadline_misses":29,"timing_pass":false,"return_to_post_begin_us":[0,1,3],"post_acquire_us":[0,2680,4983],"post_acquire_over_100_us":68,"post_acquire_over_1000_us":33,"overruns_before_acquire":0,"overruns_during_acquire":55,"return_to_retire_us":[1,2680,4984],"trace_sha256":"9e629fb445e0ba488b9512bb604be26f3b4ba21ac55e4cef9e5d9f3007e4ca36"},
+    {"workers":8,"round":1,"mode":"alternate","started":1193,"completed":1192,"worker_misses":48,"dispatch_misses":47,"overruns":3,"deadline_misses":1,"timing_pass":false,"return_to_post_begin_us":[0,1,6],"post_acquire_us":[0,2,532],"post_acquire_over_100_us":3,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,4,533],"trace_sha256":"357feceed749649bafdae3b6853de62d6c5f480d100ab37f13517654f983b2ff"},
+    {"workers":8,"round":2,"mode":"alternate","started":1203,"completed":1203,"worker_misses":24,"dispatch_misses":57,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,1],"post_acquire_us":[0,1,1],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,2,3],"trace_sha256":"308502ccb13c01826729b1b7d15596063b8a5ce41d300a841d8d771cc0eacd79"},
+    {"workers":8,"round":2,"mode":"base_alternate","started":1158,"completed":1112,"worker_misses":43,"dispatch_misses":29,"overruns":64,"deadline_misses":46,"timing_pass":false,"return_to_post_begin_us":[0,2,2],"post_acquire_us":[0,3494,4706],"post_acquire_over_100_us":79,"post_acquire_over_1000_us":40,"overruns_before_acquire":0,"overruns_during_acquire":63,"return_to_retire_us":[1,3496,4707],"trace_sha256":"fc1b9778c8078ed66d907522f7e22b283f3cecc3cdfc2b2748bee30b6fcf4364"},
+    {"workers":8,"round":3,"mode":"base_alternate","started":1366,"completed":1359,"worker_misses":32,"dispatch_misses":36,"overruns":16,"deadline_misses":7,"timing_pass":false,"return_to_post_begin_us":[0,1,2],"post_acquire_us":[0,299,3000],"post_acquire_over_100_us":16,"post_acquire_over_1000_us":10,"overruns_before_acquire":0,"overruns_during_acquire":9,"return_to_retire_us":[1,300,3002],"trace_sha256":"a358b829e2f0bd788c72258fa742ae7bf5757d3f39c4181f0da0f8231b49cb07"},
+    {"workers":8,"round":3,"mode":"alternate","started":1364,"completed":1364,"worker_misses":23,"dispatch_misses":42,"overruns":1,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,3],"post_acquire_us":[0,1,2],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,2,5],"trace_sha256":"9fa80ef29ea2e33f9a199a30bc2809e985ccb8f7f0a0f272a2280a4f16162eda"},
+    {"workers":8,"round":4,"mode":"alternate","started":1320,"completed":1320,"worker_misses":36,"dispatch_misses":25,"overruns":3,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,2,2],"post_acquire_us":[0,1,533],"post_acquire_over_100_us":2,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,4,535],"trace_sha256":"b3d5ea069a33ebcbed2dc2df17fe8c1e72dada8d2809d139c508c1bd41b4c1e4"},
+    {"workers":8,"round":4,"mode":"base_alternate","started":1185,"completed":1174,"worker_misses":57,"dispatch_misses":25,"overruns":23,"deadline_misses":11,"timing_pass":false,"return_to_post_begin_us":[0,1,2],"post_acquire_us":[0,1683,4974],"post_acquire_over_100_us":25,"post_acquire_over_1000_us":12,"overruns_before_acquire":0,"overruns_during_acquire":20,"return_to_retire_us":[1,1683,4977],"trace_sha256":"3b4d69d4d8cc9f94506aea81021206c35790224e493c9b7a68dd96abcc1c5372"},
+    {"workers":7,"round":1,"mode":"base_alternate","started":1337,"completed":1331,"worker_misses":48,"dispatch_misses":21,"overruns":11,"deadline_misses":6,"timing_pass":false,"return_to_post_begin_us":[0,1,19],"post_acquire_us":[0,467,2053],"post_acquire_over_100_us":30,"post_acquire_over_1000_us":3,"overruns_before_acquire":0,"overruns_during_acquire":10,"return_to_retire_us":[1,467,2054],"trace_sha256":"fb1d661f90901aec1c707fecd7c3fc465868351cec87f20caebb37203874299d"},
+    {"workers":7,"round":1,"mode":"alternate","started":1549,"completed":1549,"worker_misses":9,"dispatch_misses":2,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,11],"post_acquire_us":[0,1,1],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,2,11],"trace_sha256":"cf415582faa54393f3d773dfb42c0643e5f7d5ef47ba832df3c2a812053e7113"},
+    {"workers":7,"round":2,"mode":"alternate","started":1536,"completed":1536,"worker_misses":2,"dispatch_misses":7,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,4],"post_acquire_us":[0,1,3],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,3,15],"trace_sha256":"88c4e740d5163f9eb45aff10fd1f4446fe64ee4a2c8321eaeae90e05ba5c82bb"},
+    {"workers":7,"round":2,"mode":"base_alternate","started":1592,"completed":1592,"worker_misses":0,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":true,"return_to_post_begin_us":[0,1,6],"post_acquire_us":[0,126,397],"post_acquire_over_100_us":43,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,127,399],"trace_sha256":"5c7d169f431e60685b3b7a17b58d3426d45762ae9b5463899cdf15b2d5cabe4b"},
+    {"workers":7,"round":3,"mode":"base_alternate","started":1586,"completed":1586,"worker_misses":3,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,4],"post_acquire_us":[0,103,385],"post_acquire_over_100_us":16,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,103,387],"trace_sha256":"2372eed8c4dafd62ef13c092d4d7de6b3a071b0a0b353083ca2a19a9fa866856"},
+    {"workers":7,"round":3,"mode":"alternate","started":1497,"completed":1497,"worker_misses":15,"dispatch_misses":5,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,3],"post_acquire_us":[0,1,65],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,3,66],"trace_sha256":"24cdb152895240c9b0d9af87822b0424ded8dc1adf467c95fd8aaef00cce2184"},
+    {"workers":7,"round":4,"mode":"alternate","started":1588,"completed":1588,"worker_misses":1,"dispatch_misses":1,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,3],"post_acquire_us":[0,1,2],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,3,4],"trace_sha256":"c40300da9912b06059c888814522fcd55d09c5a53dac45c1839d6b701ffd8db9"},
+    {"workers":7,"round":4,"mode":"base_alternate","started":1516,"completed":1516,"worker_misses":22,"dispatch_misses":5,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,2],"post_acquire_us":[0,131,408],"post_acquire_over_100_us":28,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,133,409],"trace_sha256":"1ec1685d1021137f58f6b14353e23d5acbac21c20a811720b3f55aaa2bdf2981"},
+    {"workers":4,"round":1,"mode":"base_alternate","started":1579,"completed":1579,"worker_misses":2,"dispatch_misses":2,"overruns":2,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[1,2,5],"post_acquire_us":[0,96,658],"post_acquire_over_100_us":13,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":2,"return_to_retire_us":[2,98,659],"trace_sha256":"82414470af8e4d32c078e76335b4e85cc3cfa5c0c59c2937c45d730c7e43f560"},
+    {"workers":4,"round":1,"mode":"alternate","started":1576,"completed":1576,"worker_misses":5,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[1,23,42],"post_acquire_us":[1,13,64],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[2,31,66],"trace_sha256":"a901af730862acfdcefe6334c4469217e44a2d427f633a0d4130d94ff4d59c9a"},
+    {"workers":4,"round":2,"mode":"alternate","started":1564,"completed":1564,"worker_misses":4,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[1,2,4],"post_acquire_us":[1,3,25],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[2,6,26],"trace_sha256":"e885b7d5ec347171b021f0b47043b55bc788b8a1c551ab1b5169860abefec574"},
+    {"workers":4,"round":2,"mode":"base_alternate","started":1553,"completed":1553,"worker_misses":8,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,1,9],"post_acquire_us":[0,103,367],"post_acquire_over_100_us":17,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[2,105,368],"trace_sha256":"fedc8d572007bbad1c18522389a464e9784d76bb1fbce6a88c8723f19bcb1d17"},
+    {"workers":4,"round":3,"mode":"base_alternate","started":1553,"completed":1553,"worker_misses":17,"dispatch_misses":0,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,2,7],"post_acquire_us":[0,119,385],"post_acquire_over_100_us":26,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[2,121,387],"trace_sha256":"3c355a2f8fe596f80b764b21824b2b1eed6676c84c1b573f1f43e99424a6a74c"},
+    {"workers":4,"round":3,"mode":"alternate","started":1548,"completed":1548,"worker_misses":16,"dispatch_misses":0,"overruns":1,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[1,2,6],"post_acquire_us":[0,3,35],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[2,7,39],"trace_sha256":"7e2c5a5cf28711aa994bcd40b33010aeceb7c1ed17e48b89db0d19c393bc66d8"},
+    {"workers":4,"round":4,"mode":"alternate","started":1527,"completed":1527,"worker_misses":22,"dispatch_misses":3,"overruns":0,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[0,2,3],"post_acquire_us":[0,1,54],"post_acquire_over_100_us":0,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":0,"return_to_retire_us":[1,4,54],"trace_sha256":"fd6abda9bee14b291f5e382a7d97da4f585774ada5ad7895fffd71ee34f8becc"},
+    {"workers":4,"round":4,"mode":"base_alternate","started":1541,"completed":1541,"worker_misses":16,"dispatch_misses":0,"overruns":3,"deadline_misses":0,"timing_pass":false,"return_to_post_begin_us":[1,2,25],"post_acquire_us":[0,170,616],"post_acquire_over_100_us":29,"post_acquire_over_1000_us":0,"overruns_before_acquire":0,"overruns_during_acquire":3,"return_to_retire_us":[2,174,618],"trace_sha256":"d354fa794f627061226da5e786d7519130ae1e4eec0e26c8820b650de39726be"}
+  ]
+}
