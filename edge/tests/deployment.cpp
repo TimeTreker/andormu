@@ -1,0 +1,76 @@
+#include "andormu/edge/deployment.hpp"
+#include "check.hpp"
+
+#include <cerrno>
+#include <sstream>
+#include <sys/wait.h>
+#include <unistd.h>
+
+using namespace andormu::edge;
+using namespace std::chrono_literals;
+namespace {
+const Dag dag{{"bench@1",{
+    {"sensor","io",100000,0,50000,90000,"Reading",SourceClock{1,1},{}},
+    {"tick","cpu",100000,0,50000,90000,"Reading",SourceClock{1,1},{}}}},
+    {{"sensor","read"},{"tick","read"}},100000};
+auto parse(std::string groups) {
+    std::istringstream file("apiVersion: andormu.edge/v1\nkind: Processes\nname: bench\n"
+                            "revision: 1\nspec:\n  processes: "+groups);
+    return load_processes(dag,file);
+}
+enum class Fault { None, Startup, Exit, Hang };
+class Sensor final : public StatefulOperator {
+    Fault fault;
+    int fd;
+public:
+    Sensor(Fault f,int dest) : fault(f),fd(dest) {}
+    bool start() override { return fault!=Fault::Startup; }
+    std::any process(const CpuCall&) override {
+        if (write(fd,"x",1)!=1) _exit(2);
+        if (fault==Fault::Exit) _exit(3);
+        if (fault==Fault::Hang) for (;;) pause();
+        return 1;
+    }
+};
+
+void launch(Fault fault) {
+    int fds[2];
+    CHECK(pipe(fds)==0);
+    OperatorRegistry r;
+    CHECK(!r.add("read",{{},"Reading"},[&](const PeriodicTask& t) {
+        return std::make_unique<Sensor>(t.path=="sensor"?fault:Fault::None,fds[1]);
+    }));
+    const auto layout = std::get<ProcessLayout>(parse("{sensors: [io], clock: [cpu]}"));
+    auto result = deploy(dag,r,layout,{10+static_cast<unsigned>(fault),2,1,1},2,500ms);
+    auto& report = std::get<DeploymentReport>(result);
+    close(fds[1]);
+    char buf[8];
+    auto n = read(fds[0],buf,sizeof(buf));
+    close(fds[0]);
+    CHECK(report.children.size()==2 && report.children.at(1)!=report.children.at(2));
+    for (const auto& item : report.children)
+        CHECK(waitpid(item.second,nullptr,WNOHANG)==-1 && errno==ECHILD);
+    auto& rt = report.runtime;
+    if (fault==Fault::None) {
+        CHECK(n==4 && report.clean_exit && rt.status==ipc::Status::Ok);
+        CHECK(rt.activation>0 && rt.domains.size()==2);
+        for (const auto& item : rt.domains) {
+            const auto& d = item.second;
+            CHECK(d.ready && d.drained && d.stopped && d.records.size()==2);
+            for (const auto& record : d.records)
+                CHECK(record.second.outcome==CpuOutcome::Completed);
+        }
+    } else {
+        CHECK(!report.clean_exit && rt.status!=ipc::Status::Ok);
+        if (fault==Fault::Startup) CHECK(!n && rt.activation==0);
+        else CHECK(n>0 && rt.activation>0);
+    }
+}
+}  // namespace
+
+int main() {
+    for (auto bad : {"{x: [io]}","{x: [io], y: [io,cpu]}","{x: [io,cpu,bad]}",
+                     "{x: [io], x: [cpu]}","{x: [io,cpu], y: []}"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(bad)));
+    for (auto f : {Fault::None,Fault::Startup,Fault::Exit,Fault::Hang}) launch(f);
+}

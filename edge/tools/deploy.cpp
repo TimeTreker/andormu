@@ -1,0 +1,58 @@
+#include "andormu/edge/deployment.hpp"
+#include "andormu/edge/mock.hpp"
+#include <charconv>
+#include <fstream>
+#include <iostream>
+#include <string_view>
+#include <sys/random.h>
+
+using namespace andormu::edge;
+int deploy_command(const Dag& dag,int argc,char** argv) {
+    Time windows = 1;
+    if (argc==8) {
+        const std::string_view s = argv[7];
+        const auto end = s.data()+s.size();
+        auto parsed = std::from_chars(s.data(),end,windows);
+        if (std::string_view(argv[6])!="--windows" || parsed.ec!=std::errc{} ||
+            parsed.ptr!=end || windows<1) {
+            std::cerr << "Expected --windows N with N positive\n";
+            return 2;
+        }
+    }
+    auto fail = [](const Diagnostic& d) {
+        std::cerr << "Deployment rejected at " << d.task << ": " << d.detail << '\n';
+        return 1;
+    };
+    std::ifstream profile(argv[4]),layout(argv[5]);
+    auto mocks = load_mock_registry(dag,profile);
+    if (auto* d = std::get_if<Diagnostic>(&mocks)) return fail(*d);
+    auto groups = load_processes(dag,layout);
+    if (auto* d = std::get_if<Diagnostic>(&groups)) return fail(*d);
+    std::uint64_t ids[2];
+    if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
+    RunId run{ids[0],ids[1],1,1};
+    auto result = deploy(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),run,windows);
+    if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
+    const auto& r = std::get<DeploymentReport>(result);
+    if (!r.clean_exit || r.runtime.status!=ipc::Status::Ok) {
+        std::cerr << "Deployment failed, domain " << r.runtime.failed_domain << ", status "
+                  << static_cast<int>(r.runtime.status) << '\n';
+        return 1;
+    }
+    std::size_t count = 0, completed = 0, events = 0;
+    for (const auto& [id,d] : r.runtime.domains) {
+        count += d.records.size();
+        for (const auto& item : d.records) completed += item.second.outcome==CpuOutcome::Completed;
+        for (const auto& item : d.timing) events += item.second.size();
+        std::cout << "{\"kind\":\"process\",\"name\":\"" << r.names.at(id)
+                  << "\",\"pid\":" << r.children.at(id) << ",\"domain\":" << id
+                  << ",\"tasks\":" << d.records.size() << ",\"activation_us\":" << r.runtime.activation
+                  << ",\"session\":\"" << run.session << "\",\"stopped\":" << std::boolalpha << d.stopped << "}\n";
+    }
+    const bool passed = count && completed==count && !events;
+    std::cout << "{\"kind\":\"deployment\",\"mock\":true,\"tasks\":" << count
+              << ",\"completed\":" << completed << ",\"timing_events\":" << events
+              << ",\"timing_pass\":" << std::boolalpha << passed << "}\n";
+    if (!std::cout.flush()) return 1;
+    return passed ? 0 : 3;
+}

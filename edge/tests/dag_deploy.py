@@ -1,0 +1,38 @@
+"""Exercise Linux process ownership using the CLI."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+with TemporaryDirectory() as tmp:
+    def save(kind, spec):
+        path = Path(tmp) / (kind + ".yaml")
+        path.write_text("apiVersion: andormu.edge/v1\nkind: " + kind +
+                        "\nname: probe\nrevision: 1\nspec:\n" + spec)
+        return path
+
+    dag = save("DAG", """  nodes:
+    x: {operator: measure, source: true, period: 100000, budget: 50000, deadline: 90000, output: Count}
+    y: {operator: measure, source: true, period: 100000, budget: 50000, deadline: 90000, output: Count}
+""")
+    deployment = save("Deployment", """  clock_epoch: 1
+  calibration: 1
+  window_us: 100000
+  lanes: {x: first, y: second}
+""")
+    mock = save("Mock", "  operators: {measure: {number: tick}}")
+    layout = save("Processes", "  processes: {alpha: [first], beta: [second]}")
+    cmd = [sys.argv[1], "deploy", dag, deployment, mock, layout, "--windows", "3"]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+    assert p.returncode == 0, (p.stderr, p.stdout)
+    a, b, total = map(json.loads, p.stdout.splitlines())
+    assert a["session"] == b["session"] and a["activation_us"] == b["activation_us"] > 0
+    assert a["stopped"] and b["stopped"] and a["pid"] != b["pid"]
+    assert a["name"] == "alpha" and b["name"] == "beta"
+    assert total["timing_pass"] and total["completed"] == total["tasks"] == 6
+    for bad in ("{foo: [first]}", "{foo: [first, second], bar: [first]}"):
+        save("Processes", "  processes: " + bad)
+        p = subprocess.run(cmd, capture_output=True, timeout=5)
+        assert p.returncode == 1 and not p.stdout and p.stderr

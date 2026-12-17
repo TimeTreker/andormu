@@ -8,6 +8,9 @@
 #include <limits>
 
 using namespace andormu::edge;
+#ifdef __linux__
+int deploy_command(const Dag&,int,char**);
+#endif
 
 namespace {
 int fail(const Diagnostic& d) {
@@ -20,8 +23,15 @@ int fail(const Diagnostic& d) {
 int main(int argc, char** argv) {
     const std::string mode = argc>1 ? argv[1] : "";
     if (!(argc==4 && (mode=="check" || mode=="diagram")) &&
-        !(argc>=5 && (mode=="demo" || mode=="qualify" || mode=="run"))) {
+        !(argc>=5 && (mode=="demo" || mode=="qualify" || mode=="run"))
+#ifdef __linux__
+        && !(mode=="deploy" && (argc==6 || argc==8))
+#endif
+        ) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
+#ifdef __linux__
+                     "       edge_dag deploy DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N]\n"
+#endif
                      "       edge_dag run DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--receipts]\n"
                      "       edge_dag demo DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--slowdown N]\n"
                      "       edge_dag qualify DAG.yaml DEPLOYMENT.yaml MOCK.yaml --windows N [--profile TRIAL.yaml] [--wake-ahead-us N] [--worker-time] [--events] [--progress|--supervised]\n";
@@ -35,6 +45,9 @@ int main(int argc, char** argv) {
     auto config = load_dag(topology,deployment);
     if (auto* d = std::get_if<Diagnostic>(&config)) return fail(*d);
     auto& dag = std::get<Dag>(config);
+#ifdef __linux__
+    if (mode=="deploy") return deploy_command(dag,argc,argv);
+#endif
     if (mode=="demo") return run_demo(std::move(dag),argc,argv);
     if (mode=="run") return continuous(dag,argc,argv);
     if (mode=="qualify") return qualify(dag,argc,argv);
