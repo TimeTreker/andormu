@@ -200,9 +200,11 @@ class Takeover(unittest.TestCase):
             return item
 
         def report(item):
-            return next(summarize(map(json.dumps, (header, item, totals)), timing=True))
+            return next(summarize(map(json.dumps, (header, item, totals)), timing=True, sync_threshold_us=70))
 
         item = attempt(save + marker)
+        prior = report(item)["checkpoint_sync"][0]["prewrite"]["at_least"]
+        self.assertEqual(prior["stage_end_to_file_us"]["median"], 605)
         self.assertEqual(report(item)["crossed_barriers"],
                          {"single/primary": {"intent_directory_sync": 1}})
         self.assertNotIn("crossed_barriers", report(attempt("")))
@@ -225,6 +227,12 @@ class Takeover(unittest.TestCase):
         validate_handoffs(hot, "storage_us 1 900 500 520 100 280\n"
                           "save_sync_us 1 10 130 140 200", "hot")
         self.assertIsNone(crossed_barrier(hot, "intent"))
+        batch = (dict(rounds=1, max_first_start_us=80, mode="hot", sha256={}), hot,
+                 dict(counts=dict(resumed=1), passed=1, checks_pass=True))
+        report = next(summarize(map(json.dumps, batch), sync_threshold_us=120))
+        prewrite = report["checkpoint_sync"][0]["prewrite"]["at_least"]
+        self.assertEqual(prewrite["stage_end_to_file_us"], dict(count=1, minimum=810, median=810, maximum=810))
+        self.assertEqual(prewrite["pending_us"]["median"], 20)
         hot["collecting_slack_us"] = 430
         self.assertEqual(crossed_barrier(hot, "save"), "save_file_sync")
 
@@ -254,6 +262,20 @@ class Takeover(unittest.TestCase):
         self.assertEqual(a["file"], dict(median_us=170, max_us=220, at_least=2))
         self.assertEqual(b["directory"]["at_least"], 0)
         self.assertEqual(c["file"]["at_least"], 1)
+        self.assertEqual(a["prewrite"]["at_least"], dict(saves=2, traced=0))
+        phases = [dict(version=i, stage_us=400, staged_lead_us=20*i, wait_to_collect_us=30,
+                       intent_sync_us=40, window_sync_us=250) for i in (1, 2, 3)]
+        observed = dict(first, storage=phases)
+        p, q, r = read(observed, last, 220)["checkpoint_sync"]
+        self.assertEqual(p["prewrite"]["below"], dict(saves=1, traced=0))
+        self.assertEqual(p["prewrite"]["at_least"]["pending_us"]["median"], 10)
+        self.assertEqual(q["prewrite"]["below"]["pending"], 0)
+        self.assertEqual(r["prewrite"]["below"]["staged_lead_us"]["minimum"], 60)
+        self.assertNotIn("stage_end_to_file_us", r["prewrite"]["below"])
+        with self.assertRaises(ValueError):
+            read(dict(first, storage=list(reversed(phases))), last)
+        with self.assertRaises(ValueError):
+            read(dict(first, storage=phases[:2]), last)
         with self.assertRaises(ValueError):
             read(first, last, 0)
         prior, second = first["handoffs"]

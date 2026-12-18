@@ -157,6 +157,36 @@ def checkpoint_sync(row, mode):
         yield version, True, row["file_sync_us"], row["directory_sync_us"]
 
 
+def prewrite_sample(row, version, target):
+    """Join a completed prewrite to its own save, using checked version order."""
+    if "storage" not in row:
+        return None
+    phase = row["storage"][version-1]
+    lead = phase["staged_lead_us"]
+    # Requested after drain. The interval can also contain other planner work.
+    sample = dict(stage_us=phase["stage_us"], staged_lead_us=lead,
+                  pending_us=max(0, phase["wait_to_collect_us"]-lead),
+                  intent_sync_us=phase["intent_sync_us"], window_sync_us=phase["window_sync_us"])
+    if "barriers" in row:
+        collect = row["collect_us"] if target else row["handoffs"][version-1]["prior_collect_us"]
+        start = row["barriers"]["save"][version-1]["file_begin_us"]
+        sample["stage_end_to_file_us"] = lead + collect + start
+    return sample
+
+
+def prewrite_stats(samples):
+    stats = dict(saves=len(samples), traced=sum(s is not None for s in samples))
+    for name in ("stage_us", "staged_lead_us", "pending_us", "intent_sync_us", "window_sync_us",
+                 "stage_end_to_file_us"):
+        values = [s[name] for s in samples if s is not None and name in s]
+        if values:
+            stats[name] = dict(count=len(values), minimum=min(values), median=median(values),
+                               maximum=max(values))
+            if name == "pending_us":
+                stats["pending"] = sum(v > 0 for v in values)
+    return stats
+
+
 def check_coverage(row, mode):
     """New extended captures always include the full coverage of a committed target."""
     expected = WINDOWS[mode]
@@ -190,6 +220,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         groups, primary, results = {}, {}, Counter()
         observed, events = 0, Counter()
         syncs = defaultdict(list)
+        prewrites = defaultdict(lambda: defaultdict(list))
         crossings = defaultdict(Counter)
         passed = 0
         for i in range(count):
@@ -217,6 +248,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
+                    bucket = "at_least" if file >= sync_threshold_us else "below"
+                    prewrites[group][bucket].append(prewrite_sample(row, version, target))
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")
@@ -258,6 +291,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                 for name, values in zip(("file", "directory"), zip(*samples)):
                     stats[name] = dict(median_us=median(values), max_us=max(values),
                                        at_least=sum(v >= sync_threshold_us for v in values))
+                buckets = prewrites[side, layout, version, target]
+                stats["prewrite"] = {key: prewrite_stats(parts) for key, parts in buckets.items()}
                 report["checkpoint_sync"].append(stats)
         yield report
 
@@ -268,7 +303,7 @@ def main():
     parser.add_argument("--timing", action="store_true",
                         help="count traced primary events by failed version, release offset, limit and task")
     parser.add_argument("--sync-threshold-us", type=int,
-                        help="report file and directory sync tails for every committed window")
+                        help="report sync tails and matching prewrite timings for each committed window")
     args = parser.parse_args()
     with args.capture.open() as stream:
         batches = list(summarize(stream, timing=args.timing, sync_threshold_us=args.sync_threshold_us))
