@@ -112,14 +112,32 @@ def check_events(result):
         raise ValueError("failed-window event totals disagree")
 
 
+def sync_activity(cpu_ns, voluntary, involuntary):
+    if (cpu_ns, voluntary, involuntary) == (-1, -1, -1):
+        return None
+    return dict(cpu_ns=cpu_ns, voluntary=voluntary, involuntary=involuntary)
+
+
+def check_activity(activity, elapsed_us):
+    if activity is None:
+        return
+    if (not isinstance(activity, dict) or set(activity) != {"cpu_ns", "voluntary", "involuntary"} or
+            any(type(v) is not int or v < 0 for v in activity.values()) or
+            activity["cpu_ns"] >= (elapsed_us+1)*1000):
+        raise ValueError("inconsistent sync thread activity")
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
+        if "promotion_activity" in result:
+            raise ValueError("thread activity without promotion")
         return  # Earlier probes and failures before the standby reached the guard.
     p = result["promotion"]
     if (result["result"] == "no_cut" or not isinstance(p, dict) or
             set(p) != set(PROMOTION) or any(type(v) is not int or v < -1 for v in p.values())):
         raise ValueError("invalid promotion trace")
+    check_activity(result.get("promotion_activity"), p["sync_us"])
     notice, gap, *parts = (p[k] for k in PROMOTION)
     if ((mode == "hot") != (notice == -1) or notice > result["master_exit_us"] or gap < 0 or
             any(a == -1 and b != -1 for a, b in zip(parts, parts[1:])) or
@@ -149,6 +167,10 @@ def validate_trace(result, stderr, mode):
             events_by_task.append(fields[1:])
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "promotion_thread":
+            if "promotion_activity" in result or len(fields) != 4:
+                raise ValueError("invalid promotion activity fields")
+            result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "coverage_us":
@@ -157,6 +179,8 @@ def validate_trace(result, stderr, mode):
             failures.append(fields[1:])
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
+    if "promotion_activity" in result and not promotions:
+        raise ValueError("thread activity without promotion")
     if result["result"] == "no_cut":
         if exits or windows or promotions or len(failures) > 1 or len(predecessors) > len(failures):
             raise ValueError("uncommitted attempt has a final cut trace")
@@ -277,8 +301,16 @@ def validate_handoffs(result, stderr, mode):
             result["storage"].append(dict(version=version, stage_us=start-end, staged_lead_us=end,
                                           wait_to_collect_us=requested, intent_sync_us=intent,
                                           window_sync_us=window))
-    spans = {}
+    spans, activity = {}, {}
     for kind in ("save", "marker"):
+        work = [line.split()[1:] for line in stderr.splitlines()
+                if line.split()[:1] == [kind + "_sync_us_thread"]]
+        if work:
+            activity[kind] = []
+            for fields in work:
+                v, cpu, vs, ivs, dir_cpu, dir_vs, dir_ivs = map(int, fields)
+                activity[kind].append(dict(version=v, file=sync_activity(cpu, vs, ivs),
+                                           directory=sync_activity(dir_cpu, dir_vs, dir_ivs)))
         rows = [line.split()[1:] for line in stderr.splitlines()
                 if line.split()[:1] == [kind + "_sync_us"]]
         if rows:
@@ -287,6 +319,8 @@ def validate_handoffs(result, stderr, mode):
                 version, a, b, c, d = map(int, row)
                 spans[kind].append(dict(version=version, file_begin_us=a, file_end_us=b,
                                         directory_begin_us=c, directory_end_us=d))
+    if activity:
+        result["sync_activity"] = activity
     if spans:
         result["barriers"] = spans
     check_storage(result, mode)
@@ -299,7 +333,12 @@ def check_barriers(result, count):
             not isinstance(spans["save"], list) or len(spans["save"]) != count or
             (history and (not isinstance(spans["marker"], list) or len(spans["marker"]) != len(history)))):
         raise ValueError("incomplete barrier trace")
+    activity = result.get("sync_activity", {})
+    if "sync_activity" in result and (not isinstance(activity, dict) or set(activity) != set(spans)):
+        raise ValueError("incomplete sync thread trace")
     for kind, rows in spans.items():
+        if activity and (not isinstance(activity[kind], list) or len(activity[kind]) != len(rows)):
+            raise ValueError("incomplete sync thread samples")
         for i, span in enumerate(rows):
             marker = kind == "marker"
             fields = ("version", "file_begin_us", "file_end_us", "directory_begin_us", "directory_end_us")
@@ -321,9 +360,18 @@ def check_barriers(result, count):
                     not 0 <= c <= d <= total or directory < 0 or d-c not in (directory, directory+1) or
                     not (skipped or (0 <= a <= b <= c and file >= 0 and b-a in (file, file+1)))):
                 raise ValueError("inconsistent sync barrier")
+            if activity:
+                sample = activity[kind][i]
+                if (not isinstance(sample, dict) or set(sample) != {"version", "file", "directory"} or
+                        type(sample["version"]) is not int or sample["version"] != version):
+                    raise ValueError("inconsistent sync thread version")
+                check_activity(sample["file"], -1 if skipped else file)
+                check_activity(sample["directory"], directory)
 
 
 def check_storage(result, mode):
+    if "sync_activity" in result and "barriers" not in result:
+        raise ValueError("thread activity without barriers")
     if "storage" not in result:
         if "barriers" in result:
             raise ValueError("barriers without storage trace")

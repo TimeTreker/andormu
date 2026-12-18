@@ -49,7 +49,10 @@ bool measure(const fs::path& parent,int run,int first_ms) {
         std::cout << run << ' ' << first_ms << ' ' << version << ' ' << reserved
                   << ' ' << us(intent.file) << ' ' << us(intent.directory)
                   << ' ' << begin << ' ' << ready << ' ' << us(stage.intent) << ' ' << us(stage.window)
-                  << ' ' << start << ' ' << end << ' ' << us(save.file) << ' ' << us(save.directory) << '\n';
+                  << ' ' << start << ' ' << end << ' ' << us(save.file) << ' ' << us(save.directory)
+                  << ' ' << save.file_span.cpu_ns << ' ' << save.file_span.voluntary
+                  << ' ' << save.file_span.involuntary << ' ' << save.directory_span.cpu_ns
+                  << ' ' << save.directory_span.voluntary << ' ' << save.directory_span.involuntary << '\n';
     }
     file.reset();
     // On failure leave the private directory intact for inspection.
@@ -70,7 +73,8 @@ int main(int argc,char** argv) {
     if (parsed.ec!=std::errc{} || parsed.ptr!=end || runs<6 || runs>120 || runs%6) return 2;
     constexpr std::array first_ms{90,140,190,190,140,90};
     std::cout << "run first_ms version reserved marker_file_us marker_dir_us stage_begin_us stage_end_us "
-                 "stage_intent_us stage_window_us save_begin_us save_end_us file_us dir_us\n";
+                 "stage_intent_us stage_window_us save_begin_us save_end_us file_us dir_us "
+                 "file_cpu_ns file_voluntary file_involuntary dir_cpu_ns dir_voluntary dir_involuntary\n";
     for (int i=0; i<runs; ++i)
         if (!measure(argv[1],i,first_ms[i%first_ms.size()])) return 1;
     return 0;

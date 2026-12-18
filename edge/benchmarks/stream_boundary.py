@@ -157,6 +157,25 @@ def checkpoint_sync(row, mode):
         yield version, True, row["file_sync_us"], row["directory_sync_us"]
 
 
+def activity_stats(samples, threshold):
+    # Wall time is truncated to microseconds. The difference includes
+    # descheduling and instrumentation as well as time sleeping in the kernel.
+    stats = {}
+    for index, name in enumerate(("file", "directory")):
+        for slow in (False, True):
+            rows = [(elapsed[index], a[name]) for elapsed, a in samples
+                    if (elapsed[index] >= threshold) == slow and a and a[name] is not None]
+            if not rows:
+                continue
+            stats.setdefault(name, {})["at_least" if slow else "below"] = dict(
+                count=len(rows),
+                median_cpu_ns=median(s["cpu_ns"] for _, s in rows),
+                median_wall_minus_cpu_ns=median(max(0, t*1000-s["cpu_ns"]) for t, s in rows),
+                voluntary=sum(s["voluntary"] > 0 for _, s in rows),
+                involuntary=sum(s["involuntary"] > 0 for _, s in rows))
+    return stats
+
+
 def prewrite_sample(row, version, target):
     """Join a completed prewrite to its own save, using checked version order."""
     if "storage" not in row:
@@ -221,6 +240,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         observed, events = 0, Counter()
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
+        activities = defaultdict(list)
         crossings = defaultdict(Counter)
         passed = 0
         for i in range(count):
@@ -248,6 +268,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
+                    work = row.get("sync_activity")
+                    if work:
+                        activities[group].append(((file, directory), work["save"][version-1]))
                     bucket = "at_least" if file >= sync_threshold_us else "below"
                     prewrites[group][bucket].append(prewrite_sample(row, version, target))
             if (row["passed"] != (stage == "resumed") or
@@ -293,6 +316,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                                        at_least=sum(v >= sync_threshold_us for v in values))
                 buckets = prewrites[side, layout, version, target]
                 stats["prewrite"] = {key: prewrite_stats(parts) for key, parts in buckets.items()}
+                if detail := activity_stats(activities[side, layout, version, target], sync_threshold_us):
+                    stats["activity"] = detail
                 report["checkpoint_sync"].append(stats)
         yield report
 

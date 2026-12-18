@@ -102,11 +102,17 @@ struct StreamStandby {
     // of the prior group or cancel. Must return within the progress timeout.
     std::function<bool()> await_release;
 };
+// Linux thread CPU and context switch deltas inside a traced barrier.
+// All three fields are -1 for an absent or unavailable measurement.
+struct SyncActivity {
+    Time cpu_ns = -1, voluntary = -1, involuntary = -1;
+};
 struct TakeoverTrace {
     // Steady-clock microseconds. A zero means that stage did not complete.
     Time released = 0, verified = 0, restored = 0, durable = 0;
     // Inside verification. A checked envelope is not yet a validated cut.
     Time locked = 0, syncing = 0, synced = 0, loaded = 0;
+    SyncActivity directory_activity{};
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {
@@ -138,6 +144,7 @@ struct CommitTrace {
     // a barrier during publication. Durability still requires success.
     struct Barriers {
         Time file_begin = 0, file_end = 0, directory_begin = 0, directory_end = 0;
+        SyncActivity file_activity{},directory_activity{};
     };
     Barriers checkpoint_sync{},intent_sync{};
 };

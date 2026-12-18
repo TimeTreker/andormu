@@ -228,6 +228,10 @@ int main() {
     data.put(99);
     detail::SyncTimes times{-1ns,-1ns};
     CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
+    for (const auto& span : {times.file_span,times.directory_span}) {
+        CHECK(span.cpu_ns>=0 && span.cpu_ns<(span.end-span.begin+1)*1000);
+        CHECK(span.voluntary>=0 && span.involuntary>=0);
+    }
     CHECK(times.file_span.begin && times.file_span.begin<=times.file_span.end &&
           times.file_span.end<=times.directory_span.begin && times.directory_span.begin<=times.directory_span.end);
     auto standby = DurableFile::standby(inspect.path);
@@ -266,7 +270,10 @@ int main() {
     CHECK(!standby->save(data));
     CHECK(standby->save(replacement,&times,true) && standby->load()==replacement.bytes);
     CHECK(times.directory_span.begin && times.directory_span.begin<=times.directory_span.end);
-    if (!times.file_span.begin) CHECK(!times.file_span.end && !times.file.count());
+    if (!times.file_span.begin) {
+        CHECK(!times.file_span.end && !times.file.count());
+        CHECK(times.file_span.cpu_ns==-1 && times.file_span.voluntary==-1 && times.file_span.involuntary==-1);
+    }
     standby.reset();
     CHECK(!pins(original));
     CHECK(!DurableFile::open(inspect.path,false)); // Worker still pins the lease.

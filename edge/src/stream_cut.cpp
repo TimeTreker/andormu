@@ -179,6 +179,8 @@ bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLay
         trace->locked = times.locked;
         trace->syncing = times.syncing;
         trace->synced = times.synced;
+        const auto& s = times.directory_span;
+        trace->directory_activity = {s.cpu_ns,s.voluntary,s.involuntary};
     }
     // The authenticated preview can only veto a late attempt. Preserve the
     // lease and directory barrier, then avoid reading up to 8 MiB for a cut
@@ -434,8 +436,11 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     if (ok) trace->durable = now();
     trace->file_sync_us = duration_cast<microseconds>(times.file).count();
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
-    trace->checkpoint_sync = {times.file_span.begin,times.file_span.end,
-                              times.directory_span.begin,times.directory_span.end};
+    const auto& f = times.file_span;
+    const auto& d = times.directory_span;
+    trace->checkpoint_sync = {f.begin,f.end,d.begin,d.end,
+                              {f.cpu_ns,f.voluntary,f.involuntary},
+                              {d.cpu_ns,d.voluntary,d.involuntary}};
     return ok;
 }
 }  // namespace andormu::edge::detail

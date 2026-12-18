@@ -203,6 +203,24 @@ class Takeover(unittest.TestCase):
             return next(summarize(map(json.dumps, (header, item, totals)), timing=True, sync_threshold_us=70))
 
         item = attempt(save + marker)
+        samples = ("save_sync_us_thread 1 70123 1 0 0 2 1\n"
+                   "marker_sync_us_thread 2 -1 -1 -1 22100 3 0\n")
+        traced = attempt(save + marker + samples)
+        stats = report(traced)["checkpoint_sync"][0]["activity"]
+        self.assertEqual(stats["file"]["at_least"], dict(count=1, median_cpu_ns=70123,
+                         median_wall_minus_cpu_ns=0, voluntary=1, involuntary=0))
+        self.assertEqual(stats["directory"]["at_least"]["involuntary"], 1)
+        self.assertIsNone(traced["sync_activity"]["marker"][0]["file"])
+        for bad in (samples + samples, samples.splitlines()[0], samples.replace("70123", "71000"),
+                    samples.replace("70123", "-1"), samples.replace("thread 1", "thread 2"),
+                    samples.replace("-1 -1 -1", "0 0 0")):
+            with self.assertRaises(ValueError):
+                attempt(save + marker + bad)
+        with self.assertRaises(ValueError):
+            attempt(samples)
+        traced["sync_activity"]["save"][0]["file"]["voluntary"] = True
+        with self.assertRaises(ValueError):
+            report(traced)
         prior = report(item)["checkpoint_sync"][0]["prewrite"]["at_least"]
         self.assertEqual(prior["stage_end_to_file_us"]["median"], 605)
         self.assertEqual(report(item)["crossed_barriers"],
@@ -262,6 +280,7 @@ class Takeover(unittest.TestCase):
         self.assertEqual(a["file"], dict(median_us=170, max_us=220, at_least=2))
         self.assertEqual(b["directory"]["at_least"], 0)
         self.assertEqual(c["file"]["at_least"], 1)
+        self.assertNotIn("activity", a)
         self.assertEqual(a["prewrite"]["at_least"], dict(saves=2, traced=0))
         phases = [dict(version=i, stage_us=400, staged_lead_us=20*i, wait_to_collect_us=30,
                        intent_sync_us=40, window_sync_us=250) for i in (1, 2, 3)]
@@ -313,6 +332,14 @@ class Takeover(unittest.TestCase):
 
     def test_promotion(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        observed = parse(self.sample, 0, 80)
+        activity = "promotion_thread 11034 2 1\n"
+        validate_trace(observed, trace + activity, "hot")
+        self.assertEqual(observed["promotion_activity"]["cpu_ns"], 11034)
+        for bad in (trace + activity*2, trace + activity.replace("11034", "141000"),
+                    activity + "reap_us 90 1100 310", trace + "promotion_thread -1 0 -1"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), bad, "hot")
         first = dict(parse(self.sample, 0, 80), index=0, exit=0)
         validate_trace(first, trace, "hot")
         self.assertEqual(boundary(first, 80), "resumed")

@@ -48,6 +48,10 @@ public:
     }
 };
 
+std::ostream& operator<<(std::ostream& stream,const SyncActivity& work) {
+    return stream << work.cpu_ns << ' ' << work.voluntary << ' ' << work.involuntary;
+}
+
 struct ExitTrace {
     CommitTrace commit;
     Time exiting = 0;
@@ -70,9 +74,11 @@ struct ExitTrace {
     Time stored = 0;
     struct Sync {
         Time file_begin, file_end, directory_begin, directory_end;
+        SyncActivity file,directory;
         void print(const char* label,Time version) const {
             std::cerr << label << ' ' << version << ' ' << file_begin << ' ' << file_end
                       << ' ' << directory_begin << ' ' << directory_end << '\n';
+            std::cerr << label << "_thread " << version << ' ' << file << ' ' << directory << '\n';
         }
     };
     Sync saves[capacity]{},markers[capacity-1]{};
@@ -82,7 +88,7 @@ struct ExitTrace {
         CHECK((marker && !b.file_begin && !b.file_end) ||
               (start<=b.file_begin && b.file_begin<=b.file_end && b.file_end<=b.directory_begin));
         return {b.file_begin ? b.file_begin-start : -1,b.file_end ? b.file_end-start : -1,
-                b.directory_begin-start,b.directory_end-start};
+                b.directory_begin-start,b.directory_end-start,b.file_activity,b.directory_activity};
     }
     void record(Time version) {
         if (version==1) return;
@@ -480,6 +486,7 @@ int main(int argc,char** argv) {
                       << trace.released-reaped << ' ' << elapsed(trace.released,trace.locked) << ' '
                       << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
                       << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
+            std::cerr << "promotion_thread " << trace.directory_activity << '\n';
         }
         std::cout << "hot " << (ready ? at-ready : 0) << ' '
                   << elapsed(trace.released,trace.verified) << ' '

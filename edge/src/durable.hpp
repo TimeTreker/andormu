@@ -16,7 +16,10 @@ inline bool boot_id(const std::string& value) {
 
 struct SyncTimes {
     std::chrono::nanoseconds file{},directory{};
-    struct Span { Time begin = 0, end = 0; };
+    struct Span {
+        Time begin = 0, end = 0;
+        Time cpu_ns = -1, voluntary = -1, involuntary = -1;
+    };
     Span file_span{},directory_span{};
 };
 
@@ -26,6 +29,7 @@ struct StageTimes {
 
 struct PromotionTimes {
     Time locked = 0, syncing = 0, synced = 0; // absolute steady-clock microseconds
+    SyncTimes::Span directory_span{};
 };
 
 // A trusted, private directory per log, provisioned exactly once. Linux only.

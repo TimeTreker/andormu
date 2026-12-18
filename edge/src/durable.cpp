@@ -7,6 +7,8 @@
 #include <fcntl.h>
 #include <fstream>
 #include <sys/file.h>
+#include <sys/resource.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -60,17 +62,43 @@ bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding) {
            lseek(fd,static_cast<off_t>(trailer),SEEK_SET)==static_cast<off_t>(trailer) &&
            transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
 }
+// Keep both thread-clock reads inside the measured wall interval. Sampling
+// failure must neither change the barrier result nor masquerade as zero CPU.
+struct ThreadReading {
+    timespec cpu{};
+    rusage usage{};
+    bool sample() {
+        return getrusage(RUSAGE_THREAD,&usage)==0 && clock_gettime(CLOCK_THREAD_CPUTIME_ID,&cpu)==0;
+    }
+};
+
 bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
                SyncTimes::Span* span=nullptr) {
     auto sync = [&] { return data_only ? fdatasync(fd) : fsync(fd); };
     if (!elapsed) return sync()==0;
     using namespace std::chrono;
+    ThreadReading before,after;
     const auto start = steady_clock::now();
+    const bool sampled = span && before.sample();
     const auto rc = sync();
+    const int error = errno;
+    const bool measured = sampled && after.sample();
     const auto end = steady_clock::now();
     *elapsed = duration_cast<nanoseconds>(end-start);
     if (span) *span = {duration_cast<microseconds>(start.time_since_epoch()).count(),
                        duration_cast<microseconds>(end.time_since_epoch()).count()};
+    if (measured) {
+        const Time cpu = (after.cpu.tv_sec-before.cpu.tv_sec)*1000000000LL +
+                         after.cpu.tv_nsec-before.cpu.tv_nsec;
+        const auto voluntary = after.usage.ru_nvcsw-before.usage.ru_nvcsw;
+        const auto involuntary = after.usage.ru_nivcsw-before.usage.ru_nivcsw;
+        if (cpu>=0 && cpu<=elapsed->count() && voluntary>=0 && involuntary>=0) {
+            span->cpu_ns = cpu;
+            span->voluntary = voluntary;
+            span->involuntary = involuntary;
+        }
+    }
+    if (rc) errno = error;
     return rc==0;
 }
 ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record,std::size_t* padding=nullptr) {
@@ -170,7 +198,9 @@ bool DurableFile::promote(PromotionTimes* times) {
         held.st_dev!=named.st_dev || held.st_ino!=named.st_ino ||
         (unlinkat(dir_,"pending",0) && errno!=ENOENT)) return false;
     if (times) times->syncing = now();
-    if (fsync(dir_)) return false;
+    nanoseconds elapsed;
+    if (!sync_file(dir_,times ? &elapsed : nullptr,false,times ? &times->directory_span : nullptr))
+        return false;
     if (times) times->synced = now();
     standby_path_.clear();
     failed_ = false;
