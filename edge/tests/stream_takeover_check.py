@@ -387,6 +387,23 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(row)
 
+    def test_master_footprint(self):
+        from stream_takeover import check_footprint
+        line = "master_footprint 80 2 82000 5400 68 60 18\n"
+        base = "reap_us 80 1100 320\n"
+        trace = parse(self.sample, 0, 80)
+        validate_trace(trace, base + line, "hot")
+        self.assertEqual(trace["master_footprint"]["pte_kib"], 68)
+        check_footprint(trace, True)
+        with self.assertRaises(ValueError):
+            check_footprint(parse(self.sample, 0, 80), True)
+        for bad in (line + line, line.replace("80 ", "81 "), line.replace("2 ", "0 "),
+                    line.replace("68 ", ""), line.replace("82000", "5000")):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), base + bad, "hot")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), line, "hot")
+
     def test_worker_exit_inventory(self):
         first = "worker_exit 1 2 2 220 -9\n"
         last = "worker_exit 2 2 1 310 1\n"

@@ -6,6 +6,8 @@
 #include <array>
 #include <cerrno>
 #include <cstring>
+#include <dirent.h>
+#include <sstream>
 #include <string_view>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -65,7 +67,48 @@ void usage(const rusage& sample) {
               << ' ' << sample.ru_maxrss;
 }
 
+// Optional diagnostic with its own cost. Read only this test process.
+struct Footprint {
+    Time elapsed = 0, threads = 0, virtual_kib = 0, rss_kib = 0, pte_kib = 0;
+    Time regions = 0, descriptors = 0;
+
+    void collect() {
+        const auto begin = now();
+        {
+            std::ifstream input("/proc/self/status");
+            std::string line;
+            while (std::getline(input,line)) {
+                auto field = [&](const char* prefix,Time& value) {
+                    if (line.compare(0,std::strlen(prefix),prefix)) return;
+                    std::istringstream in(line.substr(std::strlen(prefix)));
+                    CHECK(in>>value);
+                };
+                field("Threads:",threads);
+                field("VmSize:",virtual_kib);
+                field("VmRSS:",rss_kib);
+                field("VmPTE:",pte_kib);
+            }
+            CHECK(input.eof() && threads>0 && virtual_kib>=rss_kib && rss_kib>0 && pte_kib>0);
+        }
+        {
+            std::ifstream maps("/proc/self/maps");
+            std::string line;
+            while (std::getline(maps,line)) ++regions;
+            CHECK(maps.eof() && regions>0);
+        }
+        auto* fds = opendir("/proc/self/fd");
+        CHECK(fds);
+        errno = 0;
+        while (const auto* item = readdir(fds))
+            if (item->d_name[0]!='.') ++descriptors;
+        CHECK(!errno && closedir(fds)==0 && descriptors>1);
+        --descriptors; // the directory just opened
+        elapsed = now()-begin;
+    }
+};
+
 struct ExitTrace {
+    Footprint footprint;
     rusage before{};
     CommitTrace commit;
     Time exiting = 0;
@@ -272,6 +315,7 @@ int main(int argc,char** argv) {
         CHECK(p!=MAP_FAILED);
         sample.reset(new (p) ExitTrace{},[](ExitTrace* t) { munmap(t,sizeof(*t)); });
     }
+    const bool audit_master = std::getenv("EDGE_TAKEOVER_MASTER")!=nullptr;
     const auto parent = getpid();
     const auto pid = fork();
     CHECK(pid>=0);
@@ -329,6 +373,7 @@ int main(int argc,char** argv) {
                 CHECK(sample->domains && sample->domains<=sample->workers.size());
                 for (std::size_t i=0; i<sample->domains; ++i)
                     sample->workers[i] = frame.children.at(i+1);
+                if (audit_master) sample->footprint.collect();
                 CHECK(getrusage(RUSAGE_SELF,&sample->before)==0);
                 sample->exiting = now();
             }
@@ -524,6 +569,11 @@ int main(int argc,char** argv) {
             const int code = WIFSIGNALED(w.status) ? -WTERMSIG(w.status) : WEXITSTATUS(w.status);
             std::cerr << "worker_exit " << i+1 << ' ' << count << ' ' << id+1 << ' '
                       << w.at-master << ' ' << code << '\n';
+        }
+        if (audit_master) {
+            const auto& f = sample->footprint;
+            std::cerr << "master_footprint " << f.elapsed << ' ' << f.threads << ' ' << f.virtual_kib
+                      << ' ' << f.rss_kib << ' ' << f.pte_kib << ' ' << f.regions << ' ' << f.descriptors << '\n';
         }
         std::cerr << "exit_usage";
         usage(sample->before);

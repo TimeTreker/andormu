@@ -6,9 +6,9 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_promotion, check_storage, check_worker_exits, trial
+    from .stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_promotion, check_storage, check_worker_exits, trial
 else:
-    from stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_promotion, check_storage, check_worker_exits, trial
+    from stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_promotion, check_storage, check_worker_exits, trial
 
 
 def boundary(row, limit):
@@ -302,6 +302,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False)
             check_events(row)
             check_exit_usage(row)
             check_worker_exits(row)
+            check_footprint(row, header.get("audit_master", False))
             check_storage(row, tags.get("cut_mode", mode))
             check_promotion(row, tags.get("cut_mode", mode))
             if (result not in ("no_cut", "rejected", "resumed") or

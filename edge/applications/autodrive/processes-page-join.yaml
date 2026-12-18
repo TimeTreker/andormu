@@ -1,0 +1,16 @@
+apiVersion: andormu.edge/v1
+kind: Processes
+name: autodrive
+revision: 1
+spec:
+  # Experiment only. Defer planning until after the first burst of releases.
+  planner_delay_us: 2500
+  planner_spacing_us: 10000
+  checkpoint_poll_us: 700
+  checkpoint_reserve_bytes: 4096
+  checkpoint_planner: per_window
+  pool: {slots: 4096, slot_bytes: 1024}
+  processes:
+    capture: [camera_io, lidar_io, imu_io, gnss_io, chassis_io]
+    perception: [image, cloud, inference, fusion]
+    driving: [pose, prediction, planner, controller]

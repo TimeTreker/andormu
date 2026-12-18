@@ -155,6 +155,23 @@ EXIT_FIELDS = ("cpu_us", "voluntary", "involuntary", "minor_faults", "major_faul
                "input_blocks", "output_blocks", "max_rss_kib")
 
 
+FOOTPRINT = ("elapsed_us", "threads", "virtual_kib", "rss_kib", "pte_kib", "regions", "descriptors")
+
+
+def check_footprint(result, required=False):
+    expected = result["result"] != "no_cut"
+    if "master_footprint" not in result:
+        if required and expected:
+            raise ValueError("missing Master footprint")
+        return
+    row = result["master_footprint"]
+    if (not expected or not isinstance(row, dict) or set(row) != set(FOOTPRINT)
+            or any(type(v) is not int or v < int(k != "elapsed_us") for k, v in row.items())
+            or row["virtual_kib"] < row["rss_kib"] or type(result.get("observer_us")) is not int
+            or row["elapsed_us"] > result["observer_us"]):
+        raise ValueError("inconsistent Master footprint")
+
+
 def check_worker_exits(result):
     if "worker_exits" not in result:
         return
@@ -200,6 +217,10 @@ def validate_trace(result, stderr, mode):
             headers.append(fields[1:])
         if fields and fields[0] == "cut_event":
             events_by_task.append(fields[1:])
+        if fields and fields[0] == "master_footprint":
+            if "master_footprint" in result or len(fields) != 1 + len(FOOTPRINT):
+                raise ValueError("invalid Master footprint")
+            result["master_footprint"] = dict(zip(FOOTPRINT, map(int, fields[1:])))
         if fields and fields[0] == "exit_usage":
             n = len(EXIT_FIELDS)
             if "exit_usage" in result or len(fields) != 1 + 2*n:
@@ -228,7 +249,7 @@ def validate_trace(result, stderr, mode):
     if "promotion_activity" in result and not promotions:
         raise ValueError("thread activity without promotion")
     if result["result"] == "no_cut":
-        if ("worker_exits" in result or exits or windows or promotions or len(failures) > 1
+        if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1
                 or len(predecessors) > len(failures)):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
@@ -274,6 +295,7 @@ def validate_trace(result, stderr, mode):
         raise ValueError("missing or inconsistent exit stages")
     result["observer_us"], result["master_exit_us"], result["worker_reap_us"] = exits[0]
     check_worker_exits(result)
+    check_footprint(result)
     if promotions:
         if len(promotions) != 1 or len(promotions[0]) != len(PROMOTION):
             raise ValueError("invalid promotion fields")
@@ -523,6 +545,8 @@ def main():
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
     parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth"),
                         default="follow")
+    parser.add_argument("--audit-master", action="store_true",
+                        help="sample /proc before injected exit, charging this time to the observer")
     parser.add_argument("--rounds", required=True, type=int)
     parser.add_argument("--max-first-start-us", required=True, type=int)
     args = parser.parse_args()
@@ -542,9 +566,12 @@ def main():
 
     original = identity()
     env = dict(os.environ, EDGE_TAKEOVER_TRACE="1", EDGE_TAKEOVER_TMPDIR=str(args.directory.resolve()))
+    env.pop("EDGE_TAKEOVER_MASTER", None)
+    if args.audit_master:
+        env["EDGE_TAKEOVER_MASTER"] = "1"
     counts = Counter()
     passed = 0
-    print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds,
+    print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
         binary, processes, tags = trial(index, args.binary_b, args.alternate_processes, args.mode)
@@ -556,6 +583,7 @@ def main():
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
         validate_trace(result, probe.stderr, mode)
+        check_footprint(result, args.audit_master)
         validate_handoffs(result, probe.stderr, mode)
         counts[result["result"]] += 1
         passed += result["passed"]

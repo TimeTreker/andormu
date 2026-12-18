@@ -234,6 +234,8 @@ python3 -B benchmarks/checkpoint_phase.py build/paired-stage.txt 24 72500
 
 接管探针在目标提交时保存旧组域与 PID 的对应关系。`worker_exit` 依次记录回收序号、域总数、域号、相对 Master 等待返回的微秒数以及退出码（负值表示信号）。这表示监督进程观察到的 `waitpid` 返回时间，不能用来推断实际死亡先后。只等待旧进程组，直到 `ECHILD`，在激活决定之后核对身份和输出记录。离线检查兼容没有该字段的旧探针。
 
+在 `benchmarks/stream_takeover.py` 加 `--audit-master`，目标提交后、注入退出前由旧 Master 读取自身的 `/proc/self/status`、`maps` 和 `fd`。依次记录采样耗时（微秒）、线程数、虚拟内存、RSS、页表（均为 KiB）、映射区间数和文件描述符数量（扣除目录遍历自身）。这是串行读数，不能当作原子快照。采样可能改变资源占用，时间已计入 `observer_us`。启用后提交成功而缺失采样时拒绝结果。未提交则不采样。单页与每窗回收规划线程的联合试验使用 [page-join](../applications/autodrive/processes-page-join.yaml)。
+
 分配采样使用同一文件描述符的 `fstat`，`st_blocks` 以 512 字节计，读数不可用为 −1。采样耗时计入保存，文件同步单独计时。分配块数和写入量都不能表示设备实际写入量。JSON `images` 逐窗与 `storage` 对齐，校验填充、封装、写入长度、版本与顺序。旧记录可整组缺省。变更公共跟踪结构后需要重编译调用方。
 
 为 `CommitTrace` 增加 `checkpoint_sync` 和 `intent_sync`。文件和目录各记录同步调用开始及返回的绝对微秒数，未执行为零。同步返回不代表成功，仍以对应持久化完成时刻和保存结果为准。使用方须重新编译。
