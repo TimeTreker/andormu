@@ -49,15 +49,19 @@ public:
     }
 };
 
+OperatorRegistry registry(Mode mode,const Directory& dir) {
+    OperatorRegistry registry;
+    auto make = [mode,path=dir.path](const PeriodicTask&) {return std::make_unique<Count>(mode,path+"/ticks");};
+    CHECK(!registry.add("source",{{},"Value"},make));
+    CHECK(!registry.add("sink",{{{"in","Value"}},"Copy"},make));
+    return registry;
+}
+
 Result<StreamReport> launch(const Directory& dir,RunId run,Time windows,Mode mode,
                             StreamHooks hooks={},std::string revision="counter-v1",
                             const ProcessLayout& processes=layout) {
-    OperatorRegistry registry;
-    auto make = [&](const PeriodicTask&) {return std::make_unique<Count>(mode,dir.path+"/ticks");};
-    CHECK(!registry.add("source",{{},"Value"},make));
-    CHECK(!registry.add("sink",{{{"in","Value"}},"Copy"},make));
     if (!hooks.checkpoint) hooks.checkpoint = StreamCheckpoint{dir.path,revision,run.epoch!=first.epoch};
-    return deploy_stream(dag,registry,processes,run,windows,mock_codec(),std::move(hooks));
+    return deploy_stream(dag,registry(mode,dir),processes,run,windows,mock_codec(),std::move(hooks));
 }
 
 std::string ticks(const Directory& dir) {
@@ -238,6 +242,53 @@ void hot_standby() {
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);
 }
 
+void follow(bool replay) {
+    Directory dir;
+    auto [sender,receiver] = ipc::Channel::pair();
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        CHECK(!setpgid(0,0));
+        receiver.close();
+        StreamHooks active;
+        active.offer = [&](RunId run,const ipc::Packet& packet) {
+            CHECK(sender.send_packet(packet)==ipc::Status::Ok);
+            if (replay && run==first) CHECK(sender.send_packet(packet)==ipc::Status::Ok);
+        };
+        active.retired = [&](Time index,const DeploymentReport&) {
+            if (index==1 || replay) _exit(23);
+            return true;
+        };
+        launch(dir,first,0,Mode::Normal,active);
+        _exit(1);
+    }
+    sender.close();
+    auto reap = [&] {
+        int status;
+        CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==23);
+        while (waitpid(-pid,&status,0)>0) {}
+    };
+    StreamHooks hooks;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true};
+    auto ready = first;
+    int confirmations = 0;
+    auto result = follow_stream(dag,registry(Mode::Normal,dir),layout,
+        {std::move(receiver),pid,first,[&](RunId prior) {
+            CHECK(!replay && prior.version==first.version+1 && !confirmations++);
+            reap();
+            return true;
+        },[&](RunId prior) { CHECK(prior==ready); ++ready.version; }},1,mock_codec(),hooks);
+    if (replay) {
+        CHECK(!confirmations && failed(result,Error::InvalidBoundary));
+        reap();
+        CHECK(ticks(dir)=="0\n1\n");
+    } else {
+        CHECK(ready.version==first.version+2 && confirmations==1);
+        CHECK(std::get<StreamReport>(result).timing_pass());
+        CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
+    }
+}
+
 void uncertain() {
     Directory dir;
     CHECK(failed(launch(dir,first,2,Mode::Lost),Error::WorkerUnavailable));
@@ -307,6 +358,8 @@ int main() {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     takeover();
     hot_standby();
+    follow(false);
+    follow(true);
     advanced_boundary();
     uncertain();
     reconcile();

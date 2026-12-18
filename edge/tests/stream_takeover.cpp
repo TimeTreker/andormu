@@ -61,23 +61,25 @@ void verify(const DeploymentReport& frame,const Graph& expected,Time begin,Time 
 
 int main(int argc,char** argv) {
     const bool expire = argc==6 && std::string_view(argv[5])=="--expire";
-    const bool hot = argc==6 && std::string_view(argv[5])=="--hot";
+    const bool follow = argc==6 && std::string_view(argv[5])=="--follow";
+    const bool hot = follow || (argc==6 && std::string_view(argv[5])=="--hot");
     if (argc!=5 && !expire && !hot) {
-        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire|--hot]\n";
+        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire|--hot|--follow]\n";
         return 2;
     }
     std::ifstream top(argv[1]),dep(argv[2]),profile(argv[3]),groups(argv[4]);
     auto config = load_dag(top,dep);
     CHECK(std::holds_alternative<Dag>(config));
     const auto& dag = std::get<Dag>(config);
-    CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/2);
+    const Time primary_windows = follow ? 3 : 1;
+    CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/(primary_windows+1));
     auto loaded = load_mocks(dag,profile);
     auto processes = load_processes(dag,groups);
     CHECK(std::holds_alternative<MockOperators>(loaded) && std::holds_alternative<ProcessLayout>(processes));
     const auto& layout = std::get<ProcessLayout>(processes);
     const auto& mocks = std::get<MockOperators>(loaded);
     CHECK(layout.handoff_advance_us>=0 && layout.handoff_advance_us<dag.window_us);
-    const auto end = 2*dag.window_us;
+    const auto end = (primary_windows+1)*dag.window_us;
     auto expanded = expand(dag.graph,{0,end});
     CHECK(std::holds_alternative<Graph>(expanded));
     const auto& expected = std::get<Graph>(expanded);
@@ -98,6 +100,9 @@ int main(int argc,char** argv) {
     const auto* root = std::getenv("EDGE_TAKEOVER_TMPDIR");
     Directory dir(root ? root : "/tmp");
     const RunId first{1,10,1,1}, next{2,20,2,1};
+    auto previous = first;
+    previous.version = static_cast<std::uint64_t>(primary_windows);
+    const auto start = primary_windows*dag.window_us-layout.handoff_advance_us;
     StreamHooks hooks;
     hooks.audit_inputs = true;
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
@@ -109,11 +114,13 @@ int main(int argc,char** argv) {
         CHECK(!setpgid(0,0));
         receiver.close();
         if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
-            CHECK(run==first && sender.send_packet(packet)==ipc::Status::Ok);
+            CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
         };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
-            CHECK(index==0);
-            verify(frame,expected,0,dag.window_us-layout.handoff_advance_us);
+            CHECK(index>=0 && index<primary_windows);
+            verify(frame,expected,index ? index*dag.window_us-layout.handoff_advance_us : 0,
+                   (index+1)*dag.window_us-layout.handoff_advance_us);
+            if (index+1<primary_windows) return true;
             _exit(23); // Master loss after commit, before the next intent.
         };
         const auto result = deploy_stream(dag,registry,layout,first,0,mock_codec(),hooks);
@@ -124,7 +131,6 @@ int main(int argc,char** argv) {
         _exit(1);
     }
     sender.close();
-    const auto start = dag.window_us-layout.handoff_advance_us;
     Time ready = 0, released = 0, at = 0;
     bool committed = false;
     auto reap = [&] {
@@ -143,35 +149,35 @@ int main(int argc,char** argv) {
     };
     auto inspect = [&] {
         const auto point = inspect_stream_checkpoint(dir.path);
-        CHECK(point && point->previous==first && point->reconciliation_required);
+        CHECK(point && point->previous==previous && point->reconciliation_required);
         CHECK(point->next_begin_us==start && point->identity==hooks.checkpoint->identity);
         at = point->origin_us+start;
     };
-    if (hot) {
+    if (hot && !follow) {
         ipc::Packet preview;
         CHECK(receiver.receive_packet(pid,preview,seconds(3))==ipc::Status::Ok);
         hooks.standby = StreamStandby{first,std::move(preview),[&] {
             ready = now();
             return reap();
         }};
-    } else {
+    } else if (!follow) {
         if (!reap()) { std::cout << "no_cut\n"; return 3; }
         inspect();
         released = now();
     }
-    receiver.close();
+    if (!follow) receiver.close();
     if (expire) std::this_thread::sleep_until(steady_clock::time_point(microseconds(at)));
     int calls = 0;
     hooks.checkpoint->resume = true;
     hooks.checkpoint->reconcile = [&](const StreamRecoveryPoint& actual) {
         ++calls;
         if (hot) at = actual.origin_us+start;
-        return committed && actual.previous==first && actual.identity==hooks.checkpoint->identity &&
+        return committed && actual.previous==previous && actual.identity==hooks.checkpoint->identity &&
                actual.origin_us+start==at && actual.next_begin_us==start;
     };
     Time delay = -1;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
-        CHECK(index==1 && frame.runtime.activation==at);
+        CHECK(index==primary_windows && frame.runtime.activation==at);
         verify(frame,expected,start,end);
         // Measure the first actual start, even if several lanes release together.
         for (const auto& [owner,domain] : frame.runtime.domains)
@@ -181,7 +187,17 @@ int main(int argc,char** argv) {
             }
         return true;
     };
-    const auto result = deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
+    Time prepared = 0;
+    const auto result = follow ? follow_stream(dag,registry,layout,
+        {std::move(receiver),pid,first,
+         [&](RunId prior) {
+             const auto lost = reap();
+             return lost && prior==previous;
+         },
+         [&](RunId prior) {
+             CHECK(prior.version==static_cast<std::uint64_t>(++prepared));
+             ready = now();
+         }},1,mock_codec(),hooks) : deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
     const auto returned = now();
     if (hot) {
         if (!released) reap();
@@ -205,6 +221,10 @@ int main(int argc,char** argv) {
     }
     CHECK(calls==1 && delay>=0 && std::get<StreamReport>(result).timing_pass());
     const auto final = inspect_stream_checkpoint(dir.path);
-    CHECK(final && final->previous==next && final->origin_us+start==at && final->next_begin_us==end);
+    CHECK(final && final->origin_us+start==at && final->next_begin_us==end);
+    if (follow) {
+        CHECK(prepared==primary_windows && final->previous.epoch==next.epoch &&
+              final->previous.session!=first.session && final->previous.master_boot!=first.master_boot);
+    } else CHECK(final->previous==next);
     std::cout << "resumed " << slack << ' ' << delay << '\n';
 }

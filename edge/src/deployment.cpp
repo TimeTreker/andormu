@@ -11,6 +11,7 @@
 #include <limits>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/random.h>
 #include <sys/wait.h>
 #include <thread>
 #include <utility>
@@ -774,6 +775,46 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};
     } catch (...) {
         return Diagnostic{Error::CallbackFailed,{},"stream hook failed"};
+    }
+}
+Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& registry,
+                                   const ProcessLayout& layout,StreamFollower source,Time windows,
+                                   const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+    if (!source.first.valid() || source.first.epoch==UINT64_MAX || source.primary<=0 ||
+        source.primary==getpid() || source.offers.fd()<0 || !source.confirm_loss ||
+        !hooks.checkpoint || !hooks.checkpoint->resume || hooks.standby || windows<0 ||
+        timeout<=lead || timeout.count()>INT_MAX)
+        return Diagnostic{Error::InvalidProgram,{},"invalid standby source"};
+    auto prior = source.first;
+    ipc::Packet packet;
+    auto receive = [&] { return source.offers.receive_packet(source.primary,packet,timeout); };
+    if (receive()!=ipc::Status::Ok)
+        return Diagnostic{Error::WorkerUnavailable,{},"initial preview unavailable"};
+    for (;;) {
+        // Each preparation uses a fresh pool and channel identities. Do not
+        // reuse a cancelled group's identifiers, even in the same epoch.
+        std::uint64_t ids[2];
+        if (getrandom(ids,sizeof(ids),0)!=sizeof(ids))
+            return Diagnostic{Error::WorkerUnavailable,{},"standby identity unavailable"};
+        const RunId run{ids[0],ids[1],prior.epoch+1,1};
+        bool superseded = false;
+        hooks.standby = StreamStandby{prior,std::move(packet),[&] {
+            if (source.ready) source.ready(prior);
+            const auto status = receive();
+            if (status==ipc::Status::Ok) {
+                superseded = true;
+                return false;
+            }
+            return status==ipc::Status::Lost && source.confirm_loss(prior);
+        }};
+        auto result = deploy_stream(dag,registry,layout,run,windows,codec,hooks,timeout);
+        if (!superseded) return result;
+        // The previous preparation was cancelled at Ready, before lease
+        // acquisition. All its threads and children have now been reaped.
+        auto* d = std::get_if<Diagnostic>(&result);
+        if (!d || d->code!=Error::InvalidBoundary || prior.version==UINT64_MAX)
+            return Diagnostic{Error::InvalidBoundary,{},"standby rollover failed"};
+        ++prior.version;
     }
 }
 }  // namespace andormu::edge

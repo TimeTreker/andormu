@@ -100,4 +100,17 @@ struct StreamReport {
 Result<StreamReport> deploy_stream(const Dag&,const OperatorRegistry&,const ProcessLayout&,
                                    RunId,Time windows,const PayloadCodec&,StreamHooks = {},
                                    std::chrono::milliseconds timeout = std::chrono::seconds(3));
+
+// The supervisor owns an independently launched primary. Re-arm for every
+// authenticated, consecutive preview. Socket loss alone cannot authorize work.
+struct StreamFollower {
+    ipc::Channel offers;
+    pid_t primary;
+    RunId first;
+    std::function<bool(RunId)> confirm_loss; // verify exit cause and reap the old group
+    std::function<void(RunId)> ready{}; // optional nonblocking observer
+};
+Result<StreamReport> follow_stream(const Dag&,const OperatorRegistry&,const ProcessLayout&,
+                                  StreamFollower,Time windows,const PayloadCodec&,StreamHooks,
+                                  std::chrono::milliseconds timeout = std::chrono::seconds(3));
 }  // namespace andormu::edge
