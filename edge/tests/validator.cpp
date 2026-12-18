@@ -113,6 +113,11 @@ int main() {
     plan = std::get<Plan>(compile(g));
     CHECK(!validate(g,plan));
     auto boundary = g.boundary;
+    auto renamed = boundary.outputs.extract("prev");
+    renamed.key() = "other";
+    boundary.outputs.insert(std::move(renamed));
+    CHECK(validate_slots(g,g.revision,boundary,plan.slots())->code==Error::InvalidBoundary);
+    boundary = g.boundary;
     auto collision = g;
     collision.boundary.remote.emplace("prev",PriorOutput{"data",11,{2,1,7}});
     reject(collision,plan.slots(),Error::InvalidBoundary);

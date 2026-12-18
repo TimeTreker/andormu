@@ -77,8 +77,13 @@ int main() {
     auto join = after("B",root,"shared",2,3);
     join.inputs.push_back({"z",root,"data",2,{},{}});
     join.inputs.push_back({"mid","remote","data",0,{},8});
+    join.inputs.push_back({"past","prior","data",0,{},{}});
     Graph mixed{"indexed",{source("Z","independent",1,2),join,source(root,"shared",1,1)}};
     mixed.boundary.revision = mixed.revision;
+    mixed.boundary.outputs.emplace("prior",PriorOutput{"data",0,{0,1,1}});
+    mixed.boundary.remote.emplace("prior",PriorOutput{"data",5,{1,1,1}});
+    CHECK(failed(compile(mixed),Error::InvalidBoundary));
+    mixed.boundary.remote.clear();
     mixed.boundary.remote.emplace("remote",PriorOutput{"data",5,{1,1,1}});
     for (int i=0; i<2; ++i) {
         const auto compiled = std::get<Plan>(compile(mixed));

@@ -50,15 +50,22 @@ Result<Plan> compile(Graph graph) {
             prior.finish < prior.stamp.sampled || prior.finish > boundary.at)
             return Diagnostic{Error::InvalidBoundary, id, "prior output"};
     }
-    auto imports = boundary.outputs;
     for (const auto& [id,v] : boundary.remote) {
         if (id.empty() || v.type.empty() || v.stamp.sampled<0 || v.finish<=boundary.at ||
-            v.finish<v.stamp.sampled || !imports.emplace(id,v).second)
+            v.finish<v.stamp.sampled || boundary.outputs.count(id))
             return Diagnostic{Error::InvalidBoundary,id,"remote output"};
     }
+    // Keep pointers into the two disjoint maps. Moving the maps into
+    // Plan below preserves their elements through both scheduling passes.
+    const auto imported_output = [&boundary](const Id& id) -> const PriorOutput* {
+        const auto remote = boundary.remote.find(id);
+        if (remote!=boundary.remote.end()) return &remote->second;
+        const auto prior = boundary.outputs.find(id);
+        return prior==boundary.outputs.end() ? nullptr : &prior->second;
+    };
     for (auto& t : graph.tasks) {
         if (!t.timeout.valid()) return issue(Error::InvalidGraph,t,"invalid timeout policy");
-        if (imports.count(t.id) || (boundary.at && t.release < boundary.at) ||
+        if (imported_output(t.id) || (boundary.at && t.release < boundary.at) ||
             (boundary.at && !boundary.available.count(t.lane)))
             return issue(Error::InvalidBoundary, t, "identity, release or lane");
         if (t.id.empty() || t.lane.empty() || t.output_type.empty() ||
@@ -92,8 +99,7 @@ Result<Plan> compile(Graph graph) {
             if (b.port.empty() || b.port == previous)
                 return issue(Error::InvalidPort, *t, b.port);
             previous = b.port;
-            const auto prior = imports.find(b.producer);
-            const auto* imported = prior == imports.end() ? nullptr : &prior->second;
+            const auto* imported = imported_output(b.producer);
             const auto parent = imported ? nodes.end() : nodes.find(b.producer);
             auto* local = parent == nodes.end() ? nullptr : &parent->second;
             if (!imported && !local)
