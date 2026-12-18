@@ -17,7 +17,7 @@ constexpr std::uint64_t magic = 0x414e4401; // AND, version 1
 constexpr std::uint64_t bound_magic = 0x414e4402; // startup only
 constexpr std::uint64_t lease_magic = 0x414e4403;
 constexpr std::uint64_t timing_magic = 0x414e4404;
-constexpr std::size_t max_inputs = 256;
+using wire::max_inputs;
 constexpr std::size_t replay_window = 64;
 constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
     CpuOutcome::Expired,CpuOutcome::Cancelled,CpuOutcome::Rejected};
@@ -72,6 +72,8 @@ bool valid_header(const Message& m) {
 Packet encode(const Message& m) {
     if (!valid_header(m)) return {};
     Writer w;
+    // Fit control frames and typical progress records in one allocation.
+    w.bytes.reserve(m.progress || m.timing ? 256 : 104);
     const auto& s = m.slice;
     w.put(m.timing ? timing_magic : m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
     w.put(static_cast<std::uint8_t>(m.kind),1);

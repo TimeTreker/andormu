@@ -1,4 +1,5 @@
 #include "andormu/edge/ipc.hpp"
+#include "../src/receipts.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
 #include <algorithm>
@@ -13,6 +14,34 @@ int main() {
     auto graph = fixtures::timed();
     auto digest = [&] { return fingerprint(std::get<Plan>(compile(graph))); };
     const Slice id{{11,12,13,14},{15,16},digest()};
+    // The in-memory sizing pass must match the actual worst-case wire record
+    // used to reserve journal space, including at both protocol limits.
+    const auto plan = std::get<Plan>(compile(graph));
+    for (auto slot : plan.slots()) {
+        auto check_size = [&] {
+            Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,slot.start,
+                       slot.finish,CpuOutcome::Failed,{},Error::CallbackFailed};
+            for (const auto& b : slot.task.inputs) p.inputs.emplace_back(b.port,b.producer);
+            auto n = encode({id,Kind::Progress,1,0,0,std::move(p)}).size();
+            CHECK(detail::receipt_size(id,slot)==n);
+            return n;
+        };
+        CHECK(check_size());
+        if (slot.task.inputs.empty()) continue;
+        const auto input = slot.task.inputs.front();
+        slot.task.inputs.assign(256,input);
+        auto n = check_size();
+        CHECK(n && n<max_packet);
+        slot.task.inputs.push_back(input);
+        CHECK(!check_size());
+        slot.task.inputs.pop_back();
+        slot.task.id.append(max_packet-n,'x');
+        CHECK(check_size()==max_packet);
+        slot.task.id.push_back('x');
+        CHECK(!check_size());
+        slot.task.id.clear();
+        CHECK(!check_size());
+    }
     std::reverse(graph.tasks.begin(),graph.tasks.end());
     CHECK(digest() == id.digest);
     graph.tasks[0].inputs.front().max_age = 100;

@@ -3,6 +3,7 @@
 #include "andormu/edge/ipc.hpp"
 
 namespace andormu::edge::ipc::wire {
+constexpr std::size_t max_inputs = 256;
 struct Writer {
     explicit Writer(std::size_t limit = max_packet) : capacity(limit) {}
     const std::size_t capacity;

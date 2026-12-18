@@ -1,12 +1,29 @@
 #include "receipts.hpp"
+#include "wire.hpp"
 
 namespace andormu::edge::detail {
 using namespace ipc;
 std::size_t receipt_size(const Slice& slice,const Slot& slot) {
-    Progress p{slot.task.id,slot.task.lane,slot.sequence,slot.start,
-               slot.start,slot.finish,CpuOutcome::Failed,{},Error::CallbackFailed};
-    for (const auto& b : slot.task.inputs) p.inputs.emplace_back(b.port,b.producer);
-    return encode({slice,Kind::Progress,1,0,0,std::move(p)}).size();
+    const auto& task = slot.task;
+    if (!slice.run.valid() || !slice.local.valid() || !slot.sequence || slot.start<0 ||
+        slot.finish<0 || task.inputs.size()>wire::max_inputs) return 0;
+    // All scalar fields have fixed width. Measure the full optional-field
+    // envelope once, excluding the two one-byte strings and their u16 lengths.
+    static const auto envelope = [] {
+        Progress p{"t","l",1,0,0,0,CpuOutcome::Failed,{},Error::CallbackFailed};
+        const auto n = encode({{{1,1,1,1},{1,1},1},Kind::Progress,1,0,0,std::move(p)}).size();
+        return n>6 ? n-6 : 0;
+    }();
+    auto bytes = envelope;
+    auto add = [&](const std::string& s) {
+        if (s.empty() || s.size()>UINT16_MAX || 2+s.size()>max_packet-bytes) return false;
+        bytes += 2+s.size();
+        return true;
+    };
+    if (!bytes || !add(task.id) || !add(task.lane)) return 0;
+    for (const auto& b : task.inputs)
+        if (!add(b.port) || !add(b.producer)) return 0;
+    return bytes;
 }
 
 namespace {
