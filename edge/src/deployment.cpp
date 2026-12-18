@@ -131,7 +131,8 @@ struct StreamPlan {
     std::map<std::string,Time> expires;
     detail::Outputs required;
     bool retain_for_cut = false;
-    bool audit = false;
+    bool audit = false, bindings = false;
+    std::vector<LocalInput> local_inputs;
     std::vector<RemoteInput> inputs;
     std::map<std::string,Time> origins;
 
@@ -249,6 +250,8 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
                     const auto limit = input.timing ?
                         std::min(slot.start,input.timing->cutoff-1) : slot.start;
                     stream->inputs.push_back({t.id,input.port,input.producer,limit-input.transfer});
+                } else if (stream->bindings) {
+                    stream->local_inputs.push_back({t.id,input.port,input.producer});
                 }
             }
             if (original.boundary().outputs.count(input.producer)) {
@@ -597,6 +600,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         detail::CpuRotation rotation;
         rotation.control_check = exchange.control_check();
+        rotation.audit_bindings = plan.bindings;
         rotation.polling.receipt_trace = exchange.receipt_trace();
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
@@ -852,7 +856,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         if (windows>INT64_MAX/dag.window_us-base)
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
-        plan.audit = hooks.audit_inputs || hooks.audit_publications;
+        plan.bindings = hooks.audit_bindings;
+        plan.audit = hooks.audit_inputs || hooks.audit_publications || plan.bindings;
         plan.retain_for_cut = cut.has_value();
         plan.remaining = windows;
         const auto carry = hot ? plan.boundary.outputs : detail::Outputs{};
@@ -879,6 +884,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.audit = false;
                 plan.retain_for_cut = false;
                 plan.inputs.clear();
+                plan.local_inputs.clear();
                 plan.origins.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut)); }
@@ -961,6 +967,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             if (!total.windows) exchange.rotate(plan.rings,plan.required);
             if (plan.audit) {
                 frame.remote_inputs = std::exchange(plan.inputs,{});
+                if (plan.bindings) frame.local_inputs = std::exchange(plan.local_inputs,{});
                 frame.end_to_end_origins = std::exchange(plan.origins,{});
             }
             frame.begin_us = total.windows ? frame.end_us : start;
@@ -1070,6 +1077,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     return Diagnostic{Error::Invariant,{},"stream drain not confirmed"};
                 total.tasks += d.records.size();
                 for (const auto& p : d.records) {
+                    const bool missing = plan.bindings && p.second.issue==Error::MissingInput;
+                    if (missing!=(!p.second.missing_port.empty()))
+                        return Diagnostic{Error::Invariant,p.first,"missing port audit mismatch"};
                     const bool success = p.second.outcome==CpuOutcome::Completed;
                     total.completed += success;
                     const auto path = p.first.substr(0,p.first.rfind('/'));

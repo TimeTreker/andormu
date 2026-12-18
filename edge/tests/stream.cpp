@@ -20,7 +20,7 @@ const Dag dag{{"lag@1",{
      {{{"in","sample","Count"},2}},{},2}}},
     {{"sample","source"},{"read","consumer"}},3*step};
 const ProcessLayout layout{"lag@1",{{"io","a"},{"cpu","b"}},6,64};
-enum class Fault { None, Drop, Lost, Late, Local, Bind };
+enum class Fault { None, Drop, Lost, Late, Local, LocalDrop, Bind };
 
 class Test final : public Operator {
     int calls = 0;
@@ -45,12 +45,12 @@ public:
         ++calls;
         if (c.inputs.empty()) {
             if (fault!=Fault::Late) CHECK(calls==tick+1);
-            if (fault==Fault::Drop && tick==2) return {};
+            if ((fault==Fault::Drop || fault==Fault::LocalDrop) && tick==2) return {};
             if (fault==Fault::Lost && tick==4) _exit(4);
             return MockData{{"n",tick+1},{"pid",getpid()}};
         }
         const auto& m = std::any_cast<const MockData&>(*c.inputs.at("in"));
-        CHECK(m.at("n")==tick-1 && (m.at("pid")==getpid())==(fault==Fault::Local));
+        CHECK(m.at("n")==tick-1 && (m.at("pid")==getpid())==(fault==Fault::Local || fault==Fault::LocalDrop));
         CHECK(c.snapshot.origin.sampled==(tick-2)*step);
         return 1;
     }
@@ -134,6 +134,7 @@ void exercise(Fault f) {
     Time count = 0, origin = 0;
     StreamHooks hooks;
     hooks.audit_receipts = true;
+    hooks.audit_bindings = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -171,6 +172,7 @@ void exercise(Fault f) {
             if (i==1 && id==2 && f==Fault::Drop) {
                 const auto& row = d.records.at("read/4");
                 CHECK(!row.started && row.issue==Error::MissingInput);
+                CHECK(row.missing_port=="in" && row.inputs.empty());
                 CHECK(d.records.at("read/5").outcome==CpuOutcome::Completed);
             }
             if (i==1 && id==1 && f==Fault::Late) {
@@ -250,13 +252,34 @@ int main() {
     auto local = layout;
     local.processes["cpu"] = "a";
     StreamHooks audit;
-    audit.audit_inputs = true;
-    audit.retired = [](Time,const DeploymentReport& frame) {
+    audit.audit_bindings = true;
+    audit.retired = [](Time index,const DeploymentReport& frame) {
         CHECK(frame.remote_inputs.empty());
+        CHECK(frame.local_inputs.size()==(index ? 3u : 1u));
+        for (const auto& input : frame.local_inputs) {
+            CHECK(input.port=="in");
+            const auto tick = std::stoll(input.consumer.substr(5));
+            CHECK(input.producer=="sample/"+std::to_string(tick-2));
+            const auto& p = frame.runtime.domains.at(1).records.at(input.consumer);
+            CHECK(p.missing_port.empty() && p.inputs.size()==1 && p.inputs[0].second==input.producer);
+        }
         return true;
     };
     CHECK(std::get<StreamReport>(deploy_stream(dag,registry(Fault::Local),local,
         {8,2,1,1},2,mock_codec(),audit)).timing_pass());
+    bool seen = false;
+    audit.retired = [&](Time index,const DeploymentReport& frame) {
+        if (index==1) {
+            const auto& p = frame.runtime.domains.at(1).records.at("read/4");
+            CHECK(p.issue==Error::MissingInput && p.missing_port=="in" && p.inputs.empty());
+            for (const auto& link : frame.local_inputs)
+                if (link.consumer=="read/4" && link.port=="in" && link.producer=="sample/2")
+                    seen = true;
+        }
+        return true;
+    };
+    auto dropped = deploy_stream(dag,registry(Fault::LocalDrop),local,{8,3,1,1},2,mock_codec(),audit);
+    CHECK(seen && std::get<StreamReport>(dropped).completed==8);
     auto bounded = layout;
     bounded.slots = 65536;
     bounded.slot_bytes = 896; // Exactly 64 MiB including the original pool allowance.

@@ -17,6 +17,7 @@ constexpr std::uint64_t magic = 0x414e4401; // AND, version 1
 constexpr std::uint64_t bound_magic = 0x414e4402; // startup only
 constexpr std::uint64_t lease_magic = 0x414e4403;
 constexpr std::uint64_t timing_magic = 0x414e4404;
+constexpr std::uint64_t missing_magic = 0x414e4405; // audited freeze rejection only
 using wire::max_inputs;
 constexpr std::size_t replay_window = 64;
 constexpr CpuOutcome outcomes[] = {CpuOutcome::Completed,CpuOutcome::Failed,
@@ -56,6 +57,11 @@ bool valid_event(const TimingEvent& e) {
 }
 
 bool valid_header(const Message& m) {
+    if (m.progress && !m.progress->missing_port.empty()) {
+        const auto& p = *m.progress;
+        if (p.outcome!=CpuOutcome::Rejected || p.issue!=Error::MissingInput ||
+            p.started || p.finished || !p.inputs.empty()) return false;
+    }
     return m.slice.run.valid() && m.slice.local.valid() && m.seq &&
            m.kind >= Kind::Register && m.kind <= Kind::Timing &&
            (m.kind==Kind::Timing)==m.timing.has_value() &&
@@ -75,7 +81,9 @@ bool encode_into(const Message& m,Writer& w) {
     // Fit control frames and typical progress records in one allocation.
     w.bytes.reserve(m.progress || m.timing ? 256 : 104);
     const auto& s = m.slice;
-    w.put(m.timing ? timing_magic : m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
+    const bool missing = m.progress && !m.progress->missing_port.empty();
+    w.put(missing ? missing_magic : m.timing ? timing_magic :
+          m.valid_until ? lease_magic : m.volume ? bound_magic : magic,4);
     w.put(static_cast<std::uint8_t>(m.kind),1);
     w.put(s.run.session); w.put(s.run.master_boot); w.put(s.run.epoch); w.put(s.run.version);
     w.put(s.local.domain); w.put(s.local.boot); w.put(s.digest);
@@ -109,6 +117,7 @@ bool encode_into(const Message& m,Writer& w) {
         if (code == std::size(outcomes)) return false;
         w.put(code,1); w.put(p.inputs.size(),2);
         for (const auto& [port,id] : p.inputs) { w.string(port); w.string(id); }
+        if (missing) w.string(p.missing_port);
     }
     return w.valid;
 }
@@ -124,10 +133,11 @@ std::optional<Message> decode(const Packet& packet) {
     Reader r{packet};
     const auto version = r.get(4);
     if (packet.size()>max_packet || (version!=magic && version!=bound_magic &&
-        version!=lease_magic && version!=timing_magic)) return {};
+        version!=lease_magic && version!=timing_magic && version!=missing_magic)) return {};
     Message m{};
     m.kind = static_cast<Kind>(r.get(1));
-    if ((m.kind==Kind::Timing)!=(version==timing_magic)) return {};
+    if ((m.kind==Kind::Timing)!=(version==timing_magic) ||
+        (version==missing_magic && m.kind!=Kind::Progress)) return {};
     m.slice = {{r.get(),r.get(),r.get(),r.get()},{r.get(),r.get()},r.get()};
     m.seq = r.get(); m.sent_at = r.time();
     if ((version==bound_magic || version==lease_magic) && !(m.volume=r.get())) return {};
@@ -165,6 +175,7 @@ std::optional<Message> decode(const Packet& packet) {
         p.inputs.reserve(count);
         for (std::size_t i=0; i<count && r.valid; ++i)
             p.inputs.push_back({r.string(),r.string()});
+        if (version==missing_magic) p.missing_port = r.string();
     }
     if (!r.valid || r.pos != packet.size() || !valid_header(m)) return {};
     return m;

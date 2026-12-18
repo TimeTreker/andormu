@@ -182,6 +182,43 @@ def receipt_queue(ids, times, traces, queues):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
+def missing_bindings(ids, local, missing, outcomes, times):
+    """Follow only the first absent port recorded during each freeze."""
+    chains = {}
+    for task, (planned, remote) in sorted(ids.items(), key=lambda item: item[1][0]):
+        for port, producer in local[task].items():
+            if port in remote or producer not in ids or ids[producer][0] >= planned:
+                raise ValueError(f"invalid local binding for {task}")
+        if task not in missing:
+            continue
+        port = missing[task]
+        if port in local[task]:
+            producer = local[task][port]
+            scope = "local"
+        elif port in remote:
+            producer = remote[port][0]
+            scope = "remote"
+        else:
+            raise ValueError(f"unbound missing port for {task}")
+        source = outcomes[producer]
+        if source.missing:
+            parent = chains[producer]
+            root, outcome = parent["root"], parent["outcome"]
+            hops = parent["hops"] + 1
+        else:
+            root, hops = producer, 1
+            if source.completed:
+                # A completion at drain need not have been available at freeze.
+                outcome = "completed"
+            elif source.missed:
+                outcome = "dispatcher_miss" if times[producer].finish < 0 else "worker_miss"
+            else:
+                outcome = "other_absent"
+        chains[task] = dict(port=port, producer=producer, scope=scope, root=root, outcome=outcome,
+                            hops=hops, prior_window=source.window < outcomes[task].window)
+    return chains
+
+
 def metrics(rows):
     jitter = sorted(d for _, _, d, _ in rows if d >= 0)
     events = Counter(e for _, _, _, ev in rows for e in ev)
@@ -198,6 +235,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
         mode = "--stream-timeline" if args.audit_timeline else "--stream-schedule"
     if args.audit_publication:
         mode = "--stream-receipts" if args.audit_receipts else "--stream-publication"
+    if args.audit_bindings:
+        mode = "--stream-bindings"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -208,16 +247,18 @@ def measure(args, binary, deployment, processes, count, output, expected):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
-                 stages=args.audit_publication, receipts=args.audit_receipts)
+                 stages=args.audit_publication, receipts=args.audit_receipts, bindings=args.audit_bindings)
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False):
+          stages=False, receipts=False, bindings=False):
+    receipts = receipts or bindings
     stages = stages or receipts
     timeline = timeline or stages
     schedule = schedule or timeline
     traces = {}
     queues = {}
+    local, missing_ports = {}, {}
     times = {}
     by_node = defaultdict(list)
     ids = {}
@@ -253,6 +294,19 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         (start >= 0 and finish < start)):
                     raise ValueError(f"invalid finish {line}")
                 times[key] = Timeline(start, finish, {}, late)
+            if bindings:
+                if not events:
+                    raise ValueError(f"missing local binding count {line}")
+                size = int(events.pop(0))
+                reported = int(missing)
+                if size < 0 or len(events) < 2*size + reported + width*required:
+                    raise ValueError(f"short binding audit {line}")
+                local[key] = dict(zip(events[:2*size:2], events[1:2*size:2]))
+                if len(local[key]) != size:
+                    raise ValueError(f"duplicate local port {line}")
+                events = events[2*size:]
+                if reported:
+                    missing_ports[key] = events.pop(0)
             last[index] = max(planned, last.get(index, 0))
             ports = {}
             for i in range(0, width*required, width):
@@ -283,7 +337,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             ids[key] = required
         windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
-    if windows != set(range(count)) or (expected and ids != expected):
+    contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
+    if windows != set(range(count)) or (expected and contract != expected):
         raise ValueError("changed task set, schedule, remote bindings or incomplete window sequence")
     if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
         raise ValueError("overlapping or shifted window sequence")
@@ -297,7 +352,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
     queue = receipt_queue(ids, times, traces, queues) if receipts else None
-    expected.update(ids)
+    chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
+    expected.update(contract)
     if pooled is not None:
         for key, rows in by_node.items():
             pooled[key].extend(rows)
@@ -311,6 +367,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["publication_stages"] = phases
     if receipts:
         result["receipt_queue"] = queue
+    if bindings:
+        result["missing_bindings"] = chains
     return result
 
 
@@ -328,6 +386,9 @@ def summarize(root, data):
     timeline = data.get("audit_timeline", False)
     stages = data.get("audit_publication", False)
     receipts = data.get("audit_receipts", False)
+    bindings = data.get("audit_bindings", False)
+    if bindings and not receipts:
+        raise ValueError("binding audit requires receipt queue")
     if receipts and not stages:
         raise ValueError("receipt queue requires publication stages")
     if stages and not timeline:
@@ -341,6 +402,7 @@ def summarize(root, data):
         timing = defaultdict(Counter)
         phases = defaultdict(Counter)
         queues = defaultdict(Counter)
+        roots = defaultdict(Counter)
         for i, run in enumerate(data["runs"]):
             if order[i] != (load, label):
                 continue
@@ -348,7 +410,14 @@ def summarize(root, data):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
-                            schedule=schedule, timeline=timeline, stages=stages, receipts=receipts)
+                            schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
+                            bindings=bindings)
+            if bindings:
+                if run.get("missing_bindings") != checked["missing_bindings"]:
+                    raise ValueError("changed missing bindings")
+                for task, link in checked["missing_bindings"].items():
+                    node = task.rsplit("/", 1)[0]
+                    roots[node][link["root"].rsplit("/", 1)[0]] += 1
             if receipts:
                 if run.get("receipt_queue") != checked["receipt_queue"]:
                     raise ValueError("changed receipt queue")
@@ -387,6 +456,8 @@ def summarize(root, data):
             group["publication_stages"] = {k: dict(v) for k, v in sorted(phases.items())}
         if receipts:
             group["receipt_queue"] = {k: dict(v) for k, v in sorted(queues.items())}
+        if bindings:
+            group["missing_roots"] = {k: dict(v) for k, v in sorted(roots.items())}
         groups.append(group)
     return groups
 
@@ -417,10 +488,13 @@ def main():
                    help="include timeline checks and split late publications at control and receipt stages")
     p.add_argument("--audit-receipts", action="store_true",
                    help="include publication stages and trace receipt enqueue, signal and collection")
+    p.add_argument("--audit-bindings", action="store_true",
+                   help="include receipt queue, local bindings and first missing port at freeze")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_receipts = args.audit_receipts or args.audit_bindings
     args.audit_publication = args.audit_publication or args.audit_receipts
     args.audit_timeline = args.audit_timeline or args.audit_publication
     args.audit_schedule = args.audit_schedule or args.audit_timeline
@@ -469,6 +543,8 @@ def main():
         data["audit_publication"] = True
     if args.audit_receipts:
         data["audit_receipts"] = True
+    if args.audit_bindings:
+        data["audit_bindings"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

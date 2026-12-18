@@ -173,9 +173,11 @@ struct Link {
     }
 };
 
-Progress progress(const CpuRecord& r) {
+Progress progress(const CpuRecord& r,bool audit_bindings) {
     Progress p{r.task,r.lane,r.sequence,r.planned,r.started,r.finished,r.outcome,{}};
     if (r.issue) p.issue = r.issue->code;
+    if (audit_bindings && p.issue==Error::MissingInput)
+        p.missing_port = r.issue->detail;
     if (r.snapshot) {
         p.inputs.reserve(r.snapshot->inputs.size());
         for (const auto& input : r.snapshot->inputs)
@@ -687,7 +689,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
             channel.close();
             return false;
         }
-        notify(Kind::Progress,progress(r));
+        notify(Kind::Progress,progress(r,rotation && rotation->audit_bindings));
         return status == Status::Ok;
     };
     if (rotation) {

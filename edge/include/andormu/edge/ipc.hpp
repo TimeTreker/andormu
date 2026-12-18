@@ -26,6 +26,7 @@ struct Progress {
     CpuOutcome outcome;
     std::vector<std::pair<std::string,std::string>> inputs; // port and producer
     std::optional<Error> issue{};
+    std::string missing_port{}; // optional freeze diagnostic, never a consumed binding
 };
 struct Message {
     Slice slice;

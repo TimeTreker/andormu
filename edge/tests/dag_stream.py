@@ -414,3 +414,43 @@ except ValueError as e:
     assert "invalid receipt queue" in str(e) and not unchanged
 else:
     raise AssertionError("bad queue updated aggregate")
+
+# A worker loses the first reservation. The same uncommitted version
+# reaches a remote consumer, then a local consumer in the next window.
+chain = (b"0 a/0 0 0 -1 0 0 0 0 0 3 0 missed_slot\n"
+         b"0 b/0 0 1 -1 1 1 0 0 10 -1 0 sensor sensor a/0 9" + b" -1"*10 +
+         b"\n1 c/0 0 1 -1 0 0 0 20 20 -1 1 pose b/0 pose\n")
+contract = {}
+linked = pressure.parse(chain, False, 2, contract, 3, 0, bindings=True)
+links = linked["missing_bindings"]
+assert links["b/0"] == dict(port="sensor", producer="a/0", scope="remote", root="a/0",
+                             outcome="worker_miss", hops=1, prior_window=False)
+assert links["c/0"] == dict(port="pose", producer="b/0", scope="local", root="a/0",
+                             outcome="worker_miss", hops=2, prior_window=True)
+for invalid in (chain.replace(b"sensor sensor", b"wrong sensor"),
+                chain.replace(b"pose b/0", b"pose c/0"), chain.replace(b"pose b/0", b"pose a/0"),
+                chain.replace(b"1 pose", b"2 pose b/0 pose"), chain.replace(b"1 pose", b"-1 pose"),
+                chain.replace(b"0 sensor sensor", b"1 sensor a/0 sensor sensor")):
+    try:
+        pressure.parse(invalid, False, 2, contract.copy(), 3, 0, bindings=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("changed local binding accepted")
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=2, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True, audit_receipts=True, audit_bindings=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(chain)
+            data["runs"].append(dict(load=load, deployment=label, **linked))
+    for group in pressure.summarize(root, data):
+        assert group["missing_roots"] == {"b": {"a": 2}, "c": {"a": 2}}
+    data["runs"][0]["missing_bindings"] = {}
+    try:
+        pressure.summarize(root, data)
+    except ValueError as e:
+        assert "changed missing bindings" in str(e)
+    else:
+        raise AssertionError("changed first missing port accepted")

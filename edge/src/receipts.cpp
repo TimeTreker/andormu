@@ -1,5 +1,6 @@
 #include "receipts.hpp"
 #include "wire.hpp"
+#include <algorithm>
 
 namespace andormu::edge::detail {
 using namespace ipc;
@@ -30,6 +31,11 @@ namespace {
 bool valid(const Progress& p,const Slot& slot) {
     if (p.lane != slot.task.lane || p.slot != slot.sequence || p.planned != slot.start)
         return false;
+    if (!p.missing_port.empty() &&
+        (p.outcome!=CpuOutcome::Rejected || p.issue!=Error::MissingInput ||
+         p.started || p.finished || !p.inputs.empty() ||
+         std::none_of(slot.task.inputs.begin(),slot.task.inputs.end(),
+                      [&](const Binding& b) { return b.port==p.missing_port; }))) return false;
     switch (p.outcome) {
     case CpuOutcome::Completed:
     case CpuOutcome::Cancelled: if (p.issue) return false; break;
@@ -138,7 +144,8 @@ Status ReceiptState::apply(const Message& m,Time activation,DomainReport& report
     if (it != report.records.end()) {
         const auto& old = it->second;
         if (old.outcome != p.outcome || old.started != p.started ||
-            old.finished != p.finished || old.inputs != p.inputs || old.issue != p.issue)
+            old.finished != p.finished || old.inputs != p.inputs || old.issue != p.issue ||
+            old.missing_port != p.missing_port)
             return Status::Conflict;
         return Status::Duplicate;
     }

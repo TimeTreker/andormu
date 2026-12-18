@@ -41,6 +41,11 @@ struct RemoteInput {
     bool late() const { return published && *published>latest; }
 };
 
+// Exact same-process binding, including a retained producer from an earlier window.
+struct LocalInput {
+    std::string consumer,port,producer;
+};
+
 struct DeploymentReport {
     RuntimeReport runtime;
     std::map<std::uint64_t,std::string> names;
@@ -49,6 +54,7 @@ struct DeploymentReport {
     std::vector<RemoteInput> remote_inputs{};
     std::map<std::string,Time> end_to_end_origins{}; // audited task -> oldest bound sample
     Time begin_us = 0, end_us = 0; // absolute logical interval [begin,end)
+    std::vector<LocalInput> local_inputs{};
 };
 
 struct DispatchPhase {
@@ -158,6 +164,7 @@ struct StreamHooks {
     std::optional<RuntimeReport>* rejected_timing = nullptr;
     bool audit_publications = false; // include input audit and producer stage times
     bool audit_receipts = false; // include publication audit and queue trace
+    bool audit_bindings = false; // include input audit, local plan and first missing port
 };
 struct StreamReport {
     Time windows = 0;

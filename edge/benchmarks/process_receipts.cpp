@@ -17,14 +17,15 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool receipts = argc==7 && std::string_view(argv[6])=="--stream-receipts";
+    const bool bindings = argc==7 && std::string_view(argv[6])=="--stream-bindings";
+    const bool receipts = bindings || (argc==7 && std::string_view(argv[6])=="--stream-receipts");
     const bool publication = receipts || (argc==7 && std::string_view(argv[6])=="--stream-publication");
     const bool timeline = publication || (argc==7 && std::string_view(argv[6])=="--stream-timeline");
     const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings]\n";
         return 2;
     }
     Time windows = 0;
@@ -48,14 +49,17 @@ int main(int argc,char** argv) {
         hooks.audit_inputs = audit;
         hooks.audit_publications = publication;
         hooks.audit_receipts = receipts;
+        hooks.audit_bindings = bindings;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,receipts,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
                 std::vector<const RemoteInput*> links;
+                std::vector<const LocalInput*> local;
             };
             std::map<std::string,Inputs> inputs;
+            for (const auto& link : frame.local_inputs) inputs[link.consumer].local.push_back(&link);
             for (const auto& link : frame.remote_inputs) {
                 auto& stats = inputs[link.consumer];
                 ++stats.total;
@@ -75,6 +79,12 @@ int main(int argc,char** argv) {
                         if (schedule) {
                             std::cout << ' ' << frame.runtime.activation-origin << ' ' << p.planned;
                             if (timeline) std::cout << ' ' << p.finished.value_or(-1);
+                            if (bindings) {
+                                std::cout << ' ' << stats.local.size();
+                                for (const auto* link : stats.local)
+                                    std::cout << ' ' << link->port << ' ' << link->producer;
+                                if (p.issue==Error::MissingInput) std::cout << ' ' << p.missing_port;
+                            }
                             for (const auto* link : stats.links) {
                                 std::cout << ' ' << link->port << ' ' << link->producer << ' ' << link->latest;
                                 if (timeline) std::cout << ' ' << link->published.value_or(-1);
