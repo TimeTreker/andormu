@@ -51,6 +51,12 @@ void launch(Fault fault) {
     for (const auto& item : report.children)
         CHECK(waitpid(item.second,nullptr,WNOHANG)==-1 && errno==ECHILD);
     auto& rt = report.runtime;
+    const auto& s = report.launch;
+    CHECK(s.entered>0 && s.entered<=s.expanding && s.expanding<=s.expanded);
+    CHECK(s.expanded<=s.planned && s.planned<=s.partitioned);
+    CHECK(s.partitioned<=s.spawning && s.spawning<=s.spawned);
+    if (rt.activation) CHECK(s.spawned<=s.ready && s.ready+50000==rt.activation);
+    else CHECK(!s.ready);
     if (fault==Fault::None) {
         CHECK(n==4 && report.clean_exit && rt.status==ipc::Status::Ok);
         CHECK(rt.activation>0 && rt.domains.size()==2);

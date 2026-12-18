@@ -32,6 +32,18 @@ with TemporaryDirectory() as tmp:
     assert a["stopped"] and b["stopped"] and a["pid"] != b["pid"]
     assert a["name"] == "alpha" and b["name"] == "beta"
     assert total["timing_pass"] and total["completed"] == total["tasks"] == 6
+    assert "launch_us" not in total
+    for mode in ("--service-events", "--startup"):
+        p = subprocess.run([*cmd, mode], capture_output=True, text=True, timeout=8)
+        assert p.returncode == 0, (p.stderr, p.stdout)
+        a, b, total = map(json.loads, p.stdout.splitlines())
+        assert json.loads(p.stderr)["session"] == a["session"] == b["session"]
+        assert ("launch_us" in total) == (mode == "--startup")
+        if mode == "--startup":
+            fields = ("entered", "expanding", "expanded", "planned", "partitioned", "spawning", "spawned", "ready")
+            marks = [total["launch_us"][k] for k in fields]
+            assert 0 < marks[0] and marks == sorted(marks)
+            assert marks[-1] + 50000 == a["activation_us"] == b["activation_us"]
     for bad in ("{foo: [first]}", "{foo: [first, second], bar: [first]}"):
         save("Processes", "  processes: " + bad)
         p = subprocess.run(cmd, capture_output=True, timeout=5)

@@ -223,12 +223,13 @@ struct StreamPlan {
 
 Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,Time horizon,
                                      detail::Routes& routes,StreamPlan* stream=nullptr,
-                                     const std::string& local={}) {
+                                     const std::string& local={},LaunchTrace* launch=nullptr) {
     const auto begin = stream ? stream->boundary.at : 0;
     if (begin>INT64_MAX-horizon) return Diagnostic{Error::Overflow,{},"stream end"};
     auto all = stream ? expand(dag.graph,{begin,begin+horizon},stream->boundary)
                       : expand(dag.graph,{0,horizon});
     if (auto* d = std::get_if<Diagnostic>(&all)) return *d;
+    if (launch) launch->expanded = now_us();
     auto full = compile(std::get<Graph>(all));
     if (auto* d = std::get_if<Diagnostic>(&full)) return *d;
     const auto& original = std::get<Plan>(full);
@@ -237,6 +238,7 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
     // as evidence that a runtime publication actually arrived.
     std::vector<Stamp> stamps;
     if (auto d = detail::validate_stamps(std::get<Graph>(all),original,stamps)) return *d;
+    if (launch) launch->planned = now_us();
     std::map<std::string,Graph> parts;
     std::map<std::string_view,std::size_t> slots;
     detail::Outputs nominal;
@@ -830,6 +832,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
 Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                                 const ProcessLayout& layout,RunId run,Time windows,milliseconds timeout,
                                 const PayloadCodec& codec,DispatchTrace* trace) {
+    DeploymentReport result;
+    auto& launch = result.launch;
+    launch.entered = now_us();
     if (trace) trace->clear();
     if (!run.valid() || windows<1 || dag.window_us<=0 ||
         windows>std::numeric_limits<Time>::max()/dag.window_us ||
@@ -838,7 +843,9 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
     if (auto d = placement(dag,layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
     detail::Routes routes;
-    auto prepared = partition(dag,layout,windows*dag.window_us,routes);
+    launch.expanding = now_us();
+    auto prepared = partition(dag,layout,windows*dag.window_us,routes,nullptr,{},&launch);
+    launch.partitioned = now_us();
     if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
     auto& slices = std::get<std::vector<Slice>>(prepared);
     const auto parent = getpid();
@@ -849,7 +856,6 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                 return Diagnostic{Error::InvalidProgram,{},"missing shared payload codec"};
             exchange = std::make_unique<detail::Exchange>(routes,layout,codec,run);
         }
-        DeploymentReport result;
         result.end_us = windows*dag.window_us;
         std::vector<std::string> ids;
         if (trace) for (auto& slice : slices) {
@@ -861,6 +867,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         PhaseBuffer<DispatchPhase> phases(ids.size());
         Children children(slices.size());
         std::vector<CpuDomain> domains;
+        launch.spawning = now_us();
         for (auto& slice : slices) {
             auto [a,b] = ipc::Channel::pair();
             Owner owner{domains.size()+1,run.session};
@@ -880,7 +887,12 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                                exchange.get()});
         }
         if (exchange) exchange->restrict_to({});
+        launch.spawned = now_us();
         result.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead);
+        // For a fresh finite launch the Master fixes activation at the
+        // last Ready plus lead. Reuse that exact sample, without a new IPC.
+        if (result.runtime.activation)
+            launch.ready = result.runtime.activation-duration_cast<microseconds>(lead).count();
         result.clean_exit = children.finish(timeout);
         if (trace && result.clean_exit && result.runtime.status==ipc::Status::Ok) {
             for (std::size_t i=0; i<ids.size(); ++i) {

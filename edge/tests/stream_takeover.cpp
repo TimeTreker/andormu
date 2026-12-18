@@ -257,14 +257,15 @@ int main(int argc,char** argv) {
     CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/(primary_windows+1));
     auto loaded = load_mocks(dag,profile);
     auto processes = load_processes(dag,groups);
+    top.close();
+    dep.close();
+    profile.close();
+    groups.close();
     CHECK(std::holds_alternative<MockOperators>(loaded) && std::holds_alternative<ProcessLayout>(processes));
     const auto& layout = std::get<ProcessLayout>(processes);
     const auto& mocks = std::get<MockOperators>(loaded);
     CHECK(layout.handoff_advance_us>=0 && layout.handoff_advance_us<dag.window_us);
     const auto end = (primary_windows+1)*dag.window_us;
-    auto expanded = expand(dag.graph,{0,end});
-    CHECK(std::holds_alternative<Graph>(expanded));
-    const auto& expected = std::get<Graph>(expanded);
     OperatorRegistry registry;
     std::set<std::string> names;
     for (const auto& t : dag.graph.tasks) {
@@ -288,10 +289,14 @@ int main(int argc,char** argv) {
     // Derive the expected membership before either Master starts. Keep the
     // exhaustive checks, without rebuilding sets inside the drain margin.
     std::vector<std::set<std::string>> ids(primary_windows+1);
-    for (const auto& task : expected.tasks) {
-        const auto index = task.release>=start ? primary_windows :
-            (task.release+layout.handoff_advance_us)/dag.window_us;
-        CHECK(ids.at(index).insert(task.id).second);
+    {
+        auto expanded = expand(dag.graph,{0,end});
+        CHECK(std::holds_alternative<Graph>(expanded));
+        for (const auto& task : std::get<Graph>(expanded).tasks) {
+            const auto index = task.release>=start ? primary_windows :
+                (task.release+layout.handoff_advance_us)/dag.window_us;
+            CHECK(ids.at(index).insert(task.id).second);
+        }
     }
     StreamHooks hooks;
     TakeoverTrace trace;

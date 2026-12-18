@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
         ) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
 #ifdef __linux__
-                     "       edge_dag deploy DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N]\n"
+                     "       edge_dag deploy DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N [--startup]]\n"
                      "       edge_dag stream DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N] [--audit]\n"
 #endif
                      "       edge_dag run DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--receipts]\n"
@@ -51,6 +51,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     auto config = load_dag(topology,deployment);
+    topology.close();
+    deployment.close();
     if (auto* d = std::get_if<Diagnostic>(&config)) return fail(*d);
     auto& dag = std::get<Dag>(config);
 #ifdef __linux__

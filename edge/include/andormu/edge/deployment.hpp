@@ -51,6 +51,13 @@ struct LocalInput {
     std::string consumer,port,producer;
 };
 
+// Finite launches only. Absolute monotonic microseconds, same epoch as
+// RuntimeReport::activation. Zero means the milestone was not reached.
+struct LaunchTrace {
+    Time entered = 0, expanding = 0, expanded = 0, planned = 0;
+    Time partitioned = 0, spawning = 0, spawned = 0, ready = 0;
+};
+
 struct DeploymentReport {
     RuntimeReport runtime;
     std::map<std::uint64_t,std::string> names;
@@ -62,6 +69,7 @@ struct DeploymentReport {
     std::vector<LocalInput> local_inputs{};
     std::map<std::uint64_t,OpeningTrace> openings{}; // per domain, after drain only
     std::map<std::string,OpeningHandoff> handoffs{}; // boundary only unless audit_dispatch
+    LaunchTrace launch{};
 };
 
 struct DispatchPhase {

@@ -45,6 +45,10 @@ int main(int argc,char** argv) {
     auto ops = load_mock_registry(dag,mocks);
     if (auto* d = std::get_if<Diagnostic>(&ops)) return reject(*d);
     auto layout = load_processes(dag,groups);
+    top.close();
+    dep.close();
+    mocks.close();
+    groups.close();
     if (auto* d = std::get_if<Diagnostic>(&layout)) return reject(*d);
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return 1;

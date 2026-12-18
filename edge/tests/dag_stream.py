@@ -131,6 +131,11 @@ for sig in (signal.SIGINT, signal.SIGTERM):
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as p:
         try:
             first = [p.stdout.readline() for _ in range(3)]
+            # No parsed YAML input should be inherited by a live worker.
+            inputs = {f.resolve() for f in cmd[2:]}
+            for pid in [p.pid, *json.loads(first[-1])["workers"].values()]:
+                fds = Path("/proc") / str(pid) / "fd"
+                assert not inputs.intersection(f.resolve() for f in fds.iterdir())
             p.send_signal(sig)
             out, _ = p.communicate(timeout=5)
             summary = check(first + out.splitlines(), p.returncode)

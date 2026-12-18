@@ -22,7 +22,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     const bool audit = stream && (argc==7 || argc==9);
     if (audit && std::string_view(argv[argc-1])!="--audit") return 2;
     const bool events_enabled = !stream && argc==9;
-    if (events_enabled && std::string_view(argv[8])!="--service-events") return 2;
+    const bool startup = events_enabled && std::string_view(argv[8])=="--startup";
+    if (events_enabled && !startup && std::string_view(argv[8])!="--service-events") return 2;
     if (argc>=8) {
         const std::string_view s = argv[7];
         const auto end = s.data()+s.size();
@@ -41,6 +42,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     auto mocks = load_mock_registry(dag,profile);
     if (auto* d = std::get_if<Diagnostic>(&mocks)) return fail(*d);
     auto groups = load_processes(dag,layout);
+    profile.close();
+    layout.close();
     if (auto* d = std::get_if<Diagnostic>(&groups)) return fail(*d);
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
@@ -158,6 +161,13 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     std::cout << "{\"kind\":\"deployment\",\"mock\":true,\"tasks\":" << count
               << ",\"completed\":" << completed << ",\"timing_events\":" << events
               << ",\"timing_pass\":" << std::boolalpha << passed;
+    if (startup) {
+        const auto& l = r.launch;
+        std::cout << ",\"launch_us\":{\"entered\":" << l.entered << ",\"expanding\":" << l.expanding
+                  << ",\"expanded\":" << l.expanded << ",\"planned\":" << l.planned
+                  << ",\"partitioned\":" << l.partitioned << ",\"spawning\":" << l.spawning
+                  << ",\"spawned\":" << l.spawned << ",\"ready\":" << l.ready << "}";
+    }
     if (events_enabled && sample) {
         std::cout << ",\"timing_sample\":{\"task\":\"" << sample->task
                   << "\",\"constraint\":\"" << timing_names.at(static_cast<std::size_t>(sample->constraint))
