@@ -595,6 +595,26 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
 
+    def test_image_accounting(self):
+        stage = "storage_us 1 900 500 520 100 280\n"
+        def image(fields):
+            return "image_bytes " + fields + "\n"
+        for fields in ("1 333 8192 8192 135 16 16", "1 333 0 391 391 0 8",
+                       "1 333 150 391 391 8 -1", "1 333 4096 4096 4096 -1 8",
+                       "1 5000 5058 5058 962 16 16"):
+            item = parse(self.sample, 0, 80)
+            validate_handoffs(item, stage + image(fields), "hot")
+            self.assertEqual(item["images"][0]["written_bytes"], int(fields.split()[4]))
+        valid = image("1 333 8192 8192 391 16 16")
+        for bad in (valid, stage + valid + valid, stage + image("1 333 0 391 391 0"),
+                    *(stage + image(f) for f in ("2 333 8192 8192 391 16 16", "1 0 0 58 58 0 8",
+                       "1 333 0 391 135 0 8", "1 333 58 391 391 0 8", "1 333 8192 8192 8192 16 16",
+                       "1 333 8192 8191 391 16 16", "1 333 8192 8192 390 16 16",
+                       "1 333 8192 8192 391 -2 8", "1 333 4096 4096 3840 8 8",
+                       "1 333 8388667 8388667 391 0 0"))):
+            with self.assertRaises(ValueError):
+                validate_handoffs(parse(self.sample, 0, 80), bad, "hot")
+
     def test_storage_preparation(self):
         stage = "storage_us 1 900 500 520 100 280\n"
         item = parse(self.sample, 0, 80)

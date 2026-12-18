@@ -323,6 +323,14 @@ def validate_handoffs(result, stderr, mode):
             result["storage"].append(dict(version=version, stage_us=start-end, staged_lead_us=end,
                                           wait_to_collect_us=requested, intent_sync_us=intent,
                                           window_sync_us=window))
+    images = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["image_bytes"]]
+    if images:
+        result["images"] = []
+        for values in images:
+            v, payload, reserved, size, written, before, after = map(int, values)
+            result["images"].append(dict(version=v, payload_bytes=payload, reserved_bytes=reserved,
+                                         image_bytes=size, written_bytes=written,
+                                         blocks_before=before, blocks_after=after))
     spans, activity = {}, {}
     for kind in ("save", "marker"):
         work = [line.split()[1:] for line in stderr.splitlines()
@@ -391,12 +399,41 @@ def check_barriers(result, count):
                 check_activity(sample["directory"], directory)
 
 
+def check_images(images, count):
+    # Payload excludes both the EDG envelope and any staged zero padding.
+    # A sync can have no new allocations, even when data was overwritten.
+    envelope = 58
+    maximum = 8 * 1024 * 1024 + envelope
+    keys = {"version", "payload_bytes", "reserved_bytes", "image_bytes", "written_bytes",
+            "blocks_before", "blocks_after"}
+    if not isinstance(images, list) or len(images) != count:
+        raise ValueError("incomplete checkpoint image trace")
+    for v, row in enumerate(images, 1):
+        if not isinstance(row, dict) or set(row) != keys or any(type(n) is not int for n in row.values()):
+            raise ValueError("invalid checkpoint image fields")
+        payload, reserved = row["payload_bytes"], row["reserved_bytes"]
+        size, written = row["image_bytes"], row["written_bytes"]
+        if (row["version"] != v or payload <= 0 or (reserved and reserved <= envelope)
+                or size != max(reserved, payload + envelope) or size > maximum
+                or not envelope <= written <= size
+                or any(not -1 <= row[k] < 2**63 for k in ("blocks_before", "blocks_after"))):
+            raise ValueError("invalid checkpoint image")
+        # A smaller allocation must be fully rewritten. Large implicit
+        # padding is never submitted. Any extra skipped blocks were verified
+        # all-zero in 256-byte units, including the explicit-padding case.
+        gap = reserved - payload - envelope
+        omitted = (payload + envelope if gap >= 4096 else size) - written
+        if (omitted < 0 or omitted % 256 or (gap < 0 and omitted) or
+                (gap < 4096 and 0 < omitted < 4096)):
+            raise ValueError("inconsistent checkpoint write length")
+
+
 def check_storage(result, mode):
     if "sync_activity" in result and "barriers" not in result:
         raise ValueError("thread activity without barriers")
     if "storage" not in result:
-        if "barriers" in result:
-            raise ValueError("barriers without storage trace")
+        if "barriers" in result or "images" in result:
+            raise ValueError("checkpoint details without storage trace")
         return  # No completed prewrites or an older probe.
     expected = (result.get("failed_version", 1) - 1 if result["result"] == "no_cut"
                 else WINDOWS[mode])
@@ -410,6 +447,8 @@ def check_storage(result, mode):
         if (not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields)
                 or row["version"] != i or row["intent_sync_us"] + row["window_sync_us"] > row["stage_us"]):
             raise ValueError("invalid storage phase")
+    if "images" in result:
+        check_images(result["images"], expected)
     if "barriers" in result:
         check_barriers(result, expected)
 

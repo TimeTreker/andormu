@@ -152,6 +152,13 @@ struct CommitTrace {
         SyncActivity file_activity{},directory_activity{};
     };
     Barriers checkpoint_sync{},intent_sync{};
+    // Completed checkpoint only. Payload excludes padding and envelope.
+    // Blocks are allocated 512-byte units before rewriting / after syncing.
+    struct Image {
+        std::size_t payload_bytes = 0, reserved_bytes = 0, image_bytes = 0, written_bytes = 0;
+        Time blocks_before = -1, blocks_after = -1;
+    };
+    Image image{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

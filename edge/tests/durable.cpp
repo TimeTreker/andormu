@@ -136,7 +136,12 @@ void implicit_padding() {
         CHECK(!owner->save_padded_window(invalid));
         invalid.bytes.push_back(0);
         CHECK(!owner->save_padded_window(invalid));
-        CHECK(owner->save_padded_window(body) && !owner->save_padded_window(body));
+        detail::SyncTimes times;
+        CHECK(owner->save_padded_window(body,&times) && !owner->save_padded_window(body));
+        CHECK(times.written_bytes==body.bytes.size()+DurableFile::envelope_bytes-256);
+        struct stat st{};
+        CHECK(!stat((dir.path+"/image").c_str(),&st));
+        CHECK(times.blocks_before>=0 && times.blocks_after==st.st_blocks);
         CHECK(owner->load()==expected && owner->save(intent));
     }
 #ifdef EDGE_TEST_IO_ERRORS
@@ -167,9 +172,12 @@ void staged_padding() {
         measure = true;
         written = 0;
 #endif
-        CHECK(owner->save_window(body));
+        detail::SyncTimes times;
+        CHECK(owner->save_window(body,&times));
+        CHECK(times.blocks_before>=0 && times.blocks_after>=0);
 #ifdef EDGE_TEST_IO_ERRORS
         measure = false;
+        CHECK(times.written_bytes==written);
         const auto skipped = reserved && padding>=4096 ? padding/256*256 : 0;
         CHECK(written+skipped==body.bytes.size()+DurableFile::envelope_bytes);
 #endif

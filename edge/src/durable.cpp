@@ -54,12 +54,20 @@ bool transfer(int fd,ipc::Packet& bytes,bool writing) {
 }
 // Only for a private, once-used window already zeroed and synced to
 // exactly this size. Never skip the trailing checksum or a nonzero byte.
-bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros) {
-    if (!zeros && padding<4096) return transfer(fd,bytes,true);
+bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros,SyncTimes* times) {
+    const bool split = zeros || padding>=4096;
+    if (times) times->written_bytes = bytes.size()-(split ? padding : 0);
+    if (!split) return transfer(fd,bytes,true);
     const auto trailer = bytes.size()-sizeof(std::uint64_t);
     return transfer(fd,bytes.data(),trailer-padding,true) &&
            lseek(fd,static_cast<off_t>(trailer+zeros),SEEK_SET)==static_cast<off_t>(trailer+zeros) &&
            transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
+}
+// Diagnostic only. A failed reading cannot acknowledge a write or veto
+// recovery. Never conflate allocated sectors with actual device traffic.
+Time allocated_blocks(int fd) {
+    struct stat st{};
+    return fstat(fd,&st)==0 && st.st_blocks>=0 ? st.st_blocks : -1;
 }
 bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
                SyncTimes::Span* span=nullptr) {
@@ -288,12 +296,14 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
             const bool exact = staged==window_ && record.bytes.size()+zeros==reserved_bytes_;
             std::size_t padding = 0;
             auto bytes = envelope(boot_,record,exact ? &padding : nullptr,zeros);
-            if (bytes.empty() || !overwrite(staged,bytes,padding,zeros) ||
+            if (times) times->blocks_before = allocated_blocks(staged);
+            if (bytes.empty() || !overwrite(staged,bytes,padding,zeros,times) ||
                 (record.bytes.size()+zeros<reserved_bytes_ &&
                  ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,
                            exact,times ? &times->file_span : nullptr))
                 return false;
+            if (times) times->blocks_after = allocated_blocks(staged);
         }
         // Unnamed data has no recovery authority until fully synced.
         const auto path = "/proc/self/fd/"+std::to_string(staged);
@@ -306,8 +316,13 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         if (bytes.empty()) return false;
         const auto fd = openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600);
         if (fd<0) return false;
+        if (times) {
+            times->blocks_before = allocated_blocks(fd);
+            times->written_bytes = bytes.size();
+        }
         const bool written = transfer(fd,bytes,true) &&
             sync_file(fd,times ? &times->file : nullptr,false,times ? &times->file_span : nullptr);
+        if (times && written) times->blocks_after = allocated_blocks(fd);
         if (::close(fd) || !written) return false;
     }
     if (renameat(dir_,"pending",dir_,"image") ||

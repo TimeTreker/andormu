@@ -494,8 +494,10 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     w.bytes.insert(w.bytes.begin()+state_offset,states_body.bytes.begin(),states_body.bytes.end());
     // The legacy fixed body uses v2. Custom-sized v3 cuts must match the
     // configured length at recovery. Larger records use exact v1 as before.
+    const auto payload = w.bytes.size();
+    const auto reserved = file->reserved() ? body_bytes+DurableFile::envelope_bytes : 0;
     bool implicit = false;
-    if (file->reserved() && w.bytes.size()<body_bytes) {
+    if (reserved && payload<body_bytes) {
         w.bytes[version] = body_bytes==DurableFile::window_bytes ? '2' : '3';
         implicit = body_bytes-w.bytes.size()>=4096;
         if (!implicit) w.bytes.resize(body_bytes);
@@ -505,7 +507,11 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     auto* sample = trace ? &times : nullptr;
     const bool ok = implicit ? file->save_padded_window(w,sample) : file->save_window(w,sample);
     if (!trace) return ok;
-    if (ok) trace->durable = now();
+    if (ok) {
+        trace->durable = now();
+        trace->image = {payload,reserved,std::max(reserved,payload+DurableFile::envelope_bytes),
+                        times.written_bytes,times.blocks_before,times.blocks_after};
+    }
     trace->file_sync_us = duration_cast<microseconds>(times.file).count();
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
     const auto& f = times.file_span;

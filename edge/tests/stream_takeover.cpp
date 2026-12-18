@@ -84,6 +84,7 @@ struct ExitTrace {
         Time start, end, requested, intent_sync, window_sync;
     };
     Storage storage[capacity]{};
+    CommitTrace::Image images[capacity]{};
     Time stored = 0;
     struct Sync {
         Time file_begin, file_end, directory_begin, directory_end;
@@ -127,6 +128,10 @@ struct ExitTrace {
         for (Time i=0; i<stored; ++i) {
             const auto& s = storage[i];
             saves[i].print("save_sync_us",i+1);
+            const auto& image = images[i];
+            std::cerr << "image_bytes " << i+1 << ' ' << image.payload_bytes << ' ' << image.reserved_bytes
+                      << ' ' << image.image_bytes << ' ' << image.written_bytes
+                      << ' ' << image.blocks_before << ' ' << image.blocks_after << '\n';
             std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
                       << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << '\n';
         }
@@ -299,6 +304,7 @@ int main(int argc,char** argv) {
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
                                            c.stage_window_sync_us};
+                sample->images[index] = c.image;
                 sample->stored = index+1;
             }
             if (paired) sample->collecting[index] = sample->commit.collecting;

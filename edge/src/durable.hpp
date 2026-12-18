@@ -21,6 +21,8 @@ struct SyncTimes {
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
     };
     Span file_span{},directory_span{};
+    std::size_t written_bytes = 0;
+    Time blocks_before = -1, blocks_after = -1; // fstat st_blocks, in 512-byte units
 };
 
 struct StageTimes {
