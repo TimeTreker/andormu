@@ -176,4 +176,6 @@ python3 benchmarks/stream_takeover.py build/test_stream_takeover \
 
 `python3 -B benchmarks/stream_boundary.py capture.jsonl` 可按批次与对照侧汇总当前格式的原始接管记录，也支持多批顺序拼接。它从收集前余量逐项扣除实测耗时，报告首次余量不足的阶段。`no_cut_N` 为第 N 窗未提交，`incomplete_verify` 等仅说明没有该阶段完成记录，`start_late` 为已恢复但超出首次启动偏差上限。任何一轮未通过均返回 3。该工具复核顺序、耗时等式和汇总，程序与配置摘要仍需对照原始文件核验。
 
+记录中存在 `timing_details` 或 `failed_begin_us` 时，离线复核也检查窗口起点、同任务回执一致性、逐类计数和首个错槽偏移。存在 `storage` 时，按实际退出方向或失败窗版本检查已提交版本数、版本顺序、各段非负和同步时长之和。历史格式可省略整组字段。没有这些字段时无法区分旧探针与整组数据缺失，仍须保留并核对原始摘要。
+
 `failed_primary` 只统计没有提交目标检查点的尝试。首窗按放行时刻区分 `initial_early` 和 `initial_late`。后续窗若放行时仍有正余量则记 `grant_early`。否则按原激活时刻观察上一窗收集、保存、标记开始前、标记与 Ready 均未完成、仅标记未完成、仅 Ready 未完成、两者已完成但尚未放行。余量为零计入耗尽。`unobserved` 表示没有足够的阶段数据。该分类描述观察时刻，不能单凭它认定故障根因。

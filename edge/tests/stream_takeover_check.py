@@ -132,6 +132,35 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(header, bad, last, totals)
 
+    def test_review_nested_traces(self):
+        header = dict(rounds=2, max_first_start_us=80, mode="hot", sha256={})
+        first = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(first, "reap_us 90 1100 310", "hot")
+        validate_handoffs(first, "storage_us 1 500 300 5 20 160", "hot")
+        last = dict(parse("no_cut", 3, 80), index=1, exit=3)
+        validate_trace(last, "cut_failure 1 timing 50 1 1 1 0 0 1 0 0 0 0 0 0 0\n"
+                       "cut_timing 1 0\ncut_event input/0 missed_slot 0 -1 -1 50 50", "hot")
+        totals = dict(counts=dict(no_cut=1, resumed=1), passed=1, checks_pass=False)
+
+        def read(a, b):
+            return list(summarize(map(json.dumps, [header, a, b, totals])))
+
+        self.assertEqual(read(first, last)[0]["passed"], 1)
+        stage, = first["storage"]
+        event, = last["timing_details"]
+        for changed in ([], [stage, stage], [dict(stage, version=2)],
+                        [dict(stage, intent_sync_us=41)], [dict(stage, wait_to_collect_us=-1)]):
+            with self.assertRaises(ValueError):
+                read(dict(first, storage=changed), last)
+        for changed in (dict(last, failed_begin_us=1), dict(last, timing_events=0),
+                        dict(last, missed_slots=0), dict(last, timing_details=[]),
+                        dict(last, timing_details=[{}]), dict(last, by_limit=None),
+                        dict(last, timing_details=[dict(event, observed_us=49)]),
+                        dict(last, timing_details=[dict(event, started_us=-1)]),
+                        dict(last, timing_details=[dict(event, planned_us=1)])):
+            with self.assertRaises(ValueError):
+                read(first, changed)
+
     def test_failed_primary_clock(self):
         def failed(slack, ready=140, total=200):
             grant = slack - total

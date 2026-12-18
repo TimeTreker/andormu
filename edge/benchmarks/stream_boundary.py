@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .stream_takeover import block_size, trial
+    from .stream_takeover import block_size, check_events, check_storage, trial
 else:
-    from stream_takeover import block_size, trial
+    from stream_takeover import block_size, check_events, check_storage, trial
 
 
 def boundary(row, limit):
@@ -111,6 +111,8 @@ def summarize(lines):
             if row.get("index") != i or any(row.get(k) != tags.get(k) for k in keys):
                 raise ValueError("missing attempt or changed trial order")
             result = row["result"]
+            check_events(row)
+            check_storage(row, tags.get("cut_mode", mode))
             if (result not in ("no_cut", "rejected", "resumed") or
                     row["exit"] != (0 if result == "resumed" else 3)):
                 raise ValueError("inconsistent outcome")

@@ -50,32 +50,61 @@ def validate_events(result, headers, events):
     if len(headers) != 1 or result.get("cut_failure") != "timing" or "by_limit" not in result:
         raise ValueError("unexpected failed-window timing trace")
     version, begin = map(int, headers[0])
-    if version != result["failed_version"] or begin < 0 or (version == 1) != (begin == 0):
+    if version != result["failed_version"]:
         raise ValueError("wrong failed-window origin")
-    details, receipts, seen = [], {}, set()
+    details = []
     for fields in events:
         task, constraint, *times = fields
         planned, started, finished, limit, observed = map(int, times)
-        receipt = planned, started, finished
-        if ((task, constraint) in seen or receipts.setdefault(task, receipt) != receipt or
-                constraint not in LIMITS or planned < begin or min(started, finished) < -1 or
-                min(limit, observed) < 0 or observed < limit or
-                (observed == limit and constraint not in ("missed_slot", "cutoff")) or
-                (started >= 0) != (constraint in ("budget", "deadline", "end_to_end")) or
-                (started >= 0 and not planned <= started <= observed <= finished) or
-                (constraint == "missed_slot" and finished >= 0 and observed > finished)):
-            raise ValueError("inconsistent failed-window receipt")
-        seen.add((task, constraint))
+        if min(started, finished) < -1:
+            raise ValueError("invalid missing timestamp")
         details.append(dict(task=task, constraint=constraint, planned_us=planned,
                             started_us=None if started < 0 else started,
                             finished_us=None if finished < 0 else finished,
                             limit_us=limit, observed_us=observed))
+    result.update(failed_begin_us=begin, timing_details=details)
+    check_events(result)
+
+
+def check_events(result):
+    """Validate normalized receipts both at capture and on offline review."""
+    if "timing_details" not in result and "failed_begin_us" not in result:
+        return
+    begin, details = result.get("failed_begin_us"), result.get("timing_details")
+    totals = result.get("by_limit")
+    if (result["result"] != "no_cut" or result.get("cut_failure") != "timing" or
+            type(begin) is not int or begin < 0 or "failed_version" not in result or
+            (result["failed_version"] == 1) != (begin == 0) or
+            not isinstance(details, list) or len(details) != result.get("timing_events") or
+            not isinstance(totals, dict) or set(totals) != set(LIMITS) or
+            "first_missed_offset_us" not in result):
+        raise ValueError("invalid failed-window trace")
+    receipts, seen = {}, set()
+    fields = {"task", "constraint", "planned_us", "started_us", "finished_us", "limit_us", "observed_us"}
+    for event in details:
+        if not isinstance(event, dict) or not fields.issubset(event):
+            raise ValueError("incomplete timing receipt")
+        task, constraint = event["task"], event["constraint"]
+        planned, limit, observed = (event[k + "_us"] for k in ("planned", "limit", "observed"))
+        started, finished = event["started_us"], event["finished_us"]
+        receipt = planned, started, finished
+        if (not isinstance(task, str) or not task or constraint not in LIMITS or
+                any(type(v) is not int for v in (planned, limit, observed)) or
+                any(v is not None and (type(v) is not int or v < 0) for v in (started, finished)) or
+                (task, constraint) in seen or receipts.setdefault(task, receipt) != receipt or planned < begin or
+                min(limit, observed) < 0 or observed < limit or
+                (observed == limit and constraint not in ("missed_slot", "cutoff")) or
+                (started is not None) != (constraint in ("budget", "deadline", "end_to_end")) or
+                (started is not None and (finished is None or not planned <= started <= observed <= finished)) or
+                (constraint == "missed_slot" and finished is not None and observed > finished)):
+            raise ValueError("inconsistent failed-window receipt")
+        seen.add((task, constraint))
     misses = [e["planned_us"] - begin for e in details if e["constraint"] == "missed_slot"]
     counts = Counter(e["constraint"] for e in details)
-    if (any(counts[k] != result["by_limit"][k] for k in LIMITS) or
+    if (counts["missed_slot"] != result.get("missed_slots") or
+            any(type(totals[k]) is not int or counts[k] != totals[k] for k in LIMITS) or
             min(misses, default=None) != result["first_missed_offset_us"]):
         raise ValueError("failed-window event totals disagree")
-    result.update(failed_begin_us=begin, timing_details=details)
 
 
 def validate_trace(result, stderr, mode):
@@ -207,18 +236,31 @@ def validate_handoffs(result, stderr, mode):
     result["handoffs"] = timings
     storage = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["storage_us"]]
     if storage:
-        if len(storage) != len(timings) + int(result["result"] != "no_cut"):
-            raise ValueError("incomplete storage trace")
         result["storage"] = []
-        for i, fields in enumerate(storage, 1):
+        for fields in storage:
             # The three timestamps count backwards from checkpoint collection.
             version, start, end, requested, intent, window = map(int, fields)
-            if (version != i or min(end, requested, intent, window) < 0 or
-                    intent + window > start - end):
-                raise ValueError("invalid storage phase")
-            result["storage"].append(dict(version=i, stage_us=start-end, staged_lead_us=end,
+            result["storage"].append(dict(version=version, stage_us=start-end, staged_lead_us=end,
                                           wait_to_collect_us=requested, intent_sync_us=intent,
                                           window_sync_us=window))
+        check_storage(result, mode)
+
+
+def check_storage(result, mode):
+    if "storage" not in result:
+        return  # No completed prewrites or an older probe.
+    expected = (result.get("failed_version", 1) - 1 if result["result"] == "no_cut"
+                else {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode])
+    rows = result["storage"]
+    if (not isinstance(rows, list) or not rows or len(rows) != expected or
+            len(result.get("handoffs", [])) != expected - int(result["result"] != "no_cut")):
+        raise ValueError("incomplete storage trace")
+    fields = ("version", "stage_us", "staged_lead_us", "wait_to_collect_us",
+              "intent_sync_us", "window_sync_us")
+    for i, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields)
+                or row["version"] != i or row["intent_sync_us"] + row["window_sync_us"] > row["stage_us"]):
+            raise ValueError("invalid storage phase")
 
 
 def block_size(compare, alternate, mode):
