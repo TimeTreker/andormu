@@ -36,7 +36,9 @@ class WindowTeam {
     Time dispatcher_estimate = 0;
     PressureMonitor pressure;
     bool degraded = false;
+    bool warmed = false;
 public:
+    bool ready() const { return warmed; }
     std::optional<Diagnostic> start(const TemplateGraph& graph);
     void submit(const std::string& lane,std::function<void()> job);
     void drain();

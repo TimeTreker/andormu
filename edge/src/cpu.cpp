@@ -531,6 +531,10 @@ struct LocalScheduler::Impl {
             ++ready_workers;
             changed.notify_one();
         }
+        receive(lane);
+    }
+
+    void receive(Lane& lane) {
         std::size_t hint = 0;
         for (;;) {
             Lock lock(direct ? mutex : lane.inbox);
@@ -917,13 +921,18 @@ struct LocalScheduler::Impl {
             if (!team) issue = prepare(hooks);
             if (!issue) {
                 if (hooks.timing || monitor_policy) events.reserve(3*lanes.size()+3);
+                // A drained stream team already owns its threads and prepare()
+                // allocated every storage cell. The inbox retains a command or
+                // close even when the worker has not yet entered receive().
+                const bool prepared = team && team->ready() && hooks.supervise;
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
-                    if (team) team->submit(item.first,[this,&lane]{ execute(lane); });
+                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane); });
+                    else if (team) team->submit(item.first,[this,&lane]{ execute(lane); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
                 // Thread creation and initial scheduling do not consume the first slot.
-                changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
+                if (!prepared) changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
                 if (dispatch_error) std::rethrow_exception(dispatch_error);
                 if (!team) for (const auto& [name,params] : plan.cpu().workers) {
                     issue = detail::configure_thread(params,name,&lanes.at(name).worker);
@@ -1008,6 +1017,7 @@ Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& 
     }
     auto result = s.run(hooks,this);
     if (const auto* report = std::get_if<CpuReport>(&result)) {
+        warmed = true;
         degraded = report->degraded;
         copy_pressure(pressure,s.pressure);
         dispatcher_estimate = s.dispatch_wait.predicted;

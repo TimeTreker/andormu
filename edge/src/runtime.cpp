@@ -481,7 +481,7 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     }
     Message m{};
     auto status = link.send(Kind::Register);
-    if (status == Status::Ok) status = link.expect(Kind::Load,m,timeout);
+    if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
     auto* exchange = program.exchange;
     Time activation = 0;
@@ -567,8 +567,12 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         return status == Status::Ok;
     };
     if (rotation) {
+        // Overlap local validation and storage allocation with Master validation.
+        // No pool reads, worker submissions or Ready until Load is authenticated.
         if (auto issue = detail::WindowTeam::prepare(local,hooks,rotation->polling))
             return {Status::Invalid,Result<CpuReport>(*issue)};
+        status = link.expect(Kind::Load,m,timeout);
+        if (status!=Status::Ok) return {status,{}};
     }
     auto execution = rotation ? rotation->team.run(local,hooks,{}) : local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {
