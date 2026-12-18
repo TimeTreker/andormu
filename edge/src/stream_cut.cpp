@@ -27,10 +27,13 @@ std::optional<StreamRecoveryPoint> header(Reader& r,std::uint64_t& signature,boo
                                tag=="cpu-cut-reconciled-3"};
 }
 
-bool future(const StreamRecoveryPoint& point) {
+Time now_us() {
     using namespace std::chrono;
-    return point.origin_us+point.next_begin_us>
-           duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+bool future(const StreamRecoveryPoint& point) {
+    return point.origin_us+point.next_begin_us>now_us();
 }
 
 std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
@@ -177,7 +180,10 @@ bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLay
         trace->syncing = times.syncing;
         trace->synced = times.synced;
     }
-    if (!acquired) return false;
+    // The authenticated preview can only veto a late attempt. Preserve the
+    // lease and directory barrier, then avoid reading up to 8 MiB for a cut
+    // that already cannot activate. A timely attempt still needs full recovery.
+    if (!acquired || now_us()>=origin+expected_boundary) return false;
     BoundaryState actual;
     std::map<std::string,Time> expires;
     if (!recover(*hooks.checkpoint,dag,layout,run,rings,actual,expires,pool,&*hooks.standby,trace))
@@ -192,10 +198,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
                         TakeoverTrace* trace) {
     const auto bytes = file->load();
-    if (trace && !bytes.empty()) {
-        using namespace std::chrono;
-        trace->loaded = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
-    }
+    if (trace && !bytes.empty()) trace->loaded = now_us();
     Reader r{bytes};
     std::uint64_t stored = 0;
     bool padded = false;

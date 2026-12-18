@@ -2,6 +2,7 @@
 #include "andormu/edge/mock.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/durable.hpp"
+#include "../src/stream_cut.hpp"
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/prctl.h>
@@ -365,6 +366,37 @@ void hot_standby() {
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);
 }
 
+void expired_promotion() {
+    using namespace std::chrono;
+    Directory dir;
+    const auto codec = mock_codec();
+    detail::Exchange pool({},layout,codec,next);
+    detail::StreamCut standby;
+    StreamHooks hooks;
+    TakeoverTrace trace;
+    hooks.takeover_trace = &trace;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"expiry",false};
+    steady_clock::time_point deadline;
+    {
+        detail::StreamCut primary;
+        BoundaryState boundary;
+        std::map<std::string,Time> expires;
+        CHECK(primary.open(*hooks.checkpoint,dag,layout,first,{},boundary,expires,pool,nullptr));
+        CHECK(primary.begin(first)); // Valid envelope, not a restorable checkpoint.
+        deadline = steady_clock::now()+150ms;
+        boundary.at = dag.window_us;
+        const auto origin = duration_cast<microseconds>(deadline.time_since_epoch()).count()-boundary.at;
+        auto preview = primary.preview(first,origin,boundary,expires);
+        hooks.checkpoint->resume = true;
+        hooks.standby = StreamStandby{first,std::move(preview),[]{return true;}};
+        CHECK(standby.open(*hooks.checkpoint,dag,layout,next,{},boundary,expires,pool,&*hooks.standby));
+    }
+    std::this_thread::sleep_until(deadline);
+    CHECK(!standby.promote(hooks,dag,layout,next,{},pool));
+    CHECK(trace.locked && trace.syncing>=trace.locked && trace.synced>=trace.syncing);
+    CHECK(!trace.loaded && !trace.verified && standby.waiting());
+}
+
 void follow(bool replay) {
     Directory dir;
     auto [sender,receiver] = ipc::Channel::pair();
@@ -694,6 +726,7 @@ int main(int argc,char** argv) {
     snapshot_lifetime();
     takeover();
     hot_standby();
+    expired_promotion();
     follow(false);
     follow(true);
     advanced_boundary();
