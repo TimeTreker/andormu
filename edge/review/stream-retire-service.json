@@ -1,0 +1,266 @@
+[
+  {
+    "run": "pack-service",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 308708582408,
+      "code": 3,
+      "activation_us": 308705553800,
+      "session": "2501341499552541886",
+      "timing_sample": {
+        "task": "imu/0",
+        "constraint": "budget",
+        "limit_us": 500,
+        "observed_us": 509
+      },
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 1457893,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 308705553800,
+        "session": "2501341499552541886",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 1457894,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 308705553800,
+        "session": "2501341499552541886",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 1457895,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 308705553800,
+        "session": "2501341499552541886",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2376,
+      "timing_events": 2,
+      "timing_pass": false,
+      "timing_sample": {
+        "task": "imu/0",
+        "constraint": "budget",
+        "limit_us": 500,
+        "observed_us": 509
+      }
+    },
+    "service_sha256": "57cbb9a8dee571df7949cbb596005ee9756c98bda2db5c45f2f70d4bfdf4ccca",
+    "master_sha256": "b4d0abded5933dff08dcd7771ae8a5e44a7342f69593d018b67619b6e4ee71f5"
+  },
+  {
+    "run": "pack-repeat-1",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 308721333656,
+      "code": 3,
+      "activation_us": 308718313945,
+      "session": "15566906629673790135",
+      "timing_sample": {
+        "task": "imu/30",
+        "constraint": "missed_slot",
+        "limit_us": 150500,
+        "observed_us": 150510
+      },
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 1458412,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 308718313945,
+        "session": "15566906629673790135",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 1458413,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 308718313945,
+        "session": "15566906629673790135",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 1458414,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 308718313945,
+        "session": "15566906629673790135",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2377,
+      "timing_events": 6,
+      "timing_pass": false,
+      "timing_sample": {
+        "task": "imu/30",
+        "constraint": "missed_slot",
+        "limit_us": 150500,
+        "observed_us": 150510
+      }
+    },
+    "service_sha256": "aae76c4f7893be44ac165a215edd51dda0176b5bb13fa08b5a31576df1581342",
+    "master_sha256": "336df012ec58fef3254a504f498bf63aad96e6dfc4537ad5d80670506f9092d6"
+  },
+  {
+    "run": "pack-repeat-2",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 308724741699,
+      "code": 3,
+      "activation_us": 308721721053,
+      "session": "342027991527641225",
+      "timing_sample": {
+        "task": "gnss/8",
+        "constraint": "budget",
+        "limit_us": 800500,
+        "observed_us": 800508
+      },
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 1458579,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 308721721053,
+        "session": "342027991527641225",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 1458580,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 308721721053,
+        "session": "342027991527641225",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 1458581,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 308721721053,
+        "session": "342027991527641225",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2364,
+      "timing_events": 9,
+      "timing_pass": false,
+      "timing_sample": {
+        "task": "gnss/8",
+        "constraint": "budget",
+        "limit_us": 800500,
+        "observed_us": 800508
+      }
+    },
+    "service_sha256": "a489015a7d14dbe20d74c6bd63cfee910af3780e948e4ce5d594145af54e41a3",
+    "master_sha256": "c52c0cf3a7825cf4afe472f7e3c0a747adea683281f6d86f819efc46555893e6"
+  },
+  {
+    "run": "pack-repeat-3",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 308728098278,
+      "code": 3,
+      "activation_us": 308725072184,
+      "session": "13695532086627190083",
+      "timing_sample": {
+        "task": "imu/523",
+        "constraint": "missed_slot",
+        "limit_us": 2615500,
+        "observed_us": 2615553
+      },
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 1458665,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 308725072184,
+        "session": "13695532086627190083",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 1458666,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 308725072184,
+        "session": "13695532086627190083",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 1458667,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 308725072184,
+        "session": "13695532086627190083",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2386,
+      "timing_events": 2,
+      "timing_pass": false,
+      "timing_sample": {
+        "task": "imu/523",
+        "constraint": "missed_slot",
+        "limit_us": 2615500,
+        "observed_us": 2615553
+      }
+    },
+    "service_sha256": "5e798d3fac55effa21f0e11162573fdaf5b11c22fbbca77d7ba9bc2c9c7c03fb",
+    "master_sha256": "66cde72f97ab7d6b52c295ecb66f2b9f2ac3d95b254a9f05997ea411fc90ae27"
+  }
+]

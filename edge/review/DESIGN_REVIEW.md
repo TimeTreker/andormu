@@ -171,6 +171,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | T162 | Separate wall time before a dispatcher check from supervised work | Sort canonical receipts by rank within each domain and window, account for skipped notifications and exclude concurrent worker claims. |
 | T163 | Compare two standby options and audit dispatcher interruptions | Verify original timing gates, every durable barrier, thread activity and first missing input chains against raw runs. |
 | T164 | Block adoption of a terminal timing failure | Retry on separate intact and digest-mismatched copies, check denial before a new launch and compare every journal byte. |
+| T165 | Recheck continuous execution, resource peaks and the local candidate | Keep missing latency samples and timing failures visible, validate both activation directions and retain the production block. |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |
