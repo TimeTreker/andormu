@@ -7,15 +7,41 @@
 #include <chrono>
 #include <iostream>
 #include <random>
+#include <string_view>
 
 using namespace andormu::edge;
 namespace {
 void failure(const Diagnostic& d) {
     std::cout << "error " << static_cast<int>(d.code) << ' ' << d.task << ' ' << d.detail << '\n';
 }
+
+// Exercise references to both imported maps after they move into Plan.
+// Keep the original corpus and PRNG sequence unchanged in both modes.
+void add_imports(Graph& g, int index) {
+    auto& b = g.boundary;
+    b.revision = g.revision;
+    for (auto& t : g.tasks) {
+        if (t.source) continue;
+        const auto history = "history/" + t.id;
+        const auto remote = "remote/" + t.id;
+        b.outputs.emplace(history, PriorOutput{"data",0,{0,1,1}});
+        b.remote.emplace(remote, PriorOutput{"data",t.release+1,{t.release,1,1}});
+        t.inputs.push_back({"history",history,"data",0,{},{}});
+        t.inputs.push_back({"remote",remote,"data",0,{},{}});
+    }
+    if (b.remote.empty()) return;
+    const auto& first = b.remote.begin()->first;
+    switch (index%13) {
+    case 0: b.outputs.emplace(first,PriorOutput{"data",0,{0,1,1}}); break;
+    case 1: b.remote.begin()->second.finish = 0; break;
+    case 2: b.remote.erase(b.remote.begin()); break;
+    case 3: b.outputs.begin()->second.type = "wrong"; break;
+    }
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc>2 || (argc==2 && std::string_view(argv[1])!="--imports")) return 2;
     std::mt19937 gen(2026121817);
     using namespace std::chrono;
     steady_clock::duration expansion{}, compilation{};
@@ -56,6 +82,7 @@ int main() {
             continue;
         }
         auto& g = std::get<Graph>(graph);
+        if (argc==2) add_imports(g,i);
         start = steady_clock::now();
         auto result = compile(g);
         compilation += steady_clock::now()-start;
