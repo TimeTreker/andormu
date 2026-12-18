@@ -158,6 +158,44 @@ for old, new in ((b"1 0 5", b"1 0 -1"), (b"1 0 5", b"1 1 5"),
     else:
         raise AssertionError("changed or invalid schedule accepted")
 
+# Records may be grouped by domain, not by planned time. One missed
+# instance feeds two ports locally in time and another in the next window.
+loss = (b"0 a/0 1 0 0 0 0 0 0 0\n"
+        b"1 b/0 0 1 -1 2 2 0 100 120 x a/1 115 y a/1 119\n"
+        b"1 a/1 0 0 -1 0 0 0 100 100 missed_slot\n"
+        b"2 b/1 0 1 -1 2 1 1 200 200 x a/1 199 y a/0 195\n")
+result = pressure.parse(loss, False, 3, {}, 3, 0, schedule=True)
+assert result["absent_fanout"] == {"a": dict(instances=1, ports=3, prior_window=1,
+                                             at_handoff=3, missed_slot=3, missing_input=0)}
+for invalid in (loss.replace(b"x a/1 115", b"x a/9 115"),
+                loss.replace(b"x a/1 115", b"x b/1 115"),
+                loss.replace(b"2 2 0 100", b"2 1 0 100"),
+                loss.replace(b"2 1 1 200", b"2 2 0 200")):
+    try:
+        pressure.parse(invalid, False, 3, {}, 3, 0, schedule=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unexplained remote loss accepted")
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=3, runs=[], audit_schedule=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(loss)
+            data["runs"].append(dict(load=load, deployment=label, **result))
+    for group in pressure.summarize(root, data):
+        stats = group["absent_fanout"]["a"]
+        assert (stats["instances"], stats["ports"], stats["prior_window"]) == (2, 6, 2)
+    data["runs"][1]["absent_fanout"] = {}
+    try:
+        pressure.summarize(root, data)
+    except ValueError as e:
+        assert "changed absent fanout" in str(e)
+    else:
+        raise AssertionError("tampered producer counts accepted")
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     data = dict(cpus=[0, 1], windows=1, runs=[])

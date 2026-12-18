@@ -1,6 +1,6 @@
 """Compare two rolling CPU deployments on the same Linux CPU set, in ABBA order."""
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, namedtuple
 import hashlib
 import json
 import math
@@ -13,6 +13,39 @@ import time
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+Outcome = namedtuple("Outcome", "window at_handoff completed missed missing absent")
+
+
+def absent_fanout(ids, outcomes):
+    """Match each consumer's absent count to its exact unfinished producers.
+
+    A completed remote producer must have published, even if too late. Count
+    the producer once, but every affected consumer port (including repeats).
+    """
+    counts = defaultdict(Counter)
+    seen = set()
+    for consumer, (planned, ports) in ids.items():
+        absent = 0
+        for producer, _ in ports.values():
+            if producer not in ids or ids[producer][0] >= planned:
+                raise ValueError(f"unknown or nonpreceding producer for {consumer}")
+            source = outcomes[producer]
+            if source.completed:
+                continue
+            absent += 1
+            stats = counts[producer.rsplit("/", 1)[0]]
+            stats["instances"] += producer not in seen
+            seen.add(producer)
+            stats["ports"] += 1
+            stats["prior_window"] += source.window < outcomes[consumer].window
+            stats["at_handoff"] += source.at_handoff
+            stats["missed_slot"] += source.missed
+            stats["missing_input"] += source.missing
+        if absent != outcomes[consumer].absent:
+            raise ValueError(f"unmatched absent ports for {consumer}")
+    return {k: dict(v) for k, v in sorted(counts.items())}
 
 
 def metrics(rows):
@@ -42,6 +75,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False):
     by_node = defaultdict(list)
     ids = {}
+    outcomes = {}
     windows = set()
     starts = {}
     last = {}
@@ -74,6 +108,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                 ports[port] = (producer, int(latest))
             events = events[3*required:]
             ids[key] = (planned, ports)
+            outcomes[key] = Outcome(index, index > 0 and planned == begin, done == "1",
+                                    "missed_slot" in events, missing == "1", absent)
         else:
             ids[key] = required
         windows.add(index)
@@ -82,18 +118,22 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         raise ValueError("changed task set, schedule, remote bindings or incomplete window sequence")
     if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
         raise ValueError("overlapping or shifted window sequence")
-    expected.update(ids)
     total = metrics([r for rows in by_node.values() for r in rows])
     if audit or schedule:
         total["remote"] = dict(remote)
     passed = total["tasks"] == total["completed"] and not total["events"]
     if code not in (0, 3) or (code == 0) != passed:
         raise ValueError("exit code does not match receipts")
+    fanout = absent_fanout(ids, outcomes) if schedule else None
+    expected.update(ids)
     if pooled is not None:
         for key, rows in by_node.items():
             pooled[key].extend(rows)
-    return dict(exit=code, elapsed_s=elapsed, sha256=sha(raw),
-                total=total, nodes={k: metrics(v) for k, v in sorted(by_node.items())})
+    result = dict(exit=code, elapsed_s=elapsed, sha256=sha(raw),
+                  total=total, nodes={k: metrics(v) for k, v in sorted(by_node.items())})
+    if schedule:
+        result["absent_fanout"] = fanout
+    return result
 
 
 def summarize(root, data):
@@ -106,9 +146,11 @@ def summarize(root, data):
     if [(r["load"], r["deployment"]) for r in data["runs"]] != order:
         raise ValueError("incomplete ABBA series")
     audit = "remote" in data["runs"][0]["total"]
+    schedule = data.get("audit_schedule", False)
     for load, label in dict.fromkeys(order):
         nodes = defaultdict(list)
         remote = Counter()
+        fanout = defaultdict(Counter)
         for i, run in enumerate(data["runs"]):
             if order[i] != (load, label):
                 continue
@@ -116,7 +158,12 @@ def summarize(root, data):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
-                            schedule=data.get("audit_schedule", False))
+                            schedule=schedule)
+            if schedule:
+                if "absent_fanout" in run and run["absent_fanout"] != checked["absent_fanout"]:
+                    raise ValueError("changed absent fanout")
+                for key, stats in checked["absent_fanout"].items():
+                    fanout[key].update(stats)
             if audit:
                 remote.update(checked["total"]["remote"])
             for key, value in run["total"].items():
@@ -125,8 +172,11 @@ def summarize(root, data):
         total = metrics([r for rows in nodes.values() for r in rows])
         if audit:
             total["remote"] = dict(remote)
-        groups.append(dict(load=load, deployment=label, total=total,
-                           nodes={k: metrics(v) for k, v in sorted(nodes.items())}))
+        group = dict(load=load, deployment=label, total=total,
+                     nodes={k: metrics(v) for k, v in sorted(nodes.items())})
+        if schedule:
+            group["absent_fanout"] = {k: dict(v) for k, v in sorted(fanout.items())}
+        groups.append(group)
     return groups
 
 
