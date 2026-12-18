@@ -145,12 +145,17 @@ void revoke(std::optional<AdaptiveWait> wait = {}) {
     p.callbacks["a"] = [](const CpuCall&){return 1;};
     p.callbacks["b"] = [](const CpuCall&){CHECK(false); return 0;};
     unsigned checks = 0;
+    LocalScheduler scheduler(g,std::get<Plan>(compile(g)),p);
     CpuHooks hooks;
     hooks.supervise = [&]() -> std::optional<Clock::time_point> {
         if (++checks==1) return Clock::now()+1s;
+        // The hook must be outside the dispatcher lock. Even if the first
+        // receipt raced this check, the first handoff is no longer revocable.
+        CHECK(!scheduler.cancel("a"));
         return {};
     };
-    const auto r = std::get<CpuReport>(LocalScheduler(g,std::get<Plan>(compile(g)),p).run(hooks));
+    const auto r = std::get<CpuReport>(scheduler.run(hooks));
+    CHECK(checks==2);
     CHECK(r.supervision_stopped && r.records[0].outcome==CpuOutcome::Completed);
     CHECK(r.records[1].outcome==CpuOutcome::Cancelled && !r.records[1].dispatched);
 }

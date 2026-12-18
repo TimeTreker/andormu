@@ -1,0 +1,2133 @@
+{
+  "cpus": [
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "windows": 60,
+  "windows_b": 60,
+  "inputs": {
+    "a_binary": "dc8b53ee34e4b54ae06e41d5873455a8e480fc97d8f4d0bc0646b4cd80b7ac6b",
+    "b_binary": "38c428bcd072e2e14e2a3a2a2c72b35bd785fcc74d0e82f1f2d53a13890a6cb6",
+    "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+    "a": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+    "b": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+    "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+    "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+    "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+  },
+  "runs": [
+    {
+      "load": 0,
+      "deployment": "a",
+      "exit": 0,
+      "elapsed_s": 6.083,
+      "sha256": "4493c4432f355d3d179cf6eb28ea4ec05bece151d3b1282830f7241e468b8ef2",
+      "total": {
+        "tasks": 4792,
+        "completed": 4792,
+        "missing": 0,
+        "started": 4792,
+        "events": {},
+        "p99_us": 303,
+        "p999_us": 380,
+        "max_us": 478,
+        "remote": {
+          "required": 4732,
+          "absent": 0,
+          "late": 0
+        }
+      },
+      "absent_fanout": {}
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.086,
+      "sha256": "a70fb3fcd44b68efad334aa9e8762947262ea57032b527bb46ce9fb36f4ea38b",
+      "total": {
+        "tasks": 4792,
+        "completed": 4775,
+        "missing": 16,
+        "started": 4775,
+        "events": {
+          "missed_slot": 1
+        },
+        "p99_us": 349,
+        "p999_us": 429,
+        "max_us": 597,
+        "remote": {
+          "required": 4732,
+          "absent": 5,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "localization": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 1
+        },
+        "sensor_fusion": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 1
+        },
+        "vehicle_status": {
+          "instances": 1,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 3,
+          "missed_slot": 3,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.085,
+      "sha256": "e4f0b02490a1c8aeba4a36e4e4fe3e4c2f0652543cce3170121984799b8eff39",
+      "total": {
+        "tasks": 4792,
+        "completed": 4773,
+        "missing": 13,
+        "started": 4773,
+        "events": {
+          "missed_slot": 6
+        },
+        "p99_us": 355,
+        "p999_us": 507,
+        "max_us": 734,
+        "remote": {
+          "required": 4732,
+          "absent": 12,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 4,
+          "ports": 4,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 4,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 1
+        },
+        "sensor_fusion": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 1
+        },
+        "vehicle_status": {
+          "instances": 2,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 6,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 6.086,
+      "sha256": "88f7952211be2d5c0a5cb83b4ebb42b0564a08115be4fa63cf813826bcd9f26e",
+      "total": {
+        "tasks": 4792,
+        "completed": 4788,
+        "missing": 3,
+        "started": 4788,
+        "events": {
+          "missed_slot": 1
+        },
+        "p99_us": 315,
+        "p999_us": 440,
+        "max_us": 613,
+        "remote": {
+          "required": 4732,
+          "absent": 3,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "vehicle_status": {
+          "instances": 1,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 3,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 6.087,
+      "sha256": "edb335bd3e6f103c65cb59025b4808484a47cb02001e4a8e8bc803c7ca8e4283",
+      "total": {
+        "tasks": 4792,
+        "completed": 4536,
+        "missing": 187,
+        "started": 4536,
+        "events": {
+          "missed_slot": 69,
+          "budget": 1
+        },
+        "p99_us": 343,
+        "p999_us": 1175,
+        "max_us": 3121,
+        "remote": {
+          "required": 4732,
+          "absent": 118,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 2,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 2,
+          "ports": 40,
+          "prior_window": 0,
+          "at_handoff": 40,
+          "missed_slot": 40,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 30,
+          "ports": 30,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 30,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 3,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 6,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 5
+        },
+        "sensor_fusion": {
+          "instances": 7,
+          "ports": 7,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 7
+        },
+        "vehicle_status": {
+          "instances": 10,
+          "ports": 30,
+          "prior_window": 1,
+          "at_handoff": 6,
+          "missed_slot": 30,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.086,
+      "sha256": "3d30b02ce28e1a56314d1d254b5427aa677dcfb387f6308d4632aa069211085e",
+      "total": {
+        "tasks": 4792,
+        "completed": 4772,
+        "missing": 16,
+        "started": 4772,
+        "events": {
+          "missed_slot": 4
+        },
+        "p99_us": 297,
+        "p999_us": 475,
+        "max_us": 1399,
+        "remote": {
+          "required": 4732,
+          "absent": 13,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 2
+        },
+        "sensor_fusion": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 3
+        },
+        "vehicle_status": {
+          "instances": 2,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 6,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.081,
+      "sha256": "3348938be998b98bbfdb38ff0b7ba4f5ff0e9f29c7340f896be5e3ebdf18a461",
+      "total": {
+        "tasks": 4792,
+        "completed": 4775,
+        "missing": 11,
+        "started": 4775,
+        "events": {
+          "missed_slot": 6
+        },
+        "p99_us": 208,
+        "p999_us": 841,
+        "max_us": 2841,
+        "remote": {
+          "required": 4732,
+          "absent": 6,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 6,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 6,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 6.08,
+      "sha256": "5c4735f07b3e471a56fcab66731282c762261819682b8323d14f9810164e2929",
+      "total": {
+        "tasks": 4792,
+        "completed": 4745,
+        "missing": 39,
+        "started": 4745,
+        "events": {
+          "missed_slot": 8
+        },
+        "p99_us": 188,
+        "p999_us": 965,
+        "max_us": 1974,
+        "remote": {
+          "required": 4732,
+          "absent": 13,
+          "late": 0
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 5,
+          "ports": 5,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 5,
+          "missing_input": 0
+        },
+        "vehicle_status": {
+          "instances": 2,
+          "ports": 8,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 8,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 6.129,
+      "sha256": "ef5ccccbc91aa615a907296a4f1d6df436a9a8444fb1a72011d7e37bb6c15c01",
+      "total": {
+        "tasks": 4792,
+        "completed": 4523,
+        "missing": 217,
+        "started": 4534,
+        "events": {
+          "budget": 17,
+          "deadline": 11,
+          "missed_slot": 39,
+          "cutoff": 2
+        },
+        "p99_us": 121,
+        "p999_us": 952,
+        "max_us": 1936,
+        "remote": {
+          "required": 4732,
+          "absent": 138,
+          "late": 6
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 1,
+          "missed_slot": 0,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 2,
+          "ports": 40,
+          "prior_window": 0,
+          "at_handoff": 40,
+          "missed_slot": 40,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 20,
+          "ports": 20,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 18,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 2,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 8,
+          "ports": 8,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 8
+        },
+        "sensor_fusion": {
+          "instances": 8,
+          "ports": 8,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 8
+        },
+        "vehicle_status": {
+          "instances": 19,
+          "ports": 59,
+          "prior_window": 2,
+          "at_handoff": 9,
+          "missed_slot": 36,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.08,
+      "sha256": "41ff7ee3f74554f23c2354dde7b923b0eb9fbd1bfead75ad7fb907b0f0c87f49",
+      "total": {
+        "tasks": 4792,
+        "completed": 4591,
+        "missing": 162,
+        "started": 4605,
+        "events": {
+          "budget": 21,
+          "deadline": 14,
+          "missed_slot": 24,
+          "cutoff": 1
+        },
+        "p99_us": 75,
+        "p999_us": 1854,
+        "max_us": 1871,
+        "remote": {
+          "required": 4732,
+          "absent": 100,
+          "late": 3
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 1,
+          "missed_slot": 0,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 1,
+          "ports": 20,
+          "prior_window": 0,
+          "at_handoff": 20,
+          "missed_slot": 20,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 9,
+          "ports": 9,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 5,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 2,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 8,
+          "ports": 8,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 6
+        },
+        "sensor_fusion": {
+          "instances": 8,
+          "ports": 8,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 8
+        },
+        "vehicle_status": {
+          "instances": 17,
+          "ports": 52,
+          "prior_window": 1,
+          "at_handoff": 6,
+          "missed_slot": 30,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "exit": 3,
+      "elapsed_s": 6.078,
+      "sha256": "cfb193fc48027e672251a51ad506c9197e76f630b3d888d05eb7040c39c34085",
+      "total": {
+        "tasks": 4792,
+        "completed": 4655,
+        "missing": 88,
+        "started": 4669,
+        "events": {
+          "budget": 15,
+          "deadline": 14,
+          "missed_slot": 34,
+          "cutoff": 1
+        },
+        "p99_us": 79,
+        "p999_us": 913,
+        "max_us": 1912,
+        "remote": {
+          "required": 4732,
+          "absent": 67,
+          "late": 4
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 14,
+          "ports": 14,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 7,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 2
+        },
+        "sensor_fusion": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 3
+        },
+        "vehicle_status": {
+          "instances": 15,
+          "ports": 46,
+          "prior_window": 2,
+          "at_handoff": 0,
+          "missed_slot": 34,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "exit": 3,
+      "elapsed_s": 6.08,
+      "sha256": "0c41d393e91309e5d8a00299e8f3b67845a6775428c7edefdb70029ba914e882",
+      "total": {
+        "tasks": 4792,
+        "completed": 4471,
+        "missing": 269,
+        "started": 4486,
+        "events": {
+          "budget": 17,
+          "deadline": 15,
+          "missed_slot": 36,
+          "cutoff": 1
+        },
+        "p99_us": 85,
+        "p999_us": 1824,
+        "max_us": 2832,
+        "remote": {
+          "required": 4732,
+          "absent": 173,
+          "late": 7
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 3,
+          "ports": 60,
+          "prior_window": 0,
+          "at_handoff": 60,
+          "missed_slot": 40,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 14,
+          "ports": 14,
+          "prior_window": 0,
+          "at_handoff": 3,
+          "missed_slot": 9,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 1,
+          "missed_slot": 3,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 12,
+          "ports": 12,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 11
+        },
+        "sensor_fusion": {
+          "instances": 12,
+          "ports": 12,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 12
+        },
+        "vehicle_status": {
+          "instances": 23,
+          "ports": 71,
+          "prior_window": 2,
+          "at_handoff": 15,
+          "missed_slot": 55,
+          "missing_input": 0
+        }
+      }
+    }
+  ],
+  "audit_schedule": true,
+  "groups": [
+    {
+      "load": 0,
+      "deployment": "a",
+      "total": {
+        "tasks": 9584,
+        "completed": 9580,
+        "missing": 3,
+        "started": 9580,
+        "events": {
+          "missed_slot": 1
+        },
+        "p99_us": 309,
+        "p999_us": 433,
+        "max_us": 613,
+        "remote": {
+          "required": 9464,
+          "absent": 3,
+          "late": 0
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 376,
+          "p999_us": 468,
+          "max_us": 468
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 1183,
+          "missing": 1,
+          "started": 1183,
+          "events": {},
+          "p99_us": 332,
+          "p999_us": 412,
+          "max_us": 547
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 276,
+          "p999_us": 300,
+          "max_us": 300
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 120,
+          "missing": 0,
+          "started": 120,
+          "events": {},
+          "p99_us": 300,
+          "p999_us": 362,
+          "max_us": 362
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 290,
+          "p999_us": 367,
+          "max_us": 367
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2400,
+          "missing": 0,
+          "started": 2400,
+          "events": {},
+          "p99_us": 292,
+          "p999_us": 411,
+          "max_us": 472
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 304,
+          "p999_us": 363,
+          "max_us": 363
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 367,
+          "p999_us": 464,
+          "max_us": 464
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2398,
+          "missing": 2,
+          "started": 2398,
+          "events": {},
+          "p99_us": 251,
+          "p999_us": 313,
+          "max_us": 383
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 296,
+          "p999_us": 356,
+          "max_us": 356
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 120,
+          "missing": 0,
+          "started": 120,
+          "events": {},
+          "p99_us": 364,
+          "p999_us": 379,
+          "max_us": 379
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 317,
+          "p999_us": 440,
+          "max_us": 440
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 321,
+          "p999_us": 613,
+          "max_us": 613
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 303,
+          "p999_us": 312,
+          "max_us": 312
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1199,
+          "missing": 0,
+          "started": 1199,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 342,
+          "p999_us": 433,
+          "max_us": 478
+        }
+      },
+      "absent_fanout": {
+        "vehicle_status": {
+          "instances": 1,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 3,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "b",
+      "total": {
+        "tasks": 9584,
+        "completed": 9548,
+        "missing": 29,
+        "started": 9548,
+        "events": {
+          "missed_slot": 7
+        },
+        "p99_us": 350,
+        "p999_us": 451,
+        "max_us": 734,
+        "remote": {
+          "required": 9464,
+          "absent": 17,
+          "late": 0
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 309,
+          "p999_us": 507,
+          "max_us": 507
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 1169,
+          "missing": 15,
+          "started": 1169,
+          "events": {},
+          "p99_us": 366,
+          "p999_us": 460,
+          "max_us": 524
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 384,
+          "p999_us": 429,
+          "max_us": 429
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 120,
+          "missing": 0,
+          "started": 120,
+          "events": {},
+          "p99_us": 198,
+          "p999_us": 339,
+          "max_us": 339
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 288,
+          "p999_us": 362,
+          "max_us": 362
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2396,
+          "missing": 0,
+          "started": 2396,
+          "events": {
+            "missed_slot": 4
+          },
+          "p99_us": 354,
+          "p999_us": 422,
+          "max_us": 458
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 338,
+          "p999_us": 364,
+          "max_us": 364
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 369,
+          "p999_us": 411,
+          "max_us": 411
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2391,
+          "missing": 9,
+          "started": 2391,
+          "events": {},
+          "p99_us": 269,
+          "p999_us": 378,
+          "max_us": 415
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 349,
+          "p999_us": 408,
+          "max_us": 408
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 119,
+          "missing": 1,
+          "started": 119,
+          "events": {},
+          "p99_us": 685,
+          "p999_us": 694,
+          "max_us": 694
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 419,
+          "p999_us": 436,
+          "max_us": 436
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 2,
+          "started": 238,
+          "events": {},
+          "p99_us": 380,
+          "p999_us": 734,
+          "max_us": 734
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 2,
+          "started": 238,
+          "events": {},
+          "p99_us": 364,
+          "p999_us": 396,
+          "max_us": 396
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1197,
+          "missing": 0,
+          "started": 1197,
+          "events": {
+            "missed_slot": 3
+          },
+          "p99_us": 374,
+          "p999_us": 442,
+          "max_us": 451
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 4,
+          "ports": 4,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 4,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 2
+        },
+        "sensor_fusion": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 2
+        },
+        "vehicle_status": {
+          "instances": 3,
+          "ports": 9,
+          "prior_window": 0,
+          "at_handoff": 3,
+          "missed_slot": 9,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "a",
+      "total": {
+        "tasks": 9584,
+        "completed": 9281,
+        "missing": 226,
+        "started": 9281,
+        "events": {
+          "missed_slot": 77,
+          "budget": 1
+        },
+        "p99_us": 300,
+        "p999_us": 1056,
+        "max_us": 3121,
+        "remote": {
+          "required": 9464,
+          "absent": 131,
+          "late": 0
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 0,
+          "started": 238,
+          "events": {
+            "missed_slot": 2
+          },
+          "p99_us": 254,
+          "p999_us": 332,
+          "max_us": 332
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 1065,
+          "missing": 110,
+          "started": 1065,
+          "events": {
+            "missed_slot": 9
+          },
+          "p99_us": 339,
+          "p999_us": 965,
+          "max_us": 965
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 236,
+          "missing": 4,
+          "started": 236,
+          "events": {},
+          "p99_us": 236,
+          "p999_us": 456,
+          "max_us": 456
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 118,
+          "missing": 0,
+          "started": 118,
+          "events": {
+            "missed_slot": 2
+          },
+          "p99_us": 306,
+          "p999_us": 375,
+          "max_us": 375
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 2,
+          "started": 237,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 229,
+          "p999_us": 303,
+          "max_us": 303
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2365,
+          "missing": 0,
+          "started": 2365,
+          "events": {
+            "missed_slot": 35
+          },
+          "p99_us": 288,
+          "p999_us": 397,
+          "max_us": 445
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 236,
+          "missing": 3,
+          "started": 236,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 1045,
+          "p999_us": 1701,
+          "max_us": 1701
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 0,
+          "started": 237,
+          "events": {
+            "missed_slot": 3
+          },
+          "p99_us": 304,
+          "p999_us": 367,
+          "max_us": 367
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2308,
+          "missing": 81,
+          "started": 2308,
+          "events": {
+            "budget": 1,
+            "missed_slot": 11
+          },
+          "p99_us": 238,
+          "p999_us": 393,
+          "max_us": 982
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 3,
+          "started": 237,
+          "events": {},
+          "p99_us": 1074,
+          "p999_us": 1974,
+          "max_us": 1974
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 114,
+          "missing": 6,
+          "started": 114,
+          "events": {},
+          "p99_us": 1968,
+          "p999_us": 2115,
+          "max_us": 2115
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 236,
+          "missing": 3,
+          "started": 236,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 289,
+          "p999_us": 379,
+          "max_us": 379
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 233,
+          "missing": 7,
+          "started": 233,
+          "events": {},
+          "p99_us": 2048,
+          "p999_us": 3121,
+          "max_us": 3121
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 233,
+          "missing": 7,
+          "started": 233,
+          "events": {},
+          "p99_us": 258,
+          "p999_us": 275,
+          "max_us": 275
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1188,
+          "missing": 0,
+          "started": 1188,
+          "events": {
+            "missed_slot": 12
+          },
+          "p99_us": 315,
+          "p999_us": 388,
+          "max_us": 414
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 2,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 2,
+          "ports": 40,
+          "prior_window": 0,
+          "at_handoff": 40,
+          "missed_slot": 40,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 35,
+          "ports": 35,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 35,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 3,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 6,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 5
+        },
+        "sensor_fusion": {
+          "instances": 7,
+          "ports": 7,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 7
+        },
+        "vehicle_status": {
+          "instances": 12,
+          "ports": 38,
+          "prior_window": 1,
+          "at_handoff": 6,
+          "missed_slot": 38,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "b",
+      "total": {
+        "tasks": 9584,
+        "completed": 9547,
+        "missing": 27,
+        "started": 9547,
+        "events": {
+          "missed_slot": 10
+        },
+        "p99_us": 274,
+        "p999_us": 841,
+        "max_us": 2841,
+        "remote": {
+          "required": 9464,
+          "absent": 19,
+          "late": 0
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 300,
+          "p999_us": 327,
+          "max_us": 327
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 1176,
+          "missing": 8,
+          "started": 1176,
+          "events": {},
+          "p99_us": 283,
+          "p999_us": 396,
+          "max_us": 626
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 1,
+          "started": 239,
+          "events": {},
+          "p99_us": 248,
+          "p999_us": 287,
+          "max_us": 287
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 120,
+          "missing": 0,
+          "started": 120,
+          "events": {},
+          "p99_us": 229,
+          "p999_us": 290,
+          "max_us": 290
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 262,
+          "p999_us": 265,
+          "max_us": 265
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2393,
+          "missing": 0,
+          "started": 2393,
+          "events": {
+            "missed_slot": 7
+          },
+          "p99_us": 266,
+          "p999_us": 402,
+          "max_us": 413
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 839,
+          "p999_us": 1308,
+          "max_us": 1308
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 0,
+          "started": 239,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 281,
+          "p999_us": 610,
+          "max_us": 610
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2389,
+          "missing": 11,
+          "started": 2389,
+          "events": {},
+          "p99_us": 226,
+          "p999_us": 284,
+          "max_us": 307
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 240,
+          "missing": 0,
+          "started": 240,
+          "events": {},
+          "p99_us": 1347,
+          "p999_us": 2841,
+          "max_us": 2841
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 120,
+          "missing": 0,
+          "started": 120,
+          "events": {},
+          "p99_us": 266,
+          "p999_us": 280,
+          "max_us": 280
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 1,
+          "started": 239,
+          "events": {},
+          "p99_us": 253,
+          "p999_us": 274,
+          "max_us": 274
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 3,
+          "started": 237,
+          "events": {},
+          "p99_us": 310,
+          "p999_us": 475,
+          "max_us": 475
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 3,
+          "started": 237,
+          "events": {},
+          "p99_us": 235,
+          "p999_us": 259,
+          "max_us": 259
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1198,
+          "missing": 0,
+          "started": 1198,
+          "events": {
+            "missed_slot": 2
+          },
+          "p99_us": 301,
+          "p999_us": 375,
+          "max_us": 445
+        }
+      },
+      "absent_fanout": {
+        "imu": {
+          "instances": 7,
+          "ports": 7,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 7,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 2
+        },
+        "sensor_fusion": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 3
+        },
+        "vehicle_status": {
+          "instances": 2,
+          "ports": 6,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 6,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "a",
+      "total": {
+        "tasks": 9584,
+        "completed": 8994,
+        "missing": 486,
+        "started": 9020,
+        "events": {
+          "budget": 34,
+          "deadline": 26,
+          "missed_slot": 75,
+          "cutoff": 3
+        },
+        "p99_us": 102,
+        "p999_us": 952,
+        "max_us": 2832,
+        "remote": {
+          "required": 9464,
+          "absent": 311,
+          "late": 13
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 0,
+          "started": 240,
+          "events": {
+            "budget": 2,
+            "deadline": 2
+          },
+          "p99_us": 831,
+          "p999_us": 960,
+          "max_us": 960
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 954,
+          "missing": 227,
+          "started": 954,
+          "events": {
+            "cutoff": 3,
+            "budget": 1
+          },
+          "p99_us": 817,
+          "p999_us": 932,
+          "max_us": 932
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 235,
+          "missing": 5,
+          "started": 235,
+          "events": {},
+          "p99_us": 823,
+          "p999_us": 928,
+          "max_us": 928
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 115,
+          "missing": 0,
+          "started": 116,
+          "events": {
+            "missed_slot": 4,
+            "budget": 1,
+            "deadline": 1
+          },
+          "p99_us": 121,
+          "p999_us": 362,
+          "max_us": 362
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 2,
+          "started": 238,
+          "events": {},
+          "p99_us": 48,
+          "p999_us": 1938,
+          "max_us": 1938
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2366,
+          "missing": 0,
+          "started": 2373,
+          "events": {
+            "missed_slot": 27,
+            "budget": 7,
+            "deadline": 7
+          },
+          "p99_us": 55,
+          "p999_us": 117,
+          "max_us": 163
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 2,
+          "started": 238,
+          "events": {},
+          "p99_us": 815,
+          "p999_us": 931,
+          "max_us": 931
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 235,
+          "missing": 0,
+          "started": 235,
+          "events": {
+            "missed_slot": 5
+          },
+          "p99_us": 863,
+          "p999_us": 952,
+          "max_us": 952
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2198,
+          "missing": 189,
+          "started": 2202,
+          "events": {
+            "missed_slot": 9,
+            "budget": 10,
+            "deadline": 4
+          },
+          "p99_us": 818,
+          "p999_us": 935,
+          "max_us": 973
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 238,
+          "missing": 2,
+          "started": 238,
+          "events": {},
+          "p99_us": 42,
+          "p999_us": 928,
+          "max_us": 928
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 106,
+          "missing": 14,
+          "started": 106,
+          "events": {},
+          "p99_us": 944,
+          "p999_us": 1936,
+          "max_us": 1936
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 235,
+          "missing": 5,
+          "started": 235,
+          "events": {
+            "budget": 1
+          },
+          "p99_us": 930,
+          "p999_us": 1829,
+          "max_us": 1829
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 220,
+          "missing": 20,
+          "started": 220,
+          "events": {},
+          "p99_us": 835,
+          "p999_us": 2832,
+          "max_us": 2832
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 220,
+          "missing": 20,
+          "started": 220,
+          "events": {},
+          "p99_us": 28,
+          "p999_us": 1934,
+          "max_us": 1934
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1158,
+          "missing": 0,
+          "started": 1170,
+          "events": {
+            "missed_slot": 30,
+            "budget": 12,
+            "deadline": 12
+          },
+          "p99_us": 91,
+          "p999_us": 161,
+          "max_us": 179
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 2,
+          "ports": 2,
+          "prior_window": 0,
+          "at_handoff": 1,
+          "missed_slot": 0,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 5,
+          "ports": 100,
+          "prior_window": 0,
+          "at_handoff": 100,
+          "missed_slot": 80,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 34,
+          "ports": 34,
+          "prior_window": 0,
+          "at_handoff": 5,
+          "missed_slot": 27,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 5,
+          "ports": 5,
+          "prior_window": 0,
+          "at_handoff": 3,
+          "missed_slot": 5,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 20,
+          "ports": 20,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 1,
+          "missing_input": 19
+        },
+        "sensor_fusion": {
+          "instances": 20,
+          "ports": 20,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 20
+        },
+        "vehicle_status": {
+          "instances": 42,
+          "ports": 130,
+          "prior_window": 4,
+          "at_handoff": 24,
+          "missed_slot": 91,
+          "missing_input": 0
+        }
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "b",
+      "total": {
+        "tasks": 9584,
+        "completed": 9246,
+        "missing": 250,
+        "started": 9274,
+        "events": {
+          "budget": 36,
+          "deadline": 28,
+          "missed_slot": 58,
+          "cutoff": 2
+        },
+        "p99_us": 78,
+        "p999_us": 947,
+        "max_us": 1912,
+        "remote": {
+          "required": 9464,
+          "absent": 167,
+          "late": 7
+        }
+      },
+      "nodes": {
+        "camera": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 0,
+          "started": 240,
+          "events": {
+            "budget": 1,
+            "deadline": 1
+          },
+          "p99_us": 72,
+          "p999_us": 113,
+          "max_us": 113
+        },
+        "control": {
+          "tasks": 1184,
+          "completed": 1058,
+          "missing": 124,
+          "started": 1058,
+          "events": {
+            "budget": 2,
+            "cutoff": 2
+          },
+          "p99_us": 88,
+          "p999_us": 100,
+          "max_us": 830
+        },
+        "detection_3d": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 3,
+          "started": 237,
+          "events": {},
+          "p99_us": 888,
+          "p999_us": 1888,
+          "max_us": 1888
+        },
+        "gnss": {
+          "tasks": 120,
+          "completed": 119,
+          "missing": 0,
+          "started": 119,
+          "events": {
+            "missed_slot": 1
+          },
+          "p99_us": 57,
+          "p999_us": 81,
+          "max_us": 81
+        },
+        "image_preprocess": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 1,
+          "started": 239,
+          "events": {},
+          "p99_us": 932,
+          "p999_us": 1871,
+          "max_us": 1871
+        },
+        "imu": {
+          "tasks": 2400,
+          "completed": 2377,
+          "missing": 0,
+          "started": 2388,
+          "events": {
+            "budget": 11,
+            "deadline": 11,
+            "missed_slot": 12
+          },
+          "p99_us": 55,
+          "p999_us": 60,
+          "max_us": 67
+        },
+        "lane_detection": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 1,
+          "started": 239,
+          "events": {},
+          "p99_us": 12,
+          "p999_us": 13,
+          "max_us": 13
+        },
+        "lidar": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 0,
+          "started": 237,
+          "events": {
+            "missed_slot": 3
+          },
+          "p99_us": 78,
+          "p999_us": 849,
+          "max_us": 849
+        },
+        "localization": {
+          "tasks": 2400,
+          "completed": 2285,
+          "missing": 89,
+          "started": 2290,
+          "events": {
+            "missed_slot": 21,
+            "budget": 8,
+            "deadline": 5
+          },
+          "p99_us": 15,
+          "p999_us": 894,
+          "max_us": 913
+        },
+        "object_detection": {
+          "tasks": 240,
+          "completed": 239,
+          "missing": 1,
+          "started": 239,
+          "events": {},
+          "p99_us": 38,
+          "p999_us": 830,
+          "max_us": 830
+        },
+        "planning": {
+          "tasks": 120,
+          "completed": 114,
+          "missing": 6,
+          "started": 114,
+          "events": {},
+          "p99_us": 75,
+          "p999_us": 1842,
+          "max_us": 1842
+        },
+        "point_cloud_preprocess": {
+          "tasks": 240,
+          "completed": 237,
+          "missing": 3,
+          "started": 237,
+          "events": {
+            "budget": 2
+          },
+          "p99_us": 947,
+          "p999_us": 1858,
+          "max_us": 1858
+        },
+        "prediction": {
+          "tasks": 240,
+          "completed": 229,
+          "missing": 11,
+          "started": 229,
+          "events": {},
+          "p99_us": 67,
+          "p999_us": 835,
+          "max_us": 835
+        },
+        "sensor_fusion": {
+          "tasks": 240,
+          "completed": 229,
+          "missing": 11,
+          "started": 229,
+          "events": {
+            "budget": 1
+          },
+          "p99_us": 1855,
+          "p999_us": 1912,
+          "max_us": 1912
+        },
+        "vehicle_status": {
+          "tasks": 1200,
+          "completed": 1168,
+          "missing": 0,
+          "started": 1179,
+          "events": {
+            "missed_slot": 21,
+            "budget": 11,
+            "deadline": 11
+          },
+          "p99_us": 79,
+          "p999_us": 92,
+          "max_us": 93
+        }
+      },
+      "absent_fanout": {
+        "camera": {
+          "instances": 1,
+          "ports": 1,
+          "prior_window": 0,
+          "at_handoff": 1,
+          "missed_slot": 0,
+          "missing_input": 0
+        },
+        "gnss": {
+          "instances": 1,
+          "ports": 20,
+          "prior_window": 0,
+          "at_handoff": 20,
+          "missed_slot": 20,
+          "missing_input": 0
+        },
+        "imu": {
+          "instances": 23,
+          "ports": 23,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 12,
+          "missing_input": 0
+        },
+        "lidar": {
+          "instances": 3,
+          "ports": 3,
+          "prior_window": 0,
+          "at_handoff": 2,
+          "missed_slot": 3,
+          "missing_input": 0
+        },
+        "localization": {
+          "instances": 11,
+          "ports": 11,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 2,
+          "missing_input": 8
+        },
+        "sensor_fusion": {
+          "instances": 11,
+          "ports": 11,
+          "prior_window": 0,
+          "at_handoff": 0,
+          "missed_slot": 0,
+          "missing_input": 11
+        },
+        "vehicle_status": {
+          "instances": 32,
+          "ports": 98,
+          "prior_window": 3,
+          "at_handoff": 6,
+          "missed_slot": 64,
+          "missing_input": 0
+        }
+      }
+    }
+  ]
+}
