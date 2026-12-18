@@ -51,11 +51,15 @@ struct ExitTrace {
     CommitTrace commit;
     Time exiting = 0;
     Time ready[4]{}, retired[4]{}, collecting[4]{};
+    // Keep only the last completed predecessor, even in a long probe.
+    CommitTrace prior;
+    Time prior_boundary = 0, prior_version = 0;
 };
 
 // Read only after waiting for the primary. A failure may precede drain,
 // in which case there is no rejected-window trace.
-void rejected_cut(const CommitTrace& c) {
+void rejected_cut(const ExitTrace& sample) {
+    const auto& c = sample.commit;
     const char* reason = nullptr;
     switch (c.failure) {
         case CutFailure::None: return;
@@ -69,6 +73,14 @@ void rejected_cut(const CommitTrace& c) {
     std::cerr << "cut_failure " << c.version << ' ' << reason << ' ' << *c.grant_slack_us
               << ' ' << c.incomplete << ' ' << c.events << ' ' << c.missed_slots << ' '
               << c.first_missed_offset_us.value_or(-1) << '\n';
+    if (c.version==1) return;
+    const auto& p = sample.prior;
+    CHECK(sample.prior_version>0 && std::uint64_t(sample.prior_version)==c.version-1);
+    CHECK(p.collecting && p.collecting<=p.saving && p.saving<=p.durable);
+    std::cerr << "prior_cut_us " << sample.prior_version << ' '
+              << sample.prior_boundary-p.collecting << ' ' << p.saving-p.collecting << ' '
+              << p.durable-p.saving << ' ' << p.file_sync_us << ' ' << p.directory_sync_us << ' '
+              << sample.prior_boundary-p.durable << '\n';
 }
 
 void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,Time end) {
@@ -181,7 +193,16 @@ int main(int argc,char** argv) {
             if (paired) sample->collecting[index] = sample->commit.collecting;
             verify(frame,ids.at(index),index ? index*dag.window_us-layout.handoff_advance_us : 0,
                    (index+1)*dag.window_us-layout.handoff_advance_us);
-            if (index+1<primary_windows) return true;
+            if (index+1<primary_windows) {
+                if (sample) {
+                    const auto duration = frame.end_us-frame.begin_us;
+                    CHECK(frame.runtime.activation<=INT64_MAX-duration);
+                    sample->prior_boundary = frame.runtime.activation+duration;
+                    sample->prior_version = index+1;
+                    sample->prior = sample->commit;
+                }
+                return true;
+            }
             if (sample) sample->exiting = now();
             _exit(23); // Master loss after commit, before the next intent.
         };
@@ -303,7 +324,7 @@ int main(int argc,char** argv) {
         if (!released) reap();
         if (paired) joined(alternate);
         if (!committed) {
-            if (sample) rejected_cut(sample->commit);
+            if (sample) rejected_cut(*sample);
             std::cout << "no_cut\n";
             return 3;
         }

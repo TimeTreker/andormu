@@ -44,6 +44,7 @@ def validate_trace(result, stderr, mode):
     exits = []
     windows = []
     failures = []
+    predecessors = []
     for line in stderr.splitlines():
         fields = line.split()
         if fields and fields[0] == "reap_us":
@@ -52,8 +53,10 @@ def validate_trace(result, stderr, mode):
             windows.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "cut_failure":
             failures.append(fields[1:])
+        if fields and fields[0] == "prior_cut_us":
+            predecessors.append(tuple(map(int, fields[1:])))
     if result["result"] == "no_cut":
-        if exits or windows or len(failures) > 1:
+        if exits or windows or len(failures) > 1 or len(predecessors) > len(failures):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
             version, reason, grant, incomplete, events, missed, first = failures[0]
@@ -67,11 +70,22 @@ def validate_trace(result, stderr, mode):
                     (first < 0 if missed else first != -1) or
                     (reason == "timing") != bool(incomplete or events)):
                 raise ValueError("inconsistent cut failure")
+            if version > 1 and not predecessors:
+                raise ValueError("missing predecessor cut")
             result.update(failed_version=version, cut_failure=reason, grant_slack_us=grant,
                           incomplete=incomplete, timing_events=events, missed_slots=missed,
                           first_missed_offset_us=first if missed else None)
+            if predecessors:
+                prior, available, collect, save, file, directory, slack = predecessors[0]
+                if (prior < 1 or prior != version - 1 or min(collect, save, file, directory) < 0 or
+                        file + directory > save or available - collect - save != slack or slack < grant):
+                    raise ValueError("inconsistent predecessor cut")
+                result.update(prior_version=prior, prior_collecting_slack_us=available,
+                              prior_collect_us=collect, prior_save_us=save, prior_file_sync_us=file,
+                              prior_directory_sync_us=directory, prior_durable_slack_us=slack,
+                              durable_to_guard_us=slack - grant)
         return
-    if failures:
+    if failures or predecessors:
         raise ValueError("committed attempt has a failed cut")
     if (len(exits) != 1 or len(exits[0]) != 3 or min(exits[0]) < 0 or
             sum(exits[0]) != result["reap_us"]):
