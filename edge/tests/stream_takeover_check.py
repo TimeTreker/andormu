@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
-from stream_takeover import parse
+from stream_takeover import parse, validate_trace
 
 
 class Takeover(unittest.TestCase):
@@ -13,6 +13,22 @@ class Takeover(unittest.TestCase):
     def test_inclusive_limit(self):
         self.assertTrue(parse(self.sample, 0, 80)["passed"])
         self.assertFalse(parse(self.sample, 0, 79)["passed"])
+
+    def test_paired_coverage(self):
+        evidence = ("coverage_us 1 90000 0\ncoverage_us 2 75000 75055\n"
+                    "coverage_us 3 77000 77040\nreap_us 90 1100 310\n")
+        item = parse(self.sample, 0, 80)
+        validate_trace(item, evidence, "paired")
+        self.assertEqual(item["overlap_us"], [75055, 77040])
+        for bad in (evidence.replace("75055", "-1"), evidence.replace("77000", "77001"),
+                    evidence.replace("310", "311"), evidence.replace(" 2 ", " 3 "),
+                    evidence.split("\n", 1)[1], evidence + evidence):
+            with self.assertRaises(ValueError):
+                validate_trace(item, bad, "paired")
+        with self.assertRaises(ValueError):
+            validate_trace(item, evidence, "paired-even")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), evidence, "paired")
 
     def test_failed_rounds(self):
         self.assertFalse(parse("no_cut", 3, 1000)["passed"])

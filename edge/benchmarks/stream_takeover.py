@@ -39,13 +39,44 @@ def parse(line, code, limit):
     return dict(result, passed=delay <= limit, first_start_us=delay)
 
 
+def validate_trace(result, stderr, mode):
+    """Tie the primary's last collection and exit stages to the Ready trace."""
+    exits = []
+    windows = []
+    for line in stderr.splitlines():
+        fields = line.split()
+        if fields and fields[0] == "reap_us":
+            exits.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "coverage_us":
+            windows.append(tuple(map(int, fields[1:])))
+    if result["result"] == "no_cut":
+        if exits or windows:
+            raise ValueError("uncommitted attempt has a final cut trace")
+        return
+    if (len(exits) != 1 or len(exits[0]) != 3 or min(exits[0]) < 0 or
+            sum(exits[0]) != result["reap_us"]):
+        raise ValueError("missing or inconsistent exit stages")
+    result["observer_us"], result["master_exit_us"], result["worker_reap_us"] = exits[0]
+    expected = {"paired": 3, "paired-even": 4}.get(mode, 0)
+    if len(windows) != expected:
+        raise ValueError("incomplete standby coverage")
+    if expected:
+        for i, (version, lead, overlap) in enumerate(windows, 1):
+            if i != version or lead < 0 or overlap < 0 or (i == 1 and overlap != 0):
+                raise ValueError("standby gap or changed version")
+        if windows[-1][1] != result["ready_slack_us"] - result["collecting_slack_us"]:
+            raise ValueError("last standby belongs to a different boundary")
+        result["ready_to_collect_us"] = [r[1] for r in windows]
+        result["overlap_us"] = [r[2] for r in windows[1:]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = ("binary", "dag", "deployment", "mock", "processes")
     for name in inputs:
         parser.add_argument(name, type=Path)
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
-    parser.add_argument("--mode", choices=("hot", "follow"), default="follow")
+    parser.add_argument("--mode", choices=("hot", "follow", "paired", "paired-even"), default="follow")
     parser.add_argument("--rounds", required=True, type=int)
     parser.add_argument("--max-first-start-us", required=True, type=int)
     args = parser.parse_args()
@@ -69,6 +100,7 @@ def main():
         if probe.stderr:
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
+        validate_trace(result, probe.stderr, args.mode)
         counts[result["result"]] += 1
         passed += result["passed"]
         print(json.dumps(dict(result, index=index, exit=probe.returncode)), flush=True)
