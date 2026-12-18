@@ -75,6 +75,9 @@ struct StreamCheckpoint {
     // Keep one O_PATH reference to the current in-flight marker during
     // staged replacement. The next planning pass releases the old inode.
     bool defer_marker_reclaim = false;
+    // Pin the previous checkpoint during publication of a prewritten
+    // in-flight marker. Independent of the marker pin above.
+    bool defer_checkpoint_reclaim = false;
 };
 struct StreamStandby {
     RunId previous; // exact active window, supplied by the supervisor

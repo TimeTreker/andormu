@@ -47,7 +47,8 @@ public:
     const std::string& boot() const { return boot_; }
     int directory_fd() const { return dir_; }
     std::optional<std::uint64_t> required_volume() const { return volume_; }
-    bool save(const ipc::wire::Writer& record,SyncTimes* times=nullptr);
+    bool save(const ipc::wire::Writer& record,SyncTimes* times=nullptr,
+              bool defer_checkpoint_reclaim=false);
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
@@ -56,6 +57,7 @@ private:
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
+    bool pin_image(int& slot);
     bool stage(const ipc::wire::Writer&);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*);
     std::optional<std::uint64_t> volume_;
@@ -67,6 +69,7 @@ private:
     int prepared_ = -1;
     int window_ = -1;
     int retired_ = -1;
+    int retired_checkpoint_ = -1;
     bool staging_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;

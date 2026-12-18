@@ -85,13 +85,22 @@ bool DurableFile::stage(const ipc::wire::Writer& record) {
     return !failed_;
 }
 
+bool DurableFile::pin_image(int& slot) {
+    if (slot>=0) return false;
+    slot = openat(dir_,"image",O_PATH|O_NOFOLLOW|O_CLOEXEC);
+    struct stat st{};
+    if (slot<0 || !regular(slot,st)) failed_ = true;
+    return !failed_;
+}
+
 bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim) {
     if (read_only_ || !owned() || staging_ || !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
     // planner pay for the last reference to its unlinked inode.
-    if (retired_>=0) {
-        const int fd = retired_;
-        retired_ = -1;
+    for (auto* slot : {&retired_,&retired_checkpoint_}) {
+        if (*slot<0) continue;
+        const int fd = *slot;
+        *slot = -1;
         if (::close(fd)) { failed_ = true; return false; }
     }
     if (!stage(next)) return false;
@@ -108,10 +117,7 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
     // Pin only the active marker until the next planning pass. O_PATH
     // cannot read, rewrite or sync it. The replacement and both durability
     // barriers are unchanged, even on the final checkpoint before a crash.
-    retired_ = openat(dir_,"image",O_PATH|O_NOFOLLOW|O_CLOEXEC);
-    struct stat st{};
-    if (retired_<0 || !regular(retired_,st)) failed_ = true;
-    return !failed_;
+    return pin_image(retired_);
 }
 
 bool DurableFile::promote() {
@@ -170,6 +176,7 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
 }
 
 DurableFile::~DurableFile() {
+    if (retired_checkpoint_>=0) ::close(retired_checkpoint_);
     if (retired_>=0) ::close(retired_);
     if (window_>=0) ::close(window_);
     if (prepared_>=0) ::close(prepared_);
@@ -178,8 +185,12 @@ DurableFile::~DurableFile() {
 }
 bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && owner_==getpid(); }
 
-bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times) {
+bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool defer_checkpoint_reclaim) {
     if (staging_ || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
+    // Only an exact, prewritten intent can displace a pinned checkpoint.
+    // A standby cannot even open image until it has promoted under lease.
+    if (defer_checkpoint_reclaim && prepared_>=0 &&
+        (!owned() || read_only_ || !pin_image(retired_checkpoint_))) return false;
     if (!publish(record,prepared_,prepared_>=0,times)) return false;
     prepared_record_.clear();
     return true;

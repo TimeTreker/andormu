@@ -105,6 +105,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     identity = options.identity;
     guarded = bool(options.reconcile);
     defer_marker_reclaim = options.defer_marker_reclaim;
+    defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
     if (options.resume) for (const auto& t : dag.graph.tasks)
@@ -318,7 +319,7 @@ bool StreamCut::stage_window(RunId run) {
 bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
-    return file->save(intent(run),times);
+    return file->save(intent(run),times,defer_checkpoint_reclaim);
 }
 
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,

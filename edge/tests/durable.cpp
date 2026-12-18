@@ -76,7 +76,7 @@ int pins(const struct stat& image) {
     return count;
 }
 
-void deferred_marker() {
+void deferred_reclaim(bool marker,bool checkpoint) {
     using detail::DurableFile;
     Directory dir;
     auto owner = DurableFile::open(dir.path,true);
@@ -85,17 +85,20 @@ void deferred_marker() {
     next.put(12);
     body.put(13);
     CHECK(owner && owner->save(active));
-    struct stat first{},second{};
+    struct stat first{},second{},cut{};
     CHECK(!stat((dir.path+"/image").c_str(),&first));
-    CHECK(owner->stage_window(next,true));
-    const int expected = owner->reserved() ? 1 : 0;
+    CHECK(owner->stage_window(next,marker));
+    const int expected = owner->reserved() && marker;
+    const int held = owner->reserved() && checkpoint;
     CHECK(pins(first)==expected && owner->load()==active.bytes);
     CHECK(owner->save_window(body) && owner->load()==body.bytes);
-    CHECK(pins(first)==expected && !owner->save(active));
-    CHECK(owner->save(next) && owner->load()==next.bytes);
+    CHECK(!stat((dir.path+"/image").c_str(),&cut));
+    CHECK(pins(first)==expected && !owner->save(active,nullptr,checkpoint) && !pins(cut));
+    CHECK(owner->save(next,nullptr,checkpoint) && owner->load()==next.bytes);
+    CHECK(pins(first)==expected && pins(cut)==held);
     CHECK(!stat((dir.path+"/image").c_str(),&second));
-    CHECK(owner->stage_window(active,true));
-    CHECK(!pins(first) && pins(second)==expected);
+    CHECK(owner->stage_window(active,marker));
+    CHECK(!pins(first) && !pins(cut) && pins(second)==expected);
     owner.reset();
     auto view = DurableFile::inspect(dir.path);
     CHECK(!pins(second) && view && view->load()==next.bytes);
@@ -137,7 +140,8 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 }  // namespace
 
 int main() {
-    deferred_marker();
+    for (bool marker : {false,true}) for (bool checkpoint : {false,true})
+        deferred_reclaim(marker,checkpoint);
     Directory inspect;
     using detail::DurableFile;
     CHECK(!DurableFile::inspect(inspect.path));
@@ -153,7 +157,9 @@ int main() {
     replacement.put(100);
     CHECK(standby->prewrite(replacement) && log->load()==data.bytes);
     CHECK(!std::filesystem::exists(inspect.path+"/pending"));
-    CHECK(standby->load().empty() && !standby->save(data));
+    struct stat original{};
+    CHECK(!stat((inspect.path+"/image").c_str(),&original));
+    CHECK(standby->load().empty() && !standby->save(replacement,nullptr,true) && !pins(original));
     log.reset();
     std::ofstream(inspect.path+"/pending") << "evidence";
     auto view = DurableFile::inspect(inspect.path);
@@ -176,8 +182,9 @@ int main() {
     CHECK(standby->promote() && standby->owned() && !standby->promote());
     CHECK(standby->load()==data.bytes && !std::filesystem::exists(inspect.path+"/pending"));
     CHECK(!standby->save(data));
-    CHECK(standby->save(replacement) && standby->load()==replacement.bytes);
+    CHECK(standby->save(replacement,nullptr,true) && standby->load()==replacement.bytes);
     standby.reset();
+    CHECK(!pins(original));
     CHECK(!DurableFile::open(inspect.path,false)); // Worker still pins the lease.
     CHECK(write(release[1],"!",1)==1);
     close(release[1]);
@@ -219,7 +226,7 @@ int main() {
         CHECK(view && view->load()==(injection==Fault::DirSync ? body.bytes : data.bytes));
     }
     writes = 0;
-    for (auto injection : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+    for (bool defer : {false,true}) for (auto injection : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory disk;
         auto prior = DurableFile::open(disk.path,true);
         CHECK(prior && prior->save(data));
@@ -231,7 +238,7 @@ int main() {
         if (staged) {
             CHECK(candidate->promote());
             armed = injection; // Also covers synchronous fallback.
-            CHECK(!candidate->save(replacement));
+            CHECK(!candidate->save(replacement,nullptr,defer));
         } else CHECK(injection==Fault::FileSync && !candidate->promote());
         CHECK(armed==Fault::None && !candidate->owned());
         candidate.reset();
