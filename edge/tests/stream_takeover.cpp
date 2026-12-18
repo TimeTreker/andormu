@@ -104,6 +104,8 @@ int main(int argc,char** argv) {
     previous.version = static_cast<std::uint64_t>(primary_windows);
     const auto start = primary_windows*dag.window_us-layout.handoff_advance_us;
     StreamHooks hooks;
+    TakeoverTrace trace;
+    hooks.takeover_trace = &trace;
     hooks.audit_inputs = true;
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
         [](const StreamRecoveryPoint&) { return false; }};
@@ -203,7 +205,11 @@ int main(int argc,char** argv) {
         if (!released) reap();
         if (!committed) { std::cout << "no_cut\n"; return 3; }
         if (!at) inspect();
-        std::cout << "hot " << (ready ? at-ready : 0) << ' ';
+        auto elapsed = [](Time a,Time b) { return b ? b-a : -1; };
+        std::cout << "hot " << (ready ? at-ready : 0) << ' '
+                  << elapsed(trace.released,trace.verified) << ' '
+                  << elapsed(trace.verified,trace.restored) << ' '
+                  << elapsed(trace.restored,trace.durable) << ' ';
     }
     const auto remaining = at-returned;
     const auto slack = at-released;
@@ -220,6 +226,8 @@ int main(int argc,char** argv) {
         return d->code==Error::InvalidBoundary || d->code==Error::CallbackFailed ? 3 : 1;
     }
     CHECK(calls==1 && delay>=0 && std::get<StreamReport>(result).timing_pass());
+    if (hot) CHECK(trace.released>=released && trace.verified>=trace.released &&
+                   trace.restored>=trace.verified && trace.durable>=trace.restored && trace.durable<at);
     const auto final = inspect_stream_checkpoint(dir.path);
     CHECK(final && final->origin_us+start==at && final->next_begin_us==end);
     if (follow) {

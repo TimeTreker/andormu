@@ -205,9 +205,12 @@ void hot_standby() {
         return approve && actual.previous==first && ticks(dir)=="0\n1\n";
     }};
     hooks.standby = StreamStandby{first,packet,[]{return true;}};
+    TakeoverTrace trace;
+    hooks.takeover_trace = &trace;
     auto try_resume = [&](Mode mode=Mode::Normal) { return launch(dir,next,2,mode,hooks); };
     // A false release signal cannot displace the live group.
     CHECK(failed(try_resume(),Error::InvalidBoundary) && !calls);
+    CHECK(trace.released && !trace.verified && !trace.restored && !trace.durable);
     hooks.standby->previous.version++;
     CHECK(failed(try_resume(),Error::InvalidBoundary));
     hooks.standby->previous = first;
@@ -227,6 +230,7 @@ void hot_standby() {
     CHECK(failed(try_resume(),Error::InvalidBoundary) && calls==1);
     hooks.standby->preview = packet;
     CHECK(failed(try_resume(Mode::Reject),Error::CallbackFailed) && calls==2);
+    CHECK(trace.verified>=trace.released && trace.released && !trace.restored && !trace.durable);
     CHECK(inspect_stream_checkpoint(dir.path) && ticks(dir)=="0\n1\n");
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(frame.runtime.activation==origin+index*dag.window_us);
@@ -237,6 +241,8 @@ void hot_standby() {
     hooks.audit_inputs = true;
     const auto result = try_resume();
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
+    CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
+          trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);

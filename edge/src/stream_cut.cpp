@@ -103,6 +103,8 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     guarded = bool(options.reconcile);
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
+    if (options.resume) for (const auto& t : dag.graph.tasks)
+        nodes_by_process[layout.processes.at(t.lane)].insert(t.path);
     if (hot) {
         const auto& prior = hot->previous;
         if (!options.resume || !hot->await_release || !prior.valid() ||
@@ -119,16 +121,19 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
             (phase && phase!=dag.window_us-layout.handoff_advance_us) ||
             !future({identity,prior,origin,b.at,guarded})) return false;
         b.revision = dag.graph.revision;
+        expected_boundary = b.at;
         for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
         auto count = r.get();
         if (count>layout.slots) return false;
         for (; count; --count) {
+            const auto begin = r.pos;
             auto id = r.string();
             PriorOutput output{r.string(),r.time(),{r.time(),r.get(),r.get()}};
             auto until = r.time();
             if (!r.valid || until<=b.at || output.finish>b.at ||
                 !b.outputs.emplace(id,std::move(output)).second) return false;
-            expires.emplace(std::move(id),until);
+            expires.emplace(id,until);
+            expected.push_back({std::move(id),ipc::Packet(r.bytes.begin()+begin,r.bytes.begin()+r.pos)});
         }
         if (!r.done()) return false;
         file = DurableFile::standby(options.directory);
@@ -165,25 +170,36 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     const auto prior = point->previous;
     if (run.session==prior.session || run.master_boot==prior.master_boot ||
         prior.epoch==UINT64_MAX || run.epoch!=prior.epoch+1) return false;
+    if (hot && (!(prior==hot->previous) || point->origin_us!=origin ||
+                point->next_begin_us!=expected_boundary)) return false;
     origin = point->origin_us;
     b.at = point->next_begin_us;
     b.revision = dag.graph.revision;
     const auto phase = b.at%dag.window_us;
     if (phase && phase!=dag.window_us-layout.handoff_advance_us) return false;
-    std::map<std::string,std::set<std::string>> nodes;
-    for (const auto& t : dag.graph.tasks) {
-        b.available[t.lane] = b.at;
-        nodes[layout.processes.at(t.lane)].insert(t.path);
-    }
-    for (const auto& [key,names] : nodes) {
+    if (!hot) for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
+    for (const auto& [key,names] : nodes_by_process) {
         if (r.string()!=key) return false;
         auto packet = r.blob(ipc::max_packet);
         if (!valid_state(packet,names)) return false;
         states.emplace(key,std::move(packet));
     }
     auto count = r.get();
-    if (count>layout.slots) return false;
+    if (count>layout.slots || (hot && count!=expected.size())) return false;
     std::map<std::string,std::pair<Time,ipc::Packet>> retained;
+    if (hot) {
+        // Only this private pool is seeded. Workers cannot see a partial
+        // restore: any mismatch terminates preparation without Activate.
+        for (const auto& entry : expected) {
+            if (entry.prefix.size()>bytes.size()-r.pos ||
+                !std::equal(entry.prefix.begin(),entry.prefix.end(),bytes.begin()+r.pos)) return false;
+            r.pos += entry.prefix.size();
+            const auto at = r.time();
+            auto data = r.blob(layout.slot_bytes);
+            if (!r.valid || at>b.at || !pool.seed(entry.id,at,data)) return false;
+        }
+        count = 0;
+    }
     for (; count; --count) {
         const auto id = r.string();
         PriorOutput output{r.string(),r.time(),{r.time(),r.get(),r.get()}};
@@ -195,11 +211,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
         retained.emplace(id,std::make_pair(at,std::move(data)));
     }
     if (!r.done()) return false;
-    if (hot) {
-        // Compare the complete nominal carry, not just the next window
-        // number. Only the leased image supplies bytes and process states.
-        if (preview(prior,origin,b,expires)!=hot->preview) return false;
-    } else pool.rotate(rings,b.outputs);
+    if (!hot) pool.rotate(rings,b.outputs);
     for (const auto& [id,data] : retained)
         if (!pool.seed(id,data.first,data.second)) return false;
     // Check the actual durable cut, never the service's earlier observation.

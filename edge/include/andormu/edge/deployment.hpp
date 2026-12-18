@@ -80,6 +80,10 @@ struct StreamStandby {
     // of the prior group or cancel. Must return within the progress timeout.
     std::function<bool()> await_release;
 };
+struct TakeoverTrace {
+    // Steady-clock microseconds. A zero means that stage did not complete.
+    Time released = 0, verified = 0, restored = 0, durable = 0;
+};
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
     std::function<bool(Time,const DeploymentReport&)> retired{};
@@ -89,6 +93,7 @@ struct StreamHooks {
     // Send nominal metadata just before activation. Keep this nonblocking.
     std::function<void(RunId,const ipc::Packet&)> offer{};
     std::optional<StreamStandby> standby{};
+    TakeoverTrace* takeover_trace = nullptr; // optional, last attempt, supervisor only
 };
 struct StreamReport {
     Time windows = 0;

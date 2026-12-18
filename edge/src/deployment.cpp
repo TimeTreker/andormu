@@ -586,6 +586,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
 Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& registry,
                                    const ProcessLayout& layout,RunId run,Time windows,
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+    if (hooks.takeover_trace) *hooks.takeover_trace = {};
     if (!run.valid() || windows<0 || dag.window_us<=0 || windows>INT64_MAX/dag.window_us ||
         (windows && static_cast<std::uint64_t>(windows-1)>UINT64_MAX-run.version) ||
         timeout<=lead || timeout.count()>INT_MAX)
@@ -712,18 +713,26 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     refused = Diagnostic{code,{},detail};
                     return false;
                 };
-                auto expired = [&] {
-                    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()>=at;
+                auto now = [] {
+                    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
                 };
                 if (promoting) {
-                    if (!hot->await_release() || expired() ||
-                        !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
+                    if (!hot->await_release())
+                        return reject(Error::InvalidBoundary,"standby release denied");
+                    auto* trace = hooks.takeover_trace;
+                    const auto released = now();
+                    if (trace) trace->released = released;
+                    if (released>=at || !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
                         return reject(Error::InvalidBoundary,"standby release or checkpoint rejected");
+                    if (trace) trace->verified = now();
                     if (!cut->distribute(frame,links,run,timeout))
                         return reject(Error::CallbackFailed,"standby operator restore rejected");
-                    if (expired()) return reject(Error::InvalidBoundary,"standby boundary elapsed");
+                    const auto restored = now();
+                    if (trace) trace->restored = restored;
+                    if (restored>=at) return reject(Error::InvalidBoundary,"standby boundary elapsed");
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"standby intent not durable");
+                    if (trace) trace->durable = now();
                     if (more) ahead.request(origin,frame.begin_us);
                 }
                 if (hooks.offer) {
@@ -731,7 +740,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     if (packet.empty()) return reject(Error::Capacity,"standby preview too large");
                     hooks.offer(run,packet);
                 }
-                if (promoting && expired()) return reject(Error::InvalidBoundary,"standby activation elapsed");
+                if (promoting && now()>=at) return reject(Error::InvalidBoundary,"standby activation elapsed");
                 return true;
             };
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
