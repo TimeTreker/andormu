@@ -9,6 +9,10 @@ import subprocess
 import sys
 
 
+# Same order as timing_names in graph.hpp. Separate from terminal outcomes.
+LIMITS = ("missed_slot", "budget", "deadline", "cutoff", "visibility", "age", "skew", "end_to_end")
+
+
 def parse(line, code, limit):
     """Check the old and new Master clocks against the same boundary."""
     row = line.split()
@@ -59,7 +63,7 @@ def validate_trace(result, stderr, mode):
         if exits or windows or len(failures) > 1 or len(predecessors) > len(failures):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
-            version, reason, grant, incomplete, events, missed, first = failures[0]
+            version, reason, grant, incomplete, events, missed, first, *detail = failures[0]
             version, grant, incomplete, events, missed, first = map(
                 int, (version, grant, incomplete, events, missed, first))
             last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
@@ -72,6 +76,14 @@ def validate_trace(result, stderr, mode):
                 raise ValueError("inconsistent cut failure")
             if version > 1 and not predecessors:
                 raise ValueError("missing predecessor cut")
+            # Original seven-field records have no breakdown. Never infer
+            # zero counts from a historical record or accept a partial tail.
+            if detail:
+                missing, *counts = map(int, detail)
+                if (len(counts) != len(LIMITS) or missing < 0 or missing + missed > incomplete
+                        or min(counts) < 0 or sum(counts) != events or counts[0] != missed):
+                    raise ValueError("inconsistent rejected-window counts")
+                result.update(missing_inputs=missing, by_limit=dict(zip(LIMITS, counts)))
             result.update(failed_version=version, cut_failure=reason, grant_slack_us=grant,
                           incomplete=incomplete, timing_events=events, missed_slots=missed,
                           first_missed_offset_us=first if missed else None)

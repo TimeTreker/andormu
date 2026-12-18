@@ -98,6 +98,9 @@ struct CommitTrace {
     // Continuing primary only, after its first cut. ready is the Master's
     // observation at entry to the activation guard, before any waiting.
     Time intent_started = 0, intent_durable = 0, ready = 0;
+    // Rejected drains only. One task may violate several timing limits.
+    std::uint64_t missing_inputs = 0;
+    std::array<std::uint64_t,timing_names.size()> by_limit{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

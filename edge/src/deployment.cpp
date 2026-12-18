@@ -922,13 +922,18 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         for (const auto& [id,d] : frame.runtime.domains) {
                             for (const auto& [task,record] : d.records) {
                                 trace->incomplete += record.outcome!=CpuOutcome::Completed;
+                                trace->missing_inputs += record.issue==Error::MissingInput;
                                 if (record.issue!=Error::MissedSlot) continue;
                                 ++trace->missed_slots;
                                 auto& first = trace->first_missed_offset_us;
                                 const auto offset = record.planned-frame.begin_us;
                                 if (!first || offset<*first) first = offset;
                             }
-                            for (const auto& [task,events] : d.timing) trace->events += events.size();
+                            for (const auto& [task,events] : d.timing) {
+                                trace->events += events.size();
+                                for (const auto& event : events)
+                                    ++trace->by_limit.at(static_cast<std::size_t>(event.constraint));
+                            }
                         }
                     }
                     return Diagnostic{Error::CallbackFailed,{},message};

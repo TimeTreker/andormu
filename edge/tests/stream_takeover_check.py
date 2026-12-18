@@ -37,6 +37,7 @@ class Takeover(unittest.TestCase):
         self.assertEqual(item["failed_version"], 1)
         self.assertEqual(item["first_missed_offset_us"], 0)
         self.assertEqual(item["grant_slack_us"], -50)
+        self.assertNotIn("by_limit", item)
         self.assertFalse(item["passed"])
         item = parse("no_cut", 3, 1000)
         validate_trace(item, "cut_failure 1 coverage 10 0 0 0 -1", "paired")
@@ -49,6 +50,19 @@ class Takeover(unittest.TestCase):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
         with self.assertRaises(ValueError):
             validate_trace(parse(self.sample, 0, 80), row + "\nreap_us 90 1100 310", "hot")
+
+    def test_rejected_window_counts(self):
+        base = "cut_failure 1 timing 50 4 3 1 0 "
+        item = parse("no_cut", 3, 80)
+        validate_trace(item, base + "2 1 1 0 0 0 0 0 1", "paired")
+        self.assertEqual(item["missing_inputs"], 2)
+        self.assertEqual(item["by_limit"], dict(missed_slot=1, budget=1, deadline=0, cutoff=0,
+                                                visibility=0, age=0, skew=0, end_to_end=1))
+        for suffix in ("2", "2 1 1 0 0 0 0 0", "2 1 1 0 0 0 0 0 1 0",
+                       "-1 1 1 0 0 0 0 0 1", "4 1 1 0 0 0 0 0 1", "2 0 2 0 0 0 0 0 1",
+                       "2 1 0 0 0 0 0 0 1", "2 1 2 -1 0 0 0 0 1"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse("no_cut", 3, 80), base + suffix, "paired")
 
     def test_prior_cut(self):
         row = "cut_failure 2 timing -50 6 2 1 0\n"

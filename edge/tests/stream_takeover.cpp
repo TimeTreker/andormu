@@ -94,7 +94,9 @@ void rejected_cut(const ExitTrace& sample) {
     CHECK(reason && c.version && c.grant_slack_us && !c.durable);
     std::cerr << "cut_failure " << c.version << ' ' << reason << ' ' << *c.grant_slack_us
               << ' ' << c.incomplete << ' ' << c.events << ' ' << c.missed_slots << ' '
-              << c.first_missed_offset_us.value_or(-1) << '\n';
+              << c.first_missed_offset_us.value_or(-1) << ' ' << c.missing_inputs;
+    for (auto count : c.by_limit) std::cerr << ' ' << count;
+    std::cerr << '\n';
     if (c.version==1) return;
     const auto& p = sample.prior;
     CHECK(sample.prior_version>0 && std::uint64_t(sample.prior_version)==c.version-1);

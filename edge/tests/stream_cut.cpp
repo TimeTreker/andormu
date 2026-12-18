@@ -360,6 +360,10 @@ void uncertain() {
     hooks.offer = [](RunId,const ipc::Packet&) {};
     CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
     CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
+    CHECK(trace.by_limit.at(static_cast<std::size_t>(TimingLimit::Budget))>0);
+    std::uint64_t counted = 0;
+    for (auto count : trace.by_limit) counted += count;
+    CHECK(counted==trace.events && trace.missing_inputs+trace.missed_slots<=trace.incomplete);
     CHECK(trace.grant_slack_us && !trace.collecting && !trace.saving && !trace.durable);
     CHECK(trace.intent_started && trace.intent_durable>=trace.intent_started && trace.ready);
     CHECK(!inspect_stream_checkpoint(slow.path));
