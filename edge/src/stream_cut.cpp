@@ -317,18 +317,26 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
 }
 
 bool StreamCut::reply(const ipc::Channel& channel,RunId run,const OperatorRegistry::Nodes& nodes) const {
-    Writer body;
+    // Encode directly into the authenticated reply. Its outer length is
+    // known only after the last variable-sized operator snapshot.
+    Writer w;
+    w.bytes.reserve(256);
+    put_run(w,run);
+    const auto size_at = w.bytes.size();
+    w.put(0);
+    const auto begin = w.bytes.size();
     for (const auto& [key,node] : nodes) {
         auto state = dynamic_cast<Checkpointable&>(*node).checkpoint();
         if (!state) return false;
-        body.string(key);
-        body.blob(*state);
-        if (!body.valid) return false;
+        w.string(key);
+        w.blob(*state);
+        if (!w.valid) return false;
     }
-    Writer w;
-    put_run(w,run);
-    w.blob(body.bytes);
-    return w.valid && channel.send_packet(w.bytes)==ipc::Status::Ok;
+    if (w.bytes.size()==begin) return false;
+    auto size = w.bytes.size()-begin;
+    for (auto i=begin; i>size_at; size>>=8)
+        w.bytes[--i] = static_cast<std::uint8_t>(size);
+    return channel.send_packet(w.bytes)==ipc::Status::Ok;
 }
 
 static ipc::wire::Writer intent(RunId run) {
@@ -365,6 +373,12 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     using namespace std::chrono;
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
     if (trace) trace->collecting = now();
+    // Drain, timing, coverage and staging are already confirmed. Start
+    // every worker snapshot before allocating and encoding the master cut.
+    const ipc::Packet request{3};
+    for (const auto& link : links)
+        if (link.send_packet(request)!=ipc::Status::Ok) return false;
+    const auto deadline = steady_clock::now()+timeout;
     Writer w(DurableFile::limit);
     w.bytes.reserve(body_bytes);
     w.string(guarded ? guarded_cut : plain_cut);
@@ -374,9 +388,6 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     put_run(w,run);
     w.time(start);
     w.time(b.at);
-    for (const auto& link : links)
-        if (link.send_packet({3})!=ipc::Status::Ok) return false;
-    const auto deadline = std::chrono::steady_clock::now()+timeout;
     // Encode retained generations while workers snapshot their operators.
     // This is a drain barrier: the bytes cannot change or be reused here.
     const auto state_offset = w.bytes.size();
@@ -393,6 +404,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     }
     if (!w.valid) return false;
     Writer states_body(DurableFile::limit-w.bytes.size());
+    states_body.bytes.reserve(std::min(states_body.capacity,256*links.size()));
     ipc::Packet packet;
     for (std::size_t i=0; i<links.size(); ++i) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(

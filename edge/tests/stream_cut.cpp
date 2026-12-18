@@ -100,6 +100,42 @@ public:
     void stop() noexcept override { CHECK(last.expired()); }
 };
 
+void snapshot_encoding() {
+    class Variable final : public StatefulOperator, public Checkpointable {
+    public:
+        std::size_t n = 0;
+        std::any process(const CpuCall&) override { return {}; }
+        std::optional<Bytes> checkpoint() const override { return Bytes(n,0xa5); }
+        bool restore(const Bytes&) override { return false; }
+    } a,b;
+    detail::StreamCut cut;
+    auto [writer,reader] = ipc::Channel::pair();
+    const OperatorRegistry::Nodes nodes{{"a",&a},{"b",&b}};
+    auto expected = [&] {
+        ipc::wire::Writer body,packet;
+        for (const auto& [key,node] : nodes) {
+            body.string(key);
+            body.blob(*dynamic_cast<Checkpointable&>(*node).checkpoint());
+        }
+        detail::put_run(packet,first);
+        packet.blob(body.bytes);
+        return packet.bytes;
+    };
+    ipc::Packet bytes;
+    CHECK(!cut.reply(writer,first,{}));
+    const auto overhead = expected().size();
+    for (std::size_t n : std::vector<std::size_t>{0,1,255,256,ipc::max_packet-overhead}) {
+        a.n = n/2;
+        b.n = n-a.n;
+        CHECK(cut.reply(writer,first,nodes));
+        CHECK(reader.receive_packet(getpid(),bytes,std::chrono::milliseconds(10))==ipc::Status::Ok);
+        CHECK(bytes.size()==overhead+n && bytes==expected());
+    }
+    ++b.n;
+    CHECK(!cut.reply(writer,first,nodes));
+    CHECK(reader.receive_packet(getpid(),bytes,std::chrono::milliseconds(0))==ipc::Status::Timeout);
+}
+
 void snapshot_lifetime() {
     auto graph = dag;
     graph.window_us = 200000;
@@ -731,6 +767,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     CHECK(argc==1);
+    snapshot_encoding();
     snapshot_lifetime();
     takeover();
     hot_standby();
