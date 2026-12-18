@@ -21,11 +21,14 @@ python3 tools/release.py candidate build-rc-a build-rc-b build-rc-a/edge-mock.ta
 
 ## 2. 本地试装和回退
 
+先用可信构建记录中的归档摘要核验包。可在已存在的受信私有目录运行 `probe-mock`。它在该文件系统中临时展开，使用调用者的动态库路径执行包内程序，检查服务协议 v1 和 DAG 配置，核对内容后清理。预检不会运行图、切换版本或创建服务状态。动态加载失败、协议不匹配、配置失败或文件改变都会阻止试装。此检查不覆盖真实服务时限。打包和激活均重复执行上述检查。
+
 先停止原来的测试会话。确认运行环境和独立构建记录后，在受信的本地目录试装。`SHA` 为构建记录中的归档摘要，`PREVIOUS` 和 `PREVIOUS_SHA` 为上一份已验证的包和原始摘要。启动检查失败时保留当前版本。切换成功后只影响下一次从 current 启动的进程。
 
 ```sh
 archive=build-rc-a/edge-mock.tar
 python3 tools/release.py verify "$archive" "$SHA"
+python3 tools/release.py probe-mock "$archive" "$SHA" build-rc-a
 python3 tools/release.py activate-mock "$archive" "$SHA" build-rc-a/lab
 cat build-rc-a/lab/current/RUN.md
 python3 tools/release.py production-check "$archive" "$SHA"

@@ -64,8 +64,30 @@ def stage(files, target):
 
 def smoke(path):
     binary = path / "bin/edge_dag"
+    # Keep activation compatible with the v1 service supervisor. Loading
+    # the DAG alone does not prove that the service handshake is usable.
+    result = subprocess.run([binary, "--service-probe"], capture_output=True, timeout=5)
+    if result.returncode or result.stdout != b"andormu-edge-service-v1\n":
+        reason = result.stderr[:512].decode(errors="replace").strip() or "unexpected protocol"
+        raise ValueError(f"candidate probe failed (exit {result.returncode}): {reason}")
     subprocess.run([binary, "check", *[path / item for item in CONFIG[:2]]],
                    check=True, timeout=15, stdout=subprocess.DEVNULL)
+
+
+def checked_stage(files, path, check):
+    stage(files, path)
+    check(path)
+    if any((path / k).read_bytes() != v for k, v in files.items()):
+        raise ValueError("candidate changed during startup")
+
+
+def probe_mock(files, root, expected):
+    # Use the target filesystem and loader environment, without creating
+    # a deployment or modifying the active symlink.
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        checked_stage(files, Path(tmp), smoke)
+    return {"sha256": expected, "service_protocol": 1, "dag_checked": True,
+            "activated": False, "profile": "linux-cpu-mock"}
 
 
 def switch(files, root, expected, check=smoke):
@@ -78,10 +100,7 @@ def switch(files, root, expected, check=smoke):
     previous = os.readlink(current) if current.is_symlink() else None
     with tempfile.TemporaryDirectory(dir=root) as pending:
         src = Path(pending) / "candidate"
-        stage(files, src)
-        check(src)
-        if any((src / k).read_bytes() != v for k, v in files.items()):
-            raise ValueError("candidate changed during startup")
+        checked_stage(files, src, check)
         name = expected + "-" + Path(pending).name
         src.rename(root / name)
         link = Path(pending) / "current"
@@ -129,8 +148,7 @@ def candidate(a, b, output):
     if any((d / "edge_dag").read_bytes() != files["bin/edge_dag"] for d in (a, b)):
         raise ValueError("binary changed during verification")
     with tempfile.TemporaryDirectory() as tmp:
-        stage(files, Path(tmp))
-        smoke(Path(tmp))
+        checked_stage(files, Path(tmp), smoke)
     with output.open("xb") as f:
         f.write(first)
     return {"archive": str(output), "sha256": expected, "binary": sha(files["bin/edge_dag"]),
@@ -143,11 +161,11 @@ def main():
     create = commands.add_parser("candidate")
     for k in ("first", "second", "output"):
         create.add_argument(k, type=Path)
-    for name in ("verify", "activate-mock", "production-check"):
+    for name in ("verify", "probe-mock", "activate-mock", "production-check"):
         sub = commands.add_parser(name)
         sub.add_argument("archive", type=Path)
         sub.add_argument("sha256", help="SHA-256 obtained from the trusted build result")
-        if name == "activate-mock":
+        if name in ("probe-mock", "activate-mock"):
             sub.add_argument("root", type=Path)
     args = parser.parse_args()
     if args.action == "candidate":
@@ -155,7 +173,9 @@ def main():
         return 0
     with args.archive.open("rb") as f:
         files = verify(f.read(LIMIT + 1), args.sha256)
-    if args.action == "activate-mock":
+    if args.action == "probe-mock":
+        result = probe_mock(files, args.root, args.sha256)
+    elif args.action == "activate-mock":
         result = switch(files, args.root, args.sha256)
     elif args.action == "production-check":
         # This is the only recognized profile. No bypass or positive

@@ -5,6 +5,7 @@ import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 tool = sys.argv[1]
 module = runpy.run_path(tool)
@@ -36,6 +37,27 @@ with TemporaryDirectory() as tmp:
     first = switch(files, root, expected, lambda path: None)
     current = root / "current"
     assert current.resolve().name == first["active"]
+
+    contents = set(root.iterdir())
+    for code, response in ((127, b""), (0, b"andormu-edge-service-v2\n"),
+                           (1, b"andormu-edge-service-v1\n")):
+        failed = subprocess.CompletedProcess([], code, response, b"")
+        for operation in (module["probe_mock"], switch):
+            with patch("subprocess.run", return_value=failed) as run:
+                try:
+                    operation(files, root, expected)
+                except ValueError as error:
+                    assert "candidate probe failed" in str(error)
+                else:
+                    raise AssertionError("incorrect service probe accepted")
+                assert run.call_count == 1 and run.call_args.args[0][1] == "--service-probe"
+            assert current.resolve().name == first["active"] and set(root.iterdir()) == contents
+    good = subprocess.CompletedProcess([], 0, b"andormu-edge-service-v1\n", b"")
+    with patch("subprocess.run", return_value=good) as run:
+        result = module["probe_mock"](files, root, expected)
+        assert result["sha256"] == expected and result["dag_checked"] and not result["activated"]
+        assert [call.args[0][1] for call in run.call_args_list] == ["--service-probe", "check"]
+    assert current.resolve().name == first["active"] and set(root.iterdir()) == contents
 
     def tamper(candidate):
         (candidate / "bin/edge_dag").write_bytes(b"changed")
