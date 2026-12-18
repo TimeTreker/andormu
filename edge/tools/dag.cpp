@@ -22,6 +22,12 @@ int fail(const Diagnostic& d) {
 
 int main(int argc, char** argv) {
     const std::string mode = argc>1 ? argv[1] : "";
+#ifdef __linux__
+    if (mode=="--service-probe" && argc==2) {
+        std::cout << "andormu-edge-service-v1\n";
+        return std::cout.flush() ? 0 : 1;
+    }
+#endif
     if (!(argc==4 && (mode=="check" || mode=="diagram")) &&
         !(argc>=5 && (mode=="demo" || mode=="qualify" || mode=="run"))
 #ifdef __linux__

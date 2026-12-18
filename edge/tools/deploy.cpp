@@ -140,10 +140,15 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
         return 1;
     }
     std::size_t count = 0, completed = 0, events = 0;
+    const TimingEvent* sample = nullptr;
     for (const auto& [id,d] : r.runtime.domains) {
         count += d.records.size();
         for (const auto& item : d.records) completed += item.second.outcome==CpuOutcome::Completed;
-        for (const auto& item : d.timing) events += item.second.size();
+        for (const auto& item : d.timing) {
+            events += item.second.size();
+            // Stable domain/task traversal, not a cross-process time ordering.
+            if (!sample && !item.second.empty()) sample = &item.second.front();
+        }
         std::cout << "{\"kind\":\"process\",\"name\":\"" << r.names.at(id)
                   << "\",\"pid\":" << r.children.at(id) << ",\"domain\":" << id
                   << ",\"tasks\":" << d.records.size() << ",\"activation_us\":" << r.runtime.activation
@@ -152,7 +157,13 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     const bool passed = count && completed==count && !events;
     std::cout << "{\"kind\":\"deployment\",\"mock\":true,\"tasks\":" << count
               << ",\"completed\":" << completed << ",\"timing_events\":" << events
-              << ",\"timing_pass\":" << std::boolalpha << passed << "}\n";
+              << ",\"timing_pass\":" << std::boolalpha << passed;
+    if (events_enabled && sample) {
+        std::cout << ",\"timing_sample\":{\"task\":\"" << sample->task
+                  << "\",\"constraint\":\"" << timing_names.at(static_cast<std::size_t>(sample->constraint))
+                  << "\",\"limit_us\":" << sample->limit << ",\"observed_us\":" << sample->observed << "}";
+    }
+    std::cout << "}\n";
     if (!std::cout.flush()) return 1;
     return passed ? 0 : 3;
 }

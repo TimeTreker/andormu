@@ -25,10 +25,23 @@ def digest(path):
     return h.hexdigest()
 
 
+def probe(binary):
+    """Check the loader and service protocol without starting a generation."""
+    result = subprocess.run([binary, "--service-probe"], capture_output=True, timeout=5)
+    if result.returncode or result.stdout != b"andormu-edge-service-v1\n":
+        reason = result.stderr[:512].decode(errors="replace").strip() or "unexpected protocol"
+        raise ValueError(f"service probe failed (exit {result.returncode}): {reason}")
+
+
 class Journal:
     """An inherited open file description fences every live generation."""
     def __init__(self, path, inputs, resume):
+        self.binary = inputs[0]
+        self.inputs = {p: digest(p) for p in inputs}
         if not resume:
+            probe(self.binary)
+            if digest(self.binary) != self.inputs[self.binary]:
+                raise ValueError("binary changed during probe")
             path.mkdir(mode=0o700)
         self.lease = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -36,7 +49,6 @@ class Journal:
         if st.st_uid != os.geteuid() or st.st_mode & 0o077:
             raise ValueError("expected a private state directory")
         self.path = path
-        self.inputs = {p: digest(p) for p in inputs}
         self.records = {}
         self.committed = None
         self.boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -133,10 +145,14 @@ class Journal:
                 {p for p in self.records if p.suffix != ".json"} != prior_logs):
             raise ValueError("incomplete or conflicting history")
         observed = now()
+        # Charge the probe to recovery time. Never launch a different binary
+        # or advance the interrupted journal on a loader failure.
+        self.records.update({path: digest(path) for path in (out, err)})
+        probe(self.binary)
+        self.check()
         for path in (out, err):
             with path.open("rb") as f:
                 os.fsync(f.fileno())
-            self.records[path] = digest(path)
         self.record("reaped", attempt, code=None, observed_us=observed, proof="lease_released",
                     stdout=self.records[out], stderr=self.records[err])
         self.record("lost", attempt, cause="supervisor_lost")
@@ -246,7 +262,22 @@ def attempt_run(journal, attempt, command, timeout, sessions):
             (code == 0) != end["timing_pass"] or
             end["timing_pass"] != (end["completed"] == end["tasks"] and end["timing_events"] == 0)):
         raise ValueError("inconsistent worker reports")
-    return dict(code=code, activation_us=activation, session=session), observed
+    result = dict(code=code, activation_us=activation, session=session)
+    if end["timing_events"]:
+        sample = end["timing_sample"]
+        constraint = sample["constraint"]
+        limit, observed_us = sample["limit_us"], sample["observed_us"]
+        if (not isinstance(sample["task"], str) or not sample["task"] or
+                constraint not in ("missed_slot", "budget", "deadline", "cutoff",
+                                   "visibility", "age", "skew", "end_to_end") or
+                type(limit) is not int or type(observed_us) is not int or
+                not 0 <= limit <= observed_us or
+                (limit == observed_us and constraint not in ("missed_slot", "cutoff"))):
+            raise ValueError("invalid timing sample")
+        result["timing_sample"] = sample
+    elif "timing_sample" in end:
+        raise ValueError("unexpected timing sample")
+    return result, observed
 
 
 def main():

@@ -3,6 +3,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import shlex
 import signal
 import subprocess
 import sys
@@ -20,6 +21,12 @@ def exercise(root, mode):
     state = root / mode
     cmd = [sys.executable, tool, binary, *files, "--state", state, "--windows", "6",
            "--restarts", "0" if mode == "exhausted" else "1"]
+    if mode == "resume_probe":
+        wrapper = root / "loader"
+        wrapper.write_text("#!/bin/sh\nif [ \"$1\" = --service-probe ] && [ \"$ANDORMU_TEST_BAD_LOADER\" = 1 ]; then\n"
+                           "  exit 127\nfi\nexec " + shlex.quote(binary) + " \"$@\"\n")
+        wrapper.chmod(0o700)
+        cmd[2] = wrapper
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
@@ -61,7 +68,11 @@ def exercise(root, mode):
                 cmd[-1] = "2"
             elif mode == "resume_config":
                 files[-1].write_text(original + "\n")
-            result = subprocess.run([*cmd, "--resume"], text=True, capture_output=True, timeout=6)
+            before = {f: f.read_bytes() for f in state.iterdir()}
+            env = dict(os.environ, ANDORMU_TEST_BAD_LOADER="1") if mode == "resume_probe" else None
+            result = subprocess.run([*cmd, "--resume"], text=True, capture_output=True, timeout=6, env=env)
+            if mode == "resume_probe":
+                assert "probe failed" in result.stderr and before == {f: f.read_bytes() for f in state.iterdir()}
             if mode == "resume_config":
                 files[-1].write_text(original)
             if mode != "resume":
@@ -123,6 +134,29 @@ with TemporaryDirectory() as tmp:
         path.write_text(f"apiVersion: andormu.edge/v1\nkind: {kind}\nname: test\nrevision: 1\nspec:\n{spec}")
         files.append(path)
     original = files[-1].read_text()
+    assert subprocess.check_output([binary, "--service-probe"], timeout=5) == b"andormu-edge-service-v1\n"
+    fake = root / "bad-loader"
+    fake.write_text("#!/bin/sh\necho 'library unavailable' >&2\nexit 127\n")
+    fake.chmod(0o700)
+    state = root / "no-generation"
+    for bad, message in ((fake, "library unavailable"), ("/bin/true", "unexpected protocol")):
+        p = subprocess.run([sys.executable, tool, bad, *files, "--state", state, "--windows", "1"],
+                           text=True, capture_output=True, timeout=6)
+        assert p.returncode == 1 and "probe failed" in p.stderr and message in p.stderr
+        assert not p.stdout and not state.exists()
     for case in ("worker", "master", "exhausted", "changed", "journal", "resume",
-                 "resume_journal", "resume_config", "resume_output", "resume_pending", "resume_exhausted"):
+                 "resume_journal", "resume_config", "resume_probe", "resume_output", "resume_pending", "resume_exhausted"):
         exercise(root, case)
+    # A one-microsecond execution budget forces a miss on these Mock sources.
+    files[0].write_text(files[0].read_text().replace("budget: 40000", "budget: 1"))
+    state = root / "timing"
+    run = subprocess.run([sys.executable, tool, binary, *files, "--state", state, "--windows", "3"],
+                         capture_output=True, text=True, timeout=6)
+    assert run.returncode == 3, run
+    event = json.loads(run.stdout)
+    summary = json.loads((state / "master-0.jsonl").read_text().splitlines()[-1])
+    assert event["state"] == "timing_failed" and summary["timing_events"] > 0
+    sample = event["timing_sample"]
+    assert sample == summary["timing_sample"] and sample["observed_us"] >= sample["limit_us"]
+    assert sample["task"].startswith(("a/", "b/")) and sample["constraint"] in ("budget", "missed_slot")
+    assert len(list(state.glob("*-running.json"))) == 1
