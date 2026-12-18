@@ -3,6 +3,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import signal
@@ -10,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from unittest.mock import patch
 
 binary, tool = sys.argv[1:]
 
@@ -111,6 +113,24 @@ def exercise(root, mode):
     print(mode, "signal_to_activation_us", elapsed, "detected_to_activation_us", end["recovery_us"])
     assert len(list(state.glob("*-reaped.json"))) == 2
     assert subprocess.run(cmd, capture_output=True, timeout=5).returncode == 1
+
+
+service = runpy.run_path(tool)
+for fallback in (False, True):
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+                          stdin=subprocess.PIPE) as child:
+        with patch.object(os, "pidfd_open", create=True,
+                          side_effect=PermissionError if fallback else getattr(os, "pidfd_open", OSError)):
+            deadline = service["now"]() + 3000
+            assert service["wait_for_exit"](child.pid, deadline) >= deadline
+            assert child.poll() is None
+            child.stdin.close()
+            deadline = service["now"]() + 3000000
+            assert service["wait_for_exit"](child.pid, deadline) < deadline
+            # pidfd readiness is a hint only. Neither wait may consume status.
+            status = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            assert status.si_pid == child.pid and status.si_status == 0
+            assert child.wait() == 0
 
 
 assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0  # Reap this test's orphaned descendants.

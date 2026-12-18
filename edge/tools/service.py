@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import stat
 import subprocess
@@ -184,6 +185,32 @@ class Journal:
         return event
 
 
+def wait_for_exit(pid, deadline):
+    """Wait for a direct child without releasing its process group ID."""
+    try:
+        fd = os.pidfd_open(pid)
+    except (AttributeError, OSError):
+        # Older Python/kernel or restricted pidfd access. waitid remains
+        # authoritative on both paths. The direct child is still waitable.
+        fd = None
+    try:
+        if fd is not None:
+            ready = select.poll()
+            ready.register(fd, select.POLLIN)
+        while not os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+            remaining = deadline - now()
+            if remaining <= 0:
+                break
+            if fd is None:
+                time.sleep(min(remaining, 5000) / 1000000)
+            else:
+                ready.poll((remaining + 999) // 1000)
+        return now()
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def attempt_run(journal, attempt, command, timeout, sessions):
     # Keep the direct child waitable until its own isolated process group
     # has been fenced. The group ID cannot be recycled while it is waitable.
@@ -204,11 +231,7 @@ def attempt_run(journal, attempt, command, timeout, sessions):
         try:
             journal.record("running", attempt, master=child.pid)
             deadline = start + timeout * 1000000
-            while not os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
-                if now() >= deadline:
-                    break
-                time.sleep(0.005)
-            observed = now()
+            observed = wait_for_exit(child.pid, deadline)
         finally:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
@@ -217,15 +240,18 @@ def attempt_run(journal, attempt, command, timeout, sessions):
             code = child.wait(timeout=5)
             # As a subreaper this process also owns orphaned workers.
             until = now() + 5000000
+            pause_us = 100
             while True:
                 try:
                     pid, _ = os.waitpid(-child.pid, os.WNOHANG)
                 except ChildProcessError:
                     break
                 if not pid:
-                    if now() >= until:
+                    remaining = until - now()
+                    if remaining <= 0:
                         raise ValueError("worker reclamation not confirmed")
-                    time.sleep(0.005)
+                    time.sleep(min(remaining, pause_us) / 1000000)
+                    pause_us = min(5000, 2 * pause_us)
         for stream in (out, err):
             os.fsync(stream.fileno())
     journal.records.update({log: digest(log), errors: digest(errors)})

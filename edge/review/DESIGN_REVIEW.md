@@ -185,6 +185,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | T176 | 窗内等待 | 配置只改变监督流内严格晚于窗首的派发等待，不能提前执行，检查时刻仍取最小值，回执可中断。默认 0，非零绑定恢复签名。三构建 stream、stream_cut、deployment、stream_takeover_check 各 4/4。 |
 | T177 | Trace the final wait preceding each later dispatch | Validate return order, timeout versus poll and wake, absent samples and notification races. Only the latest wait is retained, including mutex reacquisition. |
 | T178 | Identify the wait that consumed the remaining takeover margin | Cross-check per-domain waits against aggregate slack and count absent samples separately. Old captures remain readable. |
+| T179 | Wake the finite Mock supervisor on Master exit | poll a pidfd without consuming status, recheck with waitid WNOWAIT, retain the absolute deadline and fence the group before child.wait. Test fallback and retained exit status. |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |
