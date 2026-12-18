@@ -1,0 +1,1085 @@
+{
+  "brief-pressure": {
+    "threshold_us": 500,
+    "consumer": "control",
+    "nodes": {
+      "gnss": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 14
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 7,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 4,
+              "consumers": 63
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 33
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 9
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 7,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 7,
+              "consumers": 102
+            }
+          ]
+        }
+      ],
+      "imu": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 20
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 10
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 7,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 5,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 9
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 11,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 11,
+              "consumers": 0
+            }
+          ]
+        }
+      ],
+      "vehicle_status": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 14
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 11
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 12
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 9,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 8,
+              "consumers": 34
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 14,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 14,
+              "consumers": 36
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "brief-reverse": {
+    "threshold_us": 500,
+    "consumer": "control",
+    "nodes": {
+      "gnss": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 15
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 3,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 9
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 32
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 8,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 7,
+              "consumers": 94
+            },
+            {
+              "stage": "opened",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 8
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 8,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 4,
+              "consumers": 55
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 33
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 15
+            }
+          ]
+        }
+      ],
+      "imu": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 10
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 10
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 9,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 8,
+              "consumers": 0
+            },
+            {
+              "stage": "opened",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 9,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 7,
+              "consumers": 0
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        }
+      ],
+      "vehicle_status": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 11
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 3,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 11
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 13,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 12,
+              "consumers": 40
+            },
+            {
+              "stage": "opened",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 13,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 10,
+              "consumers": 18
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 1
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "baseline-pressure": {
+    "threshold_us": 500,
+    "consumer": "control",
+    "nodes": {
+      "gnss": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 4,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 32
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 27
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 16
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 17
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 3,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 3,
+              "consumers": 48
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 3,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 3,
+              "consumers": 44
+            }
+          ]
+        }
+      ],
+      "imu": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 10
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 4,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 4,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 3,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 3,
+              "consumers": 0
+            }
+          ]
+        }
+      ],
+      "vehicle_status": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 11
+            }
+          ]
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 11
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 2
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 1
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 4,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 4,
+              "consumers": 14
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 7,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 6,
+              "consumers": 15
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 11
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "baseline-reverse": {
+    "threshold_us": 500,
+    "consumer": "control",
+    "nodes": {
+      "gnss": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 32
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 16
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 10
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 1,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 17
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 5,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 5,
+              "consumers": 78
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        }
+      ],
+      "imu": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 1,
+              "consumers": 10
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 8,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 8,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        }
+      ],
+      "vehicle_status": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "missed": 2,
+          "stages": [
+            {
+              "stage": "accepted",
+              "outcome": "dispatcher_miss",
+              "instances": 2,
+              "consumers": 2
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "missed": 4,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 11
+            },
+            {
+              "stage": "not_observed",
+              "outcome": "worker_miss",
+              "instances": 2,
+              "consumers": 12
+            },
+            {
+              "stage": "returned",
+              "outcome": "dispatcher_miss",
+              "instances": 1,
+              "consumers": 0
+            }
+          ]
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "missed": 11,
+          "stages": [
+            {
+              "stage": "not_observed",
+              "outcome": "dispatcher_miss",
+              "instances": 11,
+              "consumers": 58
+            }
+          ]
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "missed": 0,
+          "stages": []
+        }
+      ]
+    }
+  }
+}
