@@ -71,6 +71,13 @@ void launch(Fault fault) {
 int main() {
     auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
     CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
+    auto persistent = parse("{x: [io,cpu]}\n  checkpoint_planner: persistent");
+    CHECK(!std::get<ProcessLayout>(persistent).checkpoint_planner_per_window);
+    auto retiring = parse("{x: [io,cpu]}\n  checkpoint_planner: per_window");
+    CHECK(std::get<ProcessLayout>(retiring).checkpoint_planner_per_window);
+    for (auto invalid : {"other","[]","true","null"})
+        CHECK(std::holds_alternative<Diagnostic>(
+            parse(std::string("{x: [io,cpu]}\n  checkpoint_planner: ")+invalid)));
     auto polled = parse("{x: [io,cpu]}\n  checkpoint_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(polled).checkpoint_poll_us==1000);
     for (const auto* invalid : {"-1","1001","x"})

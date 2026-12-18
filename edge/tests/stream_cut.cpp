@@ -5,6 +5,7 @@
 #include "../src/stream_cut.hpp"
 #include <cerrno>
 #include <fcntl.h>
+#include <fstream>
 #include <sys/prctl.h>
 #include <thread>
 
@@ -185,6 +186,7 @@ void snapshot_lifetime() {
         hooks.checkpoint = StreamCheckpoint{dir.path,"probe-v1"};
         groups.checkpoint_stage_us = 40000;
         groups.checkpoint_poll_us = mixed ? 0 : 700;
+        groups.checkpoint_planner_per_window = !mixed;
         CommitTrace trace;
         hooks.commit_trace = &trace;
         bool checked = false;
@@ -279,6 +281,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     groups.handoff_advance_us = 150000;
     groups.checkpoint_reserve_bytes = reserve;
     if (guarded) groups.checkpoint_poll_us = 700;
+    groups.checkpoint_planner_per_window = guarded;
     ++groups.slots;
     const auto boundary = dag.window_us-groups.handoff_advance_us;
     auto run_window = [&](RunId id,const ProcessLayout& config,StreamHooks hooks={}) {
@@ -342,6 +345,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     image.reset();
     auto changed = groups;
     changed.handoff_advance_us = 0;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.checkpoint_poll_us = 1;
@@ -647,6 +653,7 @@ void coverage_rotation() {
     Directory dir;
     auto groups = layout;
     groups.checkpoint_stage_us = dag.window_us-1;
+    groups.checkpoint_planner_per_window = true;
     auto one = ipc::Channel::pair();
     auto two = ipc::Channel::pair();
     const auto parent = getpid();
@@ -686,6 +693,12 @@ void coverage_rotation() {
     CommitTrace trace;
     hooks.commit_trace = &trace;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        // No planning thread, including the final marker publisher,
+        // may still be running in this single-threaded test Master.
+        std::ifstream status("/proc/self/status");
+        std::string line;
+        while (std::getline(status,line) && line.rfind("Threads:",0)!=0) {}
+        CHECK(line.rfind("Threads:",0)==0 && std::stoi(line.substr(8))==1);
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {

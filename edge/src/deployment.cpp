@@ -349,6 +349,7 @@ class Lookahead {
     detail::Exchange& exchange;
     const std::string local;
     const Time delay;
+    const bool per_window;
     std::mutex mutex;
     std::condition_variable changed;
     std::optional<Frame> pending;
@@ -363,6 +364,11 @@ class Lookahead {
     steady_clock::time_point earliest{}, storage_at{};
     std::thread thread;
 
+    // Only the owning dispatcher manages the thread handle. A rolling
+    // intent and the subsequent plan may use the same new thread.
+    void ensure_thread() {
+        if (!thread.joinable()) thread = std::thread(&Lookahead::work,this);
+    }
     void await_frame(std::unique_lock<std::mutex>& lock) {
         if (!pending && (delay || storage_at!=steady_clock::time_point{})) {
             needed = true;
@@ -422,6 +428,7 @@ class Lookahead {
                 staged = ok;
                 pending.emplace(std::move(next));
                 changed.notify_one();
+                if (per_window) return;
             }
         } catch (...) {
             std::lock_guard lock(mutex);
@@ -433,8 +440,13 @@ public:
     Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,detail::Exchange& pool,
               std::string process={},Time domain=0)
         : dag(d),layout(p),plan(state),exchange(pool),local(std::move(process)),
-          delay(p.planner_delay_us+domain*p.planner_spacing_us),thread(&Lookahead::work,this) {}
-    ~Lookahead() {
+          delay(p.planner_delay_us+domain*p.planner_spacing_us),
+          per_window(!domain && state.retain_for_cut && p.checkpoint_planner_per_window) {
+        if (!per_window) ensure_thread();
+    }
+    ~Lookahead() { stop(); }
+    void stop() {
+        if (!thread.joinable()) return;
         {
             std::lock_guard lock(mutex);
             closing = true;
@@ -464,13 +476,21 @@ public:
             if (delay) earliest = steady_clock::time_point(microseconds(origin+begin+delay));
             if (offset) storage_at = steady_clock::time_point(microseconds(origin+begin+offset));
         }
+        ensure_thread();
         requested = true;
         changed.notify_one();
     }
     bool storage_ready() {
         std::unique_lock lock(mutex);
         await_frame(lock);
-        return !fault && staged;
+        if (fault || !staged) return false;
+        if (per_window) {
+            // The completed frame remains owned here until take(). Join
+            // before collection, outside the lock used by the planner.
+            lock.unlock();
+            thread.join();
+        }
+        return true;
     }
     Frame take(std::optional<StreamIntent> publish = {}) {
         std::unique_lock lock(mutex);
@@ -488,6 +508,7 @@ public:
                 published = false;
                 intent.emplace(*publish);
                 if (intent->trace) intent->trace->intent_queued = now_us();
+                ensure_thread();
                 changed.notify_one();
             }
         }
@@ -723,7 +744,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes",
-                            "checkpoint_poll_us"});
+                            "checkpoint_poll_us","checkpoint_planner"});
+        if (auto planner = doc["spec"]["checkpoint_planner"]) {
+            const auto policy = name(planner);
+            if (policy!="persistent" && policy!="per_window")
+                return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_planner"};
+            layout.checkpoint_planner_per_window = policy=="per_window";
+        }
         if (doc["spec"]["checkpoint_poll_us"])
             layout.checkpoint_poll_us = number(doc["spec"],"checkpoint_poll_us");
         if (doc["spec"]["checkpoint_reserve_bytes"]) {
@@ -1189,6 +1216,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         trace->stage_window_sync_us = duration_cast<microseconds>(preparation.sync.window).count();
                     }
                 }
+                // A finite last window can have an asynchronous intent
+                // but no planning request. Its guard already joined the
+                // publication, so no further jobs can reach this thread.
+                if (!more && layout.checkpoint_planner_per_window) ahead.stop();
                 if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");

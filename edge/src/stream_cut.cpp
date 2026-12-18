@@ -56,6 +56,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.planner_spacing_us);
     }
     if (layout.earliest_start_limit) h.add("stream-order-start-limit");
+    if (layout.checkpoint_planner_per_window) h.add("checkpoint-planner-per-window");
     if (layout.checkpoint_stage_us) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
