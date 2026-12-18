@@ -1,0 +1,100 @@
+memory normal 1 spaced 3 cut 2453 336 182 1 1 2000 rejected -351 0 -4538
+memory hot 1 spaced 3 no_cut
+memory hot 1 spaced 0 cut 3229 331 162 1 1 1657 hot 135728 302 308 136 resumed 1079 57
+memory normal 1 spaced 3 cut 3101 172 156 1 1 1619 rejected 863 0 -3002
+memory follow 1 spaced 3 cut 3083 298 100 1 0 1818 hot 83258 260 365 123 rejected 867 1 -99910
+memory normal 1 advance 3 cut 3030 408 161 1 1 1691 rejected 443 0 -3529
+memory hot 1 advance 3 no_cut
+memory hot 1 advance 3 cut 2661 323 163 1 1 1616 hot 129723 285 338 -1 rejected 559 1 -3873
+memory normal 1 advance 3 cut 2936 343 141 1 0 1639 rejected 518 0 -3385
+memory follow 1 advance 3 cut 3069 351 108 1 1 1824 hot 84113 269 336 129 rejected 786 1 -3194
+memory normal 2 spaced 3 cut 2758 350 161 1 0 1680 rejected 278 0 -3598
+memory hot 2 spaced 0 cut 3307 329 151 1 0 1574 hot 135571 202 327 85 resumed 1253 84
+memory hot 2 spaced 0 cut 3027 140 160 1 0 1667 hot 135426 264 291 153 resumed 1060 72
+memory normal 2 spaced 3 no_cut
+memory follow 2 spaced 0 cut 3066 325 103 0 0 1795 hot 82465 257 327 126 resumed 843 233
+memory normal 2 advance 3 no_cut
+memory hot 2 advance 3 cut 2738 515 199 1 0 1571 hot 130783 270 166 134 rejected 453 1 -3103
+memory hot 2 advance 0 cut 3112 365 175 1 1 1550 hot 130810 300 375 126 resumed 1022 201
+memory normal 2 advance 3 cut 2800 372 161 1 0 1656 rejected 333 0 -3528
+memory follow 2 advance 3 no_cut
+memory normal 3 spaced 3 cut 2671 377 156 1 1 1853 rejected -42 0 -4034
+memory hot 3 spaced 0 cut 3001 325 156 1 1 1754 hot 135471 220 335 86 resumed 766 253
+memory hot 3 spaced 3 cut 3082 308 148 1 1 1645 hot 135465 197 322 77 rejected 981 1 -98902
+memory normal 3 spaced 3 cut 3008 365 150 1 1 1517 rejected 739 0 -3085
+memory follow 3 spaced 0 cut 3149 296 79 0 0 1682 hot 83327 255 315 127 resumed 1092 233
+memory normal 3 advance 3 cut 2833 284 144 1 1 1662 rejected 439 0 -3453
+memory hot 3 advance 3 no_cut
+memory hot 3 advance 0 cut 3095 318 168 1 0 1644 hot 130142 224 335 87 resumed 965 199
+memory normal 3 advance 3 no_cut
+memory follow 3 advance 3 no_cut
+memory normal 4 spaced 3 no_cut
+memory hot 4 spaced 3 cut 2750 354 160 1 0 1765 hot 135644 251 337 -1 rejected 471 1 -3769
+memory hot 4 spaced 3 no_cut
+memory normal 4 spaced 3 no_cut
+memory follow 4 spaced 3 cut 3012 306 181 1 1 1918 hot 83355 305 322 -1 rejected 607 1 -3353
+memory normal 4 advance 3 cut 3013 299 162 1 0 1630 rejected 637 0 -3475
+memory hot 4 advance 3 no_cut
+memory hot 4 advance 3 cut 2736 372 175 1 0 1665 hot 130456 297 355 -1 rejected 524 1 -3197
+memory normal 4 advance 3 cut 2724 356 184 1 0 1615 rejected 299 0 -3966
+memory follow 4 advance 3 no_cut
+memory normal 5 spaced 3 cut 2646 371 160 1 1 1683 rejected 112 0 -3872
+memory hot 5 spaced 3 cut 3004 352 161 1 0 2071 hot 135921 262 338 -1 rejected 420 1 -3403
+memory hot 5 spaced 3 no_cut
+memory normal 5 spaced 3 cut 3055 311 155 1 1 1618 rejected 651 0 -2885
+memory follow 5 spaced 0 cut 3104 349 98 1 0 1683 hot 83688 240 410 121 resumed 974 84
+memory normal 5 advance 3 cut 2796 362 154 1 0 1740 rejected 261 0 -3601
+memory hot 5 advance 3 no_cut
+memory hot 5 advance 0 cut 2934 372 164 1 1 1581 hot 129874 313 340 116 resumed 817 394
+memory normal 5 advance 3 cut 3128 375 164 1 1 1599 rejected 741 0 -3170
+memory follow 5 advance 0 cut 2840 394 107 0 0 1564 hot 83027 254 313 114 resumed 775 73
+disk normal 1 spaced 3 cut 2967 322 17955 16888 727 1619 rejected -17228 0 -21852
+disk hot 1 spaced 3 cut 2664 377 17392 16416 631 1745 hot 127688 -1 -1 -1 rejected -16850 0 -20346
+disk hot 1 spaced 3 no_cut
+disk normal 1 spaced 3 cut 2869 325 12126 11033 813 1590 rejected -11521 0 -15843
+disk follow 1 spaced 3 no_cut
+disk normal 1 advance 3 cut 2840 348 17753 16872 608 1609 rejected -17220 0 -21610
+disk hot 1 advance 3 cut 2875 363 17204 16330 597 1753 hot 120966 -1 -1 -1 rejected -16445 0 -20938
+disk hot 1 advance 3 cut 2922 358 18107 16794 986 1634 hot 122217 -1 -1 -1 rejected -17177 0 -20967
+disk normal 1 advance 3 cut 3009 307 1599 844 450 1727 rejected -913 0 -5294
+disk follow 1 advance 3 no_cut
+disk normal 2 spaced 3 cut 2634 380 1855 1068 494 1643 rejected -1606 0 -6026
+disk hot 2 spaced 3 cut 2138 418 1712 929 497 1717 hot 135287 -1 -1 -1 rejected -1709 0 -5217
+disk hot 2 spaced 3 cut 2846 355 1810 984 523 1605 hot 135834 -1 -1 -1 rejected -924 0 -4390
+disk normal 2 spaced 3 cut 3018 336 2125 1352 493 1578 rejected -1296 0 -5609
+disk follow 2 spaced 3 no_cut
+disk normal 2 advance 3 no_cut
+disk hot 2 advance 3 cut 2819 370 1748 970 499 1552 hot 129971 -1 -1 -1 rejected -851 0 -3671
+disk hot 2 advance 3 no_cut
+disk normal 2 advance 3 no_cut
+disk follow 2 advance 3 no_cut
+disk normal 3 spaced 3 cut 3082 302 2115 1272 567 1478 rejected -961 0 -2461
+disk hot 3 spaced 3 cut 2687 318 1978 1201 503 1713 hot 135636 -1 -1 -1 rejected -1322 0 -4824
+disk hot 3 spaced 3 no_cut
+disk normal 3 spaced 3 cut 2730 347 2137 1277 575 1826 rejected -1823 0 -6120
+disk follow 3 spaced 3 no_cut
+disk normal 3 advance 3 no_cut
+disk hot 3 advance 3 no_cut
+disk hot 3 advance 3 cut 3063 316 2299 1447 574 1681 hot 131664 -1 -1 -1 rejected -1233 0 -4858
+disk normal 3 advance 3 cut 2882 369 1781 1018 486 1872 rejected -1441 0 -5812
+disk follow 3 advance 3 no_cut
+disk normal 4 spaced 3 cut 2691 347 2005 1253 486 1612 rejected -1584 0 -6130
+disk hot 4 spaced 3 no_cut
+disk hot 4 spaced 3 cut 2885 411 2060 1223 557 1571 hot 135660 -1 -1 -1 rejected -1157 0 -4292
+disk normal 4 spaced 3 no_cut
+disk follow 4 spaced 3 no_cut
+disk normal 4 advance 3 cut 3021 349 1948 1118 569 1754 rejected -1266 0 -5574
+disk hot 4 advance 3 no_cut
+disk hot 4 advance 3 cut 2971 367 2310 1024 1003 1539 hot 137204 -1 -1 -1 rejected -1245 0 -4132
+disk normal 4 advance 3 cut 3053 366 1926 1113 543 1592 rejected -1082 0 -6285
+disk follow 4 advance 3 no_cut
+disk normal 5 spaced 3 cut 2719 353 2063 1236 565 1695 rejected -1734 0 -6398
+disk hot 5 spaced 3 cut 3270 365 2273 1444 561 1575 hot 135892 -1 -1 -1 rejected -943 0 -4232
+disk hot 5 spaced 3 cut 3044 331 2240 1013 911 1743 hot 135070 -1 -1 -1 rejected -1270 0 -4282
+disk normal 5 spaced 3 cut 2990 361 2481 1631 562 1769 rejected -1985 0 -6528
+disk follow 5 spaced 3 no_cut
+disk normal 5 advance 3 cut 2998 400 2408 1355 761 1740 rejected -1898 0 -6381
+disk hot 5 advance 3 cut 3005 365 2517 1600 606 1710 hot 130588 -1 -1 -1 rejected -1587 0 -5182
+disk hot 5 advance 3 no_cut
+disk normal 5 advance 3 cut 2984 337 2367 1306 709 1791 rejected -1782 0 -6377
+disk follow 5 advance 3 no_cut
