@@ -61,6 +61,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
     }
+    if (layout.interior_poll_us) {
+        h.add("interior-poll-us");
+        h.add(layout.interior_poll_us);
+    }
     if (layout.restore_poll_us) {
         h.add("restore-poll-us");
         h.add(layout.restore_poll_us);

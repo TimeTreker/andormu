@@ -97,6 +97,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.interior_poll_us<0 || layout.interior_poll_us>1000 || layout.interior_poll_us>=shortest)
+        return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"restore polling outside window"};
     if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
@@ -643,6 +645,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.handoffs = handoffs;
         rotation.polling.audit_activity = audit_activity;
         rotation.polling.audit_dispatch = audit_dispatch;
+        rotation.polling.interior_poll_us = layout.interior_poll_us;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
@@ -753,13 +756,16 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes",
-                            "checkpoint_poll_us","checkpoint_planner","restore_poll_us","checkpoint_io"});
+                            "checkpoint_poll_us","checkpoint_planner","restore_poll_us","checkpoint_io",
+                            "interior_poll_us"});
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
             if (policy!="buffered" && policy!="direct_4k")
                 return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_io"};
             layout.checkpoint_direct_4k = policy=="direct_4k";
         }
+        if (doc["spec"]["interior_poll_us"])
+            layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
         if (auto planner = doc["spec"]["checkpoint_planner"]) {

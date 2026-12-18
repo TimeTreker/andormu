@@ -156,6 +156,7 @@ struct LocalScheduler::Impl {
     bool used = false, stopping = false, shutdown = false;
     std::atomic<bool> interrupt_poll{false};
     detail::WaitWindow dispatch_wait;
+    Time interior_poll_us = 0;
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -250,7 +251,10 @@ struct LocalScheduler::Impl {
                       OpeningTrace* trace=nullptr) {
         const auto wall = Steady::now();
         const auto due = release_time(at,wall);
-        const auto target = due-Micros(lead_for(wait,at));
+        // A supervised stream may bring only its dispatcher back early.
+        // Do not move the release, arm another worker or extend check_at.
+        const auto floor = &wait==&dispatch_wait && at>plan.boundary().at ? interior_poll_us : 0;
+        const auto target = due-Micros(std::max(floor,lead_for(wait,at)));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
@@ -362,6 +366,7 @@ struct LocalScheduler::Impl {
         if (rotation && observers.remote) {
             opening = rotation->opening;
             handoffs = rotation->handoffs;
+            interior_poll_us = rotation->interior_poll_us;
             audit_dispatch = rotation->audit_dispatch;
             audit_activity = rotation->audit_activity || audit_dispatch;
             if (handoffs && ordered.size()>rotation->handoff_capacity &&
@@ -697,7 +702,7 @@ struct LocalScheduler::Impl {
                         trace.queued = now();
                     }
                 }
-                if (wake && early()) interrupt_poll.store(true,std::memory_order_relaxed);
+                if (wake && (early() || interior_poll_us)) interrupt_poll.store(true,std::memory_order_relaxed);
             }
             if (wake) {
                 if (samples) sample_for(*cmd).notifying.store(now(),std::memory_order_relaxed);

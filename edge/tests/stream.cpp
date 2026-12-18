@@ -335,6 +335,7 @@ int main() {
     ++advanced.slots;
     StreamHooks extended;
     extended.audit_dispatch = true;
+    advanced.interior_poll_us = 1000;
     extended.retired = [](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
         CHECK(frame.handoffs.size()==(index ? 10u : 4u));
@@ -354,6 +355,10 @@ int main() {
     const auto final = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(final.pool_slots==8 && final.tasks==14 && final.completed==14);
+    advanced.interior_poll_us = 1001;
+    CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    advanced.interior_poll_us = 0;
     advanced.handoff_advance_us = 20001; // Last reservation ends at 160000.
     CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidBoundary));

@@ -24,6 +24,7 @@ struct Rotation {
     std::size_t handoff_capacity = 0;
     bool audit_activity = false;
     bool audit_dispatch = false;
+    Time interior_poll_us = 0;
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
 };
 class WindowTeam {

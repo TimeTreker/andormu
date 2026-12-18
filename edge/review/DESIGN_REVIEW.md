@@ -182,6 +182,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | T173 | Exercise two consecutive losses in the installed Mock service | Signal only verified descendants via pidfd, check every session and log digest, and separate a fresh launch from a timely recovery. |
 | T174 | Recheck continuous execution, resource peaks and the local candidate | Keep missing latency samples and timing failures visible, validate both activation directions and retain the production block. |
 | T175 | Inspect Master resources immediately before injected exit | Count mappings, page tables, threads and descriptors from the test Master only. Charge collection to observation and reject incomplete opt-in measurements. |
+| T176 | 窗内等待 | 配置只改变监督流内严格晚于窗首的派发等待，不能提前执行，检查时刻仍取最小值，回执可中断。默认 0，非零绑定恢复签名。三构建 stream、stream_cut、deployment、stream_takeover_check 各 4/4。 |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |

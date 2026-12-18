@@ -78,6 +78,12 @@ int main() {
     for (auto invalid : {"other","[]","true","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  checkpoint_planner: ")+invalid)));
+    auto interior = parse("{x: [io,cpu]}\n  interior_poll_us: 1000");
+    CHECK(std::get<ProcessLayout>(interior).interior_poll_us==1000);
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).interior_poll_us);
+    for (auto invalid : {"-1","1001","x","[]","null"})
+        CHECK(std::holds_alternative<Diagnostic>(
+            parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
     auto restored = parse("{x: [io,cpu]}\n  restore_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(restored).restore_poll_us==1000);
     for (auto invalid : {"-1","1001","x"})
