@@ -14,7 +14,7 @@ const Dag dag{{"counter@1",{
     {{"a","source"},{"b","sink"}},2*step};
 const ProcessLayout layout{"counter@1",{{"writer","one"},{"reader","two"}},4,64};
 constexpr RunId first{1,10,7,1}, next{2,20,8,1};
-enum class Mode { Normal, Lost, Oversize, Reject };
+enum class Mode { Normal, Lost, Oversize, Reject, ColdOnly };
 
 class Count final : public StatefulOperator, public Checkpointable {
     Mode mode;
@@ -22,6 +22,7 @@ class Count final : public StatefulOperator, public Checkpointable {
     std::uint8_t count = 0;
 public:
     Count(Mode m,std::string path) : mode(m),log(std::move(path)) {}
+    bool can_prebind() const override { return mode!=Mode::ColdOnly; }
     std::any process(const CpuCall& c) override {
         const auto tick = c.slot.task.release/step;
         ++count;
@@ -162,6 +163,81 @@ void advanced_boundary() {
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
+void hot_standby() {
+    Directory dir;
+    auto [sender,receiver] = ipc::Channel::pair();
+    const auto parent = getpid();
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        CHECK(!setpgid(0,0));
+        receiver.close();
+        StreamHooks primary;
+        primary.checkpoint = StreamCheckpoint{dir.path,"counter-v1",false,
+            [](const StreamRecoveryPoint&) { return false; }};
+        primary.offer = [&](RunId run,const ipc::Packet& packet) {
+            CHECK(run==first && sender.send_packet(packet)==ipc::Status::Ok);
+        };
+        primary.retired = [&](Time index,const DeploymentReport&) -> bool {
+            ipc::Packet ack;
+            CHECK(!index && sender.receive_packet(parent,ack,std::chrono::seconds(3))==ipc::Status::Ok);
+            CHECK(ack==ipc::Packet{9});
+            _exit(23);
+        };
+        launch(dir,first,0,Mode::Normal,primary);
+        _exit(1);
+    }
+    sender.close();
+    ipc::Packet packet;
+    CHECK(receiver.receive_packet(pid,packet,std::chrono::seconds(3))==ipc::Status::Ok);
+    StreamHooks hooks;
+    int calls = 0;
+    bool approve = false;
+    Time origin = 0;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true,[&](const StreamRecoveryPoint& actual) {
+        ++calls;
+        origin = actual.origin_us;
+        CHECK(!inspect_stream_checkpoint(dir.path));
+        return approve && actual.previous==first && ticks(dir)=="0\n1\n";
+    }};
+    hooks.standby = StreamStandby{first,packet,[]{return true;}};
+    auto try_resume = [&](Mode mode=Mode::Normal) { return launch(dir,next,2,mode,hooks); };
+    // A false release signal cannot displace the live group.
+    CHECK(failed(try_resume(),Error::InvalidBoundary) && !calls);
+    hooks.standby->previous.version++;
+    CHECK(failed(try_resume(),Error::InvalidBoundary));
+    hooks.standby->previous = first;
+    CHECK(failed(try_resume(Mode::ColdOnly),Error::CallbackFailed));
+    hooks.standby->await_release = [&] {
+        CHECK(!inspect_stream_checkpoint(dir.path));
+        CHECK(receiver.send_packet({9})==ipc::Status::Ok);
+        int status;
+        CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==23);
+        while (waitpid(-pid,&status,0)>0) {}
+        return true;
+    };
+    CHECK(failed(try_resume(),Error::InvalidBoundary) && calls==1);
+    hooks.standby->await_release = []{return true;};
+    approve = true;
+    hooks.standby->preview.back() ^= 1; // Valid encoding, unequal retention limit.
+    CHECK(failed(try_resume(),Error::InvalidBoundary) && calls==1);
+    hooks.standby->preview = packet;
+    CHECK(failed(try_resume(Mode::Reject),Error::CallbackFailed) && calls==2);
+    CHECK(inspect_stream_checkpoint(dir.path) && ticks(dir)=="0\n1\n");
+    hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(frame.runtime.activation==origin+index*dag.window_us);
+        CHECK(frame.remote_inputs.size()==2);
+        for (const auto& link : frame.remote_inputs) CHECK(link.published && !link.late());
+        return true;
+    };
+    hooks.audit_inputs = true;
+    const auto result = try_resume();
+    CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
+    CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);
+}
+
 void uncertain() {
     Directory dir;
     CHECK(failed(launch(dir,first,2,Mode::Lost),Error::WorkerUnavailable));
@@ -230,6 +306,7 @@ void reconcile() {
 int main() {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     takeover();
+    hot_standby();
     advanced_boundary();
     uncertain();
     reconcile();

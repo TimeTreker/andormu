@@ -11,12 +11,22 @@ class StreamCut {
     std::string identity;
     std::uint64_t signature = 0;
     bool guarded = false;
+    bool standby = false;
     std::map<std::string,ipc::Packet> states;
+    bool recover(const StreamCheckpoint&,const Dag&,const ProcessLayout&,RunId,const Rings&,
+                 BoundaryState&,std::map<std::string,Time>&,Exchange&,const StreamStandby*);
 
 public:
     Time origin = 0;
     bool open(const StreamCheckpoint&,const Dag&,const ProcessLayout&,RunId,const Rings&,
-              BoundaryState&,std::map<std::string,Time>& expires,Exchange&);
+              BoundaryState&,std::map<std::string,Time>& expires,Exchange&,const StreamStandby*);
+    ipc::Packet preview(RunId,Time,const BoundaryState&,const std::map<std::string,Time>&) const;
+    bool promote(const StreamHooks&,const Dag&,const ProcessLayout&,RunId,const Rings&,Exchange&);
+    bool waiting() const { return standby; }
+    bool restore(const ipc::Channel&,pid_t,RunId,const OperatorRegistry::Nodes&,
+                 std::chrono::milliseconds) const;
+    bool distribute(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,
+                    std::chrono::milliseconds) const;
     bool prepare(const std::string& process,const OperatorRegistry::Nodes&) const;
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool begin(RunId);

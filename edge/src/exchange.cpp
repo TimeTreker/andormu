@@ -157,6 +157,13 @@ bool Exchange::seed(const std::string& id,Time at,const ipc::Packet& bytes) {
     return true;
 }
 
+void Exchange::seal_restore() {
+    if (ready) throw std::logic_error("cannot seal during rotation");
+    for (auto& pool : pools) pool.second->drop_writer();
+    for (auto* index : {&slots,&banks,&staged})
+        for (auto& item : *index) item.second.write = nullptr;
+}
+
 bool Exchange::publish(const CpuRecord& r,Time activation) {
     const auto it = slots.find(r.task);
     if (it==slots.end() || r.outcome!=CpuOutcome::Completed) return true;

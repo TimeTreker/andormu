@@ -998,17 +998,21 @@ std::optional<Diagnostic> detail::WindowTeam::prepare(LocalScheduler& local,cons
 
 const Plan& detail::WindowTeam::plan(const LocalScheduler& local) { return local.impl_->plan; }
 
-Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports) {
+void detail::WindowTeam::import_history(LocalScheduler& local) {
     auto& s = *local.impl_;
     for (auto& [id,value] : s.program.imports) {
-        if (s.program.exchange) {
-            if (s.plan.boundary().remote.count(id)) continue;
-            if (auto at = s.program.exchange->published(id)) {
-                s.outputs.at(id).finish = *at;
-                value = s.program.exchange->view(id);
-            }
-            continue;
+        if (s.plan.boundary().remote.count(id)) continue;
+        if (auto at = s.program.exchange->published(id)) {
+            s.outputs.at(id).finish = *at;
+            value = s.program.exchange->view(id);
         }
+    }
+}
+
+Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports) {
+    auto& s = *local.impl_;
+    if (s.program.exchange) import_history(local);
+    else for (auto& [id,value] : s.program.imports) {
         const auto& carried = *imports.at(id);
         if (!carried.value) continue;
         auto& metadata = s.outputs.at(id);

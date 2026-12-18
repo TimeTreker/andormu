@@ -72,17 +72,90 @@ bool valid_state(const ipc::Packet& packet,const std::set<std::string>& names) {
 }
 }  // namespace
 
+ipc::Packet StreamCut::preview(RunId run,Time start,const BoundaryState& b,
+                               const std::map<std::string,Time>& expires) const {
+    Writer w;
+    w.string("cpu-preview-1");
+    w.string(identity);
+    w.put(signature);
+    w.put(guarded,1);
+    put_run(w,run);
+    w.time(start);
+    w.time(b.at);
+    w.put(b.outputs.size());
+    for (const auto& [id,v] : b.outputs) {
+        w.string(id);
+        w.string(v.type);
+        w.time(v.finish);
+        w.time(v.stamp.sampled);
+        w.put(v.stamp.clock_epoch);
+        w.put(v.stamp.calibration);
+        w.time(expires.at(id));
+        if (!w.valid) return {};
+    }
+    return w.valid ? std::move(w.bytes) : ipc::Packet{};
+}
+
 bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const ProcessLayout& layout,
                      RunId run,const Rings& rings,BoundaryState& b,
-                     std::map<std::string,Time>& expires,Exchange& pool) {
+                     std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
     identity = options.identity;
     guarded = bool(options.reconcile);
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
+    if (hot) {
+        const auto& prior = hot->previous;
+        if (!options.resume || !hot->await_release || !prior.valid() ||
+            prior.session==run.session || prior.master_boot==run.master_boot ||
+            prior.epoch==UINT64_MAX || run.epoch!=prior.epoch+1 ||
+            hot->preview.size()>ipc::max_packet) return false;
+        Reader r{hot->preview};
+        if (r.string()!="cpu-preview-1" || r.string()!=identity || r.get()!=signature ||
+            r.get(1)!=guarded || !(get_run(r)==prior)) return false;
+        origin = r.time();
+        b.at = r.time();
+        const auto phase = b.at%dag.window_us;
+        if (!origin || !b.at || origin>INT64_MAX-b.at ||
+            (phase && phase!=dag.window_us-layout.handoff_advance_us) ||
+            !future({identity,prior,origin,b.at,guarded})) return false;
+        b.revision = dag.graph.revision;
+        for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
+        auto count = r.get();
+        if (count>layout.slots) return false;
+        for (; count; --count) {
+            auto id = r.string();
+            PriorOutput output{r.string(),r.time(),{r.time(),r.get(),r.get()}};
+            auto until = r.time();
+            if (!r.valid || until<=b.at || output.finish>b.at ||
+                !b.outputs.emplace(id,std::move(output)).second) return false;
+            expires.emplace(std::move(id),until);
+        }
+        if (!r.done()) return false;
+        file = DurableFile::standby(options.directory);
+        standby = true;
+        return bool(file);
+    }
     file = DurableFile::open(options.directory,!options.resume);
     if (!file) return false;
     if (!options.resume) return true;
+    return recover(options,dag,layout,run,rings,b,expires,pool,nullptr);
+}
 
+bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLayout& layout,
+                        RunId run,const Rings& rings,Exchange& pool) {
+    if (!standby || !file->promote()) return false;
+    BoundaryState actual;
+    std::map<std::string,Time> expires;
+    if (!recover(*hooks.checkpoint,dag,layout,run,rings,actual,expires,pool,&*hooks.standby))
+        return false;
+    pool.seal_restore();
+    standby = false;
+    return true;
+}
+
+bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const ProcessLayout& layout,
+                        RunId run,const Rings& rings,BoundaryState& b,
+                        std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
     const auto bytes = file->load();
     Reader r{bytes};
     std::uint64_t stored = 0;
@@ -122,7 +195,11 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
         retained.emplace(id,std::make_pair(at,std::move(data)));
     }
     if (!r.done()) return false;
-    pool.rotate(rings,b.outputs);
+    if (hot) {
+        // Compare the complete nominal carry, not just the next window
+        // number. Only the leased image supplies bytes and process states.
+        if (preview(prior,origin,b,expires)!=hot->preview) return false;
+    } else pool.rotate(rings,b.outputs);
     for (const auto& [id,data] : retained)
         if (!pool.seed(id,data.first,data.second)) return false;
     // Check the actual durable cut, never the service's earlier observation.
@@ -134,17 +211,56 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     }
 }
 
-bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes& nodes) const {
-    const auto it = states.find(process);
-    if (origin && it==states.end()) return false;
-    const ipc::Packet empty;
-    Reader r{origin ? it->second : empty};
+static bool initialize(const OperatorRegistry::Nodes& nodes,const ipc::Packet& state,
+                       bool restore,bool prebind) {
+    Reader r{state};
     for (const auto& [name,op] : nodes) {
         auto* node = dynamic_cast<Checkpointable*>(op);
-        if (!node) return false;
-        if (origin && (r.string()!=name || !node->restore(r.blob(ipc::max_packet)))) return false;
+        if (!node || (prebind && !node->can_prebind())) return false;
+        if (restore) {
+            if (r.string()!=name) return false;
+            auto bytes = r.blob(ipc::max_packet);
+            if (!r.valid || !node->restore(bytes)) return false;
+        }
     }
     return r.done();
+}
+
+bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes& nodes) const {
+    if (!origin || standby) return initialize(nodes,{},false,standby);
+    const auto it = states.find(process);
+    return it!=states.end() && initialize(nodes,it->second,true,false);
+}
+
+// A private, credential-checked subprotocol between Ready and Activate.
+bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
+                        const OperatorRegistry::Nodes& nodes,std::chrono::milliseconds timeout) const {
+    ipc::Packet packet;
+    if (!standby || link.receive_packet(parent,packet,timeout)!=ipc::Status::Ok) return false;
+    Reader r{packet};
+    if (!(get_run(r)==run)) return false;
+    auto state = r.blob(ipc::max_packet);
+    return r.done() && initialize(nodes,state,true,true) && link.send_packet({5})==ipc::Status::Ok;
+}
+
+bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
+                           RunId run,std::chrono::milliseconds timeout) const {
+    using namespace std::chrono;
+    if (standby || !file->owned() || states.size()!=links.size()) return false;
+    const auto deadline = steady_clock::now()+timeout;
+    for (std::size_t i=0; i<links.size(); ++i) {
+        Writer w;
+        put_run(w,run);
+        w.blob(states.at(frame.names.at(i+1)));
+        if (!w.valid || links[i].send_packet(w.bytes)!=ipc::Status::Ok) return false;
+    }
+    for (std::size_t i=0; i<links.size(); ++i) {
+        ipc::Packet ack;
+        const auto left = ceil<milliseconds>(deadline-steady_clock::now());
+        if (left.count()<=0 || links[i].receive_packet(frame.children.at(i+1),ack,left)!=ipc::Status::Ok ||
+            ack!=ipc::Packet{5}) return false;
+    }
+    return true;
 }
 
 bool StreamCut::reply(const ipc::Channel& channel,RunId run,const OperatorRegistry::Nodes& nodes) const {

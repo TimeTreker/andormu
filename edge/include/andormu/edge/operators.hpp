@@ -36,6 +36,9 @@ public:
     virtual ~Checkpointable() = default;
     virtual std::optional<Bytes> checkpoint() const = 0;
     virtual bool restore(const Bytes&) = 0;
+    // Hot standbys bind callbacks before restore. Opt in only if binding
+    // cannot capture mutable state and startup has no external effects.
+    virtual bool can_prebind() const { return false; }
 };
 
 using OperatorFactory = std::function<std::unique_ptr<Operator>(const PeriodicTask&)>;

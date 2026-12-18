@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <new>
 #include <poll.h>
+#include <utility>
 #include <sys/mman.h>
 #include <sys/random.h>
 #include <unistd.h>
@@ -203,7 +204,8 @@ struct Peer {
 
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
-                 detail::PermitWriter& permit,const TimingObserver& timing,Time target) {
+                 detail::PermitWriter& permit,const TimingObserver& timing,Time target,
+                 const std::function<bool(Time)>& before_activate) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -333,6 +335,14 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                     return fault(Status::Timeout,SupervisionFault::ProgressTimeout);
                 if (manifest && !manifest->save(detail::deployment(result)))
                     return fault(Status::Lost,SupervisionFault::Storage);
+                if (before_activate) {
+                    if (!before_activate(result.activation))
+                        return fault(Status::Lost,SupervisionFault::Supervisor);
+                    for (auto& peer : peers) peer.receipts.import_history();
+                    for (const auto& peer : peers)
+                        if (now()>=peer.deadline)
+                            return fault(Status::Timeout,SupervisionFault::ProgressTimeout);
+                }
                 if (gate && !detail::supervisor_connected(*gate))
                     return fault(Status::Lost,SupervisionFault::Supervisor);
                 if (!target && now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
@@ -357,7 +367,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
                                  milliseconds lead,const std::string& activation_directory,
-                                 TimingObserver timing,Time rolling_origin) {
+                                 TimingObserver timing,Time rolling_origin,
+                                 const std::function<bool(Time)>& before_activate) {
     RuntimeReport result;
     if (gate_) result.startup = StartupStage::Policy;
     if (used_ || !permit_ || permit_->owner_!=getpid()) return result;
@@ -365,6 +376,7 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
     detail::PermitWriter permit(*permit_);
     // Consume the private channel on every outcome, including policy denial.
     auto gate = std::move(gate_);
+    if (before_activate && (gate || !activation_directory.empty() || permit_->watch_)) return result;
     if (!run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
         lead.count() <= 0 || timeout <= lead) return result;
     std::vector<Peer> peers;
@@ -378,7 +390,7 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
     std::set<std::string> tasks,lanes;
     std::set<pid_t> pids;
     for (const auto& d : domains) {
-        if (!d.owner.valid() || d.pid <= 0 || !pids.insert(d.pid).second ||
+        if ((before_activate && !d.exchange) || !d.owner.valid() || d.pid <= 0 || !pids.insert(d.pid).second ||
             d.channel.fd() < 0 || result.domains.count(d.owner.domain) ||
             validate(d.graph,d.plan) || d.plan.boundary().at != domains.front().plan.boundary().at)
             return result;
@@ -395,7 +407,8 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
             (d.exchange && d.plan.boundary().at && !target)) return result;
         if (!d.plan.boundary().remote.empty() &&
             (!d.exchange || gate || !activation_directory.empty())) return result;
-        peers.push_back({Link(d.channel,d.pid,report.slice),report,detail::ReceiptState(d.plan,d.exchange),
+        peers.push_back({Link(d.channel,d.pid,report.slice),report,
+                         detail::ReceiptState(d.plan,d.exchange,bool(before_activate)),
                          Inbox(report.slice)});
     }
     if (gate) {
@@ -436,7 +449,7 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
-                              permit,timing,target);
+                              permit,timing,target,before_activate);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& d : domains) {
@@ -495,6 +508,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
         if (required_volume && (status=journal->check_volume(*required_volume))!=Status::Ok)
             return {};
         status = link.send(Kind::Ready);
+        if (status==Status::Ok && rotation && rotation->restore) {
+            auto restore = std::exchange(rotation->restore,{});
+            if (!restore()) return {};
+            detail::WindowTeam::import_history(local);
+        }
         if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
         const auto at = now();

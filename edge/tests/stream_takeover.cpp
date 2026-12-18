@@ -23,6 +23,7 @@ class CountedMock final : public Operator, public Checkpointable {
 public:
     CountedMock(const MockOperators& m,const PeriodicTask& task)
         : ops(m),period(task.period),tick(task.first_tick) {}
+    bool can_prebind() const override { return true; }
     CpuCallback bind(const Task& task) override {
         return [this,fn=bind_mock(ops,task.id)](const CpuCall& call) -> std::any {
             if (tick==INT64_MAX || call.slot.task.release/period!=tick) return {};
@@ -60,8 +61,9 @@ void verify(const DeploymentReport& frame,const Graph& expected,Time begin,Time 
 
 int main(int argc,char** argv) {
     const bool expire = argc==6 && std::string_view(argv[5])=="--expire";
-    if (argc!=5 && !expire) {
-        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire]\n";
+    const bool hot = argc==6 && std::string_view(argv[5])=="--hot";
+    if (argc!=5 && !expire && !hot) {
+        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire|--hot]\n";
         return 2;
     }
     std::ifstream top(argv[1]),dep(argv[2]),profile(argv[3]),groups(argv[4]);
@@ -98,9 +100,15 @@ int main(int argc,char** argv) {
     hooks.audit_inputs = true;
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
         [](const StreamRecoveryPoint&) { return false; }};
+    auto [sender,receiver] = ipc::Channel::pair();
     const auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
+        CHECK(!setpgid(0,0));
+        receiver.close();
+        if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
+            CHECK(run==first && sender.send_packet(packet)==ipc::Status::Ok);
+        };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index==0);
             verify(frame,expected,0,dag.window_us-layout.handoff_advance_us);
@@ -113,32 +121,51 @@ int main(int argc,char** argv) {
         }
         _exit(1);
     }
-    int status;
-    pid_t child;
-    do { child = waitpid(pid,&status,0); } while (child<0 && errno==EINTR);
-    CHECK(child==pid && WIFEXITED(status));
-    // This standalone subreaper owns only the trial's descendants.
-    do { child = waitpid(-1,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
-    CHECK(child<0 && errno==ECHILD);
-    if (WEXITSTATUS(status)==3) {
-        CHECK(!inspect_stream_checkpoint(dir.path));
-        std::cout << "no_cut\n";
-        return 3;
-    }
-    CHECK(WEXITSTATUS(status)==23);
-    const auto point = inspect_stream_checkpoint(dir.path);
-    CHECK(point && point->previous==first && point->reconciliation_required);
+    sender.close();
     const auto start = dag.window_us-layout.handoff_advance_us;
-    CHECK(point->next_begin_us==start);
-    const auto at = point->origin_us+start;
-    const auto slack = at-now();
+    Time ready = 0, released = 0, at = 0;
+    bool committed = false;
+    auto reap = [&] {
+        int status;
+        pid_t child;
+        do { child = waitpid(pid,&status,0); } while (child<0 && errno==EINTR);
+        CHECK(child==pid && WIFEXITED(status));
+        // Reap only the old process group, never the standby workers.
+        do { child = waitpid(-pid,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
+        CHECK(child<0 && errno==ECHILD);
+        released = now();
+        CHECK(WEXITSTATUS(status)==3 || WEXITSTATUS(status)==23);
+        committed = WEXITSTATUS(status)==23;
+        if (!committed) CHECK(!inspect_stream_checkpoint(dir.path));
+        return committed;
+    };
+    auto inspect = [&] {
+        const auto point = inspect_stream_checkpoint(dir.path);
+        CHECK(point && point->previous==first && point->reconciliation_required);
+        CHECK(point->next_begin_us==start && point->identity==hooks.checkpoint->identity);
+        at = point->origin_us+start;
+    };
+    if (hot) {
+        ipc::Packet preview;
+        CHECK(receiver.receive_packet(pid,preview,seconds(3))==ipc::Status::Ok);
+        hooks.standby = StreamStandby{first,std::move(preview),[&] {
+            ready = now();
+            return reap();
+        }};
+    } else {
+        if (!reap()) { std::cout << "no_cut\n"; return 3; }
+        inspect();
+        released = now();
+    }
+    receiver.close();
     if (expire) std::this_thread::sleep_until(steady_clock::time_point(microseconds(at)));
     int calls = 0;
     hooks.checkpoint->resume = true;
     hooks.checkpoint->reconcile = [&](const StreamRecoveryPoint& actual) {
         ++calls;
-        return actual.previous==first && actual.identity==point->identity &&
-               actual.origin_us==point->origin_us && actual.next_begin_us==start;
+        if (hot) at = actual.origin_us+start;
+        return committed && actual.previous==first && actual.identity==hooks.checkpoint->identity &&
+               actual.origin_us+start==at && actual.next_begin_us==start;
     };
     Time delay = -1;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
@@ -153,11 +180,19 @@ int main(int argc,char** argv) {
         return true;
     };
     const auto result = deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
-    const auto remaining = at-now();
+    const auto returned = now();
+    if (hot) {
+        if (!released) reap();
+        if (!committed) { std::cout << "no_cut\n"; return 3; }
+        if (!at) inspect();
+        std::cout << "hot " << (ready ? at-ready : 0) << ' ';
+    }
+    const auto remaining = at-returned;
+    const auto slack = at-released;
     if (expire) {
         CHECK(!calls && failed(result,Error::InvalidBoundary));
         const auto retained = inspect_stream_checkpoint(dir.path);
-        CHECK(retained && retained->previous==first && retained->origin_us==point->origin_us);
+        CHECK(retained && retained->previous==first && retained->origin_us+start==at);
         std::cout << "expired_rejected " << slack << '\n';
         return 0;
     }
@@ -168,6 +203,6 @@ int main(int argc,char** argv) {
     }
     CHECK(calls==1 && delay>=0 && std::get<StreamReport>(result).timing_pass());
     const auto final = inspect_stream_checkpoint(dir.path);
-    CHECK(final && final->previous==next && final->origin_us==point->origin_us && final->next_begin_us==end);
+    CHECK(final && final->previous==next && final->origin_us+start==at && final->next_begin_us==end);
     std::cout << "resumed " << slack << ' ' << delay << '\n';
 }

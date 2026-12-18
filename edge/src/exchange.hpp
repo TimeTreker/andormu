@@ -58,9 +58,11 @@ public:
     // supervisor may swap it in only after both planning and drain finish.
     void prepare_next(const Rings&,const Outputs&);
     void activate_next();
-    // Copy a committed value at a drain barrier. Seed only before fork.
+    // Copy at a drain barrier. Seed before fork or during standby restore,
+    // while every worker is blocked before activation.
     ipc::Packet copy(const std::string&) const;
     bool seed(const std::string&,Time,const ipc::Packet&);
+    void seal_restore();
     std::optional<Time> published(const std::string&) const override;
     CpuValue view(const std::string&) const override;
     bool publish(const CpuRecord&,Time) override;

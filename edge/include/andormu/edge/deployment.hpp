@@ -69,8 +69,16 @@ struct StreamCheckpoint {
     std::string identity;   // deployment, operator state format and payload codec revision
     bool resume = false;    // same Linux boot, fresh session and Master, next epoch
     // Supplying a verifier at provisioning persists the requirement. Called
-    // only on resume, before forking. It must be read-only and time bounded.
+    // only on resume, under the lease before restore and activation. It must
+    // be read-only and time bounded. Standby processes already exist then.
     std::function<bool(const StreamRecoveryPoint&)> reconcile{};
+};
+struct StreamStandby {
+    RunId previous; // exact active window, supplied by the supervisor
+    ipc::Packet preview; // from the expected peer, never an execution grant
+    // Called once after all standby workers are prepared. Wait for release
+    // of the prior group or cancel. Must return within the progress timeout.
+    std::function<bool()> await_release;
 };
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
@@ -78,6 +86,9 @@ struct StreamHooks {
     std::function<bool()> stop{};
     std::optional<StreamCheckpoint> checkpoint{};
     bool audit_inputs = false; // remote generations and end-to-end origins after drain
+    // Send nominal metadata just before activation. Keep this nonblocking.
+    std::function<void(RunId,const ipc::Packet&)> offer{};
+    std::optional<StreamStandby> standby{};
 };
 struct StreamReport {
     Time windows = 0;

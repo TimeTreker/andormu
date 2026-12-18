@@ -430,6 +430,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
+            if (cut->waiting()) rotation.restore = [&] {
+                return cut->restore(channel,parent,run,nodes,timeout);
+            };
             if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
         }
@@ -589,6 +592,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     if (auto d = placement(dag,layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
     StreamPlan plan;
+    if ((hooks.standby || hooks.offer) && !hooks.checkpoint)
+        return Diagnostic{Error::InvalidProgram,{},"standby requires a durable stream"};
     if (auto d = plan.configure(dag,layout)) return *d;
     if (!plan.banks.empty() && (!codec.encode || !codec.decode))
         return Diagnostic{Error::InvalidProgram,{},"missing stream codec"};
@@ -596,8 +601,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     try {
         detail::Exchange exchange(plan.banks,layout,codec,run);
         std::optional<detail::StreamCut> cut;
+        const auto* hot = hooks.standby ? &*hooks.standby : nullptr;
         if (hooks.checkpoint && !cut.emplace().open(*hooks.checkpoint,dag,layout,run,plan.rings,
-                                                    plan.boundary,plan.expires,exchange))
+                                                    plan.boundary,plan.expires,exchange,hot))
             return Diagnostic{Error::InvalidBoundary,{},"stream checkpoint unavailable or unsafe"};
         const auto start = plan.boundary.at;
         const auto base = start/dag.window_us+(start%dag.window_us!=0);
@@ -607,8 +613,11 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         plan.audit = hooks.audit_inputs;
         plan.retain_for_cut = cut.has_value();
         plan.remaining = windows;
+        const auto carry = hot ? plan.boundary.outputs : detail::Outputs{};
         auto prepared = partition(dag,layout,plan.horizon(dag,layout),routes,&plan);
         if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
+        // The first hot index must also cover long-lag carry with no reader.
+        if (hot) plan.required.insert(carry.begin(),carry.end());
         auto& slices = std::get<std::vector<Slice>>(prepared);
         StreamReport total;
         total.pool_slots = plan.banks.size();
@@ -636,7 +645,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             frame.children.emplace(owner.domain,pid);
             links.push_back(std::move(a));
         }
-        exchange.restrict_to({});
+        if (!hot) exchange.restrict_to({});
         if (cut) for (std::size_t i=0; i<links.size(); ++i) {
             ipc::Packet ready;
             if (links[i].receive_packet(frame.children.at(i+1),ready,timeout)!=ipc::Status::Ok ||
@@ -676,7 +685,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             }
             frame.begin_us = slices.front().plan.boundary().at;
             frame.end_us = plan.boundary.at;
-            if (more) ahead.request(origin,frame.begin_us);
+            const bool promoting = hot && !total.windows;
+            if (more && !promoting) ahead.request(origin,frame.begin_us);
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {
                 auto& slice = slices[i];
@@ -690,9 +700,39 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 origin+start<=duration_cast<microseconds>(
                     steady_clock::now().time_since_epoch()).count())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
-            if (cut && !cut->begin(run))
+            if (cut && !promoting && !cut->begin(run))
                 return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
-            frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin);
+            std::optional<Diagnostic> refused;
+            std::function<bool(Time)> arm;
+            if (promoting || hooks.offer) arm = [&](Time at) {
+                auto reject = [&](Error code,const char* detail) {
+                    refused = Diagnostic{code,{},detail};
+                    return false;
+                };
+                auto expired = [&] {
+                    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()>=at;
+                };
+                if (promoting) {
+                    if (!hot->await_release() || expired() ||
+                        !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
+                        return reject(Error::InvalidBoundary,"standby release or checkpoint rejected");
+                    if (!cut->distribute(frame,links,run,timeout))
+                        return reject(Error::CallbackFailed,"standby operator restore rejected");
+                    if (expired()) return reject(Error::InvalidBoundary,"standby boundary elapsed");
+                    if (!cut->begin(run))
+                        return reject(Error::WorkerUnavailable,"standby intent not durable");
+                    if (more) ahead.request(origin,frame.begin_us);
+                }
+                if (hooks.offer) {
+                    auto packet = cut->preview(run,at-frame.begin_us,boundary,expires);
+                    if (packet.empty()) return reject(Error::Capacity,"standby preview too large");
+                    hooks.offer(run,packet);
+                }
+                if (promoting && expired()) return reject(Error::InvalidBoundary,"standby activation elapsed");
+                return true;
+            };
+            frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
+            if (refused) return *refused;
             if (frame.runtime.status!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,std::to_string(frame.runtime.failed_domain),
                                   "stream supervision failed at window "+std::to_string(base+total.windows)};

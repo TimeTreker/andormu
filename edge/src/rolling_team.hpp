@@ -45,11 +45,15 @@ public:
     void drain();
     static std::optional<Diagnostic> prepare(LocalScheduler&,const CpuHooks&,Rotation&);
     static const Plan& plan(const LocalScheduler&);
+    static void import_history(LocalScheduler&);
     Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&);
 };
 struct CpuRotation {
     WindowTeam team;
     Rotation polling;
     Time origin = 0;
+    // Only on the first hot window. Restore after local preparation and
+    // before accepting the authenticated Activate message.
+    std::function<bool()> restore{};
 };
 }  // namespace andormu::edge::detail

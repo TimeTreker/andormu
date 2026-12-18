@@ -54,7 +54,8 @@ public:
     RuntimeReport run(std::vector<CpuDomain> domains, std::chrono::milliseconds timeout,
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
                       const std::string& activation_directory = {}, TimingObserver timing = {},
-                      Time rolling_origin = 0);
+                      Time rolling_origin = 0,
+                      const std::function<bool(Time)>& before_activate = {});
 private:
     RunId run_;
     std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};

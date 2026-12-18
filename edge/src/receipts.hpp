@@ -14,7 +14,8 @@ struct ObservedLane {
 // Caller owns the validated plan and enforces contiguous transport sequence.
 class ReceiptState {
 public:
-    explicit ReceiptState(const Plan& plan,const CpuExchange* exchange=nullptr);
+    explicit ReceiptState(const Plan& plan,const CpuExchange* exchange=nullptr,bool defer_imports=false);
+    void import_history();
     // Live-only checks against the same immutable slots and proven outputs
     // used by receipt reconciliation. Never consume a lane or publish a value.
     ipc::Status observe(const ipc::Message& m,Time activation,DomainReport& report);
