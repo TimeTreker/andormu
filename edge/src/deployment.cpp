@@ -2,6 +2,7 @@
 #include "andormu/edge/validator.hpp"
 #include "dag_yaml.hpp"
 #include "exchange.hpp"
+#include "master_window.hpp"
 #include "rolling_team.hpp"
 #include "stream_cut.hpp"
 
@@ -302,10 +303,11 @@ struct StreamIntent {
 };
 
 // The planner owns the nominal boundary from request() until take().
-// It builds a private successor index without touching live slots or calling
-// a user operator. take() runs at a drain barrier, before the next request.
+// It builds a private successor index and optionally validates the next
+// Master window. take() runs at a drain barrier, before the next request.
 class Lookahead {
     using Frame = Result<std::vector<Slice>>;
+    using Check = std::function<std::optional<Diagnostic>(std::vector<Slice>&)>;
     const Dag& dag;
     const ProcessLayout& layout;
     StreamPlan& plan;
@@ -318,6 +320,7 @@ class Lookahead {
     std::exception_ptr fault;
     bool requested = false, closing = false, needed = false;
     std::function<bool()> stage;
+    Check check;
     bool staged = false;
     std::optional<StreamIntent> intent;
     bool published = false;
@@ -358,6 +361,10 @@ class Lookahead {
                 // Only writes anonymous files. The Master waits for this
                 // generation before publishing anything under the lease.
                 const bool ok = !stage || stage();
+                if (ok && check) {
+                    if (auto* slices = std::get_if<std::vector<Slice>>(&next))
+                        if (auto issue = check(*slices)) next = std::move(*issue);
+                }
                 lock.lock();
                 staged = ok;
                 pending.emplace(std::move(next));
@@ -395,9 +402,10 @@ public:
         changed.wait(lock,[&]{return !intent || fault;});
         return !fault && published;
     }
-    void request(Time origin,Time begin,std::function<bool()> storage = {}) {
+    void request(Time origin,Time begin,std::function<bool()> storage = {},Check inspect = {}) {
         std::lock_guard lock(mutex);
         stage = std::move(storage);
+        check = std::move(inspect);
         earliest = {};
         needed = false;
         if (origin && delay) {
@@ -774,6 +782,24 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 ready!=ipc::Packet{4})
                 return Diagnostic{Error::CallbackFailed,frame.names.at(i+1),"operator restore failed"};
         }
+        // Only immutable membership and descriptor numbers are shared with
+        // the planner. Its duplicates remain silent until the next drain.
+        const auto make_domains = [&frame,&links,&exchange,session=run.session](
+                std::vector<Slice>& parts,std::vector<CpuDomain>& domains) -> std::optional<Diagnostic> {
+            if (parts.size()!=links.size())
+                return Diagnostic{Error::PlanMismatch,{},"changed stream membership"};
+            domains.reserve(links.size());
+            for (std::size_t i=0; i<links.size(); ++i) {
+                auto& slice = parts[i];
+                Owner owner{i+1,session};
+                if (frame.names.at(i+1)!=slice.name)
+                    return Diagnostic{Error::PlanMismatch,slice.name,"changed process"};
+                domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
+                                   std::move(slice.graph),std::move(slice.plan),&exchange});
+            }
+            return {};
+        };
+        std::unique_ptr<detail::StreamMaster> successor;
         Lookahead ahead(dag,layout,plan,exchange);
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
@@ -791,10 +817,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 ++run.version;
                 auto next = ahead.take();
                 if (auto* d = std::get_if<Diagnostic>(&next)) return *d;
-                slices = std::get<std::vector<Slice>>(std::move(next));
             }
-            if (slices.size()!=links.size())
-                return Diagnostic{Error::PlanMismatch,{},"changed stream membership"};
+            auto master = std::move(successor);
+            if (total.windows && !master)
+                return Diagnostic{Error::PlanMismatch,{},"missing prepared Master"};
             BoundaryState boundary;
             std::map<std::string,Time> expires;
             if (cut) {
@@ -806,23 +832,28 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 frame.remote_inputs = std::exchange(plan.inputs,{});
                 frame.end_to_end_origins = std::exchange(plan.origins,{});
             }
-            frame.begin_us = slices.front().plan.boundary().at;
+            frame.begin_us = total.windows ? frame.end_us : start;
             frame.end_us = plan.boundary.at;
             const bool promoting = hot && !total.windows;
             auto plan_next = [&] {
-                if (cut) ahead.request(origin,frame.begin_us,[&cut,run] { return cut->stage_window(run); });
-                else ahead.request(origin,frame.begin_us);
+                ahead.request(origin,frame.begin_us,[&cut,run] { return !cut || cut->stage_window(run); },
+                    [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
+                        if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
+                        auto next = run;
+                        ++next.version;
+                        std::vector<CpuDomain> domains;
+                        if (auto d = make_domains(parts,domains)) return d;
+                        successor = std::make_unique<detail::StreamMaster>();
+                        if (!successor->prepare(next,std::move(domains)))
+                            return Diagnostic{Error::PlanMismatch,{},"invalid successor domains"};
+                        return {};
+                    });
             };
-            if (more && !cut) plan_next();
             std::vector<CpuDomain> domains;
-            for (std::size_t i=0; i<links.size(); ++i) {
-                auto& slice = slices[i];
-                Owner owner{i+1,run.session};
-                if (frame.names.at(i+1)!=slice.name)
-                    return Diagnostic{Error::PlanMismatch,slice.name,"changed process"};
-                domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
-                                   std::move(slice.graph),std::move(slice.plan),&exchange});
+            if (!master) {
+                if (auto d = make_domains(slices,domains)) return *d;
             }
+            if (more && !cut) plan_next();
             const bool recovering = cut && start && !total.windows;
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
@@ -883,7 +914,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
-            frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
+            frame.runtime = master ? master->start(run,frame.begin_us,origin,timeout,lead,arm)
+                                   : RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
             if (refused) return *refused;
             if (frame.runtime.fault==SupervisionFault::ActivationElapsed)
                 return Diagnostic{Error::InvalidBoundary,std::to_string(frame.runtime.failed_domain),

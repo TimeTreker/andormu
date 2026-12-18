@@ -1,6 +1,7 @@
 #include "andormu/edge/runtime.hpp"
 #include "andormu/edge/validator.hpp"
 #include "receipts.hpp"
+#include "master_window.hpp"
 #include "journal.hpp"
 #include "admission.hpp"
 #include "storage.hpp"
@@ -373,75 +374,131 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 }
 }  // namespace
 
+namespace detail {
+// Peer links and receipt indices borrow from the same immovable object.
+// Empty ledgers can be built off the handoff path, never reused or retargeted.
+struct MasterWindow {
+    RunId run;
+    pid_t owner = getpid();
+    std::vector<CpuDomain> domains;
+    RuntimeReport result;
+    std::set<pid_t> pids;
+    std::vector<Peer> peers;
+    bool prepared = false;
+
+    MasterWindow(RunId id,std::vector<CpuDomain> ds) : run(id),domains(std::move(ds)) {}
+    MasterWindow(const MasterWindow&) = delete;
+    bool inspect(bool rolling,bool guarded,bool allow_remote);
+};
+
+bool MasterWindow::inspect(bool rolling,bool guarded,bool allow_remote) {
+    std::set<std::string> tasks,lanes;
+    peers.reserve(domains.size());
+    for (const auto& d : domains) {
+        if (((guarded || rolling) && !d.exchange) || !d.owner.valid() || d.pid <= 0 || !pids.insert(d.pid).second ||
+            d.channel.fd() < 0 || result.domains.count(d.owner.domain) ||
+            validate(d.graph,d.plan) || d.plan.boundary().at != domains.front().plan.boundary().at)
+            return false;
+        auto& report = result.domains[d.owner.domain];
+        report.slice = {run,d.owner,fingerprint(d.plan)};
+        std::set<std::string> local;
+        for (const auto& slot : d.plan.slots()) {
+            if (!detail::receipt_size(report.slice,slot)) return false;
+            if (!tasks.insert(slot.task.id).second || lanes.count(slot.task.lane)) return false;
+            local.insert(slot.task.lane);
+        }
+        lanes.insert(local.begin(),local.end());
+        if (d.exchange && d.plan.boundary().at && !rolling) return false;
+        if (!d.plan.boundary().remote.empty() &&
+            (!d.exchange || !allow_remote)) return false;
+        peers.push_back({Link(d.channel,d.pid,report.slice),report,
+                         detail::ReceiptState(d.plan,d.exchange,prepared || guarded),
+                         Inbox(report.slice)});
+    }
+    return true;
+}
+
+StreamMaster::StreamMaster() = default;
+StreamMaster::~StreamMaster() = default;
+
+bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
+    if (pending || !run.valid() || domains.empty() || domains.front().plan.boundary().at<=0) return false;
+    auto next = std::make_unique<MasterWindow>(run,std::move(domains));
+    next->prepared = true;
+    if (!next->inspect(true,false,true)) return false;
+    pending = std::move(next);
+    return true;
+}
+
+RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
+                                  milliseconds lead,const ActivationGuard& guard) {
+    auto window = std::move(pending);
+    if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
+        origin<=0 || window->owner!=getpid()) return {};
+    return RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
+}
+}  // namespace detail
+
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
                                  milliseconds lead,const std::string& activation_directory,
                                  TimingObserver timing,Time rolling_origin,
                                  const ActivationGuard& before_activate) {
-    RuntimeReport result;
+    detail::MasterWindow window(run_,std::move(domains));
+    return execute(window,timeout,lead,activation_directory,std::move(timing),rolling_origin,before_activate);
+}
+
+RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds timeout,
+                                     milliseconds lead,const std::string& activation_directory,
+                                     TimingObserver timing,Time rolling_origin,
+                                     const ActivationGuard& before_activate) {
+    auto& result = window.result;
+    auto& domains = window.domains;
+    auto& peers = window.peers;
+    const auto& pids = window.pids;
     if (gate_) result.startup = StartupStage::Policy;
-    if (used_ || !permit_ || permit_->owner_!=getpid()) return result;
+    if (used_ || !permit_ || permit_->owner_!=getpid()) return std::move(result);
     used_ = true;
     detail::PermitWriter permit(*permit_);
     // Consume the private channel on every outcome, including policy denial.
     auto gate = std::move(gate_);
-    if (before_activate && (gate || !activation_directory.empty() || permit_->watch_)) return result;
+    if (before_activate && (gate || !activation_directory.empty() || permit_->watch_)) return std::move(result);
     if (!run_.valid() || domains.empty() || timeout.count() > INT_MAX ||
-        lead.count() <= 0 || timeout <= lead) return result;
-    std::vector<Peer> peers;
+        lead.count() <= 0 || timeout <= lead) return std::move(result);
     Time target = 0;
     if (rolling_origin) {
         const auto boundary = domains.front().plan.boundary().at;
         if (rolling_origin<0 || boundary<=0 || rolling_origin>INT64_MAX-boundary ||
-            gate || !activation_directory.empty() || permit_->watch_) return result;
+            gate || !activation_directory.empty() || permit_->watch_) return std::move(result);
         target = rolling_origin+boundary;
     }
-    std::set<std::string> tasks,lanes;
-    std::set<pid_t> pids;
-    for (const auto& d : domains) {
-        if ((before_activate && !d.exchange) || !d.owner.valid() || d.pid <= 0 || !pids.insert(d.pid).second ||
-            d.channel.fd() < 0 || result.domains.count(d.owner.domain) ||
-            validate(d.graph,d.plan) || d.plan.boundary().at != domains.front().plan.boundary().at)
-            return result;
-        auto& report = result.domains[d.owner.domain];
-        report.slice = {run_,d.owner,fingerprint(d.plan)};
-        std::set<std::string> local;
-        for (const auto& slot : d.plan.slots()) {
-            if (!detail::receipt_size(report.slice,slot)) return result;
-            if (!tasks.insert(slot.task.id).second || lanes.count(slot.task.lane)) return result;
-            local.insert(slot.task.lane);
-        }
-        lanes.insert(local.begin(),local.end());
-        if ((target && (!d.exchange || d.plan.boundary().at!=target-rolling_origin)) ||
-            (d.exchange && d.plan.boundary().at && !target)) return result;
-        if (!d.plan.boundary().remote.empty() &&
-            (!d.exchange || gate || !activation_directory.empty())) return result;
-        peers.push_back({Link(d.channel,d.pid,report.slice),report,
-                         detail::ReceiptState(d.plan,d.exchange,bool(before_activate)),
-                         Inbox(report.slice)});
-    }
+    if (window.prepared) {
+        if (!target || !(window.run==run_) || window.owner!=getpid()) return std::move(result);
+        if (!before_activate) for (auto& p : peers) p.receipts.import_history();
+    } else if (!window.inspect(bool(target),bool(before_activate),!gate && activation_directory.empty()))
+        return std::move(result);
     if (gate) {
         const auto& policy = gate->policy;
         if (activation_directory.empty() || gate->trial_directory.empty() ||
             gate->supervisor<=0 || gate->supervisor==getpid() || pids.count(gate->supervisor) ||
             gate->channel.fd()<0 || policy.slices.size()!=peers.size() ||
-            detail::startup_scope(policy).empty()) return result;
+            detail::startup_scope(policy).empty()) return std::move(result);
         for (const auto& slice : policy.slices) {
             const auto found = result.domains.find(slice.local.domain);
             if (found==result.domains.end() || !(found->second.slice==slice)) {
                 result.status = Status::Stale;
-                return result;
+                return std::move(result);
             }
         }
         // An undersized storage trial cannot qualify the largest atomic
         // replacement the admitted slices may need, including shutdown.
         if (detail::deployment(result).bytes.size()>policy.witness.bytes) {
             result.status = Status::Full;
-            return result;
+            return std::move(result);
         }
         for (std::size_t i=0; i<peers.size(); ++i) {
             const auto status = detail::journal_capacity(peers[i].link.slice,domains[i].plan,
                                                         policy.witness.bytes);
-            if (status!=Status::Ok) { result.status = status; return result; }
+            if (status!=Status::Ok) { result.status = status; return std::move(result); }
             peers[i].link.volume = policy.witness.volume;
         }
         result.startup = StartupStage::Storage;
@@ -449,11 +506,11 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
     std::unique_ptr<detail::DurableFile> manifest;
     if (!activation_directory.empty()) {
         manifest = detail::DurableFile::open(activation_directory,true);
-        if (!manifest) { result.status = Status::Lost; return result; }
+        if (!manifest) { result.status = Status::Lost; return std::move(result); }
     }
     if (gate) {
         result.status = detail::qualify_storage(*gate,*manifest,result);
-        if (result.status!=Status::Ok) return result;
+        if (result.status!=Status::Ok) return std::move(result);
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
@@ -471,11 +528,11 @@ RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds tim
             if (!producer || bool(at)!=(producer->outcome==CpuOutcome::Completed) ||
                 (at && (*at<*producer->finished || *at<expected.stamp.sampled))) {
                 result.status = Status::Conflict;
-                return result;
+                return std::move(result);
             }
         }
     }
-    return result;
+    return std::move(result);
 }
 
 LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,

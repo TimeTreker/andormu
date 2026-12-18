@@ -2,6 +2,7 @@
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
+#include "../src/master_window.hpp"
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <thread>
@@ -30,6 +31,55 @@ CpuProgram program(const Graph& g) {
 void join(pid_t pid) {
     int status = 0;
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
+}
+
+void prepared_window() {
+    struct Exchange final : CpuExchange {
+        mutable unsigned reads = 0;
+        std::optional<Time> published(const std::string&) const override { ++reads; return {}; }
+        CpuValue view(const std::string&) const override { ++reads; return {}; }
+        bool publish(const CpuRecord&,Time) override { CHECK(false); return false; }
+    } pool;
+    Graph graph{"prior",{fixtures::after("new","prev","cpu",0,3)},
+                {10,{{"prev",{"data",7,{2,1,7}}}},{{"cpu",15}},"prior"}};
+    graph.tasks.front().release = 10;
+    const auto plan = std::get<Plan>(compile(graph));
+    auto [a,b] = Channel::pair();
+    auto input = [&] {
+        std::vector<CpuDomain> domains;
+        domains.push_back({owner,getpid(),a.duplicate(),graph,plan,&pool});
+        return domains;
+    };
+    detail::StreamMaster pending;
+    auto bad = input();
+    bad.front().graph.tasks[0].release++;
+    CHECK(!pending.prepare(run,std::move(bad)));
+    bad = input();
+    bad.front().exchange = nullptr;
+    CHECK(!pending.prepare(run,std::move(bad)));
+    bad = input();
+    bad.push_back({{9,5},getpid()+1,a.duplicate(),graph,plan,&pool});
+    CHECK(!pending.prepare(run,std::move(bad))); // repeated task or lane
+    CHECK(pending.prepare(run,input()));
+    CHECK(!pending.prepare(run,input()));
+    Packet packet;
+    CHECK(!pool.reads && b.receive_packet(getpid(),packet,0ms)==Status::Timeout);
+    const auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        CHECK(pending.start(run,10,1,200ms,10ms,{}).status==Status::Invalid && !pool.reads);
+        _exit(0);
+    }
+    join(child);
+    auto wrong = run;
+    ++wrong.version;
+    CHECK(pending.start(wrong,10,1,200ms,10ms,{}).status==Status::Invalid);
+    CHECK(pending.start(run,10,1,200ms,10ms,{}).status==Status::Invalid); // consumed
+    CHECK(pending.prepare(run,input()));
+    CHECK(pending.start(run,11,1,200ms,10ms,{}).status==Status::Invalid);
+    CHECK(pending.prepare(run,input()));
+    CHECK(pending.start(run,10,INT64_MAX,200ms,10ms,{}).status==Status::Invalid);
+    CHECK(!pool.reads && b.receive_packet(getpid(),packet,0ms)==Status::Timeout);
 }
 
 void normal(int count) {
@@ -200,6 +250,7 @@ void inject(Fault fault,Status expected) {
 }  // namespace
 
 int main() {
+    prepared_window();
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
     CpuHooks hooks;

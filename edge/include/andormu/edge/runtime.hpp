@@ -4,7 +4,7 @@
 #include "permit.hpp"
 
 namespace andormu::edge {
-namespace detail { struct CpuRotation; }
+namespace detail { struct CpuRotation; struct MasterWindow; class StreamMaster; }
 struct CpuDomain {
     Owner owner;
     pid_t pid;
@@ -61,6 +61,10 @@ public:
                       Time rolling_origin = 0,
                       const ActivationGuard& before_activate = {});
 private:
+    friend class detail::StreamMaster;
+    RuntimeReport execute(detail::MasterWindow&,std::chrono::milliseconds,
+                          std::chrono::milliseconds,const std::string&,TimingObserver,
+                          Time,const ActivationGuard&);
     RunId run_;
     std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};
     std::optional<StartupGate> gate_;
