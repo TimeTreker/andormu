@@ -24,12 +24,19 @@ struct PayloadCodec {
 };
 PayloadCodec mock_codec();
 
+// Logical microseconds on the producer's dispatcher. A control check can
+// overlap the worker finishing and precedes receipt retirement.
+struct PublicationTrace {
+    Time checking = 0, checked = 0, retired = 0, encoding = 0;
+};
+
 // One required cross-process binding, even when the consumer did not run.
 // latest is the inclusive publication limit after transfer and any cutoff.
 struct RemoteInput {
     std::string consumer,port,producer;
     Time latest;
     std::optional<Time> published{};
+    std::optional<PublicationTrace> trace{}; // live publications only, never restored
     bool late() const { return published && *published>latest; }
 };
 
@@ -141,6 +148,7 @@ struct StreamHooks {
     // Master-local diagnostics. Cleared at launch. Only a fully drained
     // checkpoint window rejected for timing transfers its report here.
     std::optional<RuntimeReport>* rejected_timing = nullptr;
+    bool audit_publications = false; // include input audit and producer stage times
 };
 struct StreamReport {
     Time windows = 0;

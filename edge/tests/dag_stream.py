@@ -237,6 +237,58 @@ with TemporaryDirectory() as tmp:
     else:
         raise AssertionError("tampered producer timing accepted")
 
+# One producer fans out to ports at every exact stage boundary.
+prefix = b"0 a/0 1 0 1 0 0 0 0 0 10\n1 b/0 0 1 -1 7 0 6 100 100 -1"
+stages = prefix + b"".join(f" p{i} a/0 {i} 60 20 30 40 50".encode()
+                           for i in (9, 10, 20, 30, 40, 50, 60)) + b"\n"
+result = pressure.parse(stages, False, 2, {}, 3, 0, stages=True)
+assert result["publication_stages"]["a"] == dict(
+    published=7, late=6, before_receipt=1, before_check=1, control_check=1, retirement=1,
+    notification=1, encoding=1, receipt_us=150, control_overlap_us=50,
+    notification_us=50, encoding_us=50)
+for check, overlap in ((b"2 15", 25), (b"1 9", 0)):
+    parsed = pressure.parse(stages.replace(b"20 30", check), False, 2, {}, 3, 0, stages=True)
+    assert parsed["publication_stages"]["a"]["control_overlap_us"] == overlap
+for bad in (stages.replace(b"20 30", b"21 30", 1), stages.replace(b"20 30", b"31 30"),
+            stages.replace(b"40 50", b"29 50"), stages.replace(b"40 50", b"40 61"),
+            stages.replace(b"20 30 40 50", b"2 3 4 5"), stages.replace(b"40 50", b"40")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, stages=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid publication stages accepted")
+
+absent = (b"0 a/0 0 0 -1 0 0 0 0 0 -1 missed_slot\n"
+          b"1 b/0 0 1 -1 1 1 0 100 100 -1 p a/0 50 -1 -1 -1 -1 -1\n")
+assert not pressure.parse(absent, False, 2, {}, 3, 0, stages=True)["publication_stages"]
+try:
+    pressure.parse(absent.replace(b"50 -1 -1", b"50 -1 0"), False, 2, {}, 3, 0, stages=True)
+except ValueError as e:
+    assert "stages on absent publication" in str(e)
+else:
+    raise AssertionError("absent producer with stage times accepted")
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=2, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(stages)
+            data["runs"].append(dict(load=load, deployment=label, **result))
+    for group in pressure.summarize(root, data):
+        assert group["publication_stages"]["a"]["late"] == 12
+    data["runs"][1]["publication_stages"] = {}
+    for enabled, expected_error in ((False, "require a timeline"), (True, "changed publication stages")):
+        data["audit_timeline"] = enabled
+        try:
+            pressure.summarize(root, data)
+        except ValueError as e:
+            assert expected_error in str(e)
+        else:
+            raise AssertionError("inconsistent publication audit accepted")
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     data = dict(cpus=[0, 1], windows=1, runs=[])

@@ -133,7 +133,7 @@ void exercise(Fault f) {
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
-    hooks.audit_inputs = true;
+    hooks.audit_publications = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -149,6 +149,13 @@ void exercise(Fault f) {
             const auto tick = link.latest/step;
             CHECK(link.port=="in" && link.consumer=="read/"+std::to_string(tick));
             CHECK(link.producer=="sample/"+std::to_string(tick-2));
+            CHECK(bool(link.trace)==bool(link.published));
+            if (link.trace) {
+                const auto& trace = *link.trace;
+                CHECK(trace.checking>=0 && trace.checking<=trace.checked &&
+                      trace.checked<=trace.retired && trace.retired<=trace.encoding &&
+                      trace.encoding<=*link.published);
+            }
             if (f==Fault::Drop && tick==4) CHECK(!link.published && !link.late());
             else if (f!=Fault::Late) CHECK(link.published && !link.late());
         }

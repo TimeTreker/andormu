@@ -594,6 +594,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         detail::CpuRotation rotation;
+        rotation.control_check = exchange.control_check();
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
@@ -830,6 +831,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     const auto parent = getpid();
     try {
         detail::Exchange exchange(plan.banks,layout,codec,run);
+        if (hooks.audit_publications) exchange.audit_publications();
         std::optional<detail::StreamCut> cut;
         const auto* hot = hooks.standby ? &*hooks.standby : nullptr;
         if (hooks.checkpoint && !cut.emplace().open(*hooks.checkpoint,dag,layout,run,plan.rings,
@@ -840,7 +842,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         if (windows>INT64_MAX/dag.window_us-base)
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
-        plan.audit = hooks.audit_inputs;
+        plan.audit = hooks.audit_inputs || hooks.audit_publications;
         plan.retain_for_cut = cut.has_value();
         plan.remaining = windows;
         const auto carry = hot ? plan.boundary.outputs : detail::Outputs{};
@@ -1069,8 +1071,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 }
                 for (const auto& event : d.timing) total.events += event.second.size();
             }
-            for (auto& input : frame.remote_inputs)
+            for (auto& input : frame.remote_inputs) {
                 input.published = exchange.published(input.producer);
+                if (hooks.audit_publications) input.trace = exchange.trace(input.producer);
+            }
             ++total.windows;
             if (cut) {
                 auto* trace = hooks.commit_trace;

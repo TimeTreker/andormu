@@ -51,6 +51,7 @@ class Exchange final : public CpuExchange {
     std::map<std::string,Entry> banks;
     std::map<std::string,Entry> staged;
     bool ready = false;
+    std::optional<std::pair<Time,Time>> check;
     const Cell* committed(const std::string&) const;
 public:
     Exchange(const Routes&,const ProcessLayout&,const PayloadCodec&,RunId);
@@ -66,6 +67,10 @@ public:
     bool append_checkpoint(ipc::wire::Writer&,const std::string&,Time boundary) const;
     bool seed(const std::string&,Time,const ipc::Packet&);
     void seal_restore();
+    // Enabled before fork. Each dispatcher updates only its private copy.
+    void audit_publications() { check.emplace(); }
+    std::pair<Time,Time>* control_check() { return check ? &*check : nullptr; }
+    std::optional<PublicationTrace> trace(const std::string&) const;
     std::optional<Time> published(const std::string&) const override;
     CpuValue view(const std::string&) const override;
     bool publish(const CpuRecord&,Time) override;

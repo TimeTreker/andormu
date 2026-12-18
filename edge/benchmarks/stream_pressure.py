@@ -89,6 +89,51 @@ def producer_timing(ids, outcomes, times):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
+def publication_stages(ids, times, traces):
+    """Attribute the first late stage per consumer port using logical producer times."""
+    seen = {}
+    counts = defaultdict(Counter)
+    for consumer, (_, ports) in ids.items():
+        for port, (producer, latest) in ports.items():
+            trace = traces[consumer, port]
+            if trace != seen.setdefault(producer, trace):
+                raise ValueError(f"conflicting publication stages for {producer}")
+            published = times[consumer].publications[port]
+            if published < 0:
+                if trace != (-1, -1, -1, -1):
+                    raise ValueError(f"stages on absent publication for {producer}")
+                continue
+            checking, checked, retired, encoding = trace
+            finish = times[producer].finish
+            # A worker may finish during, or even just after, the control
+            # check. Charge only the portion overlapping receipt wait.
+            if not (0 <= checking <= checked <= retired <= encoding <= published and finish <= retired):
+                raise ValueError(f"invalid publication stages for {producer}")
+            stats = counts[producer.rsplit("/", 1)[0]]
+            stats["published"] += 1
+            if published <= latest:
+                continue
+            stats["late"] += 1
+            if finish > latest:
+                stats["before_receipt"] += 1
+                continue
+            if checking > latest:
+                stats["before_check"] += 1
+            elif checked > latest:
+                stats["control_check"] += 1
+            elif retired > latest:
+                stats["retirement"] += 1
+            elif encoding > latest:
+                stats["notification"] += 1
+            else:
+                stats["encoding"] += 1
+            stats["receipt_us"] += retired - finish
+            stats["control_overlap_us"] += max(0, checked - max(finish, checking))
+            stats["notification_us"] += encoding - retired
+            stats["encoding_us"] += published - encoding
+    return {k: dict(v) for k, v in sorted(counts.items())}
+
+
 def metrics(rows):
     jitter = sorted(d for _, _, d, _ in rows if d >= 0)
     events = Counter(e for _, _, _, ev in rows for e in ev)
@@ -103,6 +148,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
     mode = "--stream-inputs" if args.audit_inputs else "--stream"
     if args.audit_schedule:
         mode = "--stream-timeline" if args.audit_timeline else "--stream-schedule"
+    if args.audit_publication:
+        mode = "--stream-publication"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -112,11 +159,15 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if p.returncode not in (0, 3):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
-                 schedule=args.audit_schedule, timeline=args.audit_timeline)
+                 schedule=args.audit_schedule, timeline=args.audit_timeline,
+                 stages=args.audit_publication)
 
 
-def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False):
+def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
+          stages=False):
+    timeline = timeline or stages
     schedule = schedule or timeline
+    traces = {}
     times = {}
     by_node = defaultdict(list)
     ids = {}
@@ -141,7 +192,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         if schedule:
             begin, planned = map(int, events[:2])
             events = events[2:]
-            width = 4 if timeline else 3
+            width = 8 if stages else 4 if timeline else 3
             if (begin < 0 or not begin <= planned < 2**63 or starts.setdefault(index, begin) != begin or
                     len(events) < width*required + int(timeline)):
                 raise ValueError(f"invalid reservation {line}")
@@ -164,6 +215,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     if not -1 <= publication < 2**63:
                         raise ValueError(f"invalid publication {line}")
                     times[key].publications[port] = publication
+                    if stages:
+                        traces[key, port] = tuple(map(int, events[i+4:i+8]))
             events = events[width*required:]
             if timeline:
                 if (not LIMITS.issuperset(events) or len(events) != len(set(events)) or
@@ -190,6 +243,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         raise ValueError("exit code does not match receipts")
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
+    phases = publication_stages(ids, times, traces) if stages else None
     expected.update(ids)
     if pooled is not None:
         for key, rows in by_node.items():
@@ -200,6 +254,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["absent_fanout"] = fanout
     if timeline:
         result["producer_timing"] = timing
+    if stages:
+        result["publication_stages"] = phases
     return result
 
 
@@ -215,6 +271,9 @@ def summarize(root, data):
     audit = "remote" in data["runs"][0]["total"]
     schedule = data.get("audit_schedule", False)
     timeline = data.get("audit_timeline", False)
+    stages = data.get("audit_publication", False)
+    if stages and not timeline:
+        raise ValueError("publication stages require a timeline")
     if timeline and not (schedule and audit):
         raise ValueError("timeline requires scheduled input audit")
     for load, label in dict.fromkeys(order):
@@ -222,6 +281,7 @@ def summarize(root, data):
         remote = Counter()
         fanout = defaultdict(Counter)
         timing = defaultdict(Counter)
+        phases = defaultdict(Counter)
         for i, run in enumerate(data["runs"]):
             if order[i] != (load, label):
                 continue
@@ -229,7 +289,12 @@ def summarize(root, data):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
-                            schedule=schedule, timeline=timeline)
+                            schedule=schedule, timeline=timeline, stages=stages)
+            if stages:
+                if run.get("publication_stages") != checked["publication_stages"]:
+                    raise ValueError("changed publication stages")
+                for key, stats in checked["publication_stages"].items():
+                    phases[key].update(stats)
             if timeline:
                 if run.get("producer_timing") != checked["producer_timing"]:
                     raise ValueError("changed producer timing")
@@ -254,6 +319,8 @@ def summarize(root, data):
             group["absent_fanout"] = {k: dict(v) for k, v in sorted(fanout.items())}
         if timeline:
             group["producer_timing"] = {k: dict(v) for k, v in sorted(timing.items())}
+        if stages:
+            group["publication_stages"] = {k: dict(v) for k, v in sorted(phases.items())}
         groups.append(group)
     return groups
 
@@ -280,10 +347,13 @@ def main():
                    help="also require equal planned starts, remote versions and publication limits")
     p.add_argument("--audit-timeline", action="store_true",
                    help="include schedule checks and resolve absent and late ports by producer stage")
+    p.add_argument("--audit-publication", action="store_true",
+                   help="include timeline checks and split late publications at control and receipt stages")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_timeline = args.audit_timeline or args.audit_publication
     args.audit_schedule = args.audit_schedule or args.audit_timeline
     counts = dict(a=args.windows, b=args.windows if args.windows_b is None else args.windows_b)
     cpus = [int(i) for i in args.cpus.split(",")]
@@ -326,6 +396,8 @@ def main():
     data["audit_schedule"] = args.audit_schedule
     if args.audit_timeline:
         data["audit_timeline"] = True
+    if args.audit_publication:
+        data["audit_publication"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

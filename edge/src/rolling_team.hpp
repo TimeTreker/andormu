@@ -56,5 +56,6 @@ struct CpuRotation {
     // Only on the first hot window. Restore after local preparation and
     // before accepting the authenticated Activate message.
     std::function<bool()> restore{};
+    std::pair<Time,Time>* control_check = nullptr; // dispatcher only, logical microseconds
 };
 }  // namespace andormu::edge::detail

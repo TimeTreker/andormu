@@ -87,8 +87,13 @@ void permissions() {
     r.finished = 1;
     CHECK(!reader.publish(r,1) && !reader.view(r.task));
     detail::Exchange writer(routes,layout,codec,{2,1,1,1});
+    CHECK(!writer.control_check());
+    writer.audit_publications();
+    *writer.control_check() = {3,4};
+    r.retired = 5;
     writer.restrict_to("a");
     CHECK(writer.publish(r,1) && writer.published(r.task) && !writer.view(r.task));
+    CHECK(writer.trace(r.task) && writer.trace(r.task)->checked==4 && writer.trace(r.task)->retired==5);
     CHECK(!writer.publish(r,1));
     detail::Rings ring{{"sensor",{"a",150000,150000,1}}};
     auto expected = routes.at(r.task).expected;
@@ -107,7 +112,11 @@ void permissions() {
     CHECK(writer.published(r.task) && !writer.publish(r,1));
     writer.activate_next();
     r.task = "sensor/1";
+    CHECK(!writer.trace(r.task));
+    *writer.control_check() = {6,7};
+    r.retired = 8;
     CHECK(!writer.published(r.task) && writer.publish(r,1) && !writer.view(r.task));
+    CHECK(writer.trace(r.task)->checked==7 && writer.trace(r.task)->retired==8);
     r.task = "sensor/0";
     reader.rotate(ring,{{r.task,expected}});
     reader.prepare_next(ring,{{"sensor/1",expected}});
@@ -122,10 +131,12 @@ void permissions() {
     CHECK(!next.view(r.task) && !next.published(r.task));
 
     detail::Exchange restore(routes,layout,codec,{4,1,1,1});
+    restore.audit_publications();
     ipc::wire::Writer w;
     const ipc::Packet payload{0,9,255};
     CHECK(!restore.append_checkpoint(w,r.task,101) && w.bytes.empty());
     CHECK(restore.seed(r.task,101,payload));
+    CHECK(!restore.trace(r.task));
     CHECK(!restore.append_checkpoint(w,r.task,100) && w.bytes.empty());
     CHECK(restore.append_checkpoint(w,r.task,101));
     ipc::wire::Reader saved{w.bytes};

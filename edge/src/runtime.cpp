@@ -646,7 +646,10 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     // Failed storage stops the stream permanently at its last intact prefix.
     hooks.supervise = [&]() -> std::optional<Clock::time_point> {
         const auto previous = link.expires;
+        auto* check = rotation ? rotation->control_check : nullptr;
+        if (check) check->first = now()-activation;
         if (status==Status::Ok) status = link.check_control();
+        if (check) check->second = now()-activation;
         if (status==Status::Ok && previous!=link.expires)
             status = journal->check_volume(link.volume);
         if (status!=Status::Ok) return {};

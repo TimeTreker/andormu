@@ -17,12 +17,13 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool timeline = argc==7 && std::string_view(argv[6])=="--stream-timeline";
+    const bool publication = argc==7 && std::string_view(argv[6])=="--stream-publication";
+    const bool timeline = publication || (argc==7 && std::string_view(argv[6])=="--stream-timeline");
     const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication]\n";
         return 2;
     }
     Time windows = 0;
@@ -44,8 +45,9 @@ int main(int argc,char** argv) {
     if (stream) {
         StreamHooks hooks;
         hooks.audit_inputs = audit;
+        hooks.audit_publications = publication;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
@@ -74,6 +76,12 @@ int main(int argc,char** argv) {
                             for (const auto* link : stats.links) {
                                 std::cout << ' ' << link->port << ' ' << link->producer << ' ' << link->latest;
                                 if (timeline) std::cout << ' ' << link->published.value_or(-1);
+                                if (publication) {
+                                    if (auto t = link->trace)
+                                        std::cout << ' ' << t->checking << ' ' << t->checked
+                                                  << ' ' << t->retired << ' ' << t->encoding;
+                                    else std::cout << " -1 -1 -1 -1";
+                                }
                             }
                         }
                     }

@@ -16,6 +16,7 @@ struct alignas(64) Exchange::Cell {
     std::uint64_t session;
     Time at = 0;
     std::size_t length = 0;
+    PublicationTrace trace{0,0,-1,0}; // fits in the cache line, absent for seeded history
     explicit Cell(std::uint64_t id) : session(id) {}
 };
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
@@ -53,6 +54,7 @@ struct Exchange::Mapping {
 
 Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const PayloadCodec& c,RunId run)
     : codec(c),capacity(layout.slot_bytes),session(run.session) {
+    static_assert(sizeof(Cell)==64);
     std::map<std::string,std::size_t> counts;
     for (const auto& item : routes) ++counts[item.second.writer];
     const auto stride = sizeof(Cell)+((capacity+63)/64)*64;
@@ -140,6 +142,12 @@ std::optional<Time> Exchange::published(const std::string& id) const {
     if (const auto* cell = committed(id)) return cell->at;
     return {};
 }
+std::optional<PublicationTrace> Exchange::trace(const std::string& id) const {
+    if (!check) return {};
+    const auto* cell = committed(id);
+    if (!cell || cell->trace.retired<0) return {};
+    return cell->trace;
+}
 CpuValue Exchange::view(const std::string& id) const {
     return published(id) ? slots.at(id).view : CpuValue{};
 }
@@ -181,9 +189,11 @@ bool Exchange::publish(const CpuRecord& r,Time activation) {
     const auto& stamp = r.snapshot->origin;
     if (expected.stamp.sampled!=stamp.sampled || expected.stamp.clock_epoch!=stamp.clock_epoch ||
         expected.stamp.calibration!=stamp.calibration) return false;
+    using namespace std::chrono;
+    if (check) cell->trace = {check->first,check->second,r.retired,
+        duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()-activation};
     cell->length = codec.encode(expected.type,*r.output,cell+1,capacity);
     if (!cell->length || cell->length>capacity) return false;
-    using namespace std::chrono;
     cell->at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()-activation;
     if (cell->at<*r.finished) return false;
     cell->committed.store(slot.generation,std::memory_order_release);
