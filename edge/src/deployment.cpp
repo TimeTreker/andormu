@@ -95,6 +95,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
+        return Diagnostic{Error::InvalidProgram,{},"checkpoint polling outside window"};
     if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
                                       layout.checkpoint_stage_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
@@ -132,6 +134,7 @@ struct StreamPlan {
     std::map<std::string,Time> expires;
     detail::Outputs required;
     bool retain_for_cut = false;
+    Time last_release = 0;
     bool audit = false, bindings = false;
     std::vector<LocalInput> local_inputs;
     std::vector<RemoteInput> inputs;
@@ -188,7 +191,9 @@ struct StreamPlan {
             boundary.outputs.erase(it->first);
             it = expires.erase(it);
         }
+        last_release = boundary.at;
         for (const auto& s : plan.slots()) {
+            last_release = std::max(last_release,s.start);
             const auto& t = s.task;
             const auto it = rings.find(t.id.substr(0,t.id.rfind('/')));
             if (it==rings.end()) continue;
@@ -668,6 +673,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 if (auto d = prepare(*current,run,*slice)) return d;
             }
             const auto end = plan.boundary.at;
+            // Copy this window's global release before the planner advances.
+            const auto last_release = plan.last_release;
             if (command[0]==1) {
                 if (!prebind || rotation.restore) ahead.request(rotation.origin,begin);
                 else ahead.request(rotation.origin,begin,{},[&prepare,&successor,run](
@@ -691,8 +698,12 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (cut) {
                 // Stop acknowledges a local drain. Only the authenticated
                 // request after the global barrier authorizes a snapshot.
-                if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok ||
-                    command!=ipc::Packet{3})
+                auto status = ipc::Status::Invalid;
+                if (!layout.checkpoint_poll_us) status = channel.receive_packet(parent,command,timeout);
+                else if (last_release<=INT64_MAX-rotation.origin)
+                    status = detail::receive_checkpoint(channel,parent,command,steady_clock::now()+timeout,
+                                                        rotation.origin+last_release,layout.checkpoint_poll_us);
+                if (status!=ipc::Status::Ok || command!=ipc::Packet{3})
                     return Diagnostic{Error::WorkerUnavailable,initial.name,"missing checkpoint request"};
                 if (!cut->reply(channel,run,nodes))
                     return Diagnostic{Error::CallbackFailed,initial.name,"operator checkpoint rejected"};
@@ -709,7 +720,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes"});
+                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes",
+                            "checkpoint_poll_us"});
+        if (doc["spec"]["checkpoint_poll_us"])
+            layout.checkpoint_poll_us = number(doc["spec"],"checkpoint_poll_us");
         if (doc["spec"]["checkpoint_reserve_bytes"]) {
             const auto bytes = number(doc["spec"],"checkpoint_reserve_bytes");
             if (static_cast<std::uint64_t>(bytes)>SIZE_MAX)

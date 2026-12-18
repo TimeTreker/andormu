@@ -2,6 +2,8 @@
 #include "hash.hpp"
 #include <algorithm>
 #include <cstring>
+#include <cerrno>
+#include <poll.h>
 
 namespace andormu::edge::detail {
 namespace {
@@ -57,6 +59,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_stage_us) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
+    }
+    if (layout.checkpoint_poll_us) {
+        h.add("checkpoint-poll-us");
+        h.add(layout.checkpoint_poll_us);
     }
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
@@ -121,6 +127,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
                      std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
     identity = options.identity;
     guarded = bool(options.reconcile);
+    poll_us = layout.checkpoint_poll_us;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -376,6 +383,35 @@ bool StreamCut::begin(RunId run,SyncTimes* times) {
     return file->save(intent(run),times,defer_checkpoint_reclaim);
 }
 
+ipc::Status receive_checkpoint(const ipc::Channel& channel,pid_t peer,ipc::Packet& packet,
+                               std::chrono::steady_clock::time_point deadline,Time at,Time budget) {
+    using namespace std::chrono;
+    if (peer<=0 || at<0 || budget<1 || budget>1000) return ipc::Status::Invalid;
+    if (channel.fd()<0) return ipc::Status::Lost;
+    const Time stop = duration_cast<microseconds>(deadline.time_since_epoch()).count();
+    for (;;) {
+        const Time now = now_us();
+        if (now>=stop) return ipc::Status::Timeout;
+        if (now>=at && now-at<budget) {
+            const auto status = channel.receive_packet(peer,packet,0ms);
+            if (status!=ipc::Status::Timeout) return status;
+            continue;
+        }
+        // Park before the window or after its one bounded polling interval.
+        // A signal or early arrival never creates a new timeout or poll budget.
+        const Time wait = (now<at ? std::min(at,stop) : stop)-now;
+        const timespec delay{wait/1000000,(wait%1000000)*1000};
+        pollfd source{channel.fd(),POLLIN,0};
+        const auto ready = ppoll(&source,1,&delay,nullptr);
+        if (ready<0 && errno!=EINTR) return ipc::Status::Lost;
+        if (ready>0) {
+            if (now_us()>=stop) return ipc::Status::Timeout;
+            const auto status = channel.receive_packet(peer,packet,0ms);
+            if (status!=ipc::Status::Timeout) return status;
+        }
+    }
+}
+
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
                        RunId run,Time start,const BoundaryState& b,
                        const std::map<std::string,Time>& expires,const Exchange& pool,
@@ -385,6 +421,8 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     if (trace) trace->collecting = now();
     // Drain, timing, coverage and staging are already confirmed. Start
     // every worker snapshot before allocating and encoding the master cut.
+    // All replies share a single budget, regardless of worker count.
+    const auto polling_from = poll_us ? now() : 0;
     const ipc::Packet request{3};
     for (const auto& link : links)
         if (link.send_packet(request)!=ipc::Status::Ok) return false;
@@ -419,8 +457,11 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     for (std::size_t i=0; i<links.size(); ++i) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline-std::chrono::steady_clock::now());
-        if (left.count()<=0 ||
-            links[i].receive_packet(frame.children.at(i+1),packet,left)!=ipc::Status::Ok) return false;
+        if (left.count()<=0) return false;
+        const auto peer = frame.children.at(i+1);
+        const auto status = poll_us ? receive_checkpoint(links[i],peer,packet,deadline,polling_from,poll_us)
+                                    : links[i].receive_packet(peer,packet,left);
+        if (status!=ipc::Status::Ok) return false;
         Reader r{packet};
         if (!(get_run(r)==run)) return false;
         const auto size = r.get();

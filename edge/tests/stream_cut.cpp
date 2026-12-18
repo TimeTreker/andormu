@@ -100,6 +100,33 @@ public:
     void stop() noexcept override { CHECK(last.expired()); }
 };
 
+void snapshot_poll() {
+    using namespace std::chrono;
+    auto [tx,rx] = ipc::Channel::pair();
+    auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
+    auto receive = [&](pid_t peer,Time at,Time budget,milliseconds timeout) {
+        ipc::Packet command;
+        const auto result = detail::receive_checkpoint(rx,peer,command,steady_clock::now()+timeout,at,budget);
+        if (result==ipc::Status::Ok) CHECK(command==ipc::Packet{3});
+        else CHECK(command.empty());
+        return result;
+    };
+    const auto self = getpid();
+    CHECK(receive(self,now(),0,1ms)==ipc::Status::Invalid);
+    CHECK(receive(self,now(),1001,1ms)==ipc::Status::Invalid);
+    CHECK(receive(self,now()+1000000,500,2ms)==ipc::Status::Timeout);
+    CHECK(receive(self,now(),500,2ms)==ipc::Status::Timeout);
+    CHECK(tx.send_packet({3})==ipc::Status::Ok);
+    CHECK(receive(self,now(),500,0ms)==ipc::Status::Timeout);
+    CHECK(receive(self,now()+1000000,500,50ms)==ipc::Status::Ok);
+    CHECK(tx.send_packet({3})==ipc::Status::Ok);
+    CHECK(receive(self+1,now(),500,50ms)==ipc::Status::Stale);
+    CHECK(tx.send_packet({3})==ipc::Status::Ok);
+    CHECK(receive(self,0,500,50ms)==ipc::Status::Ok);
+    tx.close();
+    CHECK(receive(self,now()+1000000,500,50ms)==ipc::Status::Lost);
+}
+
 void snapshot_encoding() {
     class Variable final : public StatefulOperator, public Checkpointable {
     public:
@@ -157,6 +184,7 @@ void snapshot_lifetime() {
         StreamHooks hooks;
         hooks.checkpoint = StreamCheckpoint{dir.path,"probe-v1"};
         groups.checkpoint_stage_us = 40000;
+        groups.checkpoint_poll_us = mixed ? 0 : 700;
         CommitTrace trace;
         hooks.commit_trace = &trace;
         bool checked = false;
@@ -250,6 +278,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     auto groups = layout;
     groups.handoff_advance_us = 150000;
     groups.checkpoint_reserve_bytes = reserve;
+    if (guarded) groups.checkpoint_poll_us = 700;
     ++groups.slots;
     const auto boundary = dag.window_us-groups.handoff_advance_us;
     auto run_window = [&](RunId id,const ProcessLayout& config,StreamHooks hooks={}) {
@@ -313,6 +342,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     image.reset();
     auto changed = groups;
     changed.handoff_advance_us = 0;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.checkpoint_stage_us = 50000;
@@ -784,6 +816,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     CHECK(argc==1);
+    snapshot_poll();
     snapshot_encoding();
     snapshot_lifetime();
     takeover();

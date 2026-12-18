@@ -4,6 +4,11 @@
 #include "exchange.hpp"
 
 namespace andormu::edge::detail {
+// Wait around a predicted snapshot exchange. Every packet, including an
+// early arrival, must still pass the channel's credential checks.
+ipc::Status receive_checkpoint(const ipc::Channel&,pid_t,ipc::Packet&,
+                               std::chrono::steady_clock::time_point deadline,Time at,Time budget);
+
 // Only the owner can advance the durable cut. Children inherit the lease
 // and the validated initial state until the entire process group exits.
 class StreamCut {
@@ -14,6 +19,7 @@ class StreamCut {
     bool defer_marker_reclaim = false;
     bool defer_checkpoint_reclaim = false;
     std::size_t body_bytes = DurableFile::window_bytes;
+    Time poll_us = 0;
     ipc::Packet load_buffer;
     bool standby = false;
     // An exact wire prefix per carried generation. Build once while the
