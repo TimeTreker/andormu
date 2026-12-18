@@ -445,8 +445,27 @@ with TemporaryDirectory() as tmp:
         for label in "abba":
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(chain)
             data["runs"].append(dict(load=load, deployment=label, **linked))
-    for group in pressure.summarize(root, data):
+    import stream_impact
+    data["groups"] = pressure.summarize(root, data)
+    data["inputs"] = {}
+    for group in data["groups"]:
         assert group["missing_roots"] == {"b": {"a": 2}, "c": {"a": 2}}
+    impacts = stream_impact.verify(root, data, "c")["groups"]
+    assert len(impacts) == 6
+    assert all(r["instances"] == r["consumers"] == 2 and r["max_consumers"] == 1
+               and r["root"] == "a" and r["outcome"] == "worker_miss" for r in impacts)
+    assert not stream_impact.verify(root, data, "a")["groups"]
+    sample = dict(load=0, deployment="a", missing_bindings={"c/0": links["c/0"], "c/1": links["c/0"]})
+    assert stream_impact.impact([sample, sample], "c") == [
+        dict(load=0, deployment="a", root="a", outcome="worker_miss",
+             instances=2, consumers=4, max_consumers=2)]
+    for bad, node in ((dict(data, audit_bindings=False), "c"), (dict(data, groups=[]), "c"), (data, "z")):
+        try:
+            stream_impact.verify(root, bad, node)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unverified root evidence accepted")
     data["runs"][0]["missing_bindings"] = {}
     try:
         pressure.summarize(root, data)

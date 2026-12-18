@@ -1,0 +1,1524 @@
+{
+  "scope-pressure": {
+    "source_sha256": "cb5647b798bd42400f87dffa020b8ae068a4a13a2d1b7177b6d410fd08c162d9",
+    "node": "control",
+    "inputs": {
+      "a_binary": "53373d7290188650bedeaacac34ba084dfbb2fe34f5b2c2913eca111f28f4477",
+      "b_binary": "53373d7290188650bedeaacac34ba084dfbb2fe34f5b2c2913eca111f28f4477",
+      "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+      "a": "6a01696892a471061ec5604394de3ac385432cb37ede86304d4f61696b3d0714",
+      "b": "92703c4420de5b3f8b82bbfdaaa184303791c7032be018f8b6714381f78035a3",
+      "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+      "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+      "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+    },
+    "groups": [
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 12,
+        "max_consumers": 11
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 9,
+        "consumers": 9,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 11,
+        "consumers": 11,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 11,
+        "max_consumers": 10
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "prediction",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 13,
+        "max_consumers": 11
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 9,
+        "max_consumers": 8
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 32,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 17,
+        "max_consumers": 17
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 11,
+        "max_consumers": 10
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 4,
+        "consumers": 4,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 3,
+        "consumers": 12,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 14,
+        "consumers": 14,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 11,
+        "consumers": 35,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 2,
+        "consumers": 11,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 40,
+        "consumers": 49,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 6,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "camera",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 7,
+        "consumers": 102,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 15,
+        "max_consumers": 15
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 7,
+        "consumers": 106,
+        "max_consumers": 17
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 9,
+        "consumers": 9,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 14,
+        "consumers": 75,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "point_cloud_preprocess",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 8,
+        "max_consumers": 8
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 37,
+        "consumers": 114,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 9,
+        "consumers": 28,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 12,
+        "max_consumers": 11
+      }
+    ]
+  },
+  "scope-reverse": {
+    "source_sha256": "d78a9d10efdef945fe38680c1b4778135db29c0d555a3e280dc9fec9ccaf7df7",
+    "node": "control",
+    "inputs": {
+      "a_binary": "53373d7290188650bedeaacac34ba084dfbb2fe34f5b2c2913eca111f28f4477",
+      "b_binary": "53373d7290188650bedeaacac34ba084dfbb2fe34f5b2c2913eca111f28f4477",
+      "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+      "a": "92703c4420de5b3f8b82bbfdaaa184303791c7032be018f8b6714381f78035a3",
+      "b": "6a01696892a471061ec5604394de3ac385432cb37ede86304d4f61696b3d0714",
+      "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+      "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+      "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+    },
+    "groups": [
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 32,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 6,
+        "consumers": 6,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 14,
+        "max_consumers": 14
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 17,
+        "consumers": 17,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 4,
+        "consumers": 4,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "camera",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 6,
+        "consumers": 74,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 15,
+        "max_consumers": 15
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 8,
+        "consumers": 121,
+        "max_consumers": 17
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 8,
+        "consumers": 8,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 7,
+        "consumers": 7,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "lidar",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 18,
+        "consumers": 131,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 3,
+        "consumers": 11,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "completed",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 37,
+        "consumers": 63,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 8,
+        "max_consumers": 4
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 3,
+        "consumers": 19,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 10,
+        "consumers": 10,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 6,
+        "consumers": 42,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 31,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 27,
+        "consumers": 27,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 16,
+        "max_consumers": 11
+      }
+    ]
+  },
+  "dispatch-pressure": {
+    "source_sha256": "c804f5e46914f58ef1f740ec8ab92d10af86e606e6fe625f7e3cea2211c8bfd6",
+    "node": "control",
+    "inputs": {
+      "a_binary": "d3f1695ea399a6a329811cd74b16a00ae4b9ab434d45de2d27a484c0f008c927",
+      "b_binary": "d3f1695ea399a6a329811cd74b16a00ae4b9ab434d45de2d27a484c0f008c927",
+      "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+      "a": "92703c4420de5b3f8b82bbfdaaa184303791c7032be018f8b6714381f78035a3",
+      "b": "5c86467a68e7a9166f53b90077884235fb075bb3a0441bda36b4bf6b2439ea8f",
+      "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+      "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+      "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+    },
+    "groups": [
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 12,
+        "max_consumers": 11
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 48,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 6,
+        "consumers": 6,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 7,
+        "consumers": 37,
+        "max_consumers": 11
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 11,
+        "max_consumers": 11
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 4,
+        "consumers": 4,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 8,
+        "consumers": 8,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "camera",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 45,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 69,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 17,
+        "max_consumers": 17
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 20,
+        "consumers": 20,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 14,
+        "consumers": 110,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 3,
+        "consumers": 11,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "completed",
+        "instances": 4,
+        "consumers": 39,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 35,
+        "consumers": 108,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 18,
+        "consumers": 25,
+        "max_consumers": 8
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 11,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 27,
+        "consumers": 358,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 7,
+        "consumers": 7,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 19,
+        "consumers": 91,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "completed",
+        "instances": 1,
+        "consumers": 3,
+        "max_consumers": 3
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 57,
+        "consumers": 86,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 6,
+        "max_consumers": 1
+      }
+    ]
+  },
+  "dispatch-reverse": {
+    "source_sha256": "a331cbb0c527c0c28efa80b4bfff1b72990a97774328e9a12a040012a306f645",
+    "node": "control",
+    "inputs": {
+      "a_binary": "d3f1695ea399a6a329811cd74b16a00ae4b9ab434d45de2d27a484c0f008c927",
+      "b_binary": "d3f1695ea399a6a329811cd74b16a00ae4b9ab434d45de2d27a484c0f008c927",
+      "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+      "a": "5c86467a68e7a9166f53b90077884235fb075bb3a0441bda36b4bf6b2439ea8f",
+      "b": "92703c4420de5b3f8b82bbfdaaa184303791c7032be018f8b6714381f78035a3",
+      "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+      "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+      "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+    },
+    "groups": [
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 10,
+        "max_consumers": 10
+      },
+      {
+        "load": 0,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 16,
+        "max_consumers": 16
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 17,
+        "max_consumers": 17
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 0,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 30,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 7,
+        "consumers": 7,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 12,
+        "max_consumers": 11
+      },
+      {
+        "load": 4,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 4,
+        "consumers": 13,
+        "max_consumers": 10
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 32,
+        "max_consumers": 16
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "worker_miss",
+        "instances": 3,
+        "consumers": 37,
+        "max_consumers": 17
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 2,
+        "consumers": 2,
+        "max_consumers": 1
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "worker_miss",
+        "instances": 2,
+        "consumers": 9,
+        "max_consumers": 8
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 13,
+        "max_consumers": 11
+      },
+      {
+        "load": 4,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 3,
+        "consumers": 13,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 24,
+        "consumers": 313,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 2,
+        "consumers": 25,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "completed",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 9,
+        "consumers": 9,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 28,
+        "consumers": 240,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 9,
+        "max_consumers": 9
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 51,
+        "consumers": 78,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "a",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 16,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "dispatcher_miss",
+        "instances": 4,
+        "consumers": 63,
+        "max_consumers": 16
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "gnss",
+        "outcome": "other_absent",
+        "instances": 1,
+        "consumers": 14,
+        "max_consumers": 14
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "dispatcher_miss",
+        "instances": 3,
+        "consumers": 3,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "imu",
+        "outcome": "other_absent",
+        "instances": 6,
+        "consumers": 6,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "dispatcher_miss",
+        "instances": 20,
+        "consumers": 150,
+        "max_consumers": 10
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "localization",
+        "outcome": "other_absent",
+        "instances": 5,
+        "consumers": 5,
+        "max_consumers": 1
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "dispatcher_miss",
+        "instances": 29,
+        "consumers": 68,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "other_absent",
+        "instances": 8,
+        "consumers": 18,
+        "max_consumers": 11
+      },
+      {
+        "load": 8,
+        "deployment": "b",
+        "root": "vehicle_status",
+        "outcome": "worker_miss",
+        "instances": 1,
+        "consumers": 1,
+        "max_consumers": 1
+      }
+    ]
+  }
+}
