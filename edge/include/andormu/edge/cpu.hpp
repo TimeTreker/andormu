@@ -77,6 +77,14 @@ struct OpeningTrace {
     Time accepted = 0, timer = 0, returned = 0, opened = 0, checked = 0;
 };
 
+// Dispatcher-only samples, relative to the window opening. The worker
+// may acquire the mailbox before the notification call returns.
+struct OpeningHandoff {
+    std::size_t rank = 0; // zero-based order within this domain
+    Time checked = -1, decision = -1;
+    Time dispatched = -1, notifying = -1, notified = -1;
+};
+
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
 struct CpuRecord {
     std::string task;

@@ -237,6 +237,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
         mode = "--stream-receipts" if args.audit_receipts else "--stream-publication"
     if args.audit_bindings:
         mode = "--stream-openings" if args.audit_openings else "--stream-bindings"
+    if args.audit_handoffs:
+        mode = "--stream-handoffs"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -248,11 +250,13 @@ def measure(args, binary, deployment, processes, count, output, expected):
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
                  stages=args.audit_publication, receipts=args.audit_receipts,
-                 bindings=args.audit_bindings, openings=args.audit_openings)
+                 bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs)
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False, bindings=False, openings=False):
+          stages=False, receipts=False, bindings=False, openings=False, handoffs=False):
+    openings = openings or handoffs
+    commands, bursts = {}, defaultdict(list)
     bindings = bindings or openings
     snapshots, owners = {}, {}
     misses = defaultdict(dict)
@@ -314,6 +318,24 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         snapshots.setdefault((index, domain), sample) != sample):
                     raise ValueError(f"invalid opening trace {line}")
                 owners[key] = domain
+                if handoffs and planned == begin:
+                    if len(events) < 6:
+                        raise ValueError(f"short handoff trace {line}")
+                    rank, control, decision, sent, signal, returned = map(int, events[:6])
+                    events = events[6:]
+                    claim = (start if start >= 0 else finish) - begin if finish >= 0 else -1
+                    # A worker can claim between inbox unlock and notify_one.
+                    # Never require it to wait for the signal or its return.
+                    if (rank < 0 or not checked <= decision < 2**63 or
+                            (control != -1 and not checked <= control <= decision) or
+                            (claim < 0 and (sent, signal, returned) != (-1, -1, -1)) or
+                            (claim >= 0 and (control < 0 or not decision <= sent <= claim or
+                                             not sent <= signal <= returned < 2**63))):
+                        raise ValueError(f"invalid handoff trace {line}")
+                    bursts[index, domain].append((rank, control, decision, returned))
+                    commands[key] = dict(window=index, domain=domain, rank=rank, checked_us=control, decision_us=decision,
+                                         dispatched_us=sent, notifying_us=signal, notified_us=returned,
+                                         claimed_us=claim)
             if bindings:
                 if not events:
                     raise ValueError(f"missing local binding count {line}")
@@ -359,6 +381,12 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             ids[key] = required
         windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
+    for burst in bursts.values():
+        previous = 0
+        for i, (rank, control, decision, returned) in enumerate(sorted(burst)):
+            if rank != i or decision < previous or (control != -1 and control < previous):
+                raise ValueError("inconsistent opening handoff order")
+            previous = max(decision, returned)
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
     if openings:
         contract = {k: (*v, owners[k]) for k, v in contract.items()}
@@ -395,6 +423,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["missing_bindings"] = chains
     if openings:
         result["openings"] = [dict(row, misses=misses[k]) for k, row in sorted(snapshots.items())]
+    if handoffs:
+        result["handoffs"] = commands
     return result
 
 
@@ -414,6 +444,9 @@ def summarize(root, data):
     receipts = data.get("audit_receipts", False)
     bindings = data.get("audit_bindings", False)
     openings = data.get("audit_openings", False)
+    handoffs = data.get("audit_handoffs", False)
+    if handoffs and not openings:
+        raise ValueError("handoff audit requires openings")
     if openings and not bindings:
         raise ValueError("opening audit requires bindings")
     if bindings and not receipts:
@@ -440,7 +473,9 @@ def summarize(root, data):
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings, openings=openings)
+                            bindings=bindings, openings=openings, handoffs=handoffs)
+            if run.get("handoffs") != checked.get("handoffs"):
+                raise ValueError("changed handoff trace")
             if run.get("openings") != checked.get("openings"):
                 raise ValueError("changed opening trace")
             if bindings:
@@ -523,10 +558,13 @@ def main():
                    help="include receipt queue, local bindings and first missing port at freeze")
     p.add_argument("--audit-openings", action="store_true",
                    help="include bindings and dispatcher opening times per process and window")
+    p.add_argument("--audit-handoffs", action="store_true",
+                   help="include opening times, dispatch order, mailbox handoff and signal return")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_openings = args.audit_openings or args.audit_handoffs
     args.audit_bindings = args.audit_bindings or args.audit_openings
     args.audit_receipts = args.audit_receipts or args.audit_bindings
     args.audit_publication = args.audit_publication or args.audit_receipts
@@ -581,6 +619,8 @@ def main():
         data["audit_bindings"] = True
     if args.audit_openings:
         data["audit_openings"] = True
+    if args.audit_handoffs:
+        data["audit_handoffs"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

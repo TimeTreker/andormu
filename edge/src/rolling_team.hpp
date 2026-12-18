@@ -20,6 +20,8 @@ struct Rotation {
     std::size_t ticket = 0;
     bool earliest_start_limit = false;
     OpeningTrace* opening = nullptr; // dispatcher only, shared after drain
+    OpeningHandoff* handoffs = nullptr;
+    std::size_t handoff_capacity = 0;
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
 };
 class WindowTeam {

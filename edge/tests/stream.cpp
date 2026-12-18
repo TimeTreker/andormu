@@ -135,7 +135,7 @@ void exercise(Fault f) {
     StreamHooks hooks;
     hooks.audit_receipts = true;
     hooks.audit_bindings = true;
-    hooks.audit_openings = true;
+    hooks.audit_handoffs = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -147,15 +147,30 @@ void exercise(Fault f) {
         CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
         CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
         CHECK(frame.openings.size()==workers.size());
+        std::size_t simultaneous = 0;
         for (const auto& [id,t] : frame.openings) {
             CHECK(workers.count(id) && t.accepted && t.accepted<=t.opened);
             CHECK(t.opened>=frame.runtime.activation && t.checked>=t.opened);
             CHECK(bool(t.timer)==bool(t.returned));
             if (t.timer) CHECK(t.accepted<=t.timer && t.timer<=frame.runtime.activation &&
                                t.timer<=t.returned && t.returned<=t.opened);
-            for (const auto& [name,r] : frame.runtime.domains.at(id).records)
+            std::set<std::size_t> ranks;
+            for (const auto& [name,r] : frame.runtime.domains.at(id).records) {
                 if (r.started) CHECK(*r.started+origin>=t.checked);
+                if (r.planned!=frame.begin_us) continue;
+                ++simultaneous;
+                const auto& h = frame.handoffs.at(name);
+                CHECK(ranks.insert(h.rank).second);
+                CHECK(h.checked>=t.checked-frame.runtime.activation && h.checked<=h.decision);
+                if (h.dispatched<0) CHECK(!r.started && h.notifying==-1 && h.notified==-1);
+                else {
+                    CHECK(h.decision<=h.dispatched && h.dispatched<=h.notifying && h.notifying<=h.notified);
+                    if (r.started) CHECK(h.dispatched<=*r.started-r.planned);
+                }
+            }
+            if (!ranks.empty()) CHECK(*ranks.rbegin()==ranks.size()-1);
         }
+        CHECK(frame.handoffs.size()==simultaneous);
         CHECK(frame.remote_inputs.size()==(i ? 3u : 1u));
         for (const auto& link : frame.remote_inputs) {
             const auto tick = link.latest/step;

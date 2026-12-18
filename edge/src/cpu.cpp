@@ -183,6 +183,8 @@ struct LocalScheduler::Impl {
     std::unique_ptr<ReceiptSample[]> samples;
     ReceiptTrace* receipt_trace = nullptr;
     OpeningTrace* opening = nullptr;
+    OpeningHandoff* handoffs = nullptr;
+    Time last_checked = -1;
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
@@ -354,7 +356,13 @@ struct LocalScheduler::Impl {
         discarded.reserve(ordered.size());
         notifications.reserve(lanes.size()+1);
         receipts.reserve(lanes.size());
-        if (rotation && observers.remote) opening = rotation->opening;
+        if (rotation && observers.remote) {
+            opening = rotation->opening;
+            handoffs = rotation->handoffs;
+            if (handoffs && ordered.size()>rotation->handoff_capacity &&
+                ordered[rotation->handoff_capacity]->start==plan.boundary().at)
+                return Diagnostic{Error::Invariant,{},"opening handoff capacity"};
+        }
         if (rotation && rotation->receipt_trace && observers.remote) {
             receipt_trace = rotation->receipt_trace;
             samples = std::make_unique<ReceiptSample[]>(ordered.size());
@@ -778,6 +786,12 @@ struct LocalScheduler::Impl {
             publication.lock();
         }
         r.decision = now();
+        OpeningHandoff* sample = nullptr;
+        if (handoffs && s.start==plan.boundary().at) {
+            // Report order is canonical even if dispatch uses start_limit.
+            sample = &handoffs[cmd.record-report.records.data()];
+            *sample = {next,stopping ? -1 : last_checked,r.decision-s.start};
+        }
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
         } else if (r.decision >= s.cpu_start_limit()) {
@@ -815,7 +829,12 @@ struct LocalScheduler::Impl {
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
+                if (sample) {
+                    sample->dispatched = *r.dispatched-s.start;
+                    sample->notifying = now()-s.start;
+                }
                 lane.ready.notify_one();
+                if (sample) sample->notified = now()-s.start;
                 return true;
             }
         }
@@ -868,6 +887,8 @@ struct LocalScheduler::Impl {
                     opening->checked = timestamp();
                     opening = nullptr;
                 }
+                if (handoffs && next<commands.size() && commands[next].slot->start==plan.boundary().at)
+                    last_checked = now()-plan.boundary().at;
                 if (!deadline || *deadline<=Steady::now()) stopping = report.supervision_stopped = true;
                 else {
                     permit_until = *deadline;

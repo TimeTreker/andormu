@@ -57,6 +57,7 @@ struct DeploymentReport {
     Time begin_us = 0, end_us = 0; // absolute logical interval [begin,end)
     std::vector<LocalInput> local_inputs{};
     std::map<std::uint64_t,OpeningTrace> openings{}; // per domain, after drain only
+    std::map<std::string,OpeningHandoff> handoffs{}; // only tasks at the window boundary
 };
 
 struct DispatchPhase {
@@ -175,6 +176,7 @@ struct StreamHooks {
     bool audit_receipts = false; // include publication audit and queue trace
     bool audit_bindings = false; // include input audit, local plan and first missing port
     bool audit_openings = false; // dispatcher activation, timer return and first supervision check
+    bool audit_handoffs = false; // includes opening audit and per-command mailbox notification
 };
 struct StreamReport {
     Time windows = 0;

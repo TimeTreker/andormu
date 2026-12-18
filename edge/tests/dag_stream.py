@@ -504,6 +504,46 @@ with TemporaryDirectory() as tmp:
         else:
             raise AssertionError("changed opening audit accepted")
 
+# Two equal-start commands, reported by name but dispatched in reverse.
+# The first worker claims after publication and before notify_one.
+burst = (b"0 a/0 1 0 12 0 0 0 0 0 15 1 -5 -1 0 0 1 1 7 8 9 10 11 0\n"
+         b"0 z/0 1 0 3 0 0 0 0 0 8 1 -5 -1 0 0 1 0 1 2 3 4 6 0\n")
+ordered = pressure.parse(burst, False, 1, {}, 0, 0, handoffs=True)
+assert ordered["handoffs"]["a/0"]["rank"] == 1
+assert ordered["handoffs"]["z/0"] == dict(window=0, domain=1, rank=0, checked_us=1, decision_us=2, dispatched_us=3,
+                                          notifying_us=4, notified_us=6, claimed_us=3)
+for bad in (b"0 7 8 9 10 11", b"2 7 8 9 10 11", b"1 5 8 9 10 11", b"1 7 6 9 10 11",
+            b"1 7 8 13 14 15", b"1 7 8 9 8 11", b"1 7 8 9 12 11", b"1 7 8 -1 -1 -1", b""):
+    try:
+        pressure.parse(burst.replace(b"1 7 8 9 10 11", bad), False, 1, {}, 0, 0, handoffs=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid handoff order accepted")
+handoff_rows = opening_rows(chain, [samples[0]+b" 0 3 3 3 4 5", samples[1],
+                                   samples[2]+b" 0 3 5 -1 -1 -1"])
+reported = pressure.parse(handoff_rows, False, 2, {}, 3, 0, handoffs=True)["handoffs"]
+assert reported["a/0"]["claimed_us"] == 3 and reported["c/0"]["dispatched_us"] == -1
+assert "b/0" not in reported
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=1, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True, audit_receipts=True, audit_bindings=True, audit_openings=True,
+                audit_handoffs=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(burst)
+            data["runs"].append(dict(load=load, deployment=label, **ordered))
+    assert len(pressure.summarize(root, data)) == 6
+    data["runs"][-1]["handoffs"] = {}
+    for flags in ({}, {"audit_openings": False}):
+        try:
+            pressure.summarize(root, {**data, **flags})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad handoff audit accepted")
+
 contract = {}
 linked = pressure.parse(chain, False, 2, contract, 3, 0, bindings=True)
 links = linked["missing_bindings"]

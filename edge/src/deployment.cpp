@@ -599,7 +599,7 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
 int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& initial,
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
-                  const std::optional<detail::StreamCut>& cut,OpeningTrace* opening) {
+                  const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -612,6 +612,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.audit_bindings = plan.bindings;
         rotation.polling.receipt_trace = exchange.receipt_trace();
         rotation.polling.opening = opening;
+        rotation.polling.handoffs = handoffs;
+        rotation.polling.handoff_capacity = initial.lanes.size();
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
@@ -889,7 +891,15 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         total.pool_slots = plan.banks.size();
         DeploymentReport frame;
         struct alignas(64) OpeningCell { OpeningTrace sample; };
-        PhaseBuffer<OpeningCell> openings(hooks.audit_openings ? slices.size() : 0);
+        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || hooks.audit_handoffs ? slices.size() : 0);
+        // One simultaneous command per lane. Keep disjoint writable slices
+        // across workers, and read only after the authenticated drain.
+        std::vector<std::size_t> offsets;
+        if (hooks.audit_handoffs) {
+            offsets.push_back(0);
+            for (const auto& slice : slices) offsets.push_back(offsets.back()+slice.lanes.size());
+        }
+        PhaseBuffer<OpeningHandoff> handoffs(offsets.empty() ? 0 : offsets.back());
         Children children(slices.size());
         std::vector<ipc::Channel> links;
         for (auto& slice : slices) {
@@ -909,7 +919,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.origins.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut,
-                                          openings.data() ? &openings.data()[owner.domain-1].sample : nullptr)); }
+                                          openings.data() ? &openings.data()[owner.domain-1].sample : nullptr,
+                                          handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -1098,13 +1109,21 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 return Diagnostic{Error::WorkerUnavailable,std::to_string(frame.runtime.failed_domain),
                                   "stream supervision failed at window "+std::to_string(base+total.windows)};
             if (!origin) origin = frame.runtime.activation;
+            frame.handoffs.clear();
             for (const auto& item : frame.runtime.domains) {
                 const auto& d = item.second;
                 if (!d.drained || !d.stopped)
                     return Diagnostic{Error::Invariant,{},"stream drain not confirmed"};
                 if (openings.data()) frame.openings[item.first] = openings.data()[item.first-1].sample;
                 total.tasks += d.records.size();
+                std::size_t slot = 0;
                 for (const auto& p : d.records) {
+                    if (handoffs.data() && p.second.planned==frame.begin_us) {
+                        const auto cell = offsets.at(item.first-1)+slot++;
+                        if (cell>=offsets.at(item.first))
+                            return Diagnostic{Error::Invariant,p.first,"too many simultaneous handoffs"};
+                        frame.handoffs.emplace(p.first,handoffs.data()[cell]);
+                    }
                     const bool missing = plan.bindings && p.second.issue==Error::MissingInput;
                     if (missing!=(!p.second.missing_port.empty()))
                         return Diagnostic{Error::Invariant,p.first,"missing port audit mismatch"};
