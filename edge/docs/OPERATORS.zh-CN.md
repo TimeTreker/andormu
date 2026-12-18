@@ -55,3 +55,34 @@ auto result = deploy_stream(dag, registry, layout, new_run_id, windows, codec, h
 2. 分配不同的会话与 Master 标识，Epoch 增一。将预期边界与业务流水核对逻辑传给新 Master。Master 获得独占锁后重新读取记录、验证配置、状态包和共享载荷，再把当前的 `StreamRecoveryPoint` 交给回调。回调要比对部署、上一轮全部身份、时间原点及下一窗起点，确认业务流水正好覆盖已完成的窗口。读取后若发生了新提交，必须以锁内实际读到的边界重新决定。
 3. 在创建工作进程之前执行对账。回调返回 false、抛出异常或返回时错过边界，均拒绝恢复，已提交镜像仍保留。工作进程恢复结束、准备写入新的在途记录前再次检查时间。回调必须自行限制外部查询时长，不产生副作用，不启动遗留线程。框架不会强制中止阻塞的回调。
 4. [测试中的计数器](../tests/stream_cut.cpp)使用本地追加记录核对拍号。它只展示受信服务接入方式。真实事务需要业务系统提供权威流水和围栏，且必须验证落盘顺序。在途标记没有完整提交点，校验回调无权覆盖该状态。默认 Python Mock 服务仍只恢复无外部副作用的部署。
+
+### 测量接管余量
+
+在 Linux 的 edge 目录用启用测试和 YAML 的构建执行。以下为独立实测，不计入通用 CTest 通过数。每次使用新的私有临时目录。探针进程预先装载同一份 YAML，创建初始 Master，在首窗检查点落盘并核对实例后让该 Master 退出。探针收回其工作进程，检查镜像，作为新 Master 尝试接续一窗。两次使用不同会话与 Master 身份，Epoch 加一。没有模拟外部服务管理器的启动或事务查询时间。
+
+```sh
+cmake --build build --target test_stream_takeover
+t=tests/takeover
+build/test_stream_takeover "$t/dag.yaml" "$t/deployment.yaml" "$t/mock.yaml" "$t/processes.yaml"
+build/test_stream_takeover "$t/dag.yaml" "$t/deployment.yaml" "$t/mock.yaml" "$t/processes.yaml" --expire
+
+app=applications/autodrive
+for profile in spaced advance advance spaced; do
+    build/test_stream_takeover "$app/dag.yaml" "$app/deployment-timer.yaml" \
+        "$app/mock.yaml" "$app/processes-$profile.yaml"
+    echo "exit=$?"
+done
+```
+
+每个探针算子使用 YAML Mock 生成载荷，另存下一拍编号。绑定可提前完成，计数只在执行时递增。成功须逐一匹配两窗展开的实例、核对实际跨域发布、原始激活时间和后继检查点。探针的对账回调仅复核镜像身份与时刻。此处没有业务写入。上例后半段可重复 10 组用于对照。
+
+[逐次记录](../review/stream-takeover.txt)每行前五列为构建、模式、组号、配置和返回码。其后为以下结果。时间单位为微秒，余量等于下一窗原定边界减去当前单调时刻，负值表示已经过期。
+
+| 结果 | 后续各列 | 返回码 |
+|---|---|---|
+| resumed | 只读检查后余量、第二窗首次实际启动距边界的时间 | 0 |
+| expired_rejected | 只读检查后余量。特意等到过期，复核旧镜像仍在且没有进入对账 | 0 |
+| no_cut | 首窗没有可接管的提交点 | 3 |
+| rejected | 只读检查后余量、进入对账次数、恢复调用返回时余量 | 3 |
+
+返回 1 或 2 表示执行或参数错误。返回 3 的轮次须保留，不得按成功接管计算。两次余量的差包含准备与拒绝清理耗时，不能用它估计一次成功接管的完整耗时。

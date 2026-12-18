@@ -1,0 +1,173 @@
+// Opt-in host measurement. Only the test Master exits abruptly. Every
+// invocation owns a new private cut and uses the same in-memory YAML profile.
+#include "andormu/edge/deployment.hpp"
+#include "andormu/edge/mock.hpp"
+#include "recovery_fixture.hpp"
+#include <cerrno>
+#include <cstring>
+#include <string_view>
+#include <sys/prctl.h>
+#include <thread>
+
+using namespace andormu::edge;
+using namespace std::chrono;
+namespace {
+Time now() { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); }
+
+// Preserve each operator's next tick across Master loss. Binding may occur
+// ahead of time, but only execution on the owning lane advances the count.
+class CountedMock final : public Operator, public Checkpointable {
+    const MockOperators& ops;
+    const Time period;
+    Time tick;
+public:
+    CountedMock(const MockOperators& m,const PeriodicTask& task)
+        : ops(m),period(task.period),tick(task.first_tick) {}
+    CpuCallback bind(const Task& task) override {
+        return [this,fn=bind_mock(ops,task.id)](const CpuCall& call) -> std::any {
+            if (tick==INT64_MAX || call.slot.task.release/period!=tick) return {};
+            ++tick;
+            return fn(call);
+        };
+    }
+    std::optional<Bytes> checkpoint() const override {
+        Bytes state(sizeof(tick));
+        std::memcpy(state.data(),&tick,sizeof(tick));
+        return state;
+    }
+    bool restore(const Bytes& state) override {
+        if (state.size()!=sizeof(tick)) return false;
+        Time saved;
+        std::memcpy(&saved,state.data(),sizeof(saved));
+        if (saved<=tick) return false; // All nodes ran in the first window.
+        tick = saved;
+        return true;
+    }
+};
+
+void verify(const DeploymentReport& frame,const Graph& expected,Time begin,Time end) {
+    CHECK(frame.begin_us==begin && frame.end_us==end);
+    std::set<std::string> ids;
+    for (const auto& task : expected.tasks)
+        if (task.release>=begin && task.release<end) ids.insert(task.id);
+    for (const auto& [owner,domain] : frame.runtime.domains)
+        for (const auto& [id,row] : domain.records)
+            CHECK(ids.erase(id)==1 && row.outcome==CpuOutcome::Completed);
+    CHECK(ids.empty());
+    for (const auto& link : frame.remote_inputs) CHECK(link.published && !link.late());
+}
+}  // namespace
+
+int main(int argc,char** argv) {
+    const bool expire = argc==6 && std::string_view(argv[5])=="--expire";
+    if (argc!=5 && !expire) {
+        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire]\n";
+        return 2;
+    }
+    std::ifstream top(argv[1]),dep(argv[2]),profile(argv[3]),groups(argv[4]);
+    auto config = load_dag(top,dep);
+    CHECK(std::holds_alternative<Dag>(config));
+    const auto& dag = std::get<Dag>(config);
+    CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/2);
+    auto loaded = load_mocks(dag,profile);
+    auto processes = load_processes(dag,groups);
+    CHECK(std::holds_alternative<MockOperators>(loaded) && std::holds_alternative<ProcessLayout>(processes));
+    const auto& layout = std::get<ProcessLayout>(processes);
+    const auto& mocks = std::get<MockOperators>(loaded);
+    CHECK(layout.handoff_advance_us>=0 && layout.handoff_advance_us<dag.window_us);
+    const auto end = 2*dag.window_us;
+    auto expanded = expand(dag.graph,{0,end});
+    CHECK(std::holds_alternative<Graph>(expanded));
+    const auto& expected = std::get<Graph>(expanded);
+    OperatorRegistry registry;
+    std::set<std::string> names;
+    for (const auto& t : dag.graph.tasks) {
+        const auto& name = dag.operators.at(t.path);
+        if (!names.insert(name).second) continue;
+        OperatorSignature sig{{},t.output_type};
+        for (const auto& input : t.inputs) sig.inputs.emplace(input.edge.port,input.edge.type);
+        CHECK(!registry.add(name,sig,[&](const PeriodicTask& task) {
+            return std::make_unique<CountedMock>(mocks,task);
+        }));
+    }
+    CHECK(!registry.check(dag));
+    CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
+    Directory dir;
+    const RunId first{1,10,1,1}, next{2,20,2,1};
+    StreamHooks hooks;
+    hooks.audit_inputs = true;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
+        [](const StreamRecoveryPoint&) { return false; }};
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
+            CHECK(index==0);
+            verify(frame,expected,0,dag.window_us-layout.handoff_advance_us);
+            _exit(23); // Master loss after commit, before the next intent.
+        };
+        const auto result = deploy_stream(dag,registry,layout,first,0,mock_codec(),hooks);
+        if (auto* d = std::get_if<Diagnostic>(&result)) {
+            std::cerr << "before cut: " << d->detail << '\n';
+            _exit(d->code==Error::CallbackFailed ? 3 : 1);
+        }
+        _exit(1);
+    }
+    int status;
+    pid_t child;
+    do { child = waitpid(pid,&status,0); } while (child<0 && errno==EINTR);
+    CHECK(child==pid && WIFEXITED(status));
+    // This standalone subreaper owns only the trial's descendants.
+    do { child = waitpid(-1,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
+    CHECK(child<0 && errno==ECHILD);
+    if (WEXITSTATUS(status)==3) {
+        CHECK(!inspect_stream_checkpoint(dir.path));
+        std::cout << "no_cut\n";
+        return 3;
+    }
+    CHECK(WEXITSTATUS(status)==23);
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==first && point->reconciliation_required);
+    const auto start = dag.window_us-layout.handoff_advance_us;
+    CHECK(point->next_begin_us==start);
+    const auto at = point->origin_us+start;
+    const auto slack = at-now();
+    if (expire) std::this_thread::sleep_until(steady_clock::time_point(microseconds(at)));
+    int calls = 0;
+    hooks.checkpoint->resume = true;
+    hooks.checkpoint->reconcile = [&](const StreamRecoveryPoint& actual) {
+        ++calls;
+        return actual.previous==first && actual.identity==point->identity &&
+               actual.origin_us==point->origin_us && actual.next_begin_us==start;
+    };
+    Time delay = -1;
+    hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(index==1 && frame.runtime.activation==at);
+        verify(frame,expected,start,end);
+        // Measure the first actual start, even if several lanes release together.
+        for (const auto& [owner,domain] : frame.runtime.domains)
+            for (const auto& [id,row] : domain.records) {
+                CHECK(row.started && *row.started>=start);
+                if (delay<0 || *row.started-start<delay) delay = *row.started-start;
+            }
+        return true;
+    };
+    const auto result = deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
+    const auto remaining = at-now();
+    if (expire) {
+        CHECK(!calls && failed(result,Error::InvalidBoundary));
+        const auto retained = inspect_stream_checkpoint(dir.path);
+        CHECK(retained && retained->previous==first && retained->origin_us==point->origin_us);
+        std::cout << "expired_rejected " << slack << '\n';
+        return 0;
+    }
+    if (const auto* d = std::get_if<Diagnostic>(&result)) {
+        std::cerr << "resume: " << d->detail << '\n';
+        std::cout << "rejected " << slack << ' ' << calls << ' ' << remaining << '\n';
+        return d->code==Error::InvalidBoundary || d->code==Error::CallbackFailed ? 3 : 1;
+    }
+    CHECK(calls==1 && delay>=0 && std::get<StreamReport>(result).timing_pass());
+    const auto final = inspect_stream_checkpoint(dir.path);
+    CHECK(final && final->previous==next && final->origin_us==point->origin_us && final->next_begin_us==end);
+    std::cout << "resumed " << slack << ' ' << delay << '\n';
+}

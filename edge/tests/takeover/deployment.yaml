@@ -1,0 +1,9 @@
+apiVersion: andormu.edge/v1
+kind: Deployment
+name: check
+revision: 1
+spec:
+  window_us: 100000
+  clock_epoch: 1
+  calibration: 1
+  lanes: {a: source, b: sink}

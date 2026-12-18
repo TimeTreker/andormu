@@ -1,0 +1,16 @@
+apiVersion: andormu.edge/v1
+kind: DAG
+name: check
+revision: 1
+spec:
+  nodes:
+    a: {operator: read, source: true, period: 50000, budget: 10000, deadline: 20000, output: Reading}
+    b:
+      operator: use
+      period: 50000
+      first_tick: 1
+      budget: 10000
+      deadline: 20000
+      output: Copy
+      inputs:
+        x: {from: a, type: Reading, max_age: 100000, timing: {cutoff: 20000, visible: 20000, guard: 1000}}

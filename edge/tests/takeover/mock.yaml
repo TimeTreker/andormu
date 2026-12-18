@@ -1,0 +1,6 @@
+apiVersion: andormu.edge/v1
+kind: Mock
+name: check
+revision: 1
+spec:
+  operators: {read: {n: tick}, use: {copy: x.n}}

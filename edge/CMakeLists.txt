@@ -50,6 +50,10 @@ if(ANDORMU_EDGE_YAML)
       target_link_libraries(test_stream_cut PRIVATE andormu_edge_dag)
       add_test(NAME stream_cut COMMAND test_stream_cut)
       set_tests_properties(stream_cut PROPERTIES TIMEOUT 25)
+      # Measures real takeover headroom on a supplied graph. It may miss
+      # the boundary under load, so keep it separate from functional CTest.
+      add_executable(test_stream_takeover EXCLUDE_FROM_ALL tests/stream_takeover.cpp)
+      target_link_libraries(test_stream_takeover PRIVATE andormu_edge_dag)
       target_link_libraries(test_exchange PRIVATE andormu_edge_dag)
       add_test(NAME exchange COMMAND test_exchange)
       set_tests_properties(exchange PROPERTIES TIMEOUT 30)

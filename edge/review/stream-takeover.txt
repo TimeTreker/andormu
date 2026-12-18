@@ -1,0 +1,46 @@
+build normal 1 fixture 0 resumed 46565 156
+build expire 1 fixture 0 expired_rejected 46600
+build-cuda normal 1 fixture 0 resumed 46992 382
+build-cuda expire 1 fixture 0 expired_rejected 46364
+build-sanitize normal 1 fixture 0 resumed 31295 6363
+build-sanitize expire 1 fixture 0 expired_rejected 37299
+build normal 1 spaced 3 rejected 836 0 -3029
+build normal 1 advance 3 no_cut
+build normal 1 advance 3 rejected 373 0 -3604
+build normal 1 spaced 3 no_cut
+build normal 2 spaced 3 rejected 432 0 -3567
+build normal 2 advance 3 rejected 603 0 -3430
+build normal 2 advance 3 no_cut
+build normal 2 spaced 3 rejected 595 0 -3359
+build normal 3 spaced 3 rejected 119 0 -4029
+build normal 3 advance 3 rejected -1794 0 -5815
+build normal 3 advance 3 rejected 434 0 -4081
+build normal 3 spaced 3 rejected 447 0 -3511
+build normal 4 spaced 3 rejected 232 0 -3705
+build normal 4 advance 3 rejected 155 0 -3929
+build normal 4 advance 3 rejected 76 0 -3890
+build normal 4 spaced 3 rejected -939 0 -4803
+build normal 5 spaced 3 rejected 413 0 -3790
+build normal 5 advance 3 rejected 142 0 -4068
+build normal 5 advance 3 no_cut
+build normal 5 spaced 3 rejected 240 0 -3766
+build normal 6 spaced 3 no_cut
+build normal 6 advance 3 rejected 165 0 -4277
+build normal 6 advance 3 rejected 499 0 -3599
+build normal 6 spaced 3 rejected 343 0 -3666
+build normal 7 spaced 3 rejected 655 0 -3368
+build normal 7 advance 3 rejected 185 0 -3762
+build normal 7 advance 3 rejected 398 0 -3609
+build normal 7 spaced 3 rejected 521 0 -3366
+build normal 8 spaced 3 rejected 658 0 -3298
+build normal 8 advance 3 rejected 617 0 -3393
+build normal 8 advance 3 rejected 599 0 -3450
+build normal 8 spaced 3 rejected 318 0 -3691
+build normal 9 spaced 3 rejected 782 0 -3410
+build normal 9 advance 3 rejected 132 0 -5177
+build normal 9 advance 3 rejected 443 0 -3512
+build normal 9 spaced 3 no_cut
+build normal 10 spaced 3 rejected 366 0 -3551
+build normal 10 advance 3 rejected 1184 0 -757
+build normal 10 advance 3 rejected -122 0 -3964
+build normal 10 spaced 3 rejected 741 0 -1981
