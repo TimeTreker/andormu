@@ -55,11 +55,11 @@ bool transfer(int fd,ipc::Packet& bytes,bool writing) {
 }
 // Only for a private, once-used window already zeroed and synced to
 // exactly this size. Never skip the trailing checksum or a nonzero byte.
-bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding) {
-    if (padding<4096) return transfer(fd,bytes,true);
+bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros) {
+    if (!zeros && padding<4096) return transfer(fd,bytes,true);
     const auto trailer = bytes.size()-sizeof(std::uint64_t);
     return transfer(fd,bytes.data(),trailer-padding,true) &&
-           lseek(fd,static_cast<off_t>(trailer),SEEK_SET)==static_cast<off_t>(trailer) &&
+           lseek(fd,static_cast<off_t>(trailer+zeros),SEEK_SET)==static_cast<off_t>(trailer+zeros) &&
            transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
 }
 // Keep both thread-clock reads inside the measured wall interval. Sampling
@@ -101,11 +101,25 @@ bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
     if (rc) errno = error;
     return rc==0;
 }
-ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record,std::size_t* padding=nullptr) {
+ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record,
+                     std::size_t* padding=nullptr,std::size_t zeros=0) {
+    if (record.bytes.size()>DurableFile::limit || zeros>DurableFile::limit-record.bytes.size()) return {};
     ipc::wire::Writer w(DurableFile::limit+overhead);
     w.bytes.reserve(record.bytes.size()+overhead);
-    w.put(magic,4); w.string(boot); w.blob(record.bytes);
-    w.put(checksum(w.bytes,w.bytes.size(),padding));
+    w.put(magic,4); w.string(boot); w.put(record.bytes.size()+zeros);
+    w.bytes.insert(w.bytes.end(),record.bytes.begin(),record.bytes.end());
+    auto hash = checksum(w.bytes,w.bytes.size(),padding);
+    // Each omitted byte is a known zero in the pre-synced extent.
+    // Multiply by the FNV prime raised to that count modulo 2^64.
+    if (zeros) {
+        Hash factor{1};
+        factor.byte(0);
+        for (; zeros; zeros>>=1) {
+            if (zeros&1) hash *= factor.value;
+            factor.value *= factor.value;
+        }
+    }
+    w.put(hash);
     return w.valid ? std::move(w.bytes) : ipc::Packet{};
 }
 }  // namespace
@@ -274,7 +288,15 @@ bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) 
     return true;
 }
 
-bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synced,SyncTimes* times) {
+bool DurableFile::save_padded_window(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (!staging_ || window_<0 || record.bytes.size()>=reserved_bytes_) return false;
+    if (!publish(record,window_,false,times,reserved_bytes_-record.bytes.size())) return false;
+    staging_ = false;
+    return true;
+}
+
+bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synced,SyncTimes* times,
+                          std::size_t zeros) {
     if (times) *times = {};
     if (read_only_ || !owned() || !record.valid || record.bytes.empty() ||
         record.bytes.size()>limit) return false;
@@ -284,11 +306,12 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
     if (!qualified()) return false;
     if (staged>=0) {
         if (!synced) {
-            const bool exact = staged==window_ && record.bytes.size()==reserved_bytes_;
+            const bool exact = staged==window_ && record.bytes.size()+zeros==reserved_bytes_;
             std::size_t padding = 0;
-            auto bytes = envelope(boot_,record,exact ? &padding : nullptr);
-            if (bytes.empty() || !overwrite(staged,bytes,padding) ||
-                (record.bytes.size()<reserved_bytes_ && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
+            auto bytes = envelope(boot_,record,exact ? &padding : nullptr,zeros);
+            if (bytes.empty() || !overwrite(staged,bytes,padding,zeros) ||
+                (record.bytes.size()+zeros<reserved_bytes_ &&
+                 ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,
                            exact,times ? &times->file_span : nullptr))
                 return false;

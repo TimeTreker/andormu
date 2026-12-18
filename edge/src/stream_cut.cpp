@@ -382,7 +382,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
         if (link.send_packet(request)!=ipc::Status::Ok) return false;
     const auto deadline = steady_clock::now()+timeout;
     Writer w(DurableFile::limit);
-    w.bytes.reserve(body_bytes);
+    w.bytes.reserve(std::min(body_bytes,DurableFile::window_bytes));
     w.string(guarded ? guarded_cut : plain_cut);
     const auto version = w.bytes.size()-1;
     w.string(identity);
@@ -425,14 +425,17 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     w.bytes.insert(w.bytes.begin()+state_offset,states_body.bytes.begin(),states_body.bytes.end());
     // The legacy fixed body uses v2. Custom-sized v3 cuts must match the
     // configured length at recovery. Larger records use exact v1 as before.
+    bool implicit = false;
     if (file->reserved() && w.bytes.size()<body_bytes) {
         w.bytes[version] = body_bytes==DurableFile::window_bytes ? '2' : '3';
-        w.bytes.resize(body_bytes);
+        implicit = body_bytes-w.bytes.size()>=4096;
+        if (!implicit) w.bytes.resize(body_bytes);
     }
-    if (!trace) return file->save_window(w);
-    trace->saving = now();
+    if (trace) trace->saving = now();
     SyncTimes times;
-    const bool ok = file->save_window(w,&times);
+    auto* sample = trace ? &times : nullptr;
+    const bool ok = implicit ? file->save_padded_window(w,sample) : file->save_window(w,sample);
+    if (!trace) return ok;
     if (ok) trace->durable = now();
     trace->file_sync_us = duration_cast<microseconds>(times.file).count();
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();

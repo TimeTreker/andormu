@@ -56,6 +56,8 @@ public:
                       std::size_t body_bytes=window_bytes,StageTimes* times=nullptr);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
+    // Append implicit zeros only within a private, pre-synced window.
+    bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -76,7 +78,7 @@ private:
     bool qualified() const;
     bool pin_image(int& slot);
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
-    bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*);
+    bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);
     std::optional<std::uint64_t> volume_;
     DurableFile() = default;
     int dir_ = -1, lock_ = -1;

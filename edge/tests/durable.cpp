@@ -113,6 +113,44 @@ void padded_image() {
     }
 }
 
+void implicit_padding() {
+    using detail::DurableFile;
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    ipc::wire::Writer intent,body;
+    intent.put(21);
+    body.bytes.assign(333,0);
+    body.bytes[0] = 0xf1;
+    CHECK(owner && owner->save(intent) && !owner->save_padded_window(body));
+    for (auto zeros : {1u,255u,4095u,4096u,4097u,65539u,1048576u}) {
+        auto expected = body.bytes;
+        expected.resize(body.bytes.size()+zeros);
+        CHECK(owner->stage_window(intent,false,expected.size()));
+        if (!owner->reserved()) {
+            CHECK(!owner->save_padded_window(body));
+            return;
+        }
+        ipc::wire::Writer invalid(DurableFile::limit);
+        CHECK(!owner->save_padded_window(invalid));
+        invalid.bytes = expected;
+        CHECK(!owner->save_padded_window(invalid));
+        invalid.bytes.push_back(0);
+        CHECK(!owner->save_padded_window(invalid));
+        CHECK(owner->save_padded_window(body) && !owner->save_padded_window(body));
+        CHECK(owner->load()==expected && owner->save(intent));
+    }
+#ifdef EDGE_TEST_IO_ERRORS
+    CHECK(owner->stage_window(intent) && owner->reserved());
+    writes = 0;
+    armed = Fault::Trailer;
+    CHECK(!owner->save_padded_window(body) && armed==Fault::None && writes==2);
+    CHECK(!owner->owned());
+    owner.reset();
+    auto recovered = DurableFile::open(dir.path,false);
+    CHECK(recovered && recovered->load()==intent.bytes);
+#endif
+}
+
 void staged_padding() {
     using detail::DurableFile;
     Directory dir;
@@ -217,6 +255,7 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 int main() {
     padded_image();
     staged_padding();
+    implicit_padding();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;
