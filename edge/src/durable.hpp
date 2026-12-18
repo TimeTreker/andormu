@@ -54,8 +54,9 @@ public:
     // and the exact intent that must follow it. Publish in that order.
     static constexpr std::size_t window_bytes = 16384;
     static constexpr std::size_t envelope_bytes = 4+2+36+8+8;
+    static constexpr std::size_t direct_bytes = 4096;
     bool stage_window(const ipc::wire::Writer& next_intent,bool defer_marker_reclaim=false,
-                      std::size_t body_bytes=window_bytes,StageTimes* times=nullptr);
+                      std::size_t body_bytes=window_bytes,StageTimes* times=nullptr,bool direct_4k=false);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
@@ -92,7 +93,7 @@ private:
     std::size_t reserved_bytes_ = 0;
     int retired_ = -1;
     int retired_checkpoint_ = -1;
-    bool staging_ = false;
+    bool staging_ = false, direct_4k_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;
 };

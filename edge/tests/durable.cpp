@@ -10,7 +10,7 @@ using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
 
-enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer };
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage };
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
@@ -25,6 +25,12 @@ static int fault(int code) {
 }
 extern "C" ssize_t __real_write(int,const void*,size_t);
 extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
+    if (armed==Fault::ShortPage) {
+        CHECK(size==4096 && reinterpret_cast<std::uintptr_t>(data)%4096==0);
+        CHECK((fcntl(fd,F_GETFL)&O_DIRECT)!=0);
+        armed = Fault::None;
+        return 2048;
+    }
     if (measure) written += size;
     if (armed==Fault::Trailer && ++writes==2) return fault(ENOSPC);
     if (armed==Fault::Interrupted || armed==Fault::Full) {
@@ -197,6 +203,52 @@ void staged_padding() {
 #endif
 }
 
+void direct_window() {
+    using detail::DurableFile;
+    constexpr auto capacity = DurableFile::direct_bytes-DurableFile::envelope_bytes;
+    for (auto error : {Fault::None,Fault::ShortPage,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        ipc::wire::Writer active,intent,body;
+        active.put(1);
+        intent.put(2);
+        body.bytes.assign(capacity,42);
+        CHECK(owner && owner->save(active));
+        CHECK(!owner->stage_window(intent,false,capacity+1,nullptr,true));
+        const int fd = open(dir.path.c_str(),O_TMPFILE|O_DIRECT|O_WRONLY|O_CLOEXEC,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            CHECK(!owner->stage_window(intent,false,capacity,nullptr,true));
+            return;
+        }
+        CHECK(!close(fd));
+        CHECK(owner->stage_window(intent,false,capacity,nullptr,true) && owner->reserved());
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = error;
+#else
+        if (error!=Fault::None) return;
+#endif
+        detail::SyncTimes times;
+        if (error==Fault::None) {
+            CHECK(owner->save_window(body,&times) && times.written_bytes==4096);
+            CHECK(times.file_span.begin && times.directory_span.begin>=times.file_span.end);
+            CHECK(owner->load()==body.bytes && owner->save(intent));
+            CHECK(owner->stage_window(active,false,capacity,nullptr,true));
+            body.bytes.push_back(99);
+            CHECK(owner->save_window(body,&times) && times.written_bytes==4097);
+            CHECK(owner->load()==body.bytes && owner->save(active));
+        } else {
+            CHECK(!owner->save_window(body,&times) && !owner->owned());
+#ifdef EDGE_TEST_IO_ERRORS
+            CHECK(armed==Fault::None);
+#endif
+            owner.reset();
+            auto recovered = DurableFile::open(dir.path,false);
+            CHECK(recovered && recovered->load()==(error==Fault::DirSync ? body.bytes : active.bytes));
+        }
+    }
+}
+
 void deferred_reclaim(bool marker,bool checkpoint) {
     using detail::DurableFile;
     Directory dir;
@@ -264,6 +316,7 @@ int main() {
     padded_image();
     staged_padding();
     implicit_padding();
+    direct_window();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;

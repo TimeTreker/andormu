@@ -17,6 +17,7 @@ struct ProcessLayout {
     Time checkpoint_poll_us = 0; // bounded snapshot request/reply polling, disabled by default
     bool checkpoint_planner_per_window = false; // join Master lookahead before each cut
     Time restore_poll_us = 0; // standby only, final interval before the original activation
+    bool checkpoint_direct_4k = false; // opt-in direct writes for one 4096-byte staged image
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

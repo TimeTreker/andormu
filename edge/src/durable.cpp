@@ -52,6 +52,18 @@ bool transfer(int fd,std::uint8_t* bytes,std::size_t size,bool writing) {
 bool transfer(int fd,ipc::Packet& bytes,bool writing) {
     return transfer(fd,bytes.data(),bytes.size(),writing);
 }
+// The staged inode is always private. Never retry an unaligned suffix
+// or publish after a short direct write. A full write still needs sync.
+bool direct_page(int fd,const ipc::Packet* bytes=nullptr) {
+    alignas(DurableFile::direct_bytes) std::uint8_t page[DurableFile::direct_bytes]{};
+    if (bytes) {
+        if (bytes->size()!=sizeof(page)) return false;
+        std::memcpy(page,bytes->data(),sizeof(page));
+    }
+    ssize_t n;
+    do { n = ::write(fd,page,sizeof(page)); } while (n<0 && errno==EINTR);
+    return n==static_cast<ssize_t>(sizeof(page));
+}
 // Only for a private, once-used window already zeroed and synced to
 // exactly this size. Never skip the trailing checksum or a nonzero byte.
 bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros,SyncTimes* times) {
@@ -153,8 +165,9 @@ bool DurableFile::pin_image(int& slot) {
 }
 
 bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim,
-                               std::size_t body_bytes,StageTimes* times) {
+                               std::size_t body_bytes,StageTimes* times,bool direct_4k) {
     if (times) *times = {};
+    if (direct_4k && body_bytes!=direct_bytes-overhead) return false;
     if (!body_bytes || body_bytes>limit || read_only_ || !owned() || staging_ ||
         !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
@@ -167,11 +180,21 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
     }
     if (!stage(next,times ? &times->intent : nullptr)) return false;
     staging_ = true;
-    if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.
-    window_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+    direct_4k_ = direct_4k;
+    if (prepared_<0) {
+        // Buffered mode can still perform two ordinary synchronous saves.
+        failed_ = direct_4k;
+        return !failed_;
+    }
+    const int flags = O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_4k ? O_DIRECT : 0);
+    window_ = openat(dir_,".",flags,0600);
     reserved_bytes_ = body_bytes;
-    ipc::Packet space(reserved_bytes_+overhead);
-    if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,times ? &times->window : nullptr) ||
+    auto reserve = [&] {
+        if (direct_4k) return direct_page(window_);
+        ipc::Packet space(reserved_bytes_+overhead);
+        return transfer(window_,space,true);
+    };
+    if (window_<0 || !reserve() || !sync_file(window_,times ? &times->window : nullptr) ||
         lseek(window_,0,SEEK_SET)!=0) {
         failed_ = true;
         return false;
@@ -270,13 +293,21 @@ bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool def
 
 bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) {
     if (!staging_) return save(record,times);
+    if (direct_4k_ && window_>=0 && record.bytes.size()!=reserved_bytes_) {
+        if (!owned() || !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
+        // No mixed I/O on a direct inode. A non-fitting v1 record uses
+        // the full buffered pending-file path, never a truncated payload.
+        const int fd = window_;
+        window_ = -1;
+        if (::close(fd)) { failed_ = true; return false; }
+    }
     if (!publish(record,window_,false,times)) return false;
     staging_ = false;
     return true;
 }
 
 bool DurableFile::save_padded_window(const ipc::wire::Writer& record,SyncTimes* times) {
-    if (!staging_ || window_<0 || record.bytes.size()>=reserved_bytes_) return false;
+    if (!staging_ || window_<0 || direct_4k_ || record.bytes.size()>=reserved_bytes_) return false;
     if (!publish(record,window_,false,times,reserved_bytes_-record.bytes.size())) return false;
     staging_ = false;
     return true;
@@ -297,7 +328,12 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
             std::size_t padding = 0;
             auto bytes = envelope(boot_,record,exact ? &padding : nullptr,zeros);
             if (times) times->blocks_before = allocated_blocks(staged);
-            if (bytes.empty() || !overwrite(staged,bytes,padding,zeros,times) ||
+            auto write_body = [&] {
+                if (!direct_4k_) return overwrite(staged,bytes,padding,zeros,times);
+                if (times) times->written_bytes = bytes.size();
+                return exact && direct_page(staged,&bytes);
+            };
+            if (bytes.empty() || !write_body() ||
                 (record.bytes.size()+zeros<reserved_bytes_ &&
                  ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,

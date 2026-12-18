@@ -102,6 +102,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
                                       layout.checkpoint_stage_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
+    if (layout.checkpoint_direct_4k && layout.checkpoint_reserve_bytes!=detail::DurableFile::direct_bytes)
+        return Diagnostic{Error::InvalidProgram,{},"direct_4k requires 4096 reserved bytes"};
     if (layout.checkpoint_reserve_bytes &&
         (layout.checkpoint_reserve_bytes<=detail::DurableFile::envelope_bytes ||
          layout.checkpoint_reserve_bytes>detail::DurableFile::limit+detail::DurableFile::envelope_bytes))
@@ -748,7 +750,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes",
-                            "checkpoint_poll_us","checkpoint_planner","restore_poll_us"});
+                            "checkpoint_poll_us","checkpoint_planner","restore_poll_us","checkpoint_io"});
+        if (auto io = doc["spec"]["checkpoint_io"]) {
+            const auto policy = name(io);
+            if (policy!="buffered" && policy!="direct_4k")
+                return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_io"};
+            layout.checkpoint_direct_4k = policy=="direct_4k";
+        }
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
         if (auto planner = doc["spec"]["checkpoint_planner"]) {

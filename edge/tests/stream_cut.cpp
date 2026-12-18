@@ -275,11 +275,20 @@ void takeover() {
     CHECK(failed(launch(dir,{3,30,9,1},1,Mode::Normal),Error::InvalidBoundary));
 }
 
-void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
+void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=false) {
     Directory dir;
     auto groups = layout;
     groups.handoff_advance_us = 150000;
     groups.checkpoint_reserve_bytes = reserve;
+    groups.checkpoint_direct_4k = direct;
+    if (direct) {
+        const int fd = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC|O_DIRECT,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            return;
+        }
+        CHECK(!close(fd));
+    }
     if (guarded) groups.checkpoint_poll_us = 700;
     groups.checkpoint_planner_per_window = guarded;
     ++groups.slots;
@@ -359,6 +368,12 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     changed.checkpoint_stage_us = 50000;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    if (reserve==4096) {
+        changed.checkpoint_direct_4k = !direct;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed = groups;
+        changed.checkpoint_direct_4k = false;
+    }
     changed.checkpoint_reserve_bytes = reserve ? 0 : 4096;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     StreamHooks resume;
@@ -835,6 +850,7 @@ int main(int argc,char** argv) {
         coverage_rotation();
         hot_standby(1000);
         advanced_boundary(4096);
+        advanced_boundary(4096,true,true);
         advanced_boundary(8192,true);
         for (auto fault : {Ack::Missing,Ack::WrongPeer,Ack::Altered,Ack::Duplicate,Ack::Lost})
             coverage_failure(fault);
