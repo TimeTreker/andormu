@@ -629,6 +629,28 @@ with TemporaryDirectory() as tmp:
     assert not any(s["crossing"]["intervals"] for s in stream_activity.intervals(data["runs"], 10))
     absent = stream_activity.intervals(data["runs"], 6)[0]["crossing"]
     assert absent["intervals"] == 2 and not absent["measured"] and absent["median_cpu_ns"] is None
+    # Canonical order is reversed. Between notification return and
+    # entering the next check, measure a gap without billing either call.
+    gap = observed.replace(b"1 7 8 9 10 11 6 1999", b"1 8 8 9 10 11 7 1999")
+    gap_run = dict(pressure.parse(gap, False, 1, {}, 0, 0, activity=True), load=0, deployment="a")
+    first, later = sorted(stream_activity.before_checks([gap_run], 7), key=lambda r: not r["first"])
+    assert first["first"] and not first["crossing"]["intervals"]
+    assert not later["first"] and later["crossing"] == dict(intervals=1, median_us=1, max_us=1)
+    assert not any(g["crossing"]["intervals"] for g in stream_activity.before_checks([gap_run], 6))
+    assert not any(g["crossing"]["intervals"] for g in stream_activity.intervals([gap_run], 7))
+    assert stream_activity.verify(root, data, 7)["before_checks"] == stream_activity.before_checks(data["runs"], 7)
+    # Track windows independently, even if a concurrent claim comes late.
+    later_rows = {key: dict(r, window=1, claimed_us=99) for key, r in gap_run["handoffs"].items()}
+    mixed = dict(gap_run, openings=gap_run["openings"] + [dict(gap_run["openings"][0], window=1)],
+                 handoffs={**gap_run["handoffs"], **{key + "x": r for key, r in later_rows.items()}})
+    assert stream_activity.before_checks([mixed], 7)[0]["crossing"] == dict(intervals=2, median_us=1, max_us=1)
+    # An earlier skipped dispatch has no notification.
+    skipped = {**gap_run["handoffs"]["z/0"], "notified_us": -1, "claimed_us": -1,
+               "dispatched_us": -1, "notifying_us": -1, "notification": None}
+    modified = dict(gap_run, handoffs={**gap_run["handoffs"], "z/0": skipped})
+    assert stream_activity.before_checks([modified], 3)[0]["crossing"]["median_us"] == 5
+    stopped = {**skipped, "checking_us": -1, "checked_us": -1, "supervision": None}
+    assert not stream_activity.before_checks([dict(gap_run, handoffs={"z/0": stopped})], 1)
     for bad in (dict(audit_activity=False), dict(groups=[])):
         try:
             stream_activity.verify(root, {**data, **bad}, 11)

@@ -43,13 +43,46 @@ def intervals(runs, threshold_us):
             for k in sorted(all_samples)]
 
 
+def before_checks(runs, threshold_us):
+    """Wall time before each measured check, outside the operation itself."""
+    if type(threshold_us) is not int or threshold_us <= 0:
+        raise ValueError("expected a positive threshold")
+    samples = defaultdict(list)
+    for run in runs:
+        cursors = {(o["window"], o["domain"]): o["opened_us"] for o in run["openings"]}
+        # Receipts are canonical by task, not execution order. Claims belong
+        # to the parallel worker and must never advance this cursor.
+        for row in sorted(run["handoffs"].values(), key=lambda r: r["rank"]):
+            burst = row["window"], row["domain"]
+            begin = cursors[burst]
+            end = row["checking_us"]
+            cursors[burst] = max(row["decision_us"], row["notified_us"])
+            if end == -1:
+                continue
+            if end < begin:
+                raise ValueError("overlapping dispatcher checks")
+            key = run["load"], run["deployment"], row["domain"], row["rank"] == 0
+            samples[key].append((begin, end))
+
+    def wall(spans):
+        durations = [end - begin for begin, end in spans]
+        return dict(intervals=len(spans), median_us=median(durations) if spans else None,
+                    max_us=max(durations, default=None))
+
+    return [dict(load=k[0], deployment=k[1], domain=k[2], first=k[3],
+                 total=wall(spans),
+                 crossing=wall([(a, b) for a, b in spans if a < threshold_us <= b]))
+            for k, spans in sorted(samples.items())]
+
+
 def verify(directory, data, threshold_us):
     if not data.get("audit_activity"):
         raise ValueError("missing dispatcher activity")
     if summarize(directory, data) != data["groups"]:
         raise ValueError("changed aggregate")
     return dict(threshold_us=threshold_us, inputs=data["inputs"],
-                groups=intervals(data["runs"], threshold_us))
+                groups=intervals(data["runs"], threshold_us),
+                before_checks=before_checks(data["runs"], threshold_us))
 
 
 if __name__ == "__main__":
