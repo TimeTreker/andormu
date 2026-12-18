@@ -525,6 +525,40 @@ handoff_rows = opening_rows(chain, [samples[0]+b" 0 3 3 3 4 5", samples[1],
 reported = pressure.parse(handoff_rows, False, 2, {}, 3, 0, handoffs=True)["handoffs"]
 assert reported["a/0"]["claimed_us"] == 3 and reported["c/0"]["dispatched_us"] == -1
 assert "b/0" not in reported
+import stream_handoff as handoff
+
+
+def crossing_sample(row, limit):
+    sample = pressure.parse(row, False, 1, {}, 3, 0, handoffs=True)
+    group, = handoff.crossings([dict(load=0, deployment="a", **sample)], ["a"], limit)
+    return group["crossings"]
+
+
+# Check equality at the deadline, a previous notification after a
+# successful claim, and that the previous worker's claim never gates us.
+late = burst.replace(b"1 0 12 0 0 0 0 0 15", b"0 0 -1 0 0 0 0 0 12").replace(
+    b"10 11 0\n", b"10 11 0 missed_slot\n")
+reject = late.replace(b"0 0 12 1 -5", b"0 0 -1 1 -5").replace(b"8 9 10 11", b"8 -1 -1 -1")
+assert crossing_sample(reject, 6) == {"previous_notified": 1}
+assert crossing_sample(reject, 7) == {"checked": 1}
+assert crossing_sample(reject, 8) == {"decision": 1}
+assert crossing_sample(late, 9) == {"dispatched": 1}
+assert crossing_sample(late, 12) == {"claim": 1}
+assert crossing_sample(reject.replace(b"1 0 3 0", b"1 0 8 0"), 7) == {"checked": 1}
+assert crossing_sample(reject, 1) == {"first_check": 1}
+rejected = pressure.parse(reject, False, 1, {}, 3, 0, handoffs=True)
+sample = dict(load=0, deployment="b", **rejected)
+affected = {"c/0": {"root": "a/0"}, "c/1": {"root": "a/0"}, "d/1": {"root": "a/0"}}
+group, = handoff.crossings([dict(sample, missing_bindings=affected), sample], ["a"], 6, "c")
+assert group["consumers"] == {"previous_notified": 2} and group["counts"]["dispatcher_miss"] == 2
+for row, limit in ((reject, 9), (late, 13), (late, 8), (late, 0)):
+    try:
+        crossing_sample(row, limit)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("incompatible start limit accepted")
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     data = dict(cpus=[0, 1], windows=1, runs=[], audit_schedule=True, audit_timeline=True,
@@ -535,6 +569,15 @@ with TemporaryDirectory() as tmp:
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(burst)
             data["runs"].append(dict(load=load, deployment=label, **ordered))
     assert len(pressure.summarize(root, data)) == 6
+    data.update(groups=pressure.summarize(root, data), inputs={})
+    assert len(handoff.verify(root, data, ["a", "z"], 20)["groups"]) == 12
+    for nodes, limit in ((["a"], 12), (["z", "missing"], 20)):
+        try:
+            handoff.verify(root, data, nodes, limit)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unknown opening or inconsistent limit accepted")
     data["runs"][-1]["handoffs"] = {}
     for flags in ({}, {"audit_openings": False}):
         try:
