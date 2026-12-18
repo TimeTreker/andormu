@@ -218,7 +218,11 @@ int main(int argc,char** argv) {
         CHECK(!setpgid(0,0));
         receiver.close();
         spare.close();
-        if (sample) hooks.commit_trace = &sample->commit;
+        std::optional<RuntimeReport> rejected;
+        if (sample) {
+            hooks.commit_trace = &sample->commit;
+            hooks.rejected_timing = &rejected;
+        }
         std::optional<StreamCoverage> coverage;
         if (paired) {
             close(setup[1]);
@@ -252,6 +256,25 @@ int main(int argc,char** argv) {
             _exit(23); // Master loss after commit, before the next intent.
         };
         const auto result = deploy_stream(dag,registry,layout,first,0,mock_codec(),hooks);
+        if (rejected) {
+            // No per-task I/O on the critical path. This runs after teardown.
+            const auto version = sample->commit.version;
+            CHECK(version && version<=std::uint64_t(primary_windows));
+            const auto begin = version==1 ? 0 :
+                (static_cast<Time>(version)-1)*dag.window_us-layout.handoff_advance_us;
+            std::cerr << "cut_timing " << version << ' ' << begin << '\n';
+            for (const auto& [owner,domain] : rejected->domains) {
+                CHECK(domain.drained && domain.stopped && domain.slice.run.version==version);
+                for (const auto& [id,events] : domain.timing) {
+                    const auto& row = domain.records.at(id);
+                    for (const auto& e : events)
+                        std::cerr << "cut_event " << id << ' '
+                                  << timing_names.at(static_cast<std::size_t>(e.constraint)) << ' '
+                                  << row.planned << ' ' << row.started.value_or(-1) << ' '
+                                  << row.finished.value_or(-1) << ' ' << e.limit << ' ' << e.observed << '\n';
+                }
+            }
+        }
         if (auto* d = std::get_if<Diagnostic>(&result)) {
             std::cerr << "before cut: " << d->detail << '\n';
             _exit(d->code==Error::CallbackFailed ? 3 : 1);

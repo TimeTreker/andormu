@@ -213,6 +213,26 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_trace(parse("no_cut", 3, 80), base + suffix, "paired")
 
+    def test_rejected_task_details(self):
+        failure = "cut_failure 1 timing 50 2 3 1 0 0 1 1 1 0 0 0 0 0\n"
+        header = "cut_timing 1 0\n"
+        missed = "cut_event position/0 missed_slot 0 -1 -1 50 50\n"
+        over = "cut_event source/0 budget 2 7 99 20 21\n"
+        late = "cut_event source/0 deadline 2 7 99 90 99\n"
+        text = failure + header + missed + over + late
+        item = parse("no_cut", 3, 80)
+        validate_trace(item, text, "paired")
+        self.assertEqual(item["failed_begin_us"], 0)
+        self.assertIsNone(item["timing_details"][0]["started_us"])
+        self.assertEqual(item["timing_details"][1]["finished_us"], 99)
+        for bad in (text + header, text + over, text.replace(header, ""), text.replace(late, ""),
+                    text.replace(header, "cut_timing 2 100000\n"), text.replace("20 21", "20 20"),
+                    text.replace("7 99 90", "8 99 90"), text.replace("slot 0", "slot 1"),
+                    text.replace("90 99", "90 100"), text.replace("budget", "other"),
+                    text.replace("budget 2 7", "budget 2 -1"), text.replace("50 50", "50 49")):
+            with self.assertRaises(ValueError):
+                validate_trace(parse("no_cut", 3, 80), bad, "paired")
+
     def test_prior_cut(self):
         row = "cut_failure 2 timing -50 6 2 1 0\n"
         prior = "prior_cut_us 1 2000 250 1500 550 700 250"

@@ -439,8 +439,11 @@ void uncertain() {
     Directory large;
     CommitTrace trace{1,1,1,1,1};
     StreamHooks hooks;
+    std::optional<RuntimeReport> rejected{std::in_place};
+    hooks.rejected_timing = &rejected;
     hooks.commit_trace = &trace;
     CHECK(failed(launch(large,first,1,Mode::Oversize,hooks),Error::CallbackFailed));
+    CHECK(!rejected);
     CHECK(trace.collecting && !trace.saving && !trace.durable && !trace.file_sync_us && !trace.directory_sync_us);
     CHECK(trace.failure==CutFailure::Collection && trace.version==1 && !trace.events);
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
@@ -458,6 +461,16 @@ void uncertain() {
     CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
     CHECK(offers==2);
     CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
+    CHECK(rejected && rejected->domains.size()==2);
+    std::size_t events = 0;
+    for (const auto& [id,domain] : rejected->domains) {
+        CHECK(domain.drained && domain.stopped && domain.slice.run.version==2);
+        for (const auto& [task,limits] : domain.timing) {
+            CHECK(domain.records.count(task));
+            events += limits.size();
+        }
+    }
+    CHECK(events==trace.events);
     CHECK(trace.by_limit.at(static_cast<std::size_t>(TimingLimit::Budget))>0);
     std::uint64_t counted = 0;
     for (auto count : trace.by_limit) counted += count;

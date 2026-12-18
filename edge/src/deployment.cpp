@@ -810,6 +810,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                                    const ProcessLayout& layout,RunId run,Time windows,
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
     if (hooks.takeover_trace) *hooks.takeover_trace = {};
+    if (hooks.rejected_timing) hooks.rejected_timing->reset();
     if (hooks.commit_trace) *hooks.commit_trace = {};
     if (!run.valid() || windows<0 || dag.window_us<=0 || windows>INT64_MAX/dag.window_us ||
         (windows && static_cast<std::uint64_t>(windows-1)>UINT64_MAX-run.version) ||
@@ -1082,6 +1083,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                             }
                         }
                     }
+                    // The planner still reads frame.names and frame.children.
+                    // Move only the drained report, never the shared membership.
+                    if (reason==CutFailure::Timing && hooks.rejected_timing)
+                        hooks.rejected_timing->emplace(std::move(frame.runtime));
                     return Diagnostic{Error::CallbackFailed,{},message};
                 };
                 if (!total.timing_pass())
@@ -1118,6 +1123,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
 Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& registry,
                                    const ProcessLayout& layout,StreamFollower source,Time windows,
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+    if (hooks.rejected_timing) hooks.rejected_timing->reset();
     if (!source.first.valid() || source.first.epoch==UINT64_MAX || source.primary<=0 ||
         source.primary==getpid() || source.offers.fd()<0 || !source.confirm_loss ||
         !hooks.checkpoint || !hooks.checkpoint->resume || hooks.standby || hooks.coverage || windows<0 ||

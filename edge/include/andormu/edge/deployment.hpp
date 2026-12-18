@@ -132,6 +132,9 @@ struct StreamHooks {
     TakeoverTrace* takeover_trace = nullptr; // optional, last attempt, supervisor only
     CommitTrace* commit_trace = nullptr; // optional, current window, supervisor only
     StreamCoverage* coverage = nullptr; // require matching Ready before each cut
+    // Master-local diagnostics. Cleared at launch. Only a fully drained
+    // checkpoint window rejected for timing transfers its report here.
+    std::optional<RuntimeReport>* rejected_timing = nullptr;
 };
 struct StreamReport {
     Time windows = 0;

@@ -43,14 +43,54 @@ def parse(line, code, limit):
     return dict(result, passed=delay <= limit, first_start_us=delay)
 
 
+def validate_events(result, headers, events):
+    """Join failed-cut events to the final receipt on the same logical clock."""
+    if not headers and not events:
+        return  # Older probes only supplied aggregate counts.
+    if len(headers) != 1 or result.get("cut_failure") != "timing" or "by_limit" not in result:
+        raise ValueError("unexpected failed-window timing trace")
+    version, begin = map(int, headers[0])
+    if version != result["failed_version"] or begin < 0 or (version == 1) != (begin == 0):
+        raise ValueError("wrong failed-window origin")
+    details, receipts, seen = [], {}, set()
+    for fields in events:
+        task, constraint, *times = fields
+        planned, started, finished, limit, observed = map(int, times)
+        receipt = planned, started, finished
+        if ((task, constraint) in seen or receipts.setdefault(task, receipt) != receipt or
+                constraint not in LIMITS or planned < begin or min(started, finished) < -1 or
+                min(limit, observed) < 0 or observed < limit or
+                (observed == limit and constraint not in ("missed_slot", "cutoff")) or
+                (started >= 0) != (constraint in ("budget", "deadline", "end_to_end")) or
+                (started >= 0 and not planned <= started <= observed <= finished) or
+                (constraint == "missed_slot" and finished >= 0 and observed > finished)):
+            raise ValueError("inconsistent failed-window receipt")
+        seen.add((task, constraint))
+        details.append(dict(task=task, constraint=constraint, planned_us=planned,
+                            started_us=None if started < 0 else started,
+                            finished_us=None if finished < 0 else finished,
+                            limit_us=limit, observed_us=observed))
+    misses = [e["planned_us"] - begin for e in details if e["constraint"] == "missed_slot"]
+    counts = Counter(e["constraint"] for e in details)
+    if (any(counts[k] != result["by_limit"][k] for k in LIMITS) or
+            min(misses, default=None) != result["first_missed_offset_us"]):
+        raise ValueError("failed-window event totals disagree")
+    result.update(failed_begin_us=begin, timing_details=details)
+
+
 def validate_trace(result, stderr, mode):
     """Tie the primary's last collection and exit stages to the Ready trace."""
     exits = []
     windows = []
     failures = []
     predecessors = []
+    headers, events_by_task = [], []
     for line in stderr.splitlines():
         fields = line.split()
+        if fields and fields[0] == "cut_timing":
+            headers.append(fields[1:])
+        if fields and fields[0] == "cut_event":
+            events_by_task.append(fields[1:])
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "coverage_us":
@@ -96,8 +136,9 @@ def validate_trace(result, stderr, mode):
                               prior_collect_us=collect, prior_save_us=save, prior_file_sync_us=file,
                               prior_directory_sync_us=directory, prior_durable_slack_us=slack,
                               durable_to_guard_us=slack - grant)
+        validate_events(result, headers, events_by_task)
         return
-    if failures or predecessors:
+    if failures or predecessors or headers or events_by_task:
         raise ValueError("committed attempt has a failed cut")
     if (len(exits) != 1 or len(exits[0]) != 3 or min(exits[0]) < 0 or
             sum(exits[0]) != result["reap_us"]):
