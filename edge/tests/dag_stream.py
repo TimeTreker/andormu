@@ -466,6 +466,22 @@ with TemporaryDirectory() as tmp:
         assert group["missed"] == 2
         assert group["stages"] == [dict(stage="checked", outcome="worker_miss", instances=2)]
     assert all(not row["stages"] for row in stream_opening.verify(root, data, "b", 1)["groups"])
+    impacts = stream_opening.verify(root, data, "a", 3, "c")
+    assert impacts["consumer"] == "c"
+    for group in impacts["groups"]:
+        assert group["stages"] == [dict(stage="checked", outcome="worker_miss", instances=2, consumers=2)]
+    # Repeated root IDs in a different run must not link to the first run.
+    sample = dict(info, load=0, deployment="a")
+    links = {**sample["missing_bindings"], "c/1": sample["missing_bindings"]["c/0"]}
+    group, = stream_opening.crossings([dict(sample, missing_bindings=links),
+                                      dict(sample, missing_bindings={})], "a", 3, "c")
+    assert group["stages"][0]["consumers"] == 2
+    try:
+        stream_opening.verify(root, data, "a", 3, "unknown")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown impact consumer accepted")
     assert stream_opening.classify(info["openings"][1], 1) == "accepted"
     for threshold, stage in enumerate(["returned", "opened", "checked", "not_observed"], 2):
         assert stream_opening.classify(dict(accepted_us=-1, returned_us=2, opened_us=3,

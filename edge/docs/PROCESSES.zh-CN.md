@@ -126,6 +126,8 @@ C++ 可单独开启 `StreamHooks::audit_openings`。每个进程独占一个对�
 
 用 `python3 -B benchmarks/stream_opening.py DIRECTORY gnss 500` 复核开启 `--audit-openings` 的整个批次。只统计该节点计划时间等于窗边界且已错槽的任务。按负载和部署报告首次达到观测阈值的阶段及错槽终态。这里的 500 微秒取自示例 GNSS 的启动上限。其他节点应按其计划选择阈值。没有计时返回时跳过该观察点。到第一次监督后仍未观察到越界的归为 `not_observed`，其中可能有后续派发或工作线程迟到。不能据此判定单一根因。
 
+追加 `--consumer control` 会在每个观测阶段给出该消费节点的缺失次数 `consumers`。只沿每条回执首次报告的缺失绑定回溯，在同一次运行内关联到窗首错槽的生产实例。一次错槽可以关联多个任务，其他缺失原因不计在内。
+
 `missing_bindings` 从每个缺输入任务起，沿首个缺失端口逐层回溯，记录直接绑定、是否跨窗、跳数及首个未报告缺输入的上游实例。分组的 `missing_roots` 按消费节点和该上游节点计数。一次丢失可能影响多个下游。排空时已完成不保证冻结时可用，未检查的其他端口也可能缺失。
 
 保留 `--audit-bindings` 的结果目录后，运行 `python3 -B benchmarks/stream_impact.py DIRECTORY control`。可将 `control` 换成任一已记录的消费节点。工具先按回执摘要和逐次绑定复算分组，再按负载、部署、上游节点和终态分类。
