@@ -40,6 +40,16 @@ python3 tools/release.py production-check "$archive" "$SHA"
 python3 tools/release.py activate-mock "$PREVIOUS" "$PREVIOUS_SHA" build-rc-a/lab
 ```
 
+### 连续进程故障
+
+仅对已经验证的本机 CPU Mock 包运行[连续故障试验](../benchmarks/service_restarts.py)。需要支持 `os.pidfd_open` 和 `signal.pidfd_send_signal` 的 Linux 与 Python。使用独立私有目录和与试装相同的加载器环境。从 Edge 目录运行以下命令，输出目录必须尚不存在。
+
+```sh
+python3 -B benchmarks/service_restarts.py build-rc-a/lab/current build-rc-a/losses
+```
+
+探针启动自己的服务，核对实时父子关系、进程组和可执行文件，通过 pidfd 终止本次测试中的一个 Master 或工作进程。在下一组重复一次。覆盖四种顺序，每次允许两次重启，另用一次重启预算验证封锁。逐项核对日志清单、会话、旧组回收和最后一组的三域终态。任一重新激活后的计时失败使整批返回 3。此试验使用原包的 30 窗无状态 Mock 配置，不能证明原时钟连续、状态恢复或业务一致。
+
 ## 3. 生产判定
 
 `production-check` 对受支持的 Mock 归档固定返回 3。损坏归档或未知格式返回 1。当前没有生产签发路径。不得将本机试装、Mock 数据、有限时域资源上界、手工填写的通过标志或单次恢复时间用于生产放行。
