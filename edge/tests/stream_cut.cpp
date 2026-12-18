@@ -361,6 +361,7 @@ void uncertain() {
     CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
     CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
     CHECK(trace.grant_slack_us && !trace.collecting && !trace.saving && !trace.durable);
+    CHECK(trace.intent_started && trace.intent_durable>=trace.intent_started && trace.ready);
     CHECK(!inspect_stream_checkpoint(slow.path));
     CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }

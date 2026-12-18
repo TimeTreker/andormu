@@ -54,6 +54,28 @@ struct ExitTrace {
     // Keep only the last completed predecessor, even in a long probe.
     CommitTrace prior;
     Time prior_boundary = 0, prior_version = 0;
+    // The probe exits after at most four windows. No output until reaped.
+    struct Handoff { Time slack, start, durable, ready, guard, grant; };
+    Handoff handoffs[3]{};
+    void record(Time version) {
+        if (version==1) return;
+        CHECK(version>=2 && version<=4 && prior_version==version-1);
+        const auto& c = commit;
+        const auto base = prior.durable;
+        CHECK(base && c.grant_slack_us && c.intent_started>=base &&
+              c.intent_durable>=c.intent_started && c.ready>=base);
+        const auto slack = prior_boundary-base;
+        handoffs[version-2] = {slack,c.intent_started-base,c.intent_durable-base,c.ready-base,
+                               slack-*c.grant_slack_us,*c.grant_slack_us};
+    }
+    void report(Time last) const {
+        for (Time v=2; v<=last; ++v) {
+            const auto& h = handoffs[v-2];
+            CHECK(h.guard>=h.ready && h.guard>=h.durable);
+            std::cerr << "handoff_us " << v << ' ' << h.slack << ' ' << h.start << ' '
+                      << h.durable << ' ' << h.ready << ' ' << h.guard << ' ' << h.grant << '\n';
+        }
+    }
 };
 
 // Read only after waiting for the primary. A failure may precede drain,
@@ -190,6 +212,7 @@ int main(int argc,char** argv) {
         };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index>=0 && index<primary_windows);
+            if (sample) sample->record(index+1);
             if (paired) sample->collecting[index] = sample->commit.collecting;
             verify(frame,ids.at(index),index ? index*dag.window_us-layout.handoff_advance_us : 0,
                    (index+1)*dag.window_us-layout.handoff_advance_us);
@@ -324,10 +347,17 @@ int main(int argc,char** argv) {
         if (!released) reap();
         if (paired) joined(alternate);
         if (!committed) {
-            if (sample) rejected_cut(*sample);
+            if (sample) {
+                const auto version = sample->commit.version;
+                CHECK(version<=static_cast<std::uint64_t>(primary_windows));
+                if (version) sample->record(static_cast<Time>(version));
+                rejected_cut(*sample);
+                sample->report(static_cast<Time>(version));
+            }
             std::cout << "no_cut\n";
             return 3;
         }
+        if (sample) sample->report(primary_windows);
         if (!at) inspect();
     }
     if (paired) {

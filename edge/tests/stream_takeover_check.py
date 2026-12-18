@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
-from stream_takeover import parse, validate_trace
+from stream_takeover import parse, validate_trace, validate_handoffs
 
 
 class Takeover(unittest.TestCase):
@@ -58,11 +58,32 @@ class Takeover(unittest.TestCase):
         self.assertEqual(item["durable_to_guard_us"], 300)
         self.assertEqual(item["prior_version"], 1)
         self.assertFalse(item["passed"])
+        handoff = "handoff_us 2 250 30 270 169 300 -50"
+        validate_handoffs(item, handoff, "follow")
+        self.assertEqual(item["handoffs"][0]["intent_after_ready_us"], 101)
+        for bad in ("", handoff.replace("250", "249").replace("-50", "-51"),
+                    handoff.replace("270", "301"), handoff.replace("169", "301")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad, "follow")
         for bad in (prior, row, row + prior + "\n" + prior, row + prior.replace("us 1", "us 2"),
                     row + prior.replace("1500", "1499"), row + prior.replace("700", "999"),
                     row.replace("-50", "251") + prior):
             with self.assertRaises(ValueError):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
+
+    def test_all_primary_handoffs(self):
+        item = parse(self.sample, 0, 80)
+        first = "handoff_us 2 900 30 380 400 430 470\n"
+        second = "handoff_us 3 850 80 710 560 810 40\n"
+        validate_handoffs(item, first + second, "paired")
+        self.assertEqual([r["intent_us"] for r in item["handoffs"]], [350, 630])
+        self.assertEqual([r["intent_after_ready_us"] for r in item["handoffs"]], [0, 150])
+        for bad in (first, first + first, second + first, (first + second).replace("810", "811"),
+                    (first + second).replace("80 710", "720 710"), first + second + second):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad, "paired")
+        with self.assertRaises(ValueError):
+            validate_handoffs(parse("no_cut", 3, 80), first, "paired")
 
     def test_failed_rounds(self):
         self.assertFalse(parse("no_cut", 3, 1000)["passed"])

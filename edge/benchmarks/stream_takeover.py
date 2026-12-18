@@ -104,6 +104,30 @@ def validate_trace(result, stderr, mode):
         result["overlap_us"] = [r[2] for r in windows[1:]]
 
 
+def validate_handoffs(result, stderr, mode):
+    """Check every rolling primary grant against its preceding durable cut."""
+    rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
+    last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    if result["result"] == "no_cut":
+        # A failure before drain might not have any completed observations.
+        last = result.get("failed_version", 1)
+    if len(rows) != last - 1:
+        raise ValueError("incomplete primary handoff trace")
+    timings = []
+    for i, row in enumerate(rows, 2):
+        version, slack, start, durable, ready, guard, grant = map(int, row)
+        if (version != i or min(start, ready) < 0 or durable < start or
+                max(ready, durable) > guard or slack - guard != grant):
+            raise ValueError("inconsistent primary handoff")
+        if i == last and result["result"] == "no_cut" and (
+                slack != result["prior_durable_slack_us"] or grant != result["grant_slack_us"]):
+            raise ValueError("handoff and failure belong to different boundaries")
+        timings.append(dict(version=version, prior_durable_slack_us=slack, intent_begin_us=start,
+                            intent_us=durable-start, ready_us=ready, guard_us=guard,
+                            grant_slack_us=grant, intent_after_ready_us=max(0, durable-ready)))
+    result["handoffs"] = timings
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = ("binary", "dag", "deployment", "mock", "processes")
@@ -135,6 +159,7 @@ def main():
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
         validate_trace(result, probe.stderr, args.mode)
+        validate_handoffs(result, probe.stderr, args.mode)
         counts[result["result"]] += 1
         passed += result["passed"]
         print(json.dumps(dict(result, index=index, exit=probe.returncode)), flush=True)

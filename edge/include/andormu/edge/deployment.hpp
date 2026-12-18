@@ -95,6 +95,9 @@ struct CommitTrace {
     CutFailure failure = CutFailure::None;
     std::uint64_t version = 0, incomplete = 0, events = 0, missed_slots = 0;
     std::optional<Time> first_missed_offset_us{};
+    // Continuing primary only, after its first cut. ready is the Master's
+    // observation at entry to the activation guard, before any waiting.
+    Time intent_started = 0, intent_durable = 0, ready = 0;
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

@@ -25,6 +25,10 @@ using namespace std::chrono;
 using namespace yaml_detail;
 constexpr auto lead = 50ms;
 
+Time now_us() {
+    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
 ipc::Packet withdraw(RunId prior) {
     ipc::wire::Writer w;
     w.string("cpu-withdraw-1");
@@ -779,12 +783,15 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                                    std::move(slice.graph),std::move(slice.plan),&exchange});
             }
             const bool recovering = cut && start && !total.windows;
-            if (recovering &&
-                origin+start<=duration_cast<microseconds>(
-                    steady_clock::now().time_since_epoch()).count())
+            if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
-            if (cut && !recovering && !cut->begin(run))
-                return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
+            auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
+            if (cut && !recovering) {
+                if (handoff) handoff->intent_started = now_us();
+                if (!cut->begin(run))
+                    return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
+                if (handoff) handoff->intent_durable = now_us();
+            }
             if (cut && more && !recovering) plan_next();
             std::optional<Diagnostic> refused;
             ipc::Packet preview;
@@ -794,30 +801,28 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     refused = Diagnostic{code,{},detail};
                     return ActivationDecision::Deny;
                 };
-                auto now = [] {
-                    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
-                };
+                if (handoff) handoff->ready = now_us();
                 if (promoting) {
                     if (!hot->await_release())
                         return reject(Error::InvalidBoundary,"standby release denied");
                     auto* trace = hooks.takeover_trace;
-                    const auto released = now();
+                    const auto released = now_us();
                     if (trace) trace->released = released;
                     if (released>=at || !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
                         return reject(Error::InvalidBoundary,"standby release or checkpoint rejected");
-                    if (trace) trace->verified = now();
+                    if (trace) trace->verified = now_us();
                     if (!cut->distribute(frame,links,run,timeout))
                         return reject(Error::CallbackFailed,"standby operator restore rejected");
-                    const auto restored = now();
+                    const auto restored = now_us();
                     if (trace) trace->restored = restored;
                     if (restored>=at) return reject(Error::InvalidBoundary,"standby boundary elapsed");
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"standby intent not durable");
-                    if (trace) trace->durable = now();
+                    if (trace) trace->durable = now_us();
                 } else if (recovering) {
                     // Cold preparation may itself exhaust the original window.
                     // Keep the committed image intact until the Ready barrier.
-                    if (now()>=at) return reject(Error::InvalidBoundary,"recovery boundary elapsed");
+                    if (now_us()>=at) return reject(Error::InvalidBoundary,"recovery boundary elapsed");
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"recovery intent not durable");
                 }
@@ -829,7 +834,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         return reject(Error::WorkerUnavailable,"standby preview delivery failed");
                 }
                 if (recovering && more) plan_next();
-                if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now();
+                if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
