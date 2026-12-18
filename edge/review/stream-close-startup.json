@@ -1,0 +1,1662 @@
+{
+  "version": 2,
+  "previous": "44e7665b19f9fc1c5c2b6ef088bdff591fbb4a8be395668c9e67f6c2ab91b98f",
+  "comparison": [
+    {
+      "windows": 30,
+      "before_us": 315673888890,
+      "finished_us": 315677011812,
+      "spawn_to_activation_us": 112625,
+      "code": 0,
+      "attempt": {
+        "kind": "attempt",
+        "session": "7041645195965003983",
+        "master_boot": "3494960154281545032"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002599,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315674001515,
+          "session": "7041645195965003983",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002600,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315674001515,
+          "session": "7041645195965003983",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002601,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315674001515,
+          "session": "7041645195965003983",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2392,
+        "timing_events": 0,
+        "timing_pass": true
+      },
+      "side": "a",
+      "archive": "44e7665b19f9fc1c5c2b6ef088bdff591fbb4a8be395668c9e67f6c2ab91b98f"
+    },
+    {
+      "windows": 30,
+      "before_us": 315677012445,
+      "finished_us": 315680162147,
+      "spawn_to_activation_us": 133784,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "6801440183217575447",
+        "master_boot": "3755835804639889786"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002798,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315677146229,
+          "session": "6801440183217575447",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002799,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315677146229,
+          "session": "6801440183217575447",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002800,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315677146229,
+          "session": "6801440183217575447",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2350,
+        "timing_events": 5,
+        "timing_pass": false,
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 532
+        }
+      },
+      "side": "b",
+      "archive": "6466325e8a704cfb35b84641bf7ec6641302221ebcd124ff54002e63eb60031c"
+    },
+    {
+      "windows": 30,
+      "before_us": 315680162752,
+      "finished_us": 315683329639,
+      "spawn_to_activation_us": 154081,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "12164295155119143039",
+        "master_boot": "10619755060933824447"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002893,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315680316833,
+          "session": "12164295155119143039",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002894,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315680316833,
+          "session": "12164295155119143039",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002895,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315680316833,
+          "session": "12164295155119143039",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2311,
+        "timing_events": 7,
+        "timing_pass": false,
+        "timing_sample": {
+          "task": "gnss/25",
+          "constraint": "missed_slot",
+          "limit_us": 2500500,
+          "observed_us": 2500503
+        }
+      },
+      "side": "b",
+      "archive": "6466325e8a704cfb35b84641bf7ec6641302221ebcd124ff54002e63eb60031c"
+    },
+    {
+      "windows": 30,
+      "before_us": 315683330231,
+      "finished_us": 315686498032,
+      "spawn_to_activation_us": 157407,
+      "code": 0,
+      "attempt": {
+        "kind": "attempt",
+        "session": "5154726662424983794",
+        "master_boot": "16516404150663469757"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2003029,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315683487638,
+          "session": "5154726662424983794",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2003030,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315683487638,
+          "session": "5154726662424983794",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2003031,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315683487638,
+          "session": "5154726662424983794",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2392,
+        "timing_events": 0,
+        "timing_pass": true
+      },
+      "side": "a",
+      "archive": "44e7665b19f9fc1c5c2b6ef088bdff591fbb4a8be395668c9e67f6c2ab91b98f"
+    },
+    {
+      "windows": 30,
+      "before_us": 315686498525,
+      "finished_us": 315689670849,
+      "spawn_to_activation_us": 160026,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "1621227455152782279",
+        "master_boot": "12653559511508055032"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2003107,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315686658551,
+          "session": "1621227455152782279",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2003108,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315686658551,
+          "session": "1621227455152782279",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2003109,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315686658551,
+          "session": "1621227455152782279",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2322,
+        "timing_events": 13,
+        "timing_pass": false,
+        "timing_sample": {
+          "task": "gnss/21",
+          "constraint": "missed_slot",
+          "limit_us": 2100500,
+          "observed_us": 2100502
+        }
+      },
+      "side": "b",
+      "archive": "6466325e8a704cfb35b84641bf7ec6641302221ebcd124ff54002e63eb60031c"
+    },
+    {
+      "windows": 30,
+      "before_us": 315689671404,
+      "finished_us": 315692846270,
+      "spawn_to_activation_us": 163411,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "16552935085810707168",
+        "master_boot": "5112024325514183195"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2003125,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315689834815,
+          "session": "16552935085810707168",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2003126,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315689834815,
+          "session": "16552935085810707168",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2003127,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315689834815,
+          "session": "16552935085810707168",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2354,
+        "timing_events": 5,
+        "timing_pass": false,
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 620
+        }
+      },
+      "side": "a",
+      "archive": "44e7665b19f9fc1c5c2b6ef088bdff591fbb4a8be395668c9e67f6c2ab91b98f"
+    },
+    {
+      "windows": 30,
+      "before_us": 315692846993,
+      "finished_us": 315696023233,
+      "spawn_to_activation_us": 164195,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "7319568635056773403",
+        "master_boot": "14879930419091724646"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2003149,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315693011188,
+          "session": "7319568635056773403",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2003150,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315693011188,
+          "session": "7319568635056773403",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2003151,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315693011188,
+          "session": "7319568635056773403",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2285,
+        "timing_events": 12,
+        "timing_pass": false,
+        "timing_sample": {
+          "task": "gnss/19",
+          "constraint": "missed_slot",
+          "limit_us": 1900500,
+          "observed_us": 1900549
+        }
+      },
+      "side": "a",
+      "archive": "44e7665b19f9fc1c5c2b6ef088bdff591fbb4a8be395668c9e67f6c2ab91b98f"
+    },
+    {
+      "windows": 30,
+      "before_us": 315696023845,
+      "finished_us": 315699205194,
+      "spawn_to_activation_us": 167372,
+      "code": 0,
+      "attempt": {
+        "kind": "attempt",
+        "session": "3478848580231754536",
+        "master_boot": "17274573033262591567"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2003175,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315696191217,
+          "session": "3478848580231754536",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2003176,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315696191217,
+          "session": "3478848580231754536",
+          "stopped": true
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2003177,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315696191217,
+          "session": "3478848580231754536",
+          "stopped": true
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2392,
+        "timing_events": 0,
+        "timing_pass": true
+      },
+      "side": "b",
+      "archive": "6466325e8a704cfb35b84641bf7ec6641302221ebcd124ff54002e63eb60031c"
+    }
+  ],
+  "comparison_sha256": "a32c3309507824e99ffe21344c637744089c42b6058d9c7c398ef67f47ced4e1",
+  "candidate": "6466325e8a704cfb35b84641bf7ec6641302221ebcd124ff54002e63eb60031c",
+  "binary": "4d912ecce1a5dc2cc60763d6229efe32608acde8d057da94fe68ab90321f9d6a",
+  "log_sha256": "f5289dadf7d0aaae75d5c8d930289f220b64c3434f98eb50306a252c740df226",
+  "trials": [
+    {
+      "windows": 1,
+      "before_us": 315647669594,
+      "finished_us": 315647833487,
+      "spawn_to_activation_us": 64538,
+      "code": 0,
+      "attempt": {
+        "kind": "attempt",
+        "session": "319372478323728986",
+        "master_boot": "8669027533533957366"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2001768,
+          "domain": 1,
+          "tasks": 35,
+          "activation_us": 315647734132,
+          "session": "319372478323728986",
+          "stopped": true,
+          "registered_us": 315647682247,
+          "ready_sent_us": 315647684108
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2001769,
+          "domain": 2,
+          "tasks": 25,
+          "activation_us": 315647734132,
+          "session": "319372478323728986",
+          "stopped": true,
+          "registered_us": 315647682641,
+          "ready_sent_us": 315647683974
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2001770,
+          "domain": 3,
+          "tasks": 12,
+          "activation_us": 315647734132,
+          "session": "319372478323728986",
+          "stopped": true,
+          "registered_us": 315647682645,
+          "ready_sent_us": 315647683844
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 72,
+        "completed": 72,
+        "timing_events": 0,
+        "timing_pass": true,
+        "launch_us": {
+          "entered": 315647678735,
+          "expanding": 315647679141,
+          "expanded": 315647679224,
+          "planned": 315647679482,
+          "partitioned": 315647679960,
+          "spawning": 315647680156,
+          "spawned": 315647681100,
+          "inspected": 315647681470,
+          "ready": 315647684132
+        }
+      }
+    },
+    {
+      "windows": 5,
+      "before_us": 315647834367,
+      "finished_us": 315648415932,
+      "spawn_to_activation_us": 81003,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "17601012050282468906",
+        "master_boot": "10515238071658921367"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2001793,
+          "domain": 1,
+          "tasks": 175,
+          "activation_us": 315647915370,
+          "session": "17601012050282468906",
+          "stopped": true,
+          "registered_us": 315647861219,
+          "ready_sent_us": 315647864533
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2001794,
+          "domain": 2,
+          "tasks": 157,
+          "activation_us": 315647915370,
+          "session": "17601012050282468906",
+          "stopped": true,
+          "registered_us": 315647861878,
+          "ready_sent_us": 315647865330
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2001795,
+          "domain": 3,
+          "tasks": 60,
+          "activation_us": 315647915370,
+          "session": "17601012050282468906",
+          "stopped": true,
+          "registered_us": 315647861954,
+          "ready_sent_us": 315647863764
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 392,
+        "completed": 392,
+        "timing_events": 1,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315647848651,
+          "expanding": 315647849310,
+          "expanded": 315647850074,
+          "planned": 315647852713,
+          "partitioned": 315647857182,
+          "spawning": 315647857897,
+          "spawned": 315647859538,
+          "inspected": 315647862320,
+          "ready": 315647865370
+        },
+        "timing_sample": {
+          "task": "imu/5",
+          "constraint": "budget",
+          "limit_us": 25500,
+          "observed_us": 25502
+        }
+      }
+    },
+    {
+      "windows": 30,
+      "before_us": 315648416564,
+      "finished_us": 315651583768,
+      "spawn_to_activation_us": 155737,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "8465213116131416355",
+        "master_boot": "12405201366813033706"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2001843,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315648572301,
+          "session": "8465213116131416355",
+          "stopped": true,
+          "registered_us": 315648496020,
+          "ready_sent_us": 315648513747
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2001844,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315648572301,
+          "session": "8465213116131416355",
+          "stopped": true,
+          "registered_us": 315648500279,
+          "ready_sent_us": 315648522186
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2001845,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315648572301,
+          "session": "8465213116131416355",
+          "stopped": true,
+          "registered_us": 315648497366,
+          "ready_sent_us": 315648510264
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2389,
+        "timing_events": 1,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315648430380,
+          "expanding": 315648431033,
+          "expanded": 315648436098,
+          "planned": 315648453637,
+          "partitioned": 315648482601,
+          "spawning": 315648485695,
+          "spawned": 315648488514,
+          "inspected": 315648505191,
+          "ready": 315648522301
+        },
+        "timing_sample": {
+          "task": "imu/397",
+          "constraint": "missed_slot",
+          "limit_us": 1985500,
+          "observed_us": 1985571
+        }
+      }
+    },
+    {
+      "windows": 15,
+      "before_us": 315651584343,
+      "finished_us": 315653200846,
+      "spawn_to_activation_us": 110482,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "17920764041343844251",
+        "master_boot": "3578515547624962681"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002048,
+          "domain": 1,
+          "tasks": 525,
+          "activation_us": 315651694825,
+          "session": "17920764041343844251",
+          "stopped": true,
+          "registered_us": 315651631884,
+          "ready_sent_us": 315651641147
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002049,
+          "domain": 2,
+          "tasks": 487,
+          "activation_us": 315651694825,
+          "session": "17920764041343844251",
+          "stopped": true,
+          "registered_us": 315651634045,
+          "ready_sent_us": 315651644778
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002050,
+          "domain": 3,
+          "tasks": 180,
+          "activation_us": 315651694825,
+          "session": "17920764041343844251",
+          "stopped": true,
+          "registered_us": 315651632970,
+          "ready_sent_us": 315651639582
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 1192,
+        "completed": 1171,
+        "timing_events": 2,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315651598442,
+          "expanding": 315651599081,
+          "expanded": 315651601426,
+          "planned": 315651610033,
+          "partitioned": 315651624213,
+          "spawning": 315651625888,
+          "spawned": 315651628047,
+          "inspected": 315651636163,
+          "ready": 315651644825
+        },
+        "timing_sample": {
+          "task": "vehicle_status/120",
+          "constraint": "missed_slot",
+          "limit_us": 1200500,
+          "observed_us": 1200522
+        }
+      }
+    },
+    {
+      "windows": 5,
+      "before_us": 315653201446,
+      "finished_us": 315653783778,
+      "spawn_to_activation_us": 81540,
+      "code": 0,
+      "attempt": {
+        "kind": "attempt",
+        "session": "7636107749892765424",
+        "master_boot": "3063191687225272808"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002168,
+          "domain": 1,
+          "tasks": 175,
+          "activation_us": 315653282986,
+          "session": "7636107749892765424",
+          "stopped": true,
+          "registered_us": 315653228181,
+          "ready_sent_us": 315653231900
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002169,
+          "domain": 2,
+          "tasks": 157,
+          "activation_us": 315653282986,
+          "session": "7636107749892765424",
+          "stopped": true,
+          "registered_us": 315653228942,
+          "ready_sent_us": 315653232941
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002170,
+          "domain": 3,
+          "tasks": 60,
+          "activation_us": 315653282986,
+          "session": "7636107749892765424",
+          "stopped": true,
+          "registered_us": 315653228901,
+          "ready_sent_us": 315653231116
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 392,
+        "completed": 392,
+        "timing_events": 0,
+        "timing_pass": true,
+        "launch_us": {
+          "entered": 315653215643,
+          "expanding": 315653216282,
+          "expanded": 315653217082,
+          "planned": 315653219682,
+          "partitioned": 315653224173,
+          "spawning": 315653224787,
+          "spawned": 315653226403,
+          "inspected": 315653229194,
+          "ready": 315653232986
+        }
+      }
+    },
+    {
+      "windows": 15,
+      "before_us": 315653784353,
+      "finished_us": 315655400238,
+      "spawn_to_activation_us": 110635,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "8446375446943497604",
+        "master_boot": "1852491949969123282"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002210,
+          "domain": 1,
+          "tasks": 525,
+          "activation_us": 315653894988,
+          "session": "8446375446943497604",
+          "stopped": true,
+          "registered_us": 315653831052,
+          "ready_sent_us": 315653840621
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002211,
+          "domain": 2,
+          "tasks": 487,
+          "activation_us": 315653894988,
+          "session": "8446375446943497604",
+          "stopped": true,
+          "registered_us": 315653833573,
+          "ready_sent_us": 315653844765
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002212,
+          "domain": 3,
+          "tasks": 180,
+          "activation_us": 315653894988,
+          "session": "8446375446943497604",
+          "stopped": true,
+          "registered_us": 315653832478,
+          "ready_sent_us": 315653838815
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 1192,
+        "completed": 1142,
+        "timing_events": 5,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315653798066,
+          "expanding": 315653798708,
+          "expanded": 315653801045,
+          "planned": 315653809626,
+          "partitioned": 315653823964,
+          "spawning": 315653825588,
+          "spawned": 315653827638,
+          "inspected": 315653835657,
+          "ready": 315653844988
+        },
+        "timing_sample": {
+          "task": "gnss/12",
+          "constraint": "missed_slot",
+          "limit_us": 1200500,
+          "observed_us": 1200526
+        }
+      }
+    },
+    {
+      "windows": 1,
+      "before_us": 315655400894,
+      "finished_us": 315655571470,
+      "spawn_to_activation_us": 71169,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "14330098129959378448",
+        "master_boot": "4588025501736274136"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002290,
+          "domain": 1,
+          "tasks": 35,
+          "activation_us": 315655472063,
+          "session": "14330098129959378448",
+          "stopped": true,
+          "registered_us": 315655419338,
+          "ready_sent_us": 315655420938
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002291,
+          "domain": 2,
+          "tasks": 25,
+          "activation_us": 315655472063,
+          "session": "14330098129959378448",
+          "stopped": true,
+          "registered_us": 315655419617,
+          "ready_sent_us": 315655421088
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002292,
+          "domain": 3,
+          "tasks": 12,
+          "activation_us": 315655472063,
+          "session": "14330098129959378448",
+          "stopped": true,
+          "registered_us": 315655420122,
+          "ready_sent_us": 315655421983
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 72,
+        "completed": 42,
+        "timing_events": 3,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315655414809,
+          "expanding": 315655415453,
+          "expanded": 315655415584,
+          "planned": 315655416043,
+          "partitioned": 315655416812,
+          "spawning": 315655417099,
+          "spawned": 315655418429,
+          "inspected": 315655419042,
+          "ready": 315655422063
+        },
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 537
+        }
+      }
+    },
+    {
+      "windows": 30,
+      "before_us": 315655572103,
+      "finished_us": 315658734876,
+      "spawn_to_activation_us": 148430,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "17723355496727535661",
+        "master_boot": "11197992012436134600"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002307,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315655720533,
+          "session": "17723355496727535661",
+          "stopped": true,
+          "registered_us": 315655652876,
+          "ready_sent_us": 315655670485
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002308,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315655720533,
+          "session": "17723355496727535661",
+          "stopped": true,
+          "registered_us": 315655649276,
+          "ready_sent_us": 315655669138
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002309,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315655720533,
+          "session": "17723355496727535661",
+          "stopped": true,
+          "registered_us": 315655653433,
+          "ready_sent_us": 315655667276
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2322,
+        "timing_events": 9,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315655586765,
+          "expanding": 315655587404,
+          "expanded": 315655592587,
+          "planned": 315655610476,
+          "partitioned": 315655639449,
+          "spawning": 315655642571,
+          "spawned": 315655645516,
+          "inspected": 315655661873,
+          "ready": 315655670533
+        },
+        "timing_sample": {
+          "task": "gnss/29",
+          "constraint": "missed_slot",
+          "limit_us": 2900500,
+          "observed_us": 2900552
+        }
+      }
+    },
+    {
+      "windows": 15,
+      "before_us": 315658735527,
+      "finished_us": 315660352831,
+      "spawn_to_activation_us": 110980,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "3746253483928039751",
+        "master_boot": "9678048113350921442"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002339,
+          "domain": 1,
+          "tasks": 525,
+          "activation_us": 315658846507,
+          "session": "3746253483928039751",
+          "stopped": true,
+          "registered_us": 315658783320,
+          "ready_sent_us": 315658792537
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002340,
+          "domain": 2,
+          "tasks": 487,
+          "activation_us": 315658846507,
+          "session": "3746253483928039751",
+          "stopped": true,
+          "registered_us": 315658785301,
+          "ready_sent_us": 315658796450
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002341,
+          "domain": 3,
+          "tasks": 180,
+          "activation_us": 315658846507,
+          "session": "3746253483928039751",
+          "stopped": true,
+          "registered_us": 315658784120,
+          "ready_sent_us": 315658791344
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 1192,
+        "completed": 1187,
+        "timing_events": 3,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315658749618,
+          "expanding": 315658750283,
+          "expanded": 315658752676,
+          "planned": 315658761288,
+          "partitioned": 315658775552,
+          "spawning": 315658777212,
+          "spawned": 315658779372,
+          "inspected": 315658787526,
+          "ready": 315658796507
+        },
+        "timing_sample": {
+          "task": "imu/117",
+          "constraint": "missed_slot",
+          "limit_us": 585500,
+          "observed_us": 585522
+        }
+      }
+    },
+    {
+      "windows": 30,
+      "before_us": 315660353509,
+      "finished_us": 315663517836,
+      "spawn_to_activation_us": 152471,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "5052759929563225087",
+        "master_boot": "6809495864951374630"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002356,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315660505980,
+          "session": "5052759929563225087",
+          "stopped": true,
+          "registered_us": 315660431983,
+          "ready_sent_us": 315660447704
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002357,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315660505980,
+          "session": "5052759929563225087",
+          "stopped": true,
+          "registered_us": 315660435991,
+          "ready_sent_us": 315660455775
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002358,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315660505980,
+          "session": "5052759929563225087",
+          "stopped": true,
+          "registered_us": 315660433071,
+          "ready_sent_us": 315660445424
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2368,
+        "timing_events": 4,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315660367409,
+          "expanding": 315660368059,
+          "expanded": 315660373041,
+          "planned": 315660390407,
+          "partitioned": 315660418991,
+          "spawning": 315660422064,
+          "spawned": 315660424785,
+          "inspected": 315660439424,
+          "ready": 315660455980
+        },
+        "timing_sample": {
+          "task": "imu/1",
+          "constraint": "missed_slot",
+          "limit_us": 5500,
+          "observed_us": 5523
+        }
+      }
+    },
+    {
+      "windows": 5,
+      "before_us": 315663518436,
+      "finished_us": 315664102280,
+      "spawn_to_activation_us": 80955,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "9379057123328380195",
+        "master_boot": "6659713645192845573"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002387,
+          "domain": 1,
+          "tasks": 175,
+          "activation_us": 315663599391,
+          "session": "9379057123328380195",
+          "stopped": true,
+          "registered_us": 315663544740,
+          "ready_sent_us": 315663548484
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002388,
+          "domain": 2,
+          "tasks": 157,
+          "activation_us": 315663599391,
+          "session": "9379057123328380195",
+          "stopped": true,
+          "registered_us": 315663545374,
+          "ready_sent_us": 315663549183
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002389,
+          "domain": 3,
+          "tasks": 60,
+          "activation_us": 315663599391,
+          "session": "9379057123328380195",
+          "stopped": true,
+          "registered_us": 315663545365,
+          "ready_sent_us": 315663547175
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 392,
+        "completed": 354,
+        "timing_events": 6,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315663532299,
+          "expanding": 315663532933,
+          "expanded": 315663533705,
+          "planned": 315663536275,
+          "partitioned": 315663540691,
+          "spawning": 315663541317,
+          "spawned": 315663542914,
+          "inspected": 315663545653,
+          "ready": 315663549391
+        },
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "budget",
+          "limit_us": 500,
+          "observed_us": 504
+        }
+      }
+    },
+    {
+      "windows": 1,
+      "before_us": 315664103167,
+      "finished_us": 315664274775,
+      "spawn_to_activation_us": 71998,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "9393877097280639600",
+        "master_boot": "14742911275941498778"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002419,
+          "domain": 1,
+          "tasks": 35,
+          "activation_us": 315664175165,
+          "session": "9393877097280639600",
+          "stopped": true,
+          "registered_us": 315664122815,
+          "ready_sent_us": 315664125123
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002420,
+          "domain": 2,
+          "tasks": 25,
+          "activation_us": 315664175165,
+          "session": "9393877097280639600",
+          "stopped": true,
+          "registered_us": 315664123271,
+          "ready_sent_us": 315664124896
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002421,
+          "domain": 3,
+          "tasks": 12,
+          "activation_us": 315664175165,
+          "session": "9393877097280639600",
+          "stopped": true,
+          "registered_us": 315664123305,
+          "ready_sent_us": 315664124848
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 72,
+        "completed": 61,
+        "timing_events": 3,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315664118219,
+          "expanding": 315664118872,
+          "expanded": 315664119025,
+          "planned": 315664119434,
+          "partitioned": 315664120226,
+          "spawning": 315664120464,
+          "spawned": 315664121860,
+          "inspected": 315664122457,
+          "ready": 315664125165
+        },
+        "timing_sample": {
+          "task": "imu/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 521
+        }
+      }
+    },
+    {
+      "windows": 30,
+      "before_us": 315664275544,
+      "finished_us": 315667453126,
+      "spawn_to_activation_us": 162010,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "11218905339464791862",
+        "master_boot": "4633590540038137244"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002436,
+          "domain": 1,
+          "tasks": 1050,
+          "activation_us": 315664437554,
+          "session": "11218905339464791862",
+          "stopped": true,
+          "registered_us": 315664361635,
+          "ready_sent_us": 315664379075
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002437,
+          "domain": 2,
+          "tasks": 982,
+          "activation_us": 315664437554,
+          "session": "11218905339464791862",
+          "stopped": true,
+          "registered_us": 315664365791,
+          "ready_sent_us": 315664387323
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002438,
+          "domain": 3,
+          "tasks": 360,
+          "activation_us": 315664437554,
+          "session": "11218905339464791862",
+          "stopped": true,
+          "registered_us": 315664363281,
+          "ready_sent_us": 315664375733
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 2392,
+        "completed": 2236,
+        "timing_events": 27,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315664289281,
+          "expanding": 315664289921,
+          "expanded": 315664295040,
+          "planned": 315664314409,
+          "partitioned": 315664346438,
+          "spawning": 315664350310,
+          "spawned": 315664353733,
+          "inspected": 315664370295,
+          "ready": 315664387554
+        },
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 532
+        }
+      }
+    },
+    {
+      "windows": 1,
+      "before_us": 315667453614,
+      "finished_us": 315667625504,
+      "spawn_to_activation_us": 72199,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "15096769994320272310",
+        "master_boot": "10073811783303823982"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002461,
+          "domain": 1,
+          "tasks": 35,
+          "activation_us": 315667525813,
+          "session": "15096769994320272310",
+          "stopped": true,
+          "registered_us": 315667473518,
+          "ready_sent_us": 315667475476
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002462,
+          "domain": 2,
+          "tasks": 25,
+          "activation_us": 315667525813,
+          "session": "15096769994320272310",
+          "stopped": true,
+          "registered_us": 315667473968,
+          "ready_sent_us": 315667475777
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002463,
+          "domain": 3,
+          "tasks": 12,
+          "activation_us": 315667525813,
+          "session": "15096769994320272310",
+          "stopped": true,
+          "registered_us": 315667474053,
+          "ready_sent_us": 315667475366
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 72,
+        "completed": 42,
+        "timing_events": 4,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315667468512,
+          "expanding": 315667469473,
+          "expanded": 315667469603,
+          "planned": 315667469931,
+          "partitioned": 315667470571,
+          "spawning": 315667470881,
+          "spawned": 315667472360,
+          "inspected": 315667472729,
+          "ready": 315667475813
+        },
+        "timing_sample": {
+          "task": "gnss/0",
+          "constraint": "missed_slot",
+          "limit_us": 500,
+          "observed_us": 584
+        }
+      }
+    },
+    {
+      "windows": 15,
+      "before_us": 315667626083,
+      "finished_us": 315669237053,
+      "spawn_to_activation_us": 102574,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "16554067551710305038",
+        "master_boot": "9004417982434901405"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002478,
+          "domain": 1,
+          "tasks": 525,
+          "activation_us": 315667728657,
+          "session": "16554067551710305038",
+          "stopped": true,
+          "registered_us": 315667666980,
+          "ready_sent_us": 315667672783
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002479,
+          "domain": 2,
+          "tasks": 487,
+          "activation_us": 315667728657,
+          "session": "16554067551710305038",
+          "stopped": true,
+          "registered_us": 315667668929,
+          "ready_sent_us": 315667678420
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002480,
+          "domain": 3,
+          "tasks": 180,
+          "activation_us": 315667728657,
+          "session": "16554067551710305038",
+          "stopped": true,
+          "registered_us": 315667667617,
+          "ready_sent_us": 315667671089
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 1192,
+        "completed": 1167,
+        "timing_events": 7,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315667639804,
+          "expanding": 315667640449,
+          "expanded": 315667642785,
+          "planned": 315667651222,
+          "partitioned": 315667660426,
+          "spawning": 315667661351,
+          "spawned": 315667662732,
+          "inspected": 315667667250,
+          "ready": 315667678657
+        },
+        "timing_sample": {
+          "task": "imu/14",
+          "constraint": "budget",
+          "limit_us": 70500,
+          "observed_us": 70563
+        }
+      }
+    },
+    {
+      "windows": 5,
+      "before_us": 315669237719,
+      "finished_us": 315669822900,
+      "spawn_to_activation_us": 82798,
+      "code": 3,
+      "attempt": {
+        "kind": "attempt",
+        "session": "2600277310032969363",
+        "master_boot": "17647119240227105653"
+      },
+      "workers": [
+        {
+          "kind": "process",
+          "name": "capture",
+          "pid": 2002508,
+          "domain": 1,
+          "tasks": 175,
+          "activation_us": 315669320517,
+          "session": "2600277310032969363",
+          "stopped": true,
+          "registered_us": 315669265381,
+          "ready_sent_us": 315669268725
+        },
+        {
+          "kind": "process",
+          "name": "driving",
+          "pid": 2002509,
+          "domain": 2,
+          "tasks": 157,
+          "activation_us": 315669320517,
+          "session": "2600277310032969363",
+          "stopped": true,
+          "registered_us": 315669266579,
+          "ready_sent_us": 315669270384
+        },
+        {
+          "kind": "process",
+          "name": "perception",
+          "pid": 2002510,
+          "domain": 3,
+          "tasks": 60,
+          "activation_us": 315669320517,
+          "session": "2600277310032969363",
+          "stopped": true,
+          "registered_us": 315669266281,
+          "ready_sent_us": 315669268614
+        }
+      ],
+      "summary": {
+        "kind": "deployment",
+        "mock": true,
+        "tasks": 392,
+        "completed": 369,
+        "timing_events": 4,
+        "timing_pass": false,
+        "launch_us": {
+          "entered": 315669251506,
+          "expanding": 315669252147,
+          "expanded": 315669252967,
+          "planned": 315669255641,
+          "partitioned": 315669260366,
+          "spawning": 315669261617,
+          "spawned": 315669263807,
+          "inspected": 315669266473,
+          "ready": 315669270517
+        },
+        "timing_sample": {
+          "task": "imu/53",
+          "constraint": "missed_slot",
+          "limit_us": 265500,
+          "observed_us": 265564
+        }
+      }
+    }
+  ]
+}
