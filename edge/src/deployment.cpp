@@ -646,6 +646,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             links.push_back(std::move(a));
         }
         if (!hot) exchange.restrict_to({});
+        else if (!cut->stage_intent(run))
+            return Diagnostic{Error::WorkerUnavailable,{},"standby intent staging failed"};
         if (cut) for (std::size_t i=0; i<links.size(); ++i) {
             ipc::Packet ready;
             if (links[i].receive_packet(frame.children.at(i+1),ready,timeout)!=ipc::Status::Ok ||

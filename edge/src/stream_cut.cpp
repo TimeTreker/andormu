@@ -278,13 +278,21 @@ bool StreamCut::reply(const ipc::Channel& channel,RunId run,const OperatorRegist
     return w.valid && channel.send_packet(w.bytes)==ipc::Status::Ok;
 }
 
-bool StreamCut::begin(RunId run) {
-    // Destroy the previous restore point before any new work is permitted.
-    // An interrupted, potentially effectful window must never be replayed.
+static ipc::wire::Writer intent(RunId run) {
     Writer w;
     w.string("cpu-in-flight-1");
     put_run(w,run);
-    return file->save(w);
+    return w;
+}
+
+bool StreamCut::stage_intent(RunId run) {
+    return standby && file->prewrite(intent(run));
+}
+
+bool StreamCut::begin(RunId run) {
+    // Destroy the previous restore point before any new work is permitted.
+    // An interrupted, potentially effectful window must never be replayed.
+    return file->save(intent(run));
 }
 
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,

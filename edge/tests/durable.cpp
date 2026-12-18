@@ -100,6 +100,10 @@ int main() {
     CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
     auto standby = DurableFile::standby(inspect.path);
     CHECK(standby && !standby->owned() && !standby->promote());
+    ipc::wire::Writer replacement;
+    replacement.put(100);
+    CHECK(standby->prewrite(replacement) && log->load()==data.bytes);
+    CHECK(!std::filesystem::exists(inspect.path+"/pending"));
     CHECK(standby->load().empty() && !standby->save(data));
     log.reset();
     std::ofstream(inspect.path+"/pending") << "evidence";
@@ -122,6 +126,8 @@ int main() {
     close(release[0]);
     CHECK(standby->promote() && standby->owned() && !standby->promote());
     CHECK(standby->load()==data.bytes && !std::filesystem::exists(inspect.path+"/pending"));
+    CHECK(!standby->save(data));
+    CHECK(standby->save(replacement) && standby->load()==replacement.bytes);
     standby.reset();
     CHECK(!DurableFile::open(inspect.path,false)); // Worker still pins the lease.
     CHECK(write(release[1],"!",1)==1);
@@ -133,6 +139,25 @@ int main() {
     std::ofstream(inspect.path+"/lock") << "different";
     CHECK(!stale->promote() && !stale->owned());
 #ifdef EDGE_TEST_IO_ERRORS
+    for (auto injection : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+        Directory disk;
+        auto prior = DurableFile::open(disk.path,true);
+        CHECK(prior && prior->save(data));
+        auto candidate = DurableFile::standby(disk.path);
+        CHECK(candidate);
+        if (injection==Fault::FileSync) armed = injection;
+        const bool staged = candidate->prewrite(replacement);
+        prior.reset();
+        if (staged) {
+            CHECK(candidate->promote());
+            armed = injection; // Also covers synchronous fallback.
+            CHECK(!candidate->save(replacement));
+        } else CHECK(injection==Fault::FileSync && !candidate->promote());
+        CHECK(armed==Fault::None && !candidate->owned());
+        candidate.reset();
+        auto reopened = DurableFile::open(disk.path,false);
+        CHECK(reopened && reopened->load()==(injection==Fault::DirSync ? replacement.bytes : data.bytes));
+    }
     for (auto injection : {Fault::Interrupted,Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory disk;
         CHECK(EpochArbiter::provision(disk.path,anchor,clock_at));

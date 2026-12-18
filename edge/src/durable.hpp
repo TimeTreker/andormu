@@ -31,6 +31,9 @@ public:
     // Only the creating process may claim it, and only after the old group
     // has released all references. No image access until promotion.
     static std::unique_ptr<DurableFile> standby(const std::string& directory);
+    // Sync an unnamed record before promotion. Unsupported filesystems
+    // retain the ordinary synchronous save path.
+    bool prewrite(const ipc::wire::Writer&);
     bool promote();
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -53,6 +56,8 @@ private:
     pid_t owner_ = 0;
     std::string boot_;
     std::string standby_path_;
+    int prepared_ = -1;
+    ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;
 };
 

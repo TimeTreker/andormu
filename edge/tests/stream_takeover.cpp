@@ -94,7 +94,9 @@ int main(int argc,char** argv) {
     }
     CHECK(!registry.check(dag));
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
-    Directory dir;
+    // Exercise both volatile and disk-backed private test directories.
+    const auto* root = std::getenv("EDGE_TAKEOVER_TMPDIR");
+    Directory dir(root ? root : "/tmp");
     const RunId first{1,10,1,1}, next{2,20,2,1};
     StreamHooks hooks;
     hooks.audit_inputs = true;
