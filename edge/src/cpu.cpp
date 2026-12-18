@@ -537,7 +537,7 @@ struct LocalScheduler::Impl {
         }
     }
 
-    void execute(Lane& lane) {
+    void execute(Lane& lane,bool pooled=false) {
         // Prepare the owners on the threads that fill them. This also keeps
         // first use of a per-thread allocator outside the activation window.
         try {
@@ -554,10 +554,10 @@ struct LocalScheduler::Impl {
             ++ready_workers;
             changed.notify_one();
         }
-        receive(lane);
+        receive(lane,pooled);
     }
 
-    void receive(Lane& lane) {
+    void receive(Lane& lane,bool pooled) {
         std::size_t hint = 0;
         for (;;) {
             Lock lock(direct ? mutex : lane.inbox);
@@ -640,6 +640,11 @@ struct LocalScheduler::Impl {
                 if (wake && early()) interrupt_poll.store(true,std::memory_order_relaxed);
             }
             if (wake) changed.notify_one();
+            // Once the last immutable assignment has posted its receipt,
+            // this mailbox cannot receive another handoff. Return to the
+            // persistent team now, without a second wakeup at global drain.
+            // The dispatcher still owns collection and joins every job.
+            if (pooled && !inline_receipts && !direct && cmd==lane.slots.back()) return;
         }
     }
 
@@ -950,8 +955,8 @@ struct LocalScheduler::Impl {
                 const bool prepared = team && team->ready() && hooks.supervise;
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
-                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane); });
-                    else if (team) team->submit(item.first,[this,&lane]{ execute(lane); });
+                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane,true); });
+                    else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
                 // Thread creation and initial scheduling do not consume the first slot.

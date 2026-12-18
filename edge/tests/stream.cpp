@@ -85,8 +85,17 @@ void handoff(bool priority) {
         std::this_thread::sleep_for(1ms);
         return std::chrono::steady_clock::time_point::max();
     };
+    unsigned completed = 0;
+    hooks.terminal = [&](const CpuRecord& row) {
+        CHECK(row.outcome==CpuOutcome::Completed);
+        // Every lane posted its sole receipt. No worker needs the final
+        // mailbox close in order to return to the persistent team.
+        if (++completed==3) rotation.team.drain();
+        return true;
+    };
     CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
     auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    CHECK(completed==3);
     const auto& rows = report.records;
     CHECK(rows.size()==3 && rows[0].task=="a/0" && rows[1].task=="b/0" && rows[2].task=="c/0");
     for (const auto& row : rows)
