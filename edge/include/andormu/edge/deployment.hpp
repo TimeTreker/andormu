@@ -9,6 +9,7 @@ struct ProcessLayout {
     std::map<std::string,std::string> processes; // lane -> process
     std::size_t slots = 0, slot_bytes = 0;
     Time planner_delay_us = 0; // optional stream lookahead delay from current activation
+    Time planner_spacing_us = 0; // offset between Master and each successive worker
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

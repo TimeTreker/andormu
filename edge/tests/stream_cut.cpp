@@ -48,13 +48,14 @@ public:
 };
 
 Result<StreamReport> launch(const Directory& dir,RunId run,Time windows,Mode mode,
-                            StreamHooks hooks={},std::string revision="counter-v1") {
+                            StreamHooks hooks={},std::string revision="counter-v1",
+                            const ProcessLayout& processes=layout) {
     OperatorRegistry registry;
     auto make = [&](const PeriodicTask&) {return std::make_unique<Count>(mode,dir.path+"/ticks");};
     CHECK(!registry.add("source",{{},"Value"},make));
     CHECK(!registry.add("sink",{{{"in","Value"}},"Copy"},make));
     hooks.checkpoint = StreamCheckpoint{dir.path,revision,run.epoch!=first.epoch};
-    return deploy_stream(dag,registry,layout,run,windows,mock_codec(),std::move(hooks));
+    return deploy_stream(dag,registry,processes,run,windows,mock_codec(),std::move(hooks));
 }
 
 std::string ticks(const Directory& dir) {
@@ -95,6 +96,9 @@ void takeover() {
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==23);
     while (waitpid(-1,&status,0)>0) {}
     CHECK(failed(launch(dir,next,1,Mode::Normal,{},"wrong-schema"),Error::InvalidBoundary));
+    auto changed = layout;
+    changed.planner_spacing_us = 1000;
+    CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
     CHECK(failed(launch(dir,{1,20,8,1},1,Mode::Normal),Error::InvalidBoundary));
     CHECK(failed(launch(dir,{2,20,9,1},1,Mode::Normal),Error::InvalidBoundary));
     CHECK(failed(launch(dir,next,1,Mode::Reject),Error::CallbackFailed));

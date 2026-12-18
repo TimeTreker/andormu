@@ -18,6 +18,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("planner-delay-us");
         h.add(layout.planner_delay_us);
     }
+    if (layout.planner_spacing_us) {
+        h.add("planner-spacing-us");
+        h.add(layout.planner_spacing_us);
+    }
     for (const auto& t : dag.graph.tasks) {
         h.add(t.path);
         h.add(dag.operators.at(t.path));

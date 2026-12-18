@@ -66,6 +66,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    if (layout.planner_spacing_us<0 || layout.planner_spacing_us>
+        (dag.window_us-1-layout.planner_delay_us)/static_cast<Time>(names.size()))
+        return Diagnostic{Error::InvalidProgram,{},"planner spacing outside window"};
     return {};
 }
 
@@ -140,7 +143,8 @@ struct StreamPlan {
 };
 
 Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,Time horizon,
-                                     detail::Routes& routes,StreamPlan* stream=nullptr) {
+                                     detail::Routes& routes,StreamPlan* stream=nullptr,
+                                     const std::string& local={}) {
     const auto begin = stream ? stream->boundary.at : 0;
     if (begin>INT64_MAX-horizon) return Diagnostic{Error::Overflow,{},"stream end"};
     auto all = stream ? expand(dag.graph,{begin,begin+horizon},stream->boundary)
@@ -162,6 +166,9 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         if (auto* d = std::get_if<Diagnostic>(&snapshot)) return *d;
         nominal.emplace(t.id,PriorOutput{t.output_type,slot.finish,std::get<Snapshot>(snapshot).origin});
         const auto& process = layout.processes.at(t.lane);
+        // Compute the complete global order and nominal input history everywhere.
+        // Only the Master needs to materialize every worker's executable slice.
+        if (!local.empty() && local!=process) continue;
         auto& part = parts[process];
         part.revision = dag.graph.revision;
         if (begin) {
@@ -188,10 +195,13 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
             const auto& expected = nominal.at(input.producer);
             part.boundary.revision = part.revision;
             part.boundary.remote.emplace(input.producer,expected);
-            auto& route = routes.try_emplace(input.producer,detail::Route{writer,{},expected}).first->second;
-            route.readers.insert(process);
-            if (routes.size()>layout.slots)
-                return Diagnostic{Error::Capacity,t.id,"insufficient shared pool slots"};
+            // The stream has already reserved the complete bounded ring set.
+            if (!stream) {
+                auto& route = routes.try_emplace(input.producer,detail::Route{writer,{},expected}).first->second;
+                route.readers.insert(process);
+                if (routes.size()>layout.slots)
+                    return Diagnostic{Error::Capacity,t.id,"insufficient shared pool slots"};
+            }
         }
     }
     if (parts.size()>1 && dag.graph.cpu.admission)
@@ -230,6 +240,8 @@ class Lookahead {
     const Dag& dag;
     const ProcessLayout& layout;
     StreamPlan& plan;
+    const std::string local;
+    const Time delay;
     std::mutex mutex;
     std::condition_variable changed;
     std::optional<Frame> pending;
@@ -253,7 +265,7 @@ class Lookahead {
                 }
                 lock.unlock();
                 detail::Routes routes;
-                auto next = partition(dag,layout,dag.window_us,routes,&plan);
+                auto next = partition(dag,layout,dag.window_us,routes,&plan,local);
                 lock.lock();
                 pending.emplace(std::move(next));
                 changed.notify_one();
@@ -265,8 +277,10 @@ class Lookahead {
         }
     }
 public:
-    Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state)
-        : dag(d),layout(p),plan(state),thread(&Lookahead::work,this) {}
+    Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,
+              std::string process={},Time domain=0)
+        : dag(d),layout(p),plan(state),local(std::move(process)),
+          delay(p.planner_delay_us+domain*p.planner_spacing_us),thread(&Lookahead::work,this) {}
     ~Lookahead() {
         {
             std::lock_guard lock(mutex);
@@ -279,18 +293,18 @@ public:
         std::lock_guard lock(mutex);
         earliest = {};
         needed = false;
-        if (origin && layout.planner_delay_us) {
+        if (origin && delay) {
             const auto limit = duration_cast<microseconds>(steady_clock::duration::max()).count();
-            if (begin>limit-origin || layout.planner_delay_us>limit-origin-begin)
+            if (begin>limit-origin || delay>limit-origin-begin)
                 throw std::overflow_error("planner horizon");
-            earliest = steady_clock::time_point(microseconds(origin+begin+layout.planner_delay_us));
+            earliest = steady_clock::time_point(microseconds(origin+begin+delay));
         }
         requested = true;
         changed.notify_one();
     }
     Frame take() {
         std::unique_lock lock(mutex);
-        if (layout.planner_delay_us) {
+        if (delay) {
             needed = true;
             changed.notify_one();
         }
@@ -386,7 +400,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
-        Lookahead ahead(dag,layout,plan);
+        Lookahead ahead(dag,layout,plan,initial.name,static_cast<Time>(owner.domain));
         detail::CpuRotation rotation;
         if (cut) {
             rotation.origin = cut->origin;
@@ -415,7 +429,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 auto result = ahead.take();
                 if (auto* d = std::get_if<Diagnostic>(&result)) return *d;
                 next = std::get<std::vector<Slice>>(std::move(result));
-                slice = &next.at(owner.domain-1);
+                if (next.size()!=1)
+                    return Diagnostic{Error::PlanMismatch,initial.name,"missing local slice"};
+                slice = &next.front();
                 if (slice->name!=initial.name || slice->lanes!=initial.lanes)
                     return Diagnostic{Error::PlanMismatch,initial.name,"changed placement"};
             }
@@ -434,9 +450,11 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes","pool","planner_delay_us"});
+        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us"});
         if (doc["spec"]["planner_delay_us"])
             layout.planner_delay_us = number(doc["spec"],"planner_delay_us");
+        if (doc["spec"]["planner_spacing_us"])
+            layout.planner_spacing_us = number(doc["spec"],"planner_spacing_us");
         if (auto pool = doc["spec"]["pool"]) {
             fields(pool,{"slots","slot_bytes"});
             layout.slots = static_cast<std::size_t>(number(pool,"slots",1));

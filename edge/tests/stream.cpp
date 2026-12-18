@@ -91,7 +91,9 @@ void exercise(Fault f) {
         }
         return true;
     };
-    auto report = deploy_stream(dag,registry(f),layout,{100+static_cast<unsigned>(f),2,1,1},
+    auto processes = layout;
+    if (f==Fault::Drop || f==Fault::Lost) processes.planner_spacing_us = dag.window_us/4;
+    auto report = deploy_stream(dag,registry(f),processes,{100+static_cast<unsigned>(f),2,1,1},
                                 0,mock_codec(),hooks,1s);
     CHECK(workers.size()==2);
     for (auto item : workers) CHECK(waitpid(item.second,nullptr,WNOHANG)==-1 && errno==ECHILD);
