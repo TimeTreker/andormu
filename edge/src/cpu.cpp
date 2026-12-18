@@ -366,7 +366,8 @@ struct LocalScheduler::Impl {
                     auto& cmd = commands[i++];
                     burst.push_back({&cmd.lane->polling,cmd.slot->cpu_start_limit(),&cmd.record->poll_offer});
                 }
-                if (at>(rotation ? 0 : plan.boundary().at) && burst.size()>limit) {
+                // A supervised activation can arm the first burst in advance.
+                if ((observers.remote || at>(rotation ? 0 : plan.boundary().at)) && burst.size()>limit) {
                     detail::assign_timers(burst,limit,offset+i,wait->poll_policy);
                     for (auto j=i-burst.size(); j<i; ++j)
                         commands[j].poll_rank = commands[j].lane->polling.rank;
@@ -789,7 +790,7 @@ struct LocalScheduler::Impl {
         }
     }
 
-    std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
+    void arm_mailboxes() {
         if (!direct) {
             for (auto& [name,lane] : lanes) {
                 if (!worker_hints() && lane.simultaneous.empty()) continue;
@@ -799,6 +800,9 @@ struct LocalScheduler::Impl {
                 lane.ready.notify_one();
             }
         }
+    }
+
+    std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             if (dispatch_error) std::rethrow_exception(dispatch_error);
@@ -967,6 +971,7 @@ struct LocalScheduler::Impl {
                     if (issue) break;
                 }
                 if (!issue && !team) issue = detail::configure_dispatcher(plan.cpu());
+                bool armed = false;
                 if (!issue && hooks.arm) {
                     lock.unlock();
                     const auto activation = hooks.arm();
@@ -975,10 +980,21 @@ struct LocalScheduler::Impl {
                         issue = Diagnostic{Error::InvalidProgram,{},"activation refused"};
                     else {
                         epoch = *activation;
-                        changed.wait_until(lock,epoch,[&]{ return stopping; });
+                        if (hooks.supervise && hooks.terminal && early() && !commands.empty() &&
+                            commands.front().slot->start==plan.boundary().at) {
+                            // Activate has fixed the epoch. Only wake timers are
+                            // enabled here. Supervised lanes cannot self-dispatch.
+                            arm_mailboxes();
+                            armed = true;
+                            while (!stopping && Steady::now()<epoch)
+                                wait_release(lock,plan.boundary().at,epoch,dispatch_wait);
+                        } else changed.wait_until(lock,epoch,[&]{ return stopping; });
                     }
                 } else epoch = Steady::now();
-                if (!issue) issue = schedule(lock,hooks);
+                if (!issue) {
+                    if (!armed) arm_mailboxes();
+                    issue = schedule(lock,hooks);
+                }
             }
         } catch (const std::system_error&) {
             if (!lock.owns_lock()) lock.lock();

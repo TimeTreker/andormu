@@ -277,6 +277,34 @@ void staggered(std::optional<AdaptiveWait> wait = {}) {
     CHECK(std::any_cast<int>(*result.records[2].output)==42);
 }
 
+void supervised_activation(bool permit) {
+    Graph g{"activation",{fixtures::source("first","L",0,40000,90000),
+                          fixtures::source("second","R",0,40000,90000)}};
+    g.cpu.adaptive_wait = AdaptiveWait{500,500,1};
+    CpuProgram p;
+    p.cpu_lanes = {"L","R"};
+    std::atomic<int> calls{0};
+    Clock::time_point epoch;
+    for (const auto& t : g.tasks) p.callbacks[t.id] = [&](const CpuCall& c) {
+        CHECK(permit && c.epoch && *c.epoch==epoch && Clock::now()>=epoch);
+        ++calls;
+        return 1;
+    };
+    CpuHooks hooks;
+    hooks.arm = [&]{ epoch = Clock::now()+30ms; return epoch; };
+    hooks.supervise = [&]() -> std::optional<Clock::time_point> {
+        CHECK(Clock::now()>=epoch);
+        if (!permit) return {};
+        return epoch+1s;
+    };
+    hooks.terminal = [](const CpuRecord&){ return true; };
+    const auto result = std::get<CpuReport>(LocalScheduler(g,std::get<Plan>(compile(g)),p).run(hooks));
+    CHECK(calls==(permit ? 2 : 0) && result.supervision_stopped==!permit);
+    CHECK(result.records.size()==2 && result.records[0].poll_offer && result.records[1].poll_offer);
+    CHECK(*result.records[0].poll_offer!=*result.records[1].poll_offer);
+    CHECK(result.waiting.dispatcher_max_us==500 && result.waiting.worker_max_us<=500);
+}
+
 void pressure_windows() {
     const WakePressure policy{4,200,3,1,300,250};
     const AdaptiveWait wait{100,500,2,WorkerLead{150,400},policy};
@@ -588,6 +616,8 @@ int main() {
     poll_contention();
     polling_lifetime();
     pressure_windows();
+    supervised_activation(true);
+    supervised_activation(false);
     pressure_quota();
     simultaneous(8,0,AdaptiveWait{100,500,5,{},WakePressure{1,1,1,0,300,100,2},PollPolicy::FairShare});
     light_load();
