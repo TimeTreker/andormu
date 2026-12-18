@@ -67,6 +67,7 @@ with TemporaryDirectory() as tmp:
 
 # Exercise both launch probe modes against the full one-window DAG.
 root = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(root / "benchmarks"))
 import deployment_launch as launch
 
