@@ -40,6 +40,39 @@ void prepared_window() {
         CpuValue view(const std::string&) const override { ++reads; return {}; }
         bool publish(const CpuRecord&,Time) override { CHECK(false); return false; }
     } pool;
+    // Consumer arrives first, with a current-window dependency on a derived
+    // output in another domain. Both slices can be locally valid even if
+    // their producer contracts disagree. No pool access during preparation.
+    auto remote = [&](PriorOutput output,bool include_source=true) {
+        auto read = fixtures::after("consume","derive","sink",0,1);
+        read.inputs.front().type = output.type;
+        Graph sink{"sink",{read}};
+        sink.boundary.revision = sink.revision;
+        sink.boundary.remote.emplace("derive",output);
+        auto [a,b] = Channel::pair();
+        auto [c,d] = Channel::pair();
+        std::vector<CpuDomain> domains;
+        domains.push_back({owner,getpid(),std::move(a),sink,std::get<Plan>(compile(sink)),&pool});
+        if (include_source) {
+            auto sample = fixtures::source("sample","device",0,2);
+            sample.release = 1;
+            sample.source = Stamp{1,1,1};
+            Graph source{"source",{fixtures::after("derive","sample","worker",0,2),sample}};
+            domains.push_back({{9,5},getpid()+1,std::move(c),source,
+                               std::get<Plan>(compile(source)),&pool});
+        }
+        detail::StreamMaster candidate;
+        const bool ok = candidate.prepare(run,std::move(domains));
+        CHECK(!pool.reads);
+        return ok;
+    };
+    CHECK(remote({"data",5,{1,1,1}}));
+    CHECK(!remote({"data",5,{1,1,1}},false));
+    CHECK(!remote({"other",5,{1,1,1}}));
+    CHECK(!remote({"data",4,{1,1,1}}));
+    CHECK(!remote({"data",5,{0,1,1}}));
+    CHECK(!remote({"data",5,{1,2,1}}));
+    CHECK(!remote({"data",5,{1,1,2}}));
     Graph graph{"prior",{fixtures::after("new","prev","cpu",0,3)},
                 {10,{{"prev",{"data",7,{2,1,7}}}},{{"cpu",15}},"prior"}};
     graph.tasks.front().release = 10;

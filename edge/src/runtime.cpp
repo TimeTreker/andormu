@@ -2,6 +2,7 @@
 #include "andormu/edge/validator.hpp"
 #include "receipts.hpp"
 #include "master_window.hpp"
+#include "validated_stamps.hpp"
 #include "worker_window.hpp"
 #include "journal.hpp"
 #include "admission.hpp"
@@ -14,6 +15,7 @@
 #include <fcntl.h>
 #include <new>
 #include <poll.h>
+#include <string_view>
 #include <utility>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -388,6 +390,13 @@ struct MasterWindow {
     std::set<pid_t> pids;
     std::vector<Peer> peers;
     bool prepared = false;
+    struct Publication {
+        const CpuExchange& exchange;
+        const std::string& id;
+        const DomainReport& source;
+        Time sampled;
+    };
+    std::vector<Publication> publications;
 
     MasterWindow(RunId id,std::vector<CpuDomain> ds) : run(id),domains(std::move(ds)) {}
     MasterWindow(const MasterWindow&) = delete;
@@ -395,19 +404,28 @@ struct MasterWindow {
 };
 
 bool MasterWindow::inspect(bool rolling,bool guarded,bool allow_remote) {
-    std::set<std::string> tasks,lanes;
+    struct Producer {
+        const DomainReport& report;
+        const Slot& slot;
+        Stamp stamp;
+    };
+    std::map<std::string_view,Producer> tasks;
+    std::set<std::string> lanes;
+    std::vector<Stamp> stamps;
     peers.reserve(domains.size());
     for (const auto& d : domains) {
         if (((guarded || rolling) && !d.exchange) || !d.owner.valid() || d.pid <= 0 || !pids.insert(d.pid).second ||
             d.channel.fd() < 0 || result.domains.count(d.owner.domain) ||
-            validate(d.graph,d.plan) || d.plan.boundary().at != domains.front().plan.boundary().at)
+            validate_stamps(d.graph,d.plan,stamps) || d.plan.boundary().at != domains.front().plan.boundary().at)
             return false;
         auto& report = result.domains[d.owner.domain];
         report.slice = {run,d.owner,fingerprint(d.plan)};
         std::set<std::string> local;
+        std::size_t index = 0;
         for (const auto& slot : d.plan.slots()) {
             if (!detail::receipt_size(report.slice,slot)) return false;
-            if (!tasks.insert(slot.task.id).second || lanes.count(slot.task.lane)) return false;
+            if (!tasks.emplace(slot.task.id,Producer{report,slot,stamps[index++]}).second ||
+                lanes.count(slot.task.lane)) return false;
             local.insert(slot.task.lane);
         }
         lanes.insert(local.begin(),local.end());
@@ -417,6 +435,19 @@ bool MasterWindow::inspect(bool rolling,bool guarded,bool allow_remote) {
         peers.push_back({Link(d.channel,d.pid,report.slice),report,
                          detail::ReceiptState(d.plan,d.exchange,prepared || guarded),
                          Inbox(report.slice)});
+    }
+    // Resolve after all slices are indexed. Compare planned metadata only:
+    // no live publication may be read by the successor's planner.
+    for (const auto& d : domains) for (const auto& [id,expected] : d.plan.boundary().remote) {
+        const auto found = tasks.find(id);
+        if (found==tasks.end()) return false;
+        const auto& source = found->second;
+        if (source.report.slice.local.domain==d.owner.domain ||
+            source.slot.task.output_type!=expected.type || source.slot.finish!=expected.finish ||
+            source.stamp.sampled!=expected.stamp.sampled ||
+            source.stamp.clock_epoch!=expected.stamp.clock_epoch ||
+            source.stamp.calibration!=expected.stamp.calibration) return false;
+        publications.push_back({*d.exchange,id,source.report,source.stamp.sampled});
     }
     return true;
 }
@@ -530,19 +561,14 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
                               permit,timing,target,before_activate);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
-    if (result.status==Status::Ok) for (const auto& d : domains) {
-        for (const auto& [id,expected] : d.plan.boundary().remote) {
-            const auto at = d.exchange->published(id);
-            const Progress* producer = nullptr;
-            for (const auto& [other,domain] : result.domains) {
-                const auto it = domain.records.find(id);
-                if (other!=d.owner.domain && it!=domain.records.end()) producer = &it->second;
-            }
-            if (!producer || bool(at)!=(producer->outcome==CpuOutcome::Completed) ||
-                (at && (*at<*producer->finished || *at<expected.stamp.sampled))) {
-                result.status = Status::Conflict;
-                return std::move(result);
-            }
+    if (result.status==Status::Ok) for (const auto& binding : window.publications) {
+        const auto at = binding.exchange.published(binding.id);
+        const auto& records = binding.source.records;
+        const auto it = records.find(binding.id);
+        if (it==records.end() || bool(at)!=(it->second.outcome==CpuOutcome::Completed) ||
+            (at && (!it->second.finished || *at<*it->second.finished || *at<binding.sampled))) {
+            result.status = Status::Conflict;
+            return std::move(result);
         }
     }
     return std::move(result);

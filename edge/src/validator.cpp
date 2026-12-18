@@ -1,4 +1,5 @@
 #include "andormu/edge/validator.hpp"
+#include "validated_stamps.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -81,9 +82,10 @@ struct Entry {
 };
 }  // namespace
 
-std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& revision,
-                                         const BoundaryState& boundary,
-                                         const std::vector<Slot>& slots) {
+static std::optional<Diagnostic> inspect_slots(const Graph& graph,const std::string& revision,
+                                               const BoundaryState& boundary,
+                                               const std::vector<Slot>& slots,
+                                               std::vector<Stamp>* stamps) {
     if (graph.revision.empty() || revision != graph.revision || slots.empty() ||
         slots.size() != graph.tasks.size())
         return Diagnostic{Error::PlanMismatch,{},"revision or instance count"};
@@ -257,6 +259,22 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             return Diagnostic{Error::InvalidSlack,item.slot->task.id,"successor or age bound"};
     for (const auto& worker : graph.cpu.workers)
         if (!lanes.count(worker.first)) return Diagnostic{Error::InvalidGraph,worker.first,"unknown worker lane"};
+    if (stamps) {
+        stamps->resize(slots.size());
+        for (const auto* entry : chronological) (*stamps)[entry->position] = entry->output->stamp;
+    }
     return std::nullopt;
+}
+
+std::optional<Diagnostic> validate_slots(const Graph& graph,const std::string& revision,
+                                         const BoundaryState& boundary,const std::vector<Slot>& slots) {
+    return inspect_slots(graph,revision,boundary,slots,nullptr);
+}
+
+std::optional<Diagnostic> detail::validate_stamps(const Graph& graph,const Plan& plan,
+                                                  std::vector<Stamp>& stamps) {
+    stamps.clear();
+    if (!(graph.cpu==plan.cpu())) return Diagnostic{Error::PlanMismatch,{},"CPU schedule"};
+    return inspect_slots(graph,plan.revision(),plan.boundary(),plan.slots(),&stamps);
 }
 }  // namespace andormu::edge
