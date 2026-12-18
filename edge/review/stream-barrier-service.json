@@ -1,0 +1,223 @@
+[
+  {
+    "run": "pack-service",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 299841298932,
+      "code": 3,
+      "activation_us": 299838258107,
+      "session": "10644573098888899360",
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 744533,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 299838258107,
+        "session": "10644573098888899360",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 744534,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 299838258107,
+        "session": "10644573098888899360",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 744535,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 299838258107,
+        "session": "10644573098888899360",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2371,
+      "timing_events": 2,
+      "timing_pass": false
+    },
+    "service_sha256": "d4f97fadec58371f7b61722890c7152efe5adc390b6478ea53ce677611aaf55b",
+    "master_sha256": "336c68614a71d3f8b0b5df452d2cfff1a24d3832bf6e4b7389c590b22032f5f9"
+  },
+  {
+    "run": "pack-repeat-1",
+    "error": "error while loading shared libraries: libyaml-cpp.so.0.8: cannot open shared object file: No such file or directory",
+    "master_started": false
+  },
+  {
+    "run": "pack-repeat-2",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 299924773076,
+      "code": 3,
+      "activation_us": 299921731101,
+      "session": "1290001967434601500",
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 747841,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 299921731101,
+        "session": "1290001967434601500",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 747842,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 299921731101,
+        "session": "1290001967434601500",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 747843,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 299921731101,
+        "session": "1290001967434601500",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2322,
+      "timing_events": 14,
+      "timing_pass": false
+    },
+    "service_sha256": "c465a42c5d88be338aa356d9860ffaf009a433118ee6c0da5bfe013af18166a1",
+    "master_sha256": "560ed9f2ef4d92921c3b73b3b523c54eb5a4cbba4ba958a29599254c1d52d95a"
+  },
+  {
+    "run": "pack-repeat-3",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 299928174431,
+      "code": 3,
+      "activation_us": 299925147095,
+      "session": "10058876678235539352",
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 747869,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 299925147095,
+        "session": "10058876678235539352",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 747870,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 299925147095,
+        "session": "10058876678235539352",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 747871,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 299925147095,
+        "session": "10058876678235539352",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2304,
+      "timing_events": 11,
+      "timing_pass": false
+    },
+    "service_sha256": "5caabf42e7508c0c6c54688daeba8aa098a43684a44e30f54393de9450f647c1",
+    "master_sha256": "be142e4b63d10e2a80714feceba99e70235bd4ff9f7f5e41a30d39a211e9d737"
+  },
+  {
+    "run": "pack-repeat-4",
+    "service": {
+      "state": "timing_failed",
+      "attempt": 0,
+      "at_us": 299931600640,
+      "code": 3,
+      "activation_us": 299928561918,
+      "session": "3619084524612660488",
+      "recovery_us": null
+    },
+    "workers": [
+      {
+        "kind": "process",
+        "name": "capture",
+        "pid": 747897,
+        "domain": 1,
+        "tasks": 1050,
+        "activation_us": 299928561918,
+        "session": "3619084524612660488",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "driving",
+        "pid": 747898,
+        "domain": 2,
+        "tasks": 982,
+        "activation_us": 299928561918,
+        "session": "3619084524612660488",
+        "stopped": true
+      },
+      {
+        "kind": "process",
+        "name": "perception",
+        "pid": 747899,
+        "domain": 3,
+        "tasks": 360,
+        "activation_us": 299928561918,
+        "session": "3619084524612660488",
+        "stopped": true
+      }
+    ],
+    "summary": {
+      "kind": "deployment",
+      "mock": true,
+      "tasks": 2392,
+      "completed": 2354,
+      "timing_events": 3,
+      "timing_pass": false
+    },
+    "service_sha256": "10e8fce46f1bb1a61a819731b606c4272a2f7576dd7847beb44f7ebd826bae0e",
+    "master_sha256": "02961d8f3f463597b9e8492e9f5aaacf217fe76ca79242123752dae711714a57"
+  }
+]
