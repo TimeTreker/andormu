@@ -1,4 +1,5 @@
 #include "exchange.hpp"
+#include "wire.hpp"
 #include "andormu/edge/mock.hpp"
 #include <atomic>
 #include <charconv>
@@ -128,22 +129,27 @@ void Exchange::activate_next() {
     ready = false;
 }
 
-std::optional<Time> Exchange::published(const std::string& id) const {
+const Exchange::Cell* Exchange::committed(const std::string& id) const {
     const auto& slot = slots.at(id);
     const auto& c = *slot.read;
     if (c.committed.load(std::memory_order_acquire)!=slot.generation ||
-        c.session!=session || !c.length || c.length>capacity) return {};
-    return c.at;
+        c.session!=session || !c.length || c.length>capacity) return nullptr;
+    return &c;
+}
+std::optional<Time> Exchange::published(const std::string& id) const {
+    if (const auto* cell = committed(id)) return cell->at;
+    return {};
 }
 CpuValue Exchange::view(const std::string& id) const {
     return published(id) ? slots.at(id).view : CpuValue{};
 }
 
-ipc::Packet Exchange::copy(const std::string& id) const {
-    if (!published(id)) return {};
-    const auto* cell = slots.at(id).read;
-    const auto* p = reinterpret_cast<const std::uint8_t*>(cell+1);
-    return {p,p+cell->length};
+bool Exchange::append_checkpoint(ipc::wire::Writer& w,const std::string& id,Time boundary) const {
+    const auto* cell = committed(id);
+    if (!cell || cell->at>boundary) return false;
+    w.time(cell->at);
+    w.blob(reinterpret_cast<const std::uint8_t*>(cell+1),cell->length);
+    return w.valid;
 }
 
 bool Exchange::seed(const std::string& id,Time at,const ipc::Packet& bytes) {

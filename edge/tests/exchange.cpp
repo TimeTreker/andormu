@@ -1,4 +1,5 @@
 #include "../src/exchange.hpp"
+#include "../src/wire.hpp"
 #include "andormu/edge/mock.hpp"
 #include "check.hpp"
 
@@ -119,6 +120,20 @@ void permissions() {
     detail::Exchange next(routes,layout,codec,{3,1,1,1});
     next.restrict_to("b");
     CHECK(!next.view(r.task) && !next.published(r.task));
+
+    detail::Exchange restore(routes,layout,codec,{4,1,1,1});
+    ipc::wire::Writer w;
+    const ipc::Packet payload{0,9,255};
+    CHECK(!restore.append_checkpoint(w,r.task,101) && w.bytes.empty());
+    CHECK(restore.seed(r.task,101,payload));
+    CHECK(!restore.append_checkpoint(w,r.task,100) && w.bytes.empty());
+    CHECK(restore.append_checkpoint(w,r.task,101));
+    ipc::wire::Reader saved{w.bytes};
+    CHECK(saved.time()==101 && saved.blob(layout.slot_bytes)==payload && saved.done());
+    ipc::wire::Writer small(w.bytes.size()-1);
+    CHECK(!restore.append_checkpoint(small,r.task,101) && !small.valid);
+    restore.rotate(ring,{{"sensor/1",expected}});
+    CHECK(!restore.append_checkpoint(w,"sensor/1",200));
 }
 }  // namespace
 int main() {

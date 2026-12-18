@@ -328,6 +328,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
     if (trace) trace->collecting = now();
     Writer w(DurableFile::limit);
+    w.bytes.reserve(DurableFile::window_bytes);
     w.string(guarded ? guarded_cut : plain_cut);
     const auto version = w.bytes.size()-1;
     w.string(identity);
@@ -338,23 +339,11 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     for (const auto& link : links)
         if (link.send_packet({3})!=ipc::Status::Ok) return false;
     const auto deadline = std::chrono::steady_clock::now()+timeout;
-    for (std::size_t i=0; i<links.size(); ++i) {
-        ipc::Packet packet;
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-            deadline-std::chrono::steady_clock::now());
-        if (left.count()<=0 ||
-            links[i].receive_packet(frame.children.at(i+1),packet,left)!=ipc::Status::Ok) return false;
-        Reader r{packet};
-        if (!(get_run(r)==run)) return false;
-        auto state = r.blob(ipc::max_packet);
-        if (!r.done() || state.empty()) return false;
-        w.string(frame.names.at(i+1));
-        w.blob(state);
-    }
+    // Encode retained generations while workers snapshot their operators.
+    // This is a drain barrier: the bytes cannot change or be reused here.
+    const auto state_offset = w.bytes.size();
     w.put(b.outputs.size());
     for (const auto& [id,v] : b.outputs) {
-        const auto at = pool.published(id);
-        if (!at || *at>b.at) return false;
         w.string(id);
         w.string(v.type);
         w.time(v.finish);
@@ -362,13 +351,28 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
         w.put(v.stamp.clock_epoch);
         w.put(v.stamp.calibration);
         w.time(expires.at(id));
-        w.time(*at);
-        w.blob(pool.copy(id));
-        if (!w.valid) return false;
+        if (!w.valid || !pool.append_checkpoint(w,id,b.at)) return false;
     }
+    if (!w.valid) return false;
+    Writer states_body(DurableFile::limit-w.bytes.size());
+    ipc::Packet packet;
+    for (std::size_t i=0; i<links.size(); ++i) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline-std::chrono::steady_clock::now());
+        if (left.count()<=0 ||
+            links[i].receive_packet(frame.children.at(i+1),packet,left)!=ipc::Status::Ok) return false;
+        Reader r{packet};
+        if (!(get_run(r)==run)) return false;
+        const auto size = r.get();
+        if (!r.valid || !size || size>ipc::max_packet || size!=packet.size()-r.pos) return false;
+        states_body.string(frame.names.at(i+1));
+        states_body.blob(packet.data()+r.pos,packet.size()-r.pos);
+        if (!states_body.valid) return false;
+    }
+    // Preserve the canonical v1/v2 layout and combined image limit.
+    w.bytes.insert(w.bytes.begin()+state_offset,states_body.bytes.begin(),states_body.bytes.end());
     // The v2 tag identifies a fixed-length body with checked zero padding.
     // Large cuts and the old exact-length format remain readable.
-    if (!w.valid) return false;
     if (file->reserved() && w.bytes.size()<DurableFile::window_bytes) {
         w.bytes[version] = '2';
         w.bytes.resize(DurableFile::window_bytes);

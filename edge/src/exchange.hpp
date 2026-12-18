@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <numeric>
 
+namespace andormu::edge::ipc::wire { struct Writer; }
+
 namespace andormu::edge::detail {
 struct Route {
     std::string writer;
@@ -49,6 +51,7 @@ class Exchange final : public CpuExchange {
     std::map<std::string,Entry> banks;
     std::map<std::string,Entry> staged;
     bool ready = false;
+    const Cell* committed(const std::string&) const;
 public:
     Exchange(const Routes&,const ProcessLayout&,const PayloadCodec&,RunId);
     ~Exchange();
@@ -60,7 +63,7 @@ public:
     void activate_next();
     // Copy at a drain barrier. Seed before fork or during standby restore,
     // while every worker is blocked before activation.
-    ipc::Packet copy(const std::string&) const;
+    bool append_checkpoint(ipc::wire::Writer&,const std::string&,Time boundary) const;
     bool seed(const std::string&,Time,const ipc::Packet&);
     void seal_restore();
     std::optional<Time> published(const std::string&) const override;

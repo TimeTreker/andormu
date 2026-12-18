@@ -45,6 +45,7 @@ bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false) {
 }
 ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record) {
     ipc::wire::Writer w(DurableFile::limit+overhead);
+    w.bytes.reserve(record.bytes.size()+overhead);
     w.put(magic,4); w.string(boot); w.blob(record.bytes);
     w.put(checksum(w.bytes,w.bytes.size()));
     return w.valid ? std::move(w.bytes) : ipc::Packet{};

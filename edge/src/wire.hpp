@@ -19,11 +19,13 @@ struct Writer {
         if (s.size() > capacity-bytes.size()) { valid = false; return; }
         bytes.insert(bytes.end(),s.begin(),s.end());
     }
-    void blob(const Packet& data) {
-        put(data.size());
-        if (data.size() > capacity-bytes.size()) { valid = false; return; }
-        bytes.insert(bytes.end(),data.begin(),data.end());
+    void blob(const std::uint8_t* data,std::size_t n) {
+        put(n);
+        if (!n) return;
+        if (!data || n > capacity-bytes.size()) { valid = false; return; }
+        bytes.insert(bytes.end(),data,data+n);
     }
+    void blob(const Packet& data) { blob(data.data(),data.size()); }
     void time(Time at) {
         if (at < 0) valid = false;
         put(at);
