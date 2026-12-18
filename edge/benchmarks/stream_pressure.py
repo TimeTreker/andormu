@@ -240,7 +240,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if args.audit_handoffs:
         mode = "--stream-activity" if args.audit_activity else "--stream-handoffs"
     if args.audit_dispatch:
-        mode = "--stream-dispatch"
+        mode = "--stream-waits" if args.audit_waits else "--stream-dispatch"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -253,7 +253,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
                  stages=args.audit_publication, receipts=args.audit_receipts,
                  bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
-                 activity=args.audit_activity, dispatch=args.audit_dispatch)
+                 activity=args.audit_activity, dispatch=args.audit_dispatch, waits=args.audit_waits)
 
 
 def thread_activity(values, begin, end):
@@ -268,7 +268,9 @@ def thread_activity(values, begin, end):
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False):
+          stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
+          waits=False):
+    dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
     openings = openings or handoffs
@@ -363,6 +365,24 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         commands[key].update(checking_us=checking,
                                              supervision=thread_activity(reading[1:4], checking, control),
                                              notification=thread_activity(reading[4:7], signal, returned))
+                    if waits:
+                        if len(events) < 4:
+                            raise ValueError("short wait trace")
+                        kind, entered, target, resumed = map(int, events[:4])
+                        events = events[4:]
+                        if kind == 0:
+                            if (entered, target, resumed) != (-1, -1, -1):
+                                raise ValueError("unexpected wait times")
+                            wait = None
+                        else:
+                            if (kind not in (1, 2, 3) or planned == begin or
+                                    not checked <= entered <= target <= planned-begin or
+                                    not entered <= resumed <= checking or (kind == 1 and resumed < target)):
+                                raise ValueError("invalid wait trace")
+                            wait = dict(kind=("timeout", "wake", "poll")[kind-1], begin_us=entered,
+                                        until_us=target, returned_us=resumed)
+                        if planned != begin:
+                            commands[key]["wait"] = wait
                     bursts[index, domain].append((rank, planned-begin, checking, decision, returned, key))
             if bindings:
                 if not events:
@@ -420,6 +440,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                 # Preserve the separate boundary-only series used by the
                 # opening audits. Keep later details only for missed slots.
                 sample = commands.pop(key)
+                if sample.get("wait") and sample["wait"]["begin_us"] < previous:
+                    raise ValueError("wait overlaps previous decision")
                 if outcomes[key].missed:
                     missed_dispatches[key] = dict(sample, offset_us=offset, previous_us=previous,
                                                   simultaneous=i > 0 and previous_plan == offset)
@@ -487,6 +509,9 @@ def summarize(root, data):
     handoffs = data.get("audit_handoffs", False)
     activity = data.get("audit_activity", False)
     dispatch = data.get("audit_dispatch", False)
+    waits = data.get("audit_waits", False)
+    if waits and not dispatch:
+        raise ValueError("wait audit requires full dispatch")
     if dispatch and not activity:
         raise ValueError("full dispatch audit requires activity")
     if activity and not handoffs:
@@ -519,7 +544,7 @@ def summarize(root, data):
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity, dispatch=dispatch)
+                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity, dispatch=dispatch, waits=waits)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -610,12 +635,15 @@ def main():
                    help="include opening times, dispatch order, mailbox handoff and signal return")
     p.add_argument("--audit-activity", action="store_true",
                    help="include handoffs with dispatcher thread CPU and context switch deltas")
+    p.add_argument("--audit-waits", action="store_true",
+                   help="include the last dispatcher wait preceding each later decision")
     p.add_argument("--audit-dispatch", action="store_true",
                    help="include activity for all releases and retain later missed-slot traces")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_dispatch = args.audit_dispatch or args.audit_waits
     args.audit_activity = args.audit_activity or args.audit_dispatch
     args.audit_handoffs = args.audit_handoffs or args.audit_activity
     args.audit_openings = args.audit_openings or args.audit_handoffs
@@ -679,6 +707,8 @@ def main():
         data["audit_activity"] = True
     if args.audit_dispatch:
         data["audit_dispatch"] = True
+    if args.audit_waits:
+        data["audit_waits"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

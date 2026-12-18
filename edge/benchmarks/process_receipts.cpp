@@ -17,7 +17,8 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool dispatch = argc==7 && std::string_view(argv[6])=="--stream-dispatch";
+    const bool waits = argc==7 && std::string_view(argv[6])=="--stream-waits";
+    const bool dispatch = waits || (argc==7 && std::string_view(argv[6])=="--stream-dispatch");
     const bool activity = dispatch || (argc==7 && std::string_view(argv[6])=="--stream-activity");
     const bool handoffs = activity || (argc==7 && std::string_view(argv[6])=="--stream-handoffs");
     const bool openings = handoffs || (argc==7 && std::string_view(argv[6])=="--stream-openings");
@@ -29,7 +30,7 @@ int main(int argc,char** argv) {
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch|--stream-waits]\n";
         return 2;
     }
     Time windows = 0;
@@ -59,7 +60,7 @@ int main(int argc,char** argv) {
         hooks.audit_activity = activity;
         hooks.audit_dispatch = dispatch;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,waits,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
@@ -104,6 +105,9 @@ int main(int argc,char** argv) {
                                     for (const auto& a : {h.supervision,h.notification})
                                         std::cout << ' ' << a.cpu_ns << ' ' << a.voluntary << ' ' << a.involuntary;
                                 }
+                                if (waits)
+                                    std::cout << ' ' << int(h.wait.kind) << ' ' << h.wait.begin
+                                              << ' ' << h.wait.until << ' ' << h.wait.returned;
                             }
                             if (bindings) {
                                 std::cout << ' ' << stats.local.size();

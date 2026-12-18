@@ -90,6 +90,14 @@ struct OpeningHandoff {
     };
     Time checking = -1;
     Activity supervision{}, notification{};
+    // Last dispatcher wait since the preceding decision. Return includes
+    // reacquiring the scheduler mutex. A wake may be spurious.
+    struct Wait {
+        enum class Kind { None, Timeout, Wake, Poll };
+        Kind kind = Kind::None;
+        Time begin = -1, until = -1, returned = -1;
+    };
+    Wait wait{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.

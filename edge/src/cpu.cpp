@@ -189,6 +189,7 @@ struct LocalScheduler::Impl {
     Time last_checked = -1, last_checking = -1;
     bool audit_activity = false, audit_dispatch = false;
     OpeningHandoff::Activity last_supervision{};
+    OpeningHandoff::Wait prior_wait{};
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
@@ -253,12 +254,22 @@ struct LocalScheduler::Impl {
         const auto due = release_time(at,wall);
         // A supervised stream may bring only its dispatcher back early.
         // Do not move the release, arm another worker or extend check_at.
-        const auto floor = &wait==&dispatch_wait && at>plan.boundary().at ? interior_poll_us : 0;
+        const bool interior = &wait==&dispatch_wait && at>plan.boundary().at;
+        const auto floor = interior ? interior_poll_us : 0;
+        using Kind = OpeningHandoff::Wait::Kind;
+        auto record_wait = [&](Kind kind,Steady::time_point until) {
+            if (interior && audit_dispatch)
+                prior_wait = {kind,std::chrono::duration_cast<Micros>(wall-epoch).count(),
+                              std::chrono::duration_cast<Micros>(until-epoch).count(),
+                              std::chrono::duration_cast<Micros>(Steady::now()-epoch).count()};
+        };
         const auto target = due-Micros(std::max(floor,lead_for(wait,at)));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
-            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target) {
+            const bool timeout = changed.wait_until(lock,wake)==std::cv_status::timeout;
+            record_wait(timeout ? Kind::Timeout : Kind::Wake,wake);
+            if (timeout && wake==target) {
                 if (trace) {
                     trace->timer = timestamp(wake);
                     trace->returned = timestamp();
@@ -277,6 +288,7 @@ struct LocalScheduler::Impl {
         while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
             pause_worker();
         lock.lock();
+        record_wait(Kind::Poll,until);
     }
 
     struct Observers {
@@ -804,6 +816,10 @@ struct LocalScheduler::Impl {
             if (audit_activity && !stopping) {
                 sample->checking = last_checking;
                 sample->supervision = last_supervision;
+                if (audit_dispatch) {
+                    sample->wait = prior_wait;
+                    prior_wait = {};
+                }
             }
         }
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {

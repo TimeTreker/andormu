@@ -336,7 +336,8 @@ int main() {
     StreamHooks extended;
     extended.audit_dispatch = true;
     advanced.interior_poll_us = 1000;
-    extended.retired = [](Time index,const DeploymentReport& frame) {
+    bool waited = false;
+    extended.retired = [&](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
         CHECK(frame.handoffs.size()==(index ? 10u : 4u));
         for (const auto& [domain,d] : frame.runtime.domains) {
@@ -347,6 +348,17 @@ int main() {
                 const auto first = !index && domain==2 ? 2*step : frame.begin_us;
                 CHECK(sample.rank==static_cast<std::size_t>((r.planned-first)/step));
                 CHECK(sample.decision>=r.planned-frame.begin_us);
+                const auto& w = sample.wait;
+                using Kind = OpeningHandoff::Wait::Kind;
+                if (w.kind==Kind::None) {
+                    CHECK(w.begin==-1 && w.until==-1 && w.returned==-1);
+                } else {
+                    CHECK(r.planned>frame.begin_us);
+                    CHECK(0<=w.begin && w.begin<=w.until && w.until<=r.planned-frame.begin_us);
+                    CHECK(w.begin<=w.returned && w.returned<=sample.checking);
+                    if (w.kind==Kind::Timeout) CHECK(w.until<=w.returned);
+                    waited = true;
+                }
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
             }
         }
@@ -354,7 +366,7 @@ int main() {
     };
     const auto final = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
-    CHECK(final.pool_slots==8 && final.tasks==14 && final.completed==14);
+    CHECK(waited && final.pool_slots==8 && final.tasks==14 && final.completed==14);
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));

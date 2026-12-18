@@ -596,6 +596,28 @@ activity_run = pressure.parse(observed, False, 1, {}, 0, 0, activity=True)
 # sort before the commands at the boundary.
 miss = (b"0 a/1 0 0 -1 0 0 0 0 20 -1 1 -5 -1 0 0 1 "
         b"2 22 23 -1 -1 -1 19 30 0 1 -1 -1 -1 0 missed_slot\n")
+opening_waits = observed.replace(b" 0\n", b" 0 -1 -1 -1 0\n")
+
+
+def parse_wait(fields):
+    timed = miss.replace(b" 0 missed_slot", b" " + fields + b" 0 missed_slot")
+    return pressure.parse(opening_waits + timed, False, 1, {}, 3, 0, waits=True)
+
+
+for code, expected in ((1, "timeout"), (2, "wake"), (3, "poll")):
+    timed = parse_wait(f"{code} 13 17 19".encode())
+    assert timed["handoffs"] == activity_run["handoffs"]
+    assert timed["missed_dispatches"]["a/1"]["wait"] == dict(kind=expected, begin_us=13,
+                                                             until_us=17, returned_us=19)
+assert parse_wait(b"2 13 20 18")["missed_dispatches"]["a/1"]["wait"]["returned_us"] == 18
+for invalid in (b"1 10 17 19", b"1 12 20 19", b"2 13 21 19", b"2 13 17 20", b"3 14 13 19",
+                b"3 13 17 12", b"4 13 17 19", b"0 13 17 19", b""):
+    try:
+        parse_wait(invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid wait accepted")
 later_run = pressure.parse(miss + observed, False, 1, {}, 3, 0, dispatch=True)
 assert later_run["handoffs"] == activity_run["handoffs"]
 row = later_run["missed_dispatches"]["a/1"]
@@ -654,6 +676,12 @@ with TemporaryDirectory() as tmp:
             run = dict(source, missed_dispatches={"a/1": dict(row, **change)})
             result, = handoff.later_crossings([run], ["a"], 2, "z")
             assert result["crossings"] == result["consumers"] == {label: 1}
+        for fields, label in ((b"1 13 17 19", "timeout_crossed"), (b"2 13 20 18", "after_wait"),
+                              (b"3 13 20 19", "poll_crossed"), (b"0 -1 -1 -1", "no_wait")):
+            entry = parse_wait(fields)["missed_dispatches"]["a/1"]
+            run = dict(source, missed_dispatches={"a/1": dict(entry, offset_us=17)})
+            result, = handoff.later_crossings([run], ["a"], 2)
+            assert result["counts"][label] == 1
         for node, limit in (("absent", 2), ("a", 0), ("a", 4)):
             try:
                 handoff.later_crossings([source], [node], limit)

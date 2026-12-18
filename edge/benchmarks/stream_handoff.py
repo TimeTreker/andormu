@@ -120,6 +120,16 @@ def later_crossings(runs, nodes, limit_us, consumer=None):
                 stage = "same_release" if entry["simultaneous"] else "earlier_release"
             elif entry["checking_us"] >= threshold:
                 stage = "before_check"
+                if "wait" in entry:
+                    # No assumption about why the thread returned late.
+                    # The interval includes scheduler mutex reacquisition.
+                    wait = entry["wait"]
+                    if wait is None:
+                        counts["no_wait"] += 1
+                    elif wait["returned_us"] < threshold:
+                        counts["after_wait"] += 1
+                    else:
+                        counts[wait["kind"] + "_crossed"] += 1
             elif entry["checked_us"] >= threshold:
                 stage = "supervision"
                 activity = entry["supervision"]
