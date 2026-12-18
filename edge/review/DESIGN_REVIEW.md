@@ -104,6 +104,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | T95 | Prepare isolated worker schedulers and bindings one window ahead | Never read payloads or dispatch before Load and Activate. Preserve dispatcher admission checks and respect operator prebinding support |
 | T96 | Defer reclamation of spent Master plans and receipts until the next planning pass | Supervision and descriptor ownership end immediately, even when plan storage survives the observer |
 | T97 | Queue the primary intent while taking a valid successor | Stop and failed preparation must retain the previous checkpoint. Guard preview and activation on the durable marker |
+| T98 | Compare two takeover binaries on alternating layouts in complete A B B A blocks | Preserve every attempt, bind both binaries and both layouts to digests, reject partial blocks |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |

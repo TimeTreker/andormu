@@ -140,11 +140,26 @@ def validate_handoffs(result, stderr, mode):
     result["handoffs"] = timings
 
 
+def trial(index, compare, alternate):
+    """Interleave whole blocks without changing the number of attempts."""
+    if not compare:
+        return "binary", "processes", {}
+    group, offset = divmod(index, 8 if alternate else 4)
+    side = "abba"[offset % 4]
+    # Reverse the layout order every other group.
+    layout = "b" if alternate and (offset // 4 + group) % 2 else "a"
+    return ("binary" if side == "a" else "binary_b",
+            "processes" if layout == "a" else "alternate_processes",
+            dict(group=group+1, side=side, layout=layout))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = ("binary", "dag", "deployment", "mock", "processes")
     for name in inputs:
         parser.add_argument(name, type=Path)
+    parser.add_argument("--binary-b", type=Path, help="compare binaries in A B B A order")
+    parser.add_argument("--alternate-processes", type=Path, help="repeat A B B A for a second layout")
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
     parser.add_argument("--mode", choices=("hot", "follow", "paired", "paired-even"), default="follow")
     parser.add_argument("--rounds", required=True, type=int)
@@ -152,7 +167,13 @@ def main():
     args = parser.parse_args()
     if args.rounds < 1 or args.max_first_start_us < 0 or not args.directory.is_dir():
         parser.error("expected positive rounds, nonnegative first start limit and existing directory")
-    paths = {key: getattr(args, key).resolve(strict=True) for key in inputs}
+    if args.alternate_processes and not args.binary_b:
+        parser.error("--alternate-processes requires --binary-b")
+    size = 8 if args.alternate_processes else 4
+    if args.binary_b and args.rounds % size:
+        parser.error(f"--rounds must be a multiple of {size} for this comparison")
+    paths = {key: getattr(args, key).resolve(strict=True)
+             for key in (*inputs, "binary_b", "alternate_processes") if getattr(args, key)}
 
     def identity():
         return dict(sha256={key: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -165,7 +186,9 @@ def main():
     print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
-        probe = subprocess.run([*paths.values(), "--" + args.mode], capture_output=True,
+        binary, processes, tags = trial(index, args.binary_b, args.alternate_processes)
+        command = [paths[binary], paths["dag"], paths["deployment"], paths["mock"], paths[processes]]
+        probe = subprocess.run([*command, "--" + args.mode], capture_output=True,
                                text=True, timeout=12, env=env)
         if probe.stderr:
             print(probe.stderr, end="", file=sys.stderr)
@@ -174,7 +197,7 @@ def main():
         validate_handoffs(result, probe.stderr, args.mode)
         counts[result["result"]] += 1
         passed += result["passed"]
-        print(json.dumps(dict(result, index=index, exit=probe.returncode)), flush=True)
+        print(json.dumps(dict(result, index=index, exit=probe.returncode, **tags)), flush=True)
     if identity() != original:
         raise ValueError("takeover inputs or checkpoint device changed during measurement")
     print(json.dumps(dict(counts=counts, passed=passed, checks_pass=passed == args.rounds)))

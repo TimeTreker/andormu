@@ -1,14 +1,72 @@
 """Offline validation of the optional host takeover measurement."""
+import contextlib
+import io
+import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
-from stream_takeover import parse, validate_trace, validate_handoffs
+from stream_takeover import main, parse, validate_trace, validate_handoffs
 
 
 class Takeover(unittest.TestCase):
     sample = "cut 3000 300 200 120 60 1500 hot 80000 200 350 110 resumed 1000 80"
+
+    def test_comparison(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            for name in "ABdvmxy":
+                (base / name).write_text(name)
+
+            def run(rounds, *extra):
+                argv = ["probe", *(str(base / name) for name in "Advmx"),
+                        "--directory", directory, "--rounds", str(rounds),
+                        "--mode", "hot", "--max-first-start-us", "80", *extra]
+                with patch.object(sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    code = main()
+                return code, list(map(json.loads, out.getvalue().splitlines()))
+
+            second = ("--binary-b", str(base / "B"))
+            other = ("--alternate-processes", str(base / "y"))
+            with patch("stream_takeover.subprocess.run") as child:
+                for args in ((4, *other), (6, *second), (12, *second, *other)):
+                    with self.assertRaises(SystemExit) as exc:
+                        run(*args)
+                    self.assertEqual(exc.exception.code, 2)
+                child.assert_not_called()
+                good = subprocess.CompletedProcess([], 0, self.sample, "reap_us 90 1100 310")
+                fail = subprocess.CompletedProcess([], 3, "no_cut", "")
+                child.side_effect = [good, fail] + [good]*14
+                code, (header, *rows, summary) = run(16, *second, *other)
+                self.assertEqual(code, 3)
+                self.assertEqual(len(header["sha256"]), 7)
+                self.assertEqual(summary, dict(counts=dict(resumed=15, no_cut=1),
+                                               passed=15, checks_pass=False))
+                self.assertEqual([r["index"] for r in rows], list(range(16)))
+                for i, (call, row) in enumerate(zip(child.call_args_list, rows)):
+                    binary, layout = "ABBA"[i % 4], "xyyx"[i // 4]
+                    self.assertEqual(call.args[0], [base / name for name in binary+"dvm"+layout] + ["--hot"])
+                    self.assertEqual(row["side"], binary.lower())
+                    self.assertEqual(row["layout"], "a" if layout == "x" else "b")
+                    self.assertEqual(row["group"], 1 + i // 8)
+                child.side_effect = [good]*5
+                code, (_, row, summary) = run(1)
+                self.assertTrue(code == 0 and summary["checks_pass"] and "side" not in row)
+                code, (_, *rows, summary) = run(4, *second)
+                self.assertEqual([r["side"] for r in rows], list("abba"))
+                self.assertEqual({r["layout"] for r in rows}, {"a"})
+
+                def changed(*args, **kwargs):
+                    (base / "y").write_text("changed")
+                    return good
+                child.side_effect = changed
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    run(8, *second, *other)
 
     def test_inclusive_limit(self):
         self.assertTrue(parse(self.sample, 0, 80)["passed"])
