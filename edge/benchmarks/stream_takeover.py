@@ -119,12 +119,15 @@ def validate_trace(result, stderr, mode):
 def validate_handoffs(result, stderr, mode):
     """Check every rolling primary grant against its preceding durable cut."""
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
+    cuts = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["primary_cut_us"]]
     last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
     if result["result"] == "no_cut":
         # A failure before drain might not have any completed observations.
         last = result.get("failed_version", 1)
     if len(rows) != last - 1:
         raise ValueError("incomplete primary handoff trace")
+    if cuts and len(cuts) != len(rows):
+        raise ValueError("incomplete primary checkpoint trace")
     timings = []
     for i, row in enumerate(rows, 2):
         version, slack, start, durable, ready, guard, grant = map(int, row)
@@ -137,6 +140,18 @@ def validate_handoffs(result, stderr, mode):
         timings.append(dict(version=version, prior_durable_slack_us=slack, intent_begin_us=start,
                             intent_us=durable-start, ready_us=ready, guard_us=guard,
                             grant_slack_us=grant, intent_after_ready_us=max(0, durable-ready)))
+        if cuts:
+            prior, available, collect, save, file, directory, observer = map(int, cuts[i-2])
+            if (prior != i-1 or min(collect, save, file, directory, observer) < 0 or
+                    file + directory > save or available - collect - save != slack or
+                    observer > min(start, ready)):
+                raise ValueError("inconsistent primary checkpoint")
+            stages = dict(prior_collecting_slack_us=available, prior_collect_us=collect,
+                          prior_save_us=save, prior_file_sync_us=file, prior_directory_sync_us=directory)
+            if i == last and result["result"] == "no_cut" and any(
+                    result[key] != value for key, value in stages.items()):
+                raise ValueError("checkpoint and failure records disagree")
+            timings[-1].update(stages, prior_observer_us=observer, observer_to_intent_us=start-observer)
     result["handoffs"] = timings
 
 

@@ -53,25 +53,35 @@ struct ExitTrace {
     Time ready[4]{}, retired[4]{}, collecting[4]{};
     // Keep only the last completed predecessor, even in a long probe.
     CommitTrace prior;
-    Time prior_boundary = 0, prior_version = 0;
+    Time prior_boundary = 0, prior_version = 0, observed = 0;
     // The probe exits after at most four windows. No output until reaped.
-    struct Handoff { Time slack, start, durable, ready, guard, grant; };
+    struct Handoff {
+        Time slack, start, durable, ready, guard, grant;
+        Time available, collect, save, file, directory, observer;
+    };
     Handoff handoffs[3]{};
     void record(Time version) {
         if (version==1) return;
         CHECK(version>=2 && version<=4 && prior_version==version-1);
         const auto& c = commit;
         const auto base = prior.durable;
-        CHECK(base && c.grant_slack_us && c.intent_started>=base &&
-              c.intent_durable>=c.intent_started && c.ready>=base);
+        CHECK(prior.collecting && prior.collecting<=prior.saving && prior.saving<=base &&
+              prior.file_sync_us+prior.directory_sync_us<=base-prior.saving);
+        CHECK(base<=observed && c.grant_slack_us && c.intent_started>=observed &&
+              c.intent_durable>=c.intent_started && c.ready>=observed);
         const auto slack = prior_boundary-base;
         handoffs[version-2] = {slack,c.intent_started-base,c.intent_durable-base,c.ready-base,
-                               slack-*c.grant_slack_us,*c.grant_slack_us};
+                               slack-*c.grant_slack_us,*c.grant_slack_us,
+                               prior_boundary-prior.collecting,prior.saving-prior.collecting,
+                               base-prior.saving,prior.file_sync_us,prior.directory_sync_us,
+                               observed-base};
     }
     void report(Time last) const {
         for (Time v=2; v<=last; ++v) {
             const auto& h = handoffs[v-2];
             CHECK(h.guard>=h.ready && h.guard>=h.durable);
+            std::cerr << "primary_cut_us " << v-1 << ' ' << h.available << ' ' << h.collect << ' '
+                      << h.save << ' ' << h.file << ' ' << h.directory << ' ' << h.observer << '\n';
             std::cerr << "handoff_us " << v << ' ' << h.slack << ' ' << h.start << ' '
                       << h.durable << ' ' << h.ready << ' ' << h.guard << ' ' << h.grant << '\n';
         }
@@ -225,6 +235,7 @@ int main(int argc,char** argv) {
                     sample->prior_boundary = frame.runtime.activation+duration;
                     sample->prior_version = index+1;
                     sample->prior = sample->commit;
+                    sample->observed = now();
                 }
                 return true;
             }

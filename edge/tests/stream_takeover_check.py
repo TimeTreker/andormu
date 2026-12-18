@@ -133,6 +133,12 @@ class Takeover(unittest.TestCase):
         handoff = "handoff_us 2 250 30 270 169 300 -50"
         validate_handoffs(item, handoff, "follow")
         self.assertEqual(item["handoffs"][0]["intent_after_ready_us"], 101)
+        self.assertNotIn("prior_observer_us", item["handoffs"][0])
+        cut = "primary_cut_us 1 2000 250 1500 550 700 25\n"
+        validate_handoffs(item, cut + handoff, "follow")
+        self.assertEqual(item["handoffs"][0]["observer_to_intent_us"], 5)
+        with self.assertRaisesRegex(ValueError, "records disagree"):
+            validate_handoffs(item, cut.replace("550", "551") + handoff, "follow")
         for bad in ("", handoff.replace("250", "249").replace("-50", "-51"),
                     handoff.replace("270", "301"), handoff.replace("169", "301")):
             with self.assertRaises(ValueError):
@@ -150,6 +156,15 @@ class Takeover(unittest.TestCase):
         validate_handoffs(item, first + second, "paired")
         self.assertEqual([r["intent_us"] for r in item["handoffs"]], [350, 630])
         self.assertEqual([r["intent_after_ready_us"] for r in item["handoffs"]], [0, 150])
+        cuts = "primary_cut_us 1 2200 100 1200 220 900 30\nprimary_cut_us 2 950 20 80 30 40 78\n"
+        validate_handoffs(item, cuts + first + second, "paired")
+        self.assertEqual([r["prior_save_us"] for r in item["handoffs"]], [1200, 80])
+        self.assertEqual([r["observer_to_intent_us"] for r in item["handoffs"]], [0, 2])
+        for bad in (cuts.split("\n", 1)[1], cuts + cuts, cuts.replace("us 2", "us 1"),
+                    cuts.replace("950", "951"), cuts.replace("900", "990"),
+                    cuts.replace("78", "-1"), cuts.replace("78", "81"), cuts.replace("40 78", "40")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad + first + second, "paired")
         for bad in (first, first + first, second + first, (first + second).replace("810", "811"),
                     (first + second).replace("80 710", "720 710"), first + second + second):
             with self.assertRaises(ValueError):
