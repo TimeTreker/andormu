@@ -387,6 +387,23 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(row)
 
+    def test_worker_exit_inventory(self):
+        first = "worker_exit 1 2 2 220 -9\n"
+        last = "worker_exit 2 2 1 310 1\n"
+        total = "reap_us 90 1100 310\n"
+        record = parse(self.sample, 0, 80)
+        validate_trace(record, first + last + total, "hot")
+        self.assertEqual(record["worker_exits"][1],
+                         dict(order=2, count=2, domain=1, after_master_us=310, code=1))
+        for invalid in (last, first, first + first, last + first,
+                        *(first + "worker_exit " + fields + "\n" for fields in (
+                            "2 2 1 219 0", "2 2 1 311 -9", "2 2 2 222 -9", "2 2 3 250 0",
+                            "2 3 1 310 1", "2 2 1 310 -65", "2 2 1 310 256", "2 2 1 310"))):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), total + invalid, "hot")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), first + last, "hot")
+
     def test_promotion(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         observed = parse(self.sample, 0, 80)

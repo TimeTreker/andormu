@@ -3,6 +3,7 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
 #include "recovery_fixture.hpp"
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <string_view>
@@ -68,6 +69,8 @@ struct ExitTrace {
     rusage before{};
     CommitTrace commit;
     Time exiting = 0;
+    std::array<pid_t,16> workers{};
+    std::size_t domains = 0;
     static constexpr Time capacity = 6;
     Time ready[capacity]{}, retired[capacity]{}, collecting[capacity]{};
     // Keep only the last completed predecessor, even in a long probe.
@@ -322,6 +325,10 @@ int main(int argc,char** argv) {
                 return true;
             }
             if (sample) {
+                sample->domains = frame.children.size();
+                CHECK(sample->domains && sample->domains<=sample->workers.size());
+                for (std::size_t i=0; i<sample->domains; ++i)
+                    sample->workers[i] = frame.children.at(i+1);
                 CHECK(getrusage(RUSAGE_SELF,&sample->before)==0);
                 sample->exiting = now();
             }
@@ -386,6 +393,11 @@ int main(int argc,char** argv) {
     Time ready = 0, noticed = 0, master = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
     rusage after{};
+    // Only record wait completion here. Resolve IDs and format evidence
+    // after the activation decision. A worker can already be a zombie.
+    struct Reaped { pid_t pid; int status; Time at; };
+    std::array<Reaped,16> observed{};
+    std::size_t count = 0;
     auto reap = [&] {
         int status;
         pid_t child;
@@ -393,7 +405,14 @@ int main(int argc,char** argv) {
         CHECK(child==pid && WIFEXITED(status));
         master = now();
         // Reap only the old process group, never the standby workers.
-        do { child = waitpid(-pid,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
+        int code = 0;
+        do {
+            child = waitpid(-pid,&code,0);
+            if (child>0 && sample) {
+                CHECK(count<observed.size());
+                observed[count++] = {child,code,now()};
+            }
+        } while (child>0 || (child<0 && errno==EINTR));
         CHECK(child<0 && errno==ECHILD);
         reaped = released = now();
         CHECK(WEXITSTATUS(status)==3 || WEXITSTATUS(status)==23);
@@ -493,6 +512,19 @@ int main(int argc,char** argv) {
         CHECK(c.durable<=sample->exiting && sample->exiting<=master && master<=reaped);
         std::cerr << "reap_us " << sample->exiting-c.durable << ' '
                   << master-sample->exiting << ' ' << reaped-master << '\n';
+        CHECK(count && count==sample->domains);
+        std::array<bool,16> seen{};
+        for (std::size_t i=0; i<count; ++i) {
+            const auto& w = observed[i];
+            std::size_t id = 0;
+            while (id<count && sample->workers[id]!=w.pid) ++id;
+            CHECK(id<count && !seen[id] && master<=w.at && w.at<=reaped);
+            seen[id] = true;
+            CHECK(WIFSIGNALED(w.status) || WIFEXITED(w.status));
+            const int code = WIFSIGNALED(w.status) ? -WTERMSIG(w.status) : WEXITSTATUS(w.status);
+            std::cerr << "worker_exit " << i+1 << ' ' << count << ' ' << id+1 << ' '
+                      << w.at-master << ' ' << code << '\n';
+        }
         std::cerr << "exit_usage";
         usage(sample->before);
         usage(after);

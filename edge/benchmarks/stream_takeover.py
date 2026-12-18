@@ -155,6 +155,26 @@ EXIT_FIELDS = ("cpu_us", "voluntary", "involuntary", "minor_faults", "major_faul
                "input_blocks", "output_blocks", "max_rss_kib")
 
 
+def check_worker_exits(result):
+    if "worker_exits" not in result:
+        return
+    rows = result["worker_exits"]
+    end = result.get("worker_reap_us")
+    if (result["result"] == "no_cut" or type(end) is not int or not isinstance(rows, list)
+            or not 1 <= len(rows) <= 16):
+        raise ValueError("invalid worker exit inventory")
+    seen = set()
+    previous = 0
+    for i, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or set(row) != {"order", "count", "domain", "after_master_us", "code"}
+                or any(type(n) is not int for n in row.values()) or row["count"] != len(rows)
+                or row["order"] != i or not 1 <= row["domain"] <= len(rows) or row["domain"] in seen
+                or not previous <= row["after_master_us"] <= end or not -64 <= row["code"] <= 255):
+            raise ValueError("inconsistent worker exit trace")
+        seen.add(row["domain"])
+        previous = row["after_master_us"]
+
+
 def check_exit_usage(result):
     if "exit_usage" not in result:
         return  # Older probes did not collect exit accounting.
@@ -187,6 +207,10 @@ def validate_trace(result, stderr, mode):
             result["exit_usage"] = {key: dict(zip(EXIT_FIELDS, map(int, fields[pos:pos+n])))
                                     for key, pos in (("before", 1), ("after", n+1))}
             check_exit_usage(result)
+        if fields and fields[0] == "worker_exit":
+            order, count, domain, at, code = map(int, fields[1:])
+            result.setdefault("worker_exits", []).append(dict(order=order, count=count, domain=domain,
+                                                             after_master_us=at, code=code))
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "promotion_thread":
@@ -204,7 +228,8 @@ def validate_trace(result, stderr, mode):
     if "promotion_activity" in result and not promotions:
         raise ValueError("thread activity without promotion")
     if result["result"] == "no_cut":
-        if exits or windows or promotions or len(failures) > 1 or len(predecessors) > len(failures):
+        if ("worker_exits" in result or exits or windows or promotions or len(failures) > 1
+                or len(predecessors) > len(failures)):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
             version, reason, grant, incomplete, events, missed, first, *detail = failures[0]
@@ -248,6 +273,7 @@ def validate_trace(result, stderr, mode):
             sum(exits[0]) != result["reap_us"]):
         raise ValueError("missing or inconsistent exit stages")
     result["observer_us"], result["master_exit_us"], result["worker_reap_us"] = exits[0]
+    check_worker_exits(result)
     if promotions:
         if len(promotions) != 1 or len(promotions[0]) != len(PROMOTION):
             raise ValueError("invalid promotion fields")
