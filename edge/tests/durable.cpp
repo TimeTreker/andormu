@@ -10,12 +10,14 @@ using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
 
-enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync };
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer };
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
 static Fault armed = Fault::None;
 static int writes = 0;
+static std::size_t written = 0;
+static bool measure = false;
 static int fault(int code) {
     armed = Fault::None;
     errno = code;
@@ -23,6 +25,8 @@ static int fault(int code) {
 }
 extern "C" ssize_t __real_write(int,const void*,size_t);
 extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
+    if (measure) written += size;
+    if (armed==Fault::Trailer && ++writes==2) return fault(ENOSPC);
     if (armed==Fault::Interrupted || armed==Fault::Full) {
         ++writes;
         if (writes==1) return __real_write(fd,data,size/2);
@@ -109,6 +113,44 @@ void padded_image() {
     }
 }
 
+void staged_padding() {
+    using detail::DurableFile;
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    ipc::wire::Writer intent,body;
+    intent.put(11);
+    CHECK(owner && owner->save(intent));
+    for (auto padding : {0u,4095u,4096u,4097u,15479u}) {
+        body.bytes.assign(DurableFile::window_bytes-padding,0xa5);
+        body.bytes.resize(DurableFile::window_bytes);
+        CHECK(owner->stage_window(intent));
+#ifdef EDGE_TEST_IO_ERRORS
+        const bool reserved = owner->reserved();
+        measure = true;
+        written = 0;
+#endif
+        CHECK(owner->save_window(body));
+#ifdef EDGE_TEST_IO_ERRORS
+        measure = false;
+        const auto skipped = reserved && padding>=4096 ? padding/256*256 : 0;
+        CHECK(written+skipped==body.bytes.size()+DurableFile::envelope_bytes);
+#endif
+        CHECK(owner->load()==body.bytes && owner->save(intent));
+    }
+#ifdef EDGE_TEST_IO_ERRORS
+    CHECK(owner->stage_window(intent));
+    if (owner->reserved()) {
+        writes = 0;
+        armed = Fault::Trailer;
+        CHECK(!owner->save_window(body) && armed==Fault::None && writes==2);
+        CHECK(!owner->owned() && !owner->save_window(body));
+        owner.reset();
+        auto recovered = DurableFile::open(dir.path,false);
+        CHECK(recovered && recovered->load()==intent.bytes);
+    }
+#endif
+}
+
 void deferred_reclaim(bool marker,bool checkpoint) {
     using detail::DurableFile;
     Directory dir;
@@ -174,6 +216,7 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 
 int main() {
     padded_image();
+    staged_padding();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;

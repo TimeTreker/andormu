@@ -18,7 +18,7 @@ constexpr unsigned magic = 0x45444701; // EDG v1
 bool regular(int fd,struct stat& st) {
     return fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_nlink==1;
 }
-std::uint64_t checksum(const ipc::Packet& bytes,std::size_t n) {
+std::uint64_t checksum(const ipc::Packet& bytes,std::size_t n,std::size_t* padding=nullptr) {
     // A zero byte only multiplies the FNV state. Fold full, verified zero
     // blocks at the end of a padded cut without changing the wire checksum.
     static constexpr unsigned char zeros[256]{};
@@ -30,22 +30,35 @@ std::uint64_t checksum(const ipc::Packet& bytes,std::size_t n) {
     const auto end = n;
     while (n>=sizeof(zeros) && !std::memcmp(bytes.data()+n-sizeof(zeros),zeros,sizeof(zeros)))
         n -= sizeof(zeros);
+    if (padding) *padding = end-n;
     Hash hash;
     for (std::size_t i=0; i<n; ++i) hash.byte(bytes[i]);
     for (; n<end; n+=sizeof(zeros)) hash.value *= factor;
     return hash.value;
 }
-bool transfer(int fd,ipc::Packet& bytes,bool writing) {
+bool transfer(int fd,std::uint8_t* bytes,std::size_t size,bool writing) {
     std::size_t offset = 0;
-    while (offset<bytes.size()) {
-        auto* p = bytes.data()+offset;
-        const auto remaining = bytes.size()-offset;
+    while (offset<size) {
+        auto* p = bytes+offset;
+        const auto remaining = size-offset;
         const auto n = writing ? ::write(fd,p,remaining) : ::read(fd,p,remaining);
         if (n<0 && errno==EINTR) continue;
         if (n<=0) return false;
         offset += static_cast<std::size_t>(n);
     }
     return true;
+}
+bool transfer(int fd,ipc::Packet& bytes,bool writing) {
+    return transfer(fd,bytes.data(),bytes.size(),writing);
+}
+// Only for a private, once-used window already zeroed and synced to
+// exactly this size. Never skip the trailing checksum or a nonzero byte.
+bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding) {
+    if (padding<4096) return transfer(fd,bytes,true);
+    const auto trailer = bytes.size()-sizeof(std::uint64_t);
+    return transfer(fd,bytes.data(),trailer-padding,true) &&
+           lseek(fd,static_cast<off_t>(trailer),SEEK_SET)==static_cast<off_t>(trailer) &&
+           transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
 }
 bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
                SyncTimes::Span* span=nullptr) {
@@ -60,11 +73,11 @@ bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
                        duration_cast<microseconds>(end.time_since_epoch()).count()};
     return rc==0;
 }
-ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record) {
+ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record,std::size_t* padding=nullptr) {
     ipc::wire::Writer w(DurableFile::limit+overhead);
     w.bytes.reserve(record.bytes.size()+overhead);
     w.put(magic,4); w.string(boot); w.blob(record.bytes);
-    w.put(checksum(w.bytes,w.bytes.size()));
+    w.put(checksum(w.bytes,w.bytes.size(),padding));
     return w.valid ? std::move(w.bytes) : ipc::Packet{};
 }
 }  // namespace
@@ -241,11 +254,13 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
     if (!qualified()) return false;
     if (staged>=0) {
         if (!synced) {
-            auto bytes = envelope(boot_,record);
-            if (bytes.empty() || !transfer(staged,bytes,true) ||
+            const bool exact = staged==window_ && record.bytes.size()==reserved_bytes_;
+            std::size_t padding = 0;
+            auto bytes = envelope(boot_,record,exact ? &padding : nullptr);
+            if (bytes.empty() || !overwrite(staged,bytes,padding) ||
                 (record.bytes.size()<reserved_bytes_ && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,
-                           record.bytes.size()==reserved_bytes_,times ? &times->file_span : nullptr))
+                           exact,times ? &times->file_span : nullptr))
                 return false;
         }
         // Unnamed data has no recovery authority until fully synced.
