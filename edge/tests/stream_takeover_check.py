@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
+from stream_boundary import boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -48,6 +49,11 @@ class Takeover(unittest.TestCase):
                 self.assertEqual(summary, dict(counts=dict(resumed=15, no_cut=1),
                                                passed=15, checks_pass=False))
                 self.assertEqual([r["index"] for r in rows], list(range(16)))
+                report, = summarize(map(json.dumps, [header, *rows, summary]))
+                self.assertEqual(report["stages"]["a"], {"resumed": 8})
+                self.assertEqual(report["stages"]["b"], {"resumed": 7, "no_cut_unknown": 1})
+                with self.assertRaises(ValueError):
+                    list(summarize(map(json.dumps, [header, dict(rows[0], layout="b"), *rows[1:], summary])))
                 for i, (call, row) in enumerate(zip(child.call_args_list, rows)):
                     binary, layout = "ABBA"[i % 4], "xyyx"[i // 4]
                     self.assertEqual(call.args[0], [base / name for name in binary+"dvm"+layout] + ["--hot"])
@@ -71,6 +77,37 @@ class Takeover(unittest.TestCase):
     def test_inclusive_limit(self):
         self.assertTrue(parse(self.sample, 0, 80)["passed"])
         self.assertFalse(parse(self.sample, 0, 79)["passed"])
+
+    def test_boundary_summary(self):
+        header = dict(rounds=2, max_first_start_us=80, mode="hot", sha256={})
+        first = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(first, "reap_us 90 1100 310", "hot")
+        last = dict(result="no_cut", index=1, exit=3, passed=False, failed_version=1)
+        totals = dict(counts=dict(no_cut=1, resumed=1), passed=1, checks_pass=False)
+
+        def read(*items):
+            return list(summarize(map(json.dumps, items)))
+
+        data = [header, first, last, totals]
+        reports = read(*data, *data)
+        self.assertEqual(len(reports), 2)
+        self.assertEqual(reports[0]["stages"]["single"], {"resumed": 1, "no_cut_1": 1})
+        self.assertEqual(boundary(first, 79), "start_late")
+        # Equality exhausts the budget. An unfinished step has no duration.
+        for slack, stage in [(0, "collecting"), (300, "collect"), (500, "save"),
+                             (590, "observer"), (1690, "master_exit"), (2000, "worker_reap"),
+                             (2200, "verify"), (2550, "restore"), (2660, "intent")]:
+            self.assertEqual(boundary(dict(first, collecting_slack_us=slack), 80), stage)
+        self.assertEqual(boundary(dict(first, result="rejected", restore_us=-1, intent_us=-1), 80),
+                         "incomplete_restore")
+        for bad in (data[:-1], [header, last, first, totals], [*data[:-1], dict(totals, passed=2)]):
+            with self.assertRaises(ValueError):
+                read(*bad)
+        for bad in (dict(first, release_slack_us=999), dict(first, passed=False),
+                    dict(first, verify_us=-1), dict(first, first_start_us=-1),
+                    dict(first, file_sync_us=141)):
+            with self.assertRaises(ValueError):
+                read(header, bad, last, totals)
 
     def test_paired_coverage(self):
         evidence = ("coverage_us 1 90000 0\ncoverage_us 2 75000 75055\n"

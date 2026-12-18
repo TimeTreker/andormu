@@ -165,3 +165,5 @@ python3 benchmarks/stream_takeover.py build/test_stream_takeover \
 `primary_cut_us` 为每次交接补充前一窗版本、收集前余量、收集耗时、保存耗时、文件同步、目录同步和从持久化完成到观察回调即将返回的耗时。时间单位为微秒。探针最多保留三次交接，回收旧主后输出。JSON `handoffs[]` 内的 `prior_observer_us` 含探针逐项核对任务与输入的时间。`observer_to_intent_us` 从该观察点算到下一标记开始，包含换窗、发送准备命令和线程调度。该段不能单独归因于调度。旧记录可整组缺省，若有记录，必须逐次齐全，且最后的失败前序与 `prior_cut_us` 一致。
 
 `intent_work_us` 依次记录目标窗版本、主组开始发送准备命令、发完所有准备命令、异步标记入队三个相对前窗持久化完成的时刻，以及本次标记发布中的文件和目录同步耗时。单位均为微秒。预写时已同步文件的路径，发布时文件同步耗时为零。JSON `handoffs[]` 按顺序拆成 `observer_to_prepare_us`、`prepare_us`、`sent_to_queue_us`、`queue_to_intent_us`，四者之和等于 `observer_to_intent_us`。排队时间包括线程调度和取锁。`intent_file_sync_us` 和 `intent_directory_sync_us` 已计入 `intent_us`。新字段只随整组记录提供，必须与前窗检查点、标记发布和 Ready 相符。新增字段后须重新编译所有使用 `CommitTrace` 的 C++ 调用方。
+
+`python3 -B benchmarks/stream_boundary.py capture.jsonl` 可按批次与对照侧汇总当前格式的原始接管记录，也支持多批顺序拼接。它从收集前余量逐项扣除实测耗时，报告首次余量不足的阶段。`no_cut_N` 为第 N 窗未提交，`incomplete_verify` 等仅说明没有该阶段完成记录，`start_late` 为已恢复但超出首次启动偏差上限。任何一轮未通过均返回 3。该工具复核顺序、耗时等式和汇总，程序与配置摘要仍需对照原始文件核验。
