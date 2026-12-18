@@ -19,7 +19,7 @@ class StreamCut {
     bool defer_marker_reclaim = false;
     bool defer_checkpoint_reclaim = false;
     std::size_t body_bytes = DurableFile::window_bytes;
-    Time poll_us = 0;
+    Time poll_us = 0, restore_poll_us = 0;
     ipc::Packet load_buffer;
     bool standby = false;
     // An exact wire prefix per carried generation. Build once while the

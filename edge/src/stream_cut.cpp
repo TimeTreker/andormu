@@ -61,6 +61,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
     }
+    if (layout.restore_poll_us) {
+        h.add("restore-poll-us");
+        h.add(layout.restore_poll_us);
+    }
     if (layout.checkpoint_poll_us) {
         h.add("checkpoint-poll-us");
         h.add(layout.checkpoint_poll_us);
@@ -154,6 +158,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
             !future({identity,prior,origin,b.at,guarded})) return false;
         b.revision = dag.graph.revision;
         expected_boundary = b.at;
+        restore_poll_us = layout.restore_poll_us;
         for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
         auto count = r.get();
         if (count>layout.slots) return false;
@@ -307,7 +312,14 @@ bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes
 bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
                         const OperatorRegistry::Nodes& nodes,std::chrono::milliseconds timeout) const {
     ipc::Packet packet;
-    if (!standby || link.receive_packet(parent,packet,timeout)!=ipc::Status::Ok) return false;
+    if (!standby) return false;
+    // The preview fixes an absolute polling interval, never a right to
+    // restore. An earlier message must still wake us and pass credentials.
+    const auto status = restore_poll_us ?
+        receive_checkpoint(link,parent,packet,std::chrono::steady_clock::now()+timeout,
+                           origin+expected_boundary-restore_poll_us,restore_poll_us) :
+        link.receive_packet(parent,packet,timeout);
+    if (status!=ipc::Status::Ok) return false;
     Reader r{packet};
     if (!(get_run(r)==run)) return false;
     auto state = r.blob(ipc::max_packet);
@@ -328,8 +340,15 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
     for (std::size_t i=0; i<links.size(); ++i) {
         ipc::Packet ack;
         const auto left = ceil<milliseconds>(deadline-steady_clock::now());
-        if (left.count()<=0 || links[i].receive_packet(frame.children.at(i+1),ack,left)!=ipc::Status::Ok ||
-            ack!=ipc::Packet{5}) return false;
+        if (left.count()<=0) return false;
+        const auto peer = frame.children.at(i+1);
+        // Every reply shares the workers' one fixed interval. Delayed
+        // responses do not restart the budget or move the activation.
+        const auto status = restore_poll_us ?
+            receive_checkpoint(links[i],peer,ack,deadline,origin+expected_boundary-restore_poll_us,
+                               restore_poll_us) :
+            links[i].receive_packet(peer,ack,left);
+        if (status!=ipc::Status::Ok || ack!=ipc::Packet{5}) return false;
     }
     return true;
 }

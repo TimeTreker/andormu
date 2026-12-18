@@ -350,6 +350,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.restore_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -374,8 +377,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
-void hot_standby() {
+void hot_standby(Time restore_poll_us=0) {
     Directory dir;
+    auto groups = layout;
+    groups.restore_poll_us = restore_poll_us;
+    groups.checkpoint_planner_per_window = restore_poll_us!=0;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto pid = fork();
@@ -395,7 +401,7 @@ void hot_standby() {
             CHECK(ack==ipc::Packet{9});
             _exit(23);
         };
-        launch(dir,first,0,Mode::Normal,primary);
+        launch(dir,first,0,Mode::Normal,primary,"counter-v1",groups);
         _exit(1);
     }
     sender.close();
@@ -414,7 +420,12 @@ void hot_standby() {
     hooks.standby = StreamStandby{first,packet,[]{return true;}};
     TakeoverTrace trace;
     hooks.takeover_trace = &trace;
-    auto try_resume = [&](Mode mode=Mode::Normal) { return launch(dir,next,2,mode,hooks); };
+    auto try_resume = [&](Mode mode=Mode::Normal) {
+        return launch(dir,next,2,mode,hooks,"counter-v1",groups);
+    };
+    auto changed = groups;
+    changed.restore_poll_us = restore_poll_us ? 0 : 1000;
+    CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
     // A false release signal cannot displace the live group.
     CHECK(failed(try_resume(),Error::InvalidBoundary) && !calls);
     CHECK(trace.released && !trace.verified && !trace.restored && !trace.durable);
@@ -822,6 +833,7 @@ int main(int argc,char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         intent_failure();
         coverage_rotation();
+        hot_standby(1000);
         advanced_boundary(4096);
         advanced_boundary(8192,true);
         for (auto fault : {Ack::Missing,Ack::WrongPeer,Ack::Altered,Ack::Duplicate,Ack::Lost})
