@@ -53,7 +53,7 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
         hooks.stop = []{return stopped.load(std::memory_order_relaxed);};
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
             std::size_t tasks = 0, completed = 0, events = 0, missing = 0;
-            std::size_t missed = 0, budget = 0, measured = 0;
+            std::size_t missed = 0, budget = 0, started = 0, measured = 0;
             Time delay = -1, duration = -1;
             for (const auto& item : frame.runtime.domains) {
                 const auto& d = item.second;
@@ -62,6 +62,7 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
                     completed += p.second.outcome==CpuOutcome::Completed;
                     missing += p.second.issue==Error::MissingInput;
                     if (!audit || !p.second.started) continue;
+                    ++started;
                     delay = std::max(delay,*p.second.started-p.second.planned);
                     const auto origin = frame.end_to_end_origins.find(p.first);
                     if (origin!=frame.end_to_end_origins.end()) {
@@ -89,7 +90,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
                     absent += !link.published;
                     late += link.late();
                 }
-                std::cout << ",\"remote_required\":" << frame.remote_inputs.size()
+                std::cout << ",\"started\":" << started
+                          << ",\"remote_required\":" << frame.remote_inputs.size()
                           << ",\"remote_absent\":" << absent << ",\"remote_late\":" << late
                           << ",\"missed_slots\":" << missed << ",\"over_budget\":" << budget
                           << ",\"end_to_end_tasks\":" << frame.end_to_end_origins.size()

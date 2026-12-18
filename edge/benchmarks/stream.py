@@ -25,11 +25,18 @@ parser.add_argument("--audit", action="store_true", help="audit remote bindings 
 parser.add_argument("--max-rss-kib", type=int)
 parser.add_argument("--max-threads", type=int)
 parser.add_argument("--max-fds", type=int)
+parser.add_argument("--max-start-delay-us", type=int, help="require every task to start within this limit")
+parser.add_argument("--max-end-to-end-us", type=int, help="require complete end-to-end samples within this limit")
 args = parser.parse_args()
 limits = {k: v for k, v in (("VmRSS", args.max_rss_kib), ("Threads", args.max_threads),
                             ("fd", args.max_fds)) if v is not None}
-if args.windows < 1 or (limits and args.windows < 2) or any(v < 1 for v in limits.values()):
+latency = {k: v for k, v in (("start_delay_us", args.max_start_delay_us),
+                             ("end_to_end_us", args.max_end_to_end_us)) if v is not None}
+if (args.windows < 1 or (limits and args.windows < 2) or
+        any(v < 1 for v in [*limits.values(), *latency.values()])):
     parser.error("positive windows and limits required, with at least two windows for resource checks")
+if latency:
+    args.audit = True
 command = [args.binary, "stream", args.dag, args.deployment, args.mock, args.processes,
            "--windows", str(args.windows)]
 if args.audit:
@@ -50,8 +57,19 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
                 raise ValueError("data after summary")
             if data["kind"] == "stream_summary":
                 summary = data
+                exceeded = [k for k, v in limits.items() if peak[k] > v]
+                exceeded.extend(k for k, v in latency.items() if maxima[k] is not None and maxima[k] > v)
+                incomplete = []
+                if "start_delay_us" in latency and (not tasks or totals["started"] != tasks):
+                    incomplete.append("start_delay_us")
+                if "end_to_end_us" in latency and (not totals["end_to_end_tasks"] or
+                        totals["end_to_end_started"] != totals["end_to_end_tasks"]):
+                    incomplete.append("end_to_end_us")
+                clean = not totals["missing_inputs"] and not any(totals.get(k) for k in
+                            ("remote_absent", "remote_late", "missed_slots", "over_budget"))
                 summary.update(totals, **maxima, samples=samples, peak=peak if samples else None,
-                               limits=limits, exceeded=[k for k, v in limits.items() if peak[k] > v])
+                               limits=limits, latency_limits=latency, exceeded=exceeded, incomplete=incomplete,
+                               checks_pass=summary["timing_pass"] and clean and not exceeded and not incomplete)
             else:
                 if data["kind"] != "stream_window" or data["index"] != windows:
                     raise ValueError("window gap")
@@ -71,14 +89,26 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
                 tasks += data["tasks"]
                 completed += data["completed"]
                 events += data["timing_events"]
+                # Older binaries lack start counts. They can still be sampled
+                # without a start limit, but cannot prove start coverage.
+                if args.audit and windows == 1 and "started" in data:
+                    totals["started"] = 0
+                if args.audit and (("started" in totals) != ("started" in data) or
+                                   ("start_delay_us" in latency and "started" not in data)):
+                    raise ValueError("missing or inconsistent start coverage")
                 for k in totals:
                     if type(data[k]) is not int or data[k] < 0:
                         raise ValueError(f"invalid count {k}")
                     totals[k] += data[k]
                 if args.audit and (data["remote_absent"] + data["remote_late"] > data["remote_required"] or
+                                   data["end_to_end_tasks"] > data["tasks"] or
                                    data["end_to_end_started"] > data["end_to_end_tasks"] or
                                    bool(data["end_to_end_started"]) != (data["end_to_end_us"] is not None)):
                     raise ValueError("inconsistent audit counts")
+                if "started" in totals and (not data["completed"] <= data["started"] <= data["tasks"] or
+                        data["end_to_end_started"] > data["started"] or
+                        bool(data["started"]) != (data["start_delay_us"] is not None)):
+                    raise ValueError("inconsistent start counts")
                 for k, prior in maxima.items():
                     value = data[k]
                     if value is not None:
@@ -92,7 +122,7 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
                     for k in peak:
                         peak[k] = max(peak[k], sum(member[k] for member in members))
                     samples += 1
-            print(json.dumps(data), flush=True)
+                print(json.dumps(data), flush=True)
     finally:
         if sys.exc_info()[0] is not None and p.poll() is None:
             p.stdout.close()
@@ -108,4 +138,5 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
             summary["timing_events"] != events or summary["timing_pass"] != passed or
             code != (0 if passed else 3)):
         sys.exit("incomplete or inconsistent stream")
-    sys.exit(3 if summary["exceeded"] else code)
+    print(json.dumps(summary), flush=True)
+    sys.exit(0 if summary["checks_pass"] else 3)

@@ -98,7 +98,12 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 app=applications/autodrive
 python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-timer.yaml" \
     "$app/mock.yaml" "$app/processes-spaced.yaml" --windows 1300 --audit \
-    --max-rss-kib 32768 --max-threads 24 --max-fds 48 > build/stream-audit.jsonl
+    --max-rss-kib 32768 --max-threads 24 --max-fds 48 \
+    --max-start-delay-us 1000 --max-end-to-end-us 172000 > build/stream-audit.jsonl
 ```
 
-这三个可选阈值只用于本机试验。采样器读取每个非末窗的 Master 和工作进程，逐项相加后取峰值。共享页可能重复计入，采样之间的瞬态峰值不可见。汇总的 `limits`、`peak`、`exceeded` 分别记录配置、实测和超限项，`timing_pass` 只表示时限。时限失败或采样超限均返回 3，数据不全或校验失败返回错误。只保留当前窗口和累计计数。
+以上阈值用于本机试验。采样器读取每个非末窗的 Master 和工作进程，逐项相加后取峰值。共享页可能重复计入，采样之间的瞬态峰值不可见。汇总的 `limits` 和 `peak` 分别记录资源上限和实测峰值。
+
+两个延迟选项自动开启审计，按整个会话的最大值检查，等于上限允许通过。它们不修改 DAG 的计时策略。启动偏差检查要求所有任务都有启动样本。端到端检查要求至少有一个声明了该约束的实例，且每个声明实例都有样本。没有声明的窗口不需要提供样本。汇总的 `latency_limits` 记录延迟上限，`exceeded` 列出实测超限项，`incomplete` 列出覆盖不足的延迟项。旧程序缺少启动计数时不能执行启动偏差检查。
+
+`timing_pass` 保留运行时原始结论。`checks_pass` 还要求审计无异常、资源和延迟检查全部通过。失败返回 3。数据不全、进程退出码与统计不符或校验失败时返回错误，不输出通过摘要。只保留当前窗口和累计计数。

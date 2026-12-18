@@ -61,7 +61,7 @@ for limit in ("1", "1000"):
     assert totals["peak"]["Threads"] >= 4 and totals["peak"]["VmRSS"] > 0
     assert totals["end_to_end_tasks"] == 32 and totals["remote_required"] == 308
     assert 0 <= totals["end_to_end_started"] <= 32
-    for key in ("remote_absent", "remote_late", "missed_slots", "over_budget", "missing_inputs",
+    for key in ("started", "remote_absent", "remote_late", "missed_slots", "over_budget", "missing_inputs",
                 "end_to_end_started"):
         assert totals[key] == sum(frame[key] for frame in frames)
     for key in ("start_delay_us", "end_to_end_us"):
@@ -74,10 +74,33 @@ for limit in ("1", "1000"):
             assert row["end_to_end_us"] is None
 p = subprocess.run([*sample, "--windows", "1", "--max-threads", "1"], capture_output=True, timeout=5)
 assert p.returncode == 2 and not p.stdout
+for option in ("--max-start-delay-us", "--max-end-to-end-us"):
+    p = subprocess.run([*sample, option, "0"], capture_output=True, timeout=5)
+    assert p.returncode == 2 and not p.stdout
+for limit in (1, 10000000):
+    # A latency check requests audits even without an explicit --audit.
+    p = subprocess.run([*sample[:-1], "--max-start-delay-us", str(limit),
+                        "--max-end-to-end-us", str(limit)], text=True, capture_output=True, timeout=10)
+    assert p.returncode in (0, 3), p.stderr
+    *frames, totals = map(json.loads, p.stdout.splitlines())
+    assert totals["latency_limits"] == {"start_delay_us": limit, "end_to_end_us": limit}
+    assert totals["exceeded"] == [k for k in totals["latency_limits"]
+                                  if totals[k] is not None and totals[k] > limit]
+    assert ("start_delay_us" in totals["incomplete"]) == (totals["started"] < 312)
+    assert ("end_to_end_us" in totals["incomplete"]) == (totals["end_to_end_started"] < 32)
+    assert (p.returncode == 0) == totals["checks_pass"] == (totals["timing_pass"] and limit > 1)
 p = subprocess.run([*cmd, "--service-events"], capture_output=True, timeout=5)
 assert p.returncode == 2 and not p.stdout
 with TemporaryDirectory() as tmp:
     copy = Path(tmp) / "small.yaml"
+    # A graph without an end-to-end contract cannot pass a measurement gate.
+    copy.write_text("\n".join(line for line in cmd[2].read_text().splitlines() if "end_to_end_us:" not in line))
+    p = subprocess.run([*sample[:3], copy, *sample[4:-1], "--max-end-to-end-us", "10000000"],
+                       text=True, capture_output=True, timeout=10)
+    assert p.returncode == 3, p.stderr
+    totals = json.loads(p.stdout.splitlines()[-1])
+    assert totals["end_to_end_us"] is None and totals["incomplete"] == ["end_to_end_us"]
+    assert not totals["checks_pass"] and not totals["exceeded"]
     for advance in (-1, 100000, 2**63-1, 20000, 4700):
         # 20000 excludes the first control release. 4700 splits an IMU reservation.
         copy.write_text(cmd[-1].read_text().replace("spec:", f"spec:\n  handoff_advance_us: {advance}"))
@@ -125,7 +148,8 @@ expected = {}
 schedule = b"0 a/0 1 0 5 0 0 0 0 0\n1 b/0 1 0 6 1 0 0 100 100 in a/0 99\n"
 pressure.parse(schedule, False, 2, expected, 0, 0, schedule=True)
 pressure.parse(schedule.replace(b"100 100", b"80 100"), False, 2, expected, 0, 0, schedule=True)
-for old, new in ((b"100 100", b"100 101"), (b"in a/0", b"in a/1"), (b" 99", b" 98"),
+for old, new in ((b"1 0 5", b"1 0 -1"), (b"1 0 5", b"1 1 5"),
+                 (b"100 100", b"100 101"), (b"in a/0", b"in a/1"), (b" 99", b" 98"),
                  (b"100 100", b"101 100"), (b"100 100", b"0 100"), (b"in a/0 99", b"")):
     try:
         pressure.parse(schedule.replace(old, new), False, 2, expected, 0, 0, schedule=True)

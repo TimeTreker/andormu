@@ -55,7 +55,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             if min(absent, late) < 0 or absent + late > required or (int(delay) >= 0 and absent + late):
                 raise ValueError(f"inconsistent remote inputs {line}")
             remote.update(required=required, absent=absent, late=late)
-        if key in ids or done not in ("0", "1") or missing not in ("0", "1") or int(delay) < -1:
+        if (key in ids or done not in ("0", "1") or missing not in ("0", "1") or int(delay) < -1 or
+                (done == "1" and (missing == "1" or int(delay) < 0))):
             raise ValueError(f"invalid receipt {line}")
         index = int(index)
         if schedule:
