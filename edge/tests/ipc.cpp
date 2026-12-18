@@ -119,6 +119,12 @@ int main() {
         Progress{"control","ctrl",1,80,80,81,CpuOutcome::Completed,{{"in","plan"}}}};
     auto bytes = encode(m);
     CHECK(!bytes.empty() && encode(*decode(bytes)) == bytes);
+    auto many = m;
+    many.progress->inputs.assign(256,{"x","y"});
+    auto packed = encode(many);
+    CHECK(!packed.empty() && decode(packed) && encode(*decode(packed))==packed);
+    packed.pop_back();
+    CHECK(!decode(packed));
     for (std::size_t i=0; i<bytes.size(); ++i)
         CHECK(!decode(Packet(bytes.begin(),bytes.begin()+i)));
     auto bad = bytes;
@@ -175,6 +181,15 @@ int main() {
     CHECK(::send(sender.fd(),bad.data(),bad.size(),0)>0);
     CHECK(receiver.receive(getpid(),actual,100ms)==Status::Invalid);
     CHECK(received==frame); // Owning result survives reuse and truncated input.
+    CHECK(receiver.receive_packet(getpid(),received,0ms)==Status::Timeout && received==frame);
+    CHECK(receiver.receive_packet(getpid(),received,-1ms)==Status::Invalid && received==frame);
+    CHECK(sender.send_packet({4})==Status::Ok);
+    CHECK(receiver.receive_packet(getpid()+1,received,0ms)==Status::Stale && received==frame);
+    CHECK(::send(sender.fd(),bad.data(),bad.size(),0)>0);
+    CHECK(receiver.receive_packet(getpid(),received,0ms)==Status::Invalid && received==frame);
+    CHECK(sender.send_packet({9})==Status::Ok);
+    CHECK(receiver.receive_packet(getpid(),received,0ms)==Status::Ok && received==Packet{9});
+    CHECK(received.data()==storage);
     int count = 0;
     while (sender.send(m)==Status::Ok) ++count;
     CHECK(count > 0 && sender.send(m)==Status::Full);
@@ -183,8 +198,11 @@ int main() {
         CHECK(encode(actual)==bytes);
     }
     CHECK(sender.send(m)==Status::Ok);
+    CHECK(sender.send(m)==Status::Ok);
     sender.close();
+    CHECK(receiver.receive(getpid(),actual,0ms)==Status::Ok && encode(actual)==bytes);
     CHECK(receiver.receive(getpid(),actual,100ms)==Status::Ok);
+    CHECK(receiver.receive(getpid(),actual,0ms)==Status::Lost);
     CHECK(receiver.receive(getpid(),actual,100ms)==Status::Lost);
     CHECK(receiver.send(m)==Status::Lost);
 }

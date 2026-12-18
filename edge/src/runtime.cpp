@@ -174,9 +174,11 @@ struct Link {
 Progress progress(const CpuRecord& r) {
     Progress p{r.task,r.lane,r.sequence,r.planned,r.started,r.finished,r.outcome,{}};
     if (r.issue) p.issue = r.issue->code;
-    if (r.snapshot)
+    if (r.snapshot) {
+        p.inputs.reserve(r.snapshot->inputs.size());
         for (const auto& input : r.snapshot->inputs)
             p.inputs.emplace_back(input.port,input.producer);
+    }
     return p;
 }
 

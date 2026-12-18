@@ -151,8 +151,12 @@ std::optional<Message> decode(const Packet& packet) {
             p.issue = failures[code];
         }
         const auto code = r.get(1), count = r.get(2);
-        if (code >= std::size(outcomes) || count > max_inputs) return {};
+        // Two non-empty length-prefixed strings per binding. Bound the
+        // allocation by the packet actually received, even for bad counts.
+        if (!r.valid || code >= std::size(outcomes) || count > max_inputs ||
+            count > (packet.size()-r.pos)/6) return {};
         p.outcome = outcomes[code];
+        p.inputs.reserve(count);
         for (std::size_t i=0; i<count && r.valid; ++i)
             p.inputs.push_back({r.string(),r.string()});
     }
@@ -224,15 +228,19 @@ Status Channel::receive_packet(pid_t peer,Packet& packet,std::chrono::millisecon
     using namespace std::chrono;
     if (fd_ < 0) return Status::Lost;
     if (timeout.count() < 0 || timeout.count() > INT_MAX || peer <= 0) return Status::Invalid;
-    const auto deadline = steady_clock::now()+timeout;
-    pollfd pfd{fd_,POLLIN,0};
-    for (;;) {
-        const auto wait = ceil<milliseconds>(deadline-steady_clock::now()).count();
-        const int rc = ::poll(&pfd,1,static_cast<int>(std::max<std::int64_t>(0,wait)));
-        if (rc == 0) return Status::Timeout;
-        if (rc > 0) break;
-        if (errno != EINTR) return Status::Lost;
-        if (steady_clock::now() >= deadline) return Status::Timeout;
+    // The Master already polled all domains together. A zero-timeout read
+    // needs only the nonblocking receive, with the same credential checks.
+    if (timeout.count()) {
+        const auto deadline = steady_clock::now()+timeout;
+        pollfd pfd{fd_,POLLIN,0};
+        for (;;) {
+            const auto wait = ceil<milliseconds>(deadline-steady_clock::now()).count();
+            const int rc = ::poll(&pfd,1,static_cast<int>(std::max<std::int64_t>(0,wait)));
+            if (rc == 0) return Status::Timeout;
+            if (rc > 0) break;
+            if (errno != EINTR) return Status::Lost;
+            if (steady_clock::now() >= deadline) return Status::Timeout;
+        }
     }
     // Keep one full receive buffer per receiving thread, independent of
     // channel count. Never expose bytes before length and credentials pass.
@@ -243,6 +251,8 @@ Status Channel::receive_packet(pid_t peer,Packet& packet,std::chrono::millisecon
     msg.msg_iov = &data; msg.msg_iovlen = 1;
     msg.msg_control = control; msg.msg_controllen = sizeof(control);
     const auto n = ::recvmsg(fd_,&msg,MSG_DONTWAIT|MSG_CMSG_CLOEXEC);
+    if (n<0 && !timeout.count() && (errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR))
+        return Status::Timeout;
     if (n <= 0) return Status::Lost;
     if (msg.msg_flags & (MSG_TRUNC|MSG_CTRUNC)) return Status::Invalid;
     const auto* header = CMSG_FIRSTHDR(&msg);
