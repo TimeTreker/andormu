@@ -260,6 +260,20 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
 
+    def test_storage_preparation(self):
+        stage = "storage_us 1 900 500 520 100 280\n"
+        item = parse(self.sample, 0, 80)
+        validate_handoffs(item, stage, "hot")
+        self.assertEqual(item["storage"], [dict(version=1, stage_us=400, staged_lead_us=500,
+                                                wait_to_collect_us=520, intent_sync_us=100,
+                                                window_sync_us=280)])
+        for bad in (stage + stage, stage.replace("us 1", "us 2"), stage.replace("500", "901"),
+                    stage.replace("280", "301"), stage.replace("520", "-1"), stage.replace("280", "")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(parse(self.sample, 0, 80), bad, "hot")
+        with self.assertRaises(ValueError):
+            validate_handoffs(parse("no_cut", 3, 80), stage, "paired")
+
     def test_all_primary_handoffs(self):
         item = parse(self.sample, 0, 80)
         first = "handoff_us 2 900 30 380 400 430 470\n"
@@ -277,6 +291,11 @@ class Takeover(unittest.TestCase):
         self.assertEqual([r["prepare_us"] for r in item["handoffs"]], [0, 1])
         self.assertEqual([r["queue_to_intent_us"] for r in item["handoffs"]], [0, 1])
         self.assertEqual([r["intent_directory_sync_us"] for r in item["handoffs"]], [350, 300])
+        stage = "".join(f"storage_us {i} 7000 1000 10 400 2400\n" for i in (1, 2, 3))
+        validate_handoffs(item, stage + work + cuts + first + second, "paired")
+        self.assertEqual(len(item["storage"]), 3)
+        with self.assertRaises(ValueError):
+            validate_handoffs(item, stage.split("\n", 1)[1] + work + cuts + first + second, "paired")
         for bad in (work.split("\n", 1)[1], work + work, work.replace("us 3", "us 2"),
                     work.replace("78", "77"), work.replace("78", "80"), work.replace("79 79", "79 78"),
                     work.replace("79 79", "80 81"), work.replace("350", "351"),

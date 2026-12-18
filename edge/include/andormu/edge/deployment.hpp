@@ -113,6 +113,10 @@ struct CommitTrace {
     // asynchronous markers have a queue timestamp. Sync costs are durations.
     Time preparing = 0, prepare_sent = 0, intent_queued = 0;
     Time intent_file_sync_us = 0, intent_directory_sync_us = 0;
+    // Planner prewrites and the drain's wait for the successor. The two
+    // sync durations are included in [stage_started,stage_finished].
+    Time stage_started = 0, stage_finished = 0, stage_requested = 0;
+    Time stage_intent_sync_us = 0, stage_window_sync_us = 0;
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

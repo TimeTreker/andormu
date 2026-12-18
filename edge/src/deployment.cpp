@@ -905,6 +905,12 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         };
         std::unique_ptr<detail::StreamMaster> successor;
         std::unique_ptr<RetiredFrame> previous;
+        // Outlive the planner even when timing rejection skips storage_ready().
+        // Publish measurements to the caller only after the planner joins.
+        struct Preparation {
+            Time start = 0, end = 0;
+            detail::StageTimes sync;
+        } preparation;
         Lookahead ahead(dag,layout,plan,exchange);
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
@@ -950,7 +956,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             const bool promoting = hot && !total.windows;
             auto plan_next = [&] {
                 std::function<bool()> storage;
-                if (cut) storage = [&cut,run] { return cut->stage_window(run); };
+                if (cut && hooks.commit_trace) storage = [&cut,run,&preparation] {
+                    preparation = {};
+                    preparation.start = now_us();
+                    const bool ok = cut->stage_window(run,&preparation.sync);
+                    preparation.end = now_us();
+                    return ok;
+                };
+                else if (cut) storage = [&cut,run] { return cut->stage_window(run); };
                 ahead.request(origin,frame.begin_us,std::move(storage),
                     [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
                         if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
@@ -1093,8 +1106,17 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     return reject(CutFailure::Timing,"stream timing failed before cut");
                 if (hooks.coverage && !covered(*hooks.coverage,total.windows-1,run,preview))
                     return reject(CutFailure::Coverage,"standby coverage lost before cut");
-                if (more && !ahead.storage_ready())
-                    return reject(CutFailure::Staging,"stream cut staging failed");
+                if (more) {
+                    if (trace) trace->stage_requested = now_us();
+                    if (!ahead.storage_ready())
+                        return reject(CutFailure::Staging,"stream cut staging failed");
+                    if (trace) {
+                        trace->stage_started = preparation.start;
+                        trace->stage_finished = preparation.end;
+                        trace->stage_intent_sync_us = duration_cast<microseconds>(preparation.sync.intent).count();
+                        trace->stage_window_sync_us = duration_cast<microseconds>(preparation.sync.window).count();
+                    }
+                }
                 if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");

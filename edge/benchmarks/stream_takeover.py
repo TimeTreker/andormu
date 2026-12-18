@@ -205,6 +205,20 @@ def validate_handoffs(result, stderr, mode):
                                    sent_to_queue_us=queued-sent, queue_to_intent_us=start-queued,
                                    intent_file_sync_us=marker_file, intent_directory_sync_us=marker_dir)
     result["handoffs"] = timings
+    storage = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["storage_us"]]
+    if storage:
+        if len(storage) != len(timings) + int(result["result"] != "no_cut"):
+            raise ValueError("incomplete storage trace")
+        result["storage"] = []
+        for i, fields in enumerate(storage, 1):
+            # The three timestamps count backwards from checkpoint collection.
+            version, start, end, requested, intent, window = map(int, fields)
+            if (version != i or min(end, requested, intent, window) < 0 or
+                    intent + window > start - end):
+                raise ValueError("invalid storage phase")
+            result["storage"].append(dict(version=i, stage_us=start-end, staged_lead_us=end,
+                                          wait_to_collect_us=requested, intent_sync_us=intent,
+                                          window_sync_us=window))
 
 
 def block_size(compare, alternate, mode):

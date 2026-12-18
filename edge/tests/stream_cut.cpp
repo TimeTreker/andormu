@@ -559,6 +559,12 @@ void coverage_rotation() {
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
+        if (index<2) {
+            CHECK(trace.stage_started && trace.stage_started<=trace.stage_finished);
+            CHECK(trace.stage_requested && trace.stage_requested<=trace.collecting);
+            CHECK(trace.stage_finished<=trace.collecting);
+            CHECK(trace.stage_intent_sync_us+trace.stage_window_sync_us<=trace.stage_finished-trace.stage_started);
+        } else CHECK(!trace.stage_started && !trace.stage_requested);
         if (index==1) CHECK(trace.durable && trace.durable<frame.runtime.activation+groups.checkpoint_stage_us);
         return true;
     };

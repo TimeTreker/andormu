@@ -325,10 +325,10 @@ bool StreamCut::stage_intent(RunId run) {
     return standby && file->prewrite(intent(run));
 }
 
-bool StreamCut::stage_window(RunId run) {
+bool StreamCut::stage_window(RunId run,StageTimes* times) {
     if (run.version==UINT64_MAX) return true;
     ++run.version;
-    return file->stage_window(intent(run),defer_marker_reclaim,body_bytes);
+    return file->stage_window(intent(run),defer_marker_reclaim,body_bytes,times);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {

@@ -62,6 +62,11 @@ struct ExitTrace {
         Time preparing, sent, queued, intent_file, intent_directory;
     };
     Handoff handoffs[3]{};
+    struct Storage {
+        Time start, end, requested, intent_sync, window_sync;
+    };
+    Storage storage[4]{};
+    Time stored = 0;
     void record(Time version) {
         if (version==1) return;
         CHECK(version>=2 && version<=4 && prior_version==version-1);
@@ -82,6 +87,11 @@ struct ExitTrace {
                                c.intent_file_sync_us,c.intent_directory_sync_us};
     }
     void report(Time last) const {
+        for (Time i=0; i<stored; ++i) {
+            const auto& s = storage[i];
+            std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
+                      << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << '\n';
+        }
         for (Time v=2; v<=last; ++v) {
             const auto& h = handoffs[v-2];
             CHECK(h.guard>=h.ready && h.guard>=h.durable);
@@ -237,7 +247,16 @@ int main(int argc,char** argv) {
         };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index>=0 && index<primary_windows);
-            if (sample) sample->record(index+1);
+            if (sample) {
+                sample->record(index+1);
+                const auto& c = sample->commit;
+                CHECK(c.stage_started && c.stage_started<=c.stage_finished && c.stage_finished<=c.collecting);
+                CHECK(c.stage_requested && c.stage_requested<=c.collecting);
+                sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
+                                           c.collecting-c.stage_requested,c.stage_intent_sync_us,
+                                           c.stage_window_sync_us};
+                sample->stored = index+1;
+            }
             if (paired) sample->collecting[index] = sample->commit.collecting;
             verify(frame,ids.at(index),index ? index*dag.window_us-layout.handoff_advance_us : 0,
                    (index+1)*dag.window_us-layout.handoff_advance_us);

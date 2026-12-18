@@ -70,7 +70,7 @@ bool DurableFile::prewrite(const ipc::wire::Writer& record) {
     return !standby_path_.empty() && stage(record);
 }
 
-bool DurableFile::stage(const ipc::wire::Writer& record) {
+bool DurableFile::stage(const ipc::wire::Writer& record,std::chrono::nanoseconds* elapsed) {
     if (failed_ || owner_!=getpid() || !prepared_record_.empty() ||
         !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
     auto bytes = envelope(boot_,record);
@@ -79,7 +79,7 @@ bool DurableFile::stage(const ipc::wire::Writer& record) {
     prepared_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
     if (prepared_<0) {
         failed_ = errno!=EOPNOTSUPP && errno!=EINVAL && errno!=EISDIR;
-    } else if (!transfer(prepared_,bytes,true) || !sync_file(prepared_,nullptr)) {
+    } else if (!transfer(prepared_,bytes,true) || !sync_file(prepared_,elapsed)) {
         failed_ = true;
     }
     return !failed_;
@@ -94,7 +94,8 @@ bool DurableFile::pin_image(int& slot) {
 }
 
 bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim,
-                               std::size_t body_bytes) {
+                               std::size_t body_bytes,StageTimes* times) {
+    if (times) *times = {};
     if (!body_bytes || body_bytes>limit || read_only_ || !owned() || staging_ ||
         !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
@@ -105,13 +106,13 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
         *slot = -1;
         if (::close(fd)) { failed_ = true; return false; }
     }
-    if (!stage(next)) return false;
+    if (!stage(next,times ? &times->intent : nullptr)) return false;
     staging_ = true;
     if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.
     window_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
     reserved_bytes_ = body_bytes;
     ipc::Packet space(reserved_bytes_+overhead);
-    if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,nullptr) ||
+    if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,times ? &times->window : nullptr) ||
         lseek(window_,0,SEEK_SET)!=0) {
         failed_ = true;
         return false;

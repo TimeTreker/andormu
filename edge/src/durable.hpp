@@ -18,6 +18,10 @@ struct SyncTimes {
     std::chrono::nanoseconds file{},directory{};
 };
 
+struct StageTimes {
+    std::chrono::nanoseconds intent{},window{};
+};
+
 // A trusted, private directory per log, provisioned exactly once. Linux only.
 class DurableFile {
 public:
@@ -39,7 +43,7 @@ public:
     static constexpr std::size_t window_bytes = 16384;
     static constexpr std::size_t envelope_bytes = 4+2+36+8+8;
     bool stage_window(const ipc::wire::Writer& next_intent,bool defer_marker_reclaim=false,
-                      std::size_t body_bytes=window_bytes);
+                      std::size_t body_bytes=window_bytes,StageTimes* times=nullptr);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     bool promote();
@@ -60,7 +64,7 @@ private:
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
     bool pin_image(int& slot);
-    bool stage(const ipc::wire::Writer&);
+    bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*);
     std::optional<std::uint64_t> volume_;
     DurableFile() = default;
