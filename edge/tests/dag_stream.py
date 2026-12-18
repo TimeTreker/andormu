@@ -35,6 +35,33 @@ p = subprocess.run([*cmd, "--windows", "8"], text=True, capture_output=True, tim
 assert p.returncode in (0, 3), p.stderr
 summary = check(p.stdout.splitlines(), p.returncode)
 assert summary["windows"] == 8 and not summary["requested_stop"]
+sampler = Path(__file__).resolve().parents[1] / "benchmarks" / "stream.py"
+sample = [sys.executable, sampler, exe, *cmd[2:], "--windows", "4", "--audit"]
+for limit in ("1", "1000"):
+    p = subprocess.run([*sample, "--max-threads", limit], text=True, capture_output=True, timeout=10)
+    assert p.returncode in (0, 3), p.stderr
+    *frames, totals = [json.loads(line) for line in p.stdout.splitlines()]
+    assert len(frames) == 4 and totals["samples"] == 3
+    assert (p.returncode == 0) == (totals["timing_pass"] and limit != "1")
+    assert totals["exceeded"] == (["Threads"] if limit == "1" else [])
+    assert totals["peak"]["Threads"] >= 4 and totals["peak"]["VmRSS"] > 0
+    assert totals["end_to_end_tasks"] == 32 and totals["remote_required"] == 308
+    assert 0 <= totals["end_to_end_started"] <= 32
+    for key in ("remote_absent", "remote_late", "missed_slots", "over_budget", "missing_inputs",
+                "end_to_end_started"):
+        assert totals[key] == sum(frame[key] for frame in frames)
+    for key in ("start_delay_us", "end_to_end_us"):
+        assert totals[key] == max((r[key] for r in frames if r[key] is not None), default=None)
+    for i, row in enumerate(frames):
+        assert row["end_to_end_tasks"] == (10 if i else 2)
+        if row["end_to_end_started"]:
+            assert row["end_to_end_us"] >= 0
+        else:
+            assert row["end_to_end_us"] is None
+p = subprocess.run([*sample, "--windows", "1", "--max-threads", "1"], capture_output=True, timeout=5)
+assert p.returncode == 2 and not p.stdout
+p = subprocess.run([*cmd, "--service-events"], capture_output=True, timeout=5)
+assert p.returncode == 2 and not p.stdout
 with TemporaryDirectory() as tmp:
     copy = Path(tmp) / "small.yaml"
     copy.write_text(cmd[-1].read_text().replace("slots: 4096", "slots: 1"))

@@ -70,3 +70,16 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 设置 `StreamHooks::audit_inputs` 后，Master 在每窗排空后、轮换前填写 `DeploymentReport::remote_inputs`。每个跨进程消费端口记录消费者、端口、绑定的生产者实例、最晚可接受的发布时间和实际提交时刻。普通边从冻结时刻扣除传输时间，定时边还要求登记严格早于截止。计数包括未启动的消费者。同一生产者可能影响多个端口，未提交可能源于上游任务错槽或失败，不能直接解释为传输丢包。
 
 用 `edge_process_receipts` 的 `--stream-inputs` 代替 `--stream` 可在开始偏差之后追加三列，依次是跨进程绑定数、排空后仍未提交数、已提交但迟到数。对照脚本 `benchmarks/stream_pressure.py` 接受 `--audit-inputs`，检查每个已启动任务的跨进程输入均已及时提交。
+
+### 资源上限和端到端延迟
+
+`edge_dag stream` 末尾加 `--audit`，每窗输出不可用绑定、错槽、超预算、最大开始偏差，以及声明 `end_to_end_us` 的实例总数、启动数和最大端到端耗时。耗时由完成时刻减去最早的传递输入采样时刻，包含已启动但未成功的任务。未启动的任务不进入最大值，整窗无样本则返回 null。示例图只有控制节点声明此约束。审计会增加观测开销。
+
+```sh
+app=applications/autodrive
+python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-timer.yaml" \
+    "$app/mock.yaml" "$app/processes-spaced.yaml" --windows 1300 --audit \
+    --max-rss-kib 32768 --max-threads 24 --max-fds 48 > build/stream-audit.jsonl
+```
+
+这三个可选阈值只用于本机试验。采样器读取每个非末窗的 Master 和工作进程，逐项相加后取峰值。共享页可能重复计入，采样之间的瞬态峰值不可见。汇总的 `limits`、`peak`、`exceeded` 分别记录配置、实测和超限项，`timing_pass` 只表示时限。时限失败或采样超限均返回 3，数据不全或校验失败返回错误。只保留当前窗口和累计计数。

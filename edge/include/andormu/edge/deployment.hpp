@@ -35,6 +35,7 @@ struct DeploymentReport {
     std::map<std::uint64_t,pid_t> children;
     bool clean_exit = false;
     std::vector<RemoteInput> remote_inputs{};
+    std::map<std::string,Time> end_to_end_origins{}; // audited task -> oldest bound sample
 };
 
 struct DispatchPhase {
@@ -60,7 +61,7 @@ struct StreamHooks {
     std::function<bool(Time,const DeploymentReport&)> retired{};
     std::function<bool()> stop{};
     std::optional<StreamCheckpoint> checkpoint{};
-    bool audit_inputs = false; // snapshot committed generations after global drain
+    bool audit_inputs = false; // remote generations and end-to-end origins after drain
 };
 struct StreamReport {
     Time windows = 0;

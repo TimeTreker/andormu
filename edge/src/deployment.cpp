@@ -83,6 +83,7 @@ struct StreamPlan {
     detail::Outputs required;
     bool audit = false;
     std::vector<RemoteInput> inputs;
+    std::map<std::string,Time> origins;
 
     std::optional<Diagnostic> configure(const Dag& dag,const ProcessLayout& layout) {
         std::map<std::string,const PeriodicTask*> paths;
@@ -165,6 +166,8 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         auto snapshot = detail::freeze(slot,nominal);
         if (auto* d = std::get_if<Diagnostic>(&snapshot)) return *d;
         nominal.emplace(t.id,PriorOutput{t.output_type,slot.finish,std::get<Snapshot>(snapshot).origin});
+        if (stream && stream->audit && t.end_to_end_us)
+            stream->origins.emplace(t.id,std::get<Snapshot>(snapshot).origin.sampled);
         const auto& process = layout.processes.at(t.lane);
         // Compute the complete global order and nominal input history everywhere.
         // Only the Master needs to materialize every worker's executable slice.
@@ -586,6 +589,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 links.clear();
                 plan.audit = false;
                 plan.inputs.clear();
+                plan.origins.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut)); }
                 catch (...) { _exit(1); }
@@ -631,7 +635,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.required.insert(boundary.outputs.begin(),boundary.outputs.end());
             }
             exchange.rotate(plan.rings,plan.required);
-            if (plan.audit) frame.remote_inputs = std::exchange(plan.inputs,{});
+            if (plan.audit) {
+                frame.remote_inputs = std::exchange(plan.inputs,{});
+                frame.end_to_end_origins = std::exchange(plan.origins,{});
+            }
             if (more) ahead.request(origin,slices.front().plan.boundary().at);
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {

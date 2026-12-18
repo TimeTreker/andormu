@@ -1,5 +1,6 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
+#include <algorithm>
 #include <charconv>
 #include <atomic>
 #include <csignal>
@@ -18,7 +19,9 @@ void interrupt(int) { stopped.store(true,std::memory_order_relaxed); }
 int deploy_command(const Dag& dag,int argc,char** argv) {
     const bool stream = std::string_view(argv[1])=="stream";
     Time windows = stream ? 0 : 1;
-    const bool events_enabled = argc==9;
+    const bool audit = stream && (argc==7 || argc==9);
+    if (audit && std::string_view(argv[argc-1])!="--audit") return 2;
+    const bool events_enabled = !stream && argc==9;
     if (events_enabled && std::string_view(argv[8])!="--service-events") return 2;
     if (argc>=8) {
         const std::string_view s = argv[7];
@@ -46,23 +49,54 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
         std::signal(SIGINT,interrupt);
         std::signal(SIGTERM,interrupt);
         StreamHooks hooks;
+        hooks.audit_inputs = audit;
         hooks.stop = []{return stopped.load(std::memory_order_relaxed);};
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
             std::size_t tasks = 0, completed = 0, events = 0, missing = 0;
+            std::size_t missed = 0, budget = 0, measured = 0;
+            Time delay = -1, duration = -1;
             for (const auto& item : frame.runtime.domains) {
                 const auto& d = item.second;
                 tasks += d.records.size();
                 for (const auto& p : d.records) {
                     completed += p.second.outcome==CpuOutcome::Completed;
                     missing += p.second.issue==Error::MissingInput;
+                    if (!audit || !p.second.started) continue;
+                    delay = std::max(delay,*p.second.started-p.second.planned);
+                    const auto origin = frame.end_to_end_origins.find(p.first);
+                    if (origin!=frame.end_to_end_origins.end()) {
+                        ++measured;
+                        duration = std::max(duration,*p.second.finished-origin->second);
+                    }
                 }
-                for (const auto& t : d.timing) events += t.second.size();
+                for (const auto& t : d.timing) {
+                    events += t.second.size();
+                    if (audit) for (const auto& e : t.second) {
+                        missed += e.constraint==TimingLimit::Start;
+                        budget += e.constraint==TimingLimit::Budget;
+                    }
+                }
             }
             std::cout << "{\"kind\":\"stream_window\",\"mock\":true,\"session\":\"" << run.session
                       << "\",\"index\":" << index << ",\"activation_us\":" << frame.runtime.activation
                       << ",\"begin_us\":" << index*dag.window_us << ",\"tasks\":" << tasks
                       << ",\"completed\":" << completed << ",\"missing_inputs\":" << missing
-                      << ",\"timing_events\":" << events << ",\"workers\":{";
+                      << ",\"timing_events\":" << events;
+            if (audit) {
+                std::size_t absent = 0, late = 0;
+                for (const auto& link : frame.remote_inputs) {
+                    absent += !link.published;
+                    late += link.late();
+                }
+                std::cout << ",\"remote_required\":" << frame.remote_inputs.size()
+                          << ",\"remote_absent\":" << absent << ",\"remote_late\":" << late
+                          << ",\"missed_slots\":" << missed << ",\"over_budget\":" << budget
+                          << ",\"end_to_end_tasks\":" << frame.end_to_end_origins.size()
+                          << ",\"end_to_end_started\":" << measured
+                          << ",\"end_to_end_us\":" << (duration<0 ? "null" : std::to_string(duration))
+                          << ",\"start_delay_us\":" << (delay<0 ? "null" : std::to_string(delay));
+            }
+            std::cout << ",\"workers\":{";
             for (const auto& [id,pid] : frame.children)
                 std::cout << (id==1 ? "" : ",") << '"' << frame.names.at(id) << "\":" << pid;
             std::cout << "}}\n";
