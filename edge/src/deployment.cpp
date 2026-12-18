@@ -9,9 +9,11 @@
 #include <climits>
 #include <csignal>
 #include <limits>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <utility>
@@ -359,19 +361,26 @@ public:
 class Children {
     std::vector<pid_t> pids;
 
-    static bool reap(pid_t pid,steady_clock::time_point deadline) {
-        int status = 0;
-        for (;;) {
-            const auto rc = waitpid(pid,&status,WNOHANG);
-            if (rc==pid) return WIFEXITED(status) && WEXITSTATUS(status)==0;
-            if (rc<0 && errno!=EINTR) return false;
-            if (steady_clock::now()>=deadline) break;
-            std::this_thread::sleep_for(1ms);
+    static pid_t wait(pid_t pid,int& status,int flags) {
+        pid_t rc;
+        do { rc = waitpid(pid,&status,flags); } while (rc<0 && errno==EINTR);
+        return rc;
+    }
+    static void await_exit(pid_t pid,steady_clock::time_point deadline) {
+#ifdef SYS_pidfd_open
+        const int fd = static_cast<int>(syscall(SYS_pidfd_open,pid,0));
+        if (fd>=0) {
+            pollfd event{fd,POLLIN,0};
+            for (;;) {
+                const auto left = ceil<milliseconds>(deadline-steady_clock::now()).count();
+                if (left<=0 || poll(&event,1,static_cast<int>(left))>=0 || errno!=EINTR) break;
+            }
+            close(fd);
+            return;
         }
-        // Only an unreaped child of this launch can own this PID.
-        kill(pid,SIGKILL);
-        while (waitpid(pid,&status,0)<0 && errno==EINTR) {}
-        return false;
+#endif
+        // Kernels without pidfds retain a bounded wait for this child only.
+        std::this_thread::sleep_until(std::min(deadline,steady_clock::now()+100us));
     }
 public:
     explicit Children(std::size_t n) { pids.reserve(n); }
@@ -379,7 +388,23 @@ public:
     bool finish(milliseconds grace) {
         const auto deadline = steady_clock::now()+grace;
         bool clean = true;
-        for (auto pid : pids) clean = reap(pid,deadline) && clean;
+        for (auto& pid : pids) {
+            int status = 0;
+            auto rc = wait(pid,status,WNOHANG);
+            while (!rc && steady_clock::now()<deadline) {
+                await_exit(pid,deadline);
+                rc = wait(pid,status,WNOHANG);
+            }
+            if (rc!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=0) clean = false;
+            // Send cancellation to all remaining children before waiting
+            // for any one of them. Never signal a reaped or unrelated PID.
+            if (!rc) kill(pid,SIGKILL);
+            else pid = 0;
+        }
+        for (auto pid : pids) if (pid) {
+            int status = 0;
+            wait(pid,status,0);
+        }
         pids.clear();
         return clean;
     }

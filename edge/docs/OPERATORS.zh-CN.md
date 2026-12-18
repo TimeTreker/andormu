@@ -66,6 +66,8 @@ auto result = deploy_stream(dag, registry, layout, new_run_id, windows, codec, h
 
 1. 单线程服务管理器在启动主 Master 前创建私有 `ipc::Channel::pair()`。主 Master 提供 `StreamHooks::offer`，每窗在激活前发送一次本窗 RunId 对应的下窗预告。回调应保持非阻塞。包内只有身份、配置摘要、时间和名义历史，受 16 KiB 上限约束。超限时拒绝该次运行。
 2. 备用 Master 在独立进程中校验发送者 PID 和 UID，使用相同的受信 DAG、部署、身份和编解码器，设置 `checkpoint.resume=true` 与 `hooks.standby=StreamStandby{previous,packet,await_release}`，调用 `deploy_stream`。初始 RunId 由服务管理器分配，必须更换会话和 Master 身份并把 Epoch 加一。每个算子须显式实现 `can_prebind()` 返回 true，保证 start 无副作用，bind 只准备本拍资源，不提前读取可变业务状态。
+
+同一开关在标准错误输出 `reap_us`，三列依次为保存完成到旧主请求退出、请求退出到观察到旧主退出、此后至整个旧组回收的时间。三者之和对应 `cut` 的最后一列。连续跟随时预告链路的断开也可能晚于旧主退出，第二列包含等待该通知的耗时。
 3. 备用组先完成编译、建池、线程启动、回调绑定与 Ready，不读取旧组的共享内存。所有域就绪后才调用一次 `await_release`。服务管理器须在进展超时时间内确认旧组结束，或返回 false 取消。本次准备只对应一个排空边界。主组继续运行时旧预告失效，不能用于更新的边界。
 4. 备组在独占锁下重新读取实际检查点，逐字节复核名义历史和保留期，核验持久化代次、状态与对账条件。仅从实际镜像恢复载荷。撤销 Master 对新池的写映射，向对应子进程发送受身份校验的状态包，等待所有恢复确认。持久化新在途标记后仍须处于原边界之前才能授权。新标记落盘之后的任何失败按在途处理，不自动重放。
 

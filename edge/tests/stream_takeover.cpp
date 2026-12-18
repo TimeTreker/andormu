@@ -47,11 +47,13 @@ public:
     }
 };
 
-void verify(const DeploymentReport& frame,const Graph& expected,Time begin,Time end) {
+struct ExitTrace {
+    CommitTrace commit;
+    Time exiting = 0;
+};
+
+void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,Time end) {
     CHECK(frame.begin_us==begin && frame.end_us==end);
-    std::set<std::string> ids;
-    for (const auto& task : expected.tasks)
-        if (task.release>=begin && task.release<end) ids.insert(task.id);
     for (const auto& [owner,domain] : frame.runtime.domains)
         for (const auto& [id,row] : domain.records)
             CHECK(ids.erase(id)==1 && row.outcome==CpuOutcome::Completed);
@@ -104,6 +106,14 @@ int main(int argc,char** argv) {
     auto previous = first;
     previous.version = static_cast<std::uint64_t>(primary_windows);
     const auto start = primary_windows*dag.window_us-layout.handoff_advance_us;
+    // Derive the expected membership before either Master starts. Keep the
+    // exhaustive checks, without rebuilding sets inside the drain margin.
+    std::vector<std::set<std::string>> ids(primary_windows+1);
+    for (const auto& task : expected.tasks) {
+        const auto index = task.release>=start ? primary_windows :
+            (task.release+layout.handoff_advance_us)/dag.window_us;
+        CHECK(ids.at(index).insert(task.id).second);
+    }
     StreamHooks hooks;
     TakeoverTrace trace;
     hooks.takeover_trace = &trace;
@@ -113,27 +123,28 @@ int main(int argc,char** argv) {
     auto [sender,receiver] = ipc::Channel::pair();
     // The primary alone writes the optional sample. Read after waitpid so
     // no diagnostic I/O is added to the critical path before Master loss.
-    std::shared_ptr<CommitTrace> sample;
+    std::shared_ptr<ExitTrace> sample;
     if (std::getenv("EDGE_TAKEOVER_TRACE")) {
-        void* p = mmap(nullptr,sizeof(CommitTrace),PROT_READ|PROT_WRITE,
+        void* p = mmap(nullptr,sizeof(ExitTrace),PROT_READ|PROT_WRITE,
                        MAP_ANONYMOUS|MAP_SHARED,-1,0);
         CHECK(p!=MAP_FAILED);
-        sample.reset(new (p) CommitTrace{},[](CommitTrace* t) { munmap(t,sizeof(*t)); });
+        sample.reset(new (p) ExitTrace{},[](ExitTrace* t) { munmap(t,sizeof(*t)); });
     }
     const auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
         CHECK(!setpgid(0,0));
         receiver.close();
-        hooks.commit_trace = sample.get();
+        if (sample) hooks.commit_trace = &sample->commit;
         if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
             CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
         };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index>=0 && index<primary_windows);
-            verify(frame,expected,index ? index*dag.window_us-layout.handoff_advance_us : 0,
+            verify(frame,ids.at(index),index ? index*dag.window_us-layout.handoff_advance_us : 0,
                    (index+1)*dag.window_us-layout.handoff_advance_us);
             if (index+1<primary_windows) return true;
+            if (sample) sample->exiting = now();
             _exit(23); // Master loss after commit, before the next intent.
         };
         const auto result = deploy_stream(dag,registry,layout,first,0,mock_codec(),hooks);
@@ -144,13 +155,14 @@ int main(int argc,char** argv) {
         _exit(1);
     }
     sender.close();
-    Time ready = 0, reaped = 0, released = 0, at = 0;
+    Time ready = 0, master = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
     auto reap = [&] {
         int status;
         pid_t child;
         do { child = waitpid(pid,&status,0); } while (child<0 && errno==EINTR);
         CHECK(child==pid && WIFEXITED(status));
+        master = now();
         // Reap only the old process group, never the standby workers.
         do { child = waitpid(-pid,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
         CHECK(child<0 && errno==ECHILD);
@@ -191,7 +203,7 @@ int main(int argc,char** argv) {
     Time delay = -1;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(index==primary_windows && frame.runtime.activation==at);
-        verify(frame,expected,start,end);
+        verify(frame,ids.back(),start,end);
         // Measure the first actual start, even if several lanes release together.
         for (const auto& [owner,domain] : frame.runtime.domains)
             for (const auto& [id,row] : domain.records) {
@@ -218,8 +230,11 @@ int main(int argc,char** argv) {
         if (!at) inspect();
     }
     if (sample) {
-        const auto& c = *sample;
+        const auto& c = sample->commit;
         CHECK(c.collecting && c.collecting<=c.saving && c.saving<=c.durable && c.durable<=reaped);
+        CHECK(c.durable<=sample->exiting && sample->exiting<=master && master<=reaped);
+        std::cerr << "reap_us " << sample->exiting-c.durable << ' '
+                  << master-sample->exiting << ' ' << reaped-master << '\n';
         CHECK(c.file_sync_us+c.directory_sync_us<=c.durable-c.saving);
         std::cout << "cut " << at-c.collecting << ' ' << c.saving-c.collecting << ' '
                   << c.durable-c.saving << ' ' << c.file_sync_us << ' '
