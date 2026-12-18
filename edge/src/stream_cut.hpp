@@ -10,6 +10,7 @@ class StreamCut {
     std::unique_ptr<DurableFile> file;
     std::string identity;
     std::uint64_t signature = 0;
+    bool guarded = false;
     std::map<std::string,ipc::Packet> states;
 
 public:

@@ -5,6 +5,25 @@ namespace andormu::edge::detail {
 namespace {
 using ipc::wire::Reader;
 using ipc::wire::Writer;
+constexpr auto plain_cut = "cpu-cut-1";
+constexpr auto guarded_cut = "cpu-cut-reconciled-1";
+
+std::optional<StreamRecoveryPoint> header(Reader& r,std::uint64_t& signature) {
+    const auto tag = r.string();
+    if (tag!=plain_cut && tag!=guarded_cut) return {};
+    auto identity = r.string();
+    signature = r.get();
+    const auto previous = get_run(r);
+    const auto origin = r.time(), next = r.time();
+    if (!r.valid || !previous.valid() || !origin || !next || origin>INT64_MAX-next) return {};
+    return StreamRecoveryPoint{std::move(identity),previous,origin,next,tag==guarded_cut};
+}
+
+bool future(const StreamRecoveryPoint& point) {
+    using namespace std::chrono;
+    return point.origin_us+point.next_begin_us>
+           duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     // The caller also pins its implementation, codec and state schema.
@@ -52,6 +71,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
                      RunId run,const Rings& rings,BoundaryState& b,
                      std::map<std::string,Time>& expires,Exchange& pool) {
     identity = options.identity;
+    guarded = bool(options.reconcile);
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
     file = DurableFile::open(options.directory,!options.resume);
@@ -60,17 +80,17 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
 
     const auto bytes = file->load();
     Reader r{bytes};
-    if (r.string()!="cpu-cut-1" || r.string()!=identity || r.get()!=signature) return false;
-    const auto prior = get_run(r);
-    if (!prior.valid() || run.session==prior.session || run.master_boot==prior.master_boot ||
+    std::uint64_t stored = 0;
+    const auto point = header(r,stored);
+    if (!point || point->identity!=identity || stored!=signature ||
+        point->reconciliation_required!=guarded || !future(*point)) return false;
+    const auto prior = point->previous;
+    if (run.session==prior.session || run.master_boot==prior.master_boot ||
         prior.epoch==UINT64_MAX || run.epoch!=prior.epoch+1) return false;
-    origin = r.time();
-    b.at = r.time();
+    origin = point->origin_us;
+    b.at = point->next_begin_us;
     b.revision = dag.graph.revision;
-    if (!origin || !b.at || b.at%dag.window_us || origin>INT64_MAX-b.at) return false;
-    using namespace std::chrono;
-    if (origin+b.at<=duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count())
-        return false;
+    if (b.at%dag.window_us) return false;
     std::map<std::string,std::set<std::string>> nodes;
     for (const auto& t : dag.graph.tasks) {
         b.available[t.lane] = b.at;
@@ -99,7 +119,13 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     pool.rotate(rings,b.outputs);
     for (const auto& [id,data] : retained)
         if (!pool.seed(id,data.first,data.second)) return false;
-    return true;
+    // Check the actual durable cut, never the service's earlier observation.
+    // A refusal leaves the checkpoint intact. Never authorize a dirty window.
+    try {
+        return (!guarded || options.reconcile(*point)) && future(*point);
+    } catch (...) {
+        return false;
+    }
 }
 
 bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes& nodes) const {
@@ -144,7 +170,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
                        const std::map<std::string,Time>& expires,const Exchange& pool,
                        std::chrono::milliseconds timeout) {
     Writer w(DurableFile::limit);
-    w.string("cpu-cut-1");
+    w.string(guarded ? guarded_cut : plain_cut);
     w.string(identity);
     w.put(signature);
     put_run(w,run);
@@ -184,3 +210,14 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     return file->save(w);
 }
 }  // namespace andormu::edge::detail
+
+namespace andormu::edge {
+std::optional<StreamRecoveryPoint> inspect_stream_checkpoint(const std::string& directory) {
+    auto file = detail::DurableFile::inspect(directory);
+    if (!file) return {};
+    const auto bytes = file->load();
+    ipc::wire::Reader r{bytes};
+    std::uint64_t signature = 0;
+    return detail::header(r,signature);
+}
+}  // namespace andormu::edge

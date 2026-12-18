@@ -2,6 +2,7 @@
 #include "andormu/edge/mock.hpp"
 #include "recovery_fixture.hpp"
 #include <sys/prctl.h>
+#include <thread>
 
 using namespace andormu::edge;
 namespace {
@@ -54,7 +55,7 @@ Result<StreamReport> launch(const Directory& dir,RunId run,Time windows,Mode mod
     auto make = [&](const PeriodicTask&) {return std::make_unique<Count>(mode,dir.path+"/ticks");};
     CHECK(!registry.add("source",{{},"Value"},make));
     CHECK(!registry.add("sink",{{{"in","Value"}},"Copy"},make));
-    hooks.checkpoint = StreamCheckpoint{dir.path,revision,run.epoch!=first.epoch};
+    if (!hooks.checkpoint) hooks.checkpoint = StreamCheckpoint{dir.path,revision,run.epoch!=first.epoch};
     return deploy_stream(dag,registry,processes,run,windows,mock_codec(),std::move(hooks));
 }
 
@@ -88,6 +89,7 @@ void takeover() {
     close(ack[0]);
     Time origin = 0;
     CHECK(read(ready[0],&origin,sizeof(origin))==sizeof(origin));
+    CHECK(!inspect_stream_checkpoint(dir.path));
     CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
     CHECK(write(ack[1],"!",1)==1);
     close(ready[0]);
@@ -95,6 +97,9 @@ void takeover() {
     int status;
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==23);
     while (waitpid(-1,&status,0)>0) {}
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && !point->reconciliation_required && point->previous==first);
+    CHECK(point->origin_us==origin && point->next_begin_us==dag.window_us);
     CHECK(failed(launch(dir,next,1,Mode::Normal,{},"wrong-schema"),Error::InvalidBoundary));
     auto changed = layout;
     changed.planner_spacing_us = 1000;
@@ -113,6 +118,7 @@ void takeover() {
     CHECK(std::get<StreamReport>(result).timing_pass());
     CHECK(ticks(dir)=="0\n1\n2\n3\n");
     dir.previous(prior_boot);
+    CHECK(!inspect_stream_checkpoint(dir.path));
     CHECK(failed(launch(dir,{3,30,9,1},1,Mode::Normal),Error::InvalidBoundary));
 }
 
@@ -120,11 +126,64 @@ void uncertain() {
     Directory dir;
     CHECK(failed(launch(dir,first,2,Mode::Lost),Error::WorkerUnavailable));
     CHECK(ticks(dir)=="0\n1\n2\n");
+    CHECK(!inspect_stream_checkpoint(dir.path));
     CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
     CHECK(ticks(dir)=="0\n1\n2\n");
     Directory large;
     CHECK(failed(launch(large,first,1,Mode::Oversize),Error::CallbackFailed));
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
+}
+
+void reconcile() {
+    Directory dir;
+    int calls = 0;
+    StreamHooks hooks;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",false,
+        [&](const StreamRecoveryPoint&) { ++calls; return false; }};
+    CHECK(std::get<StreamReport>(launch(dir,first,1,Mode::Normal,hooks)).timing_pass());
+    auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->reconciliation_required && point->previous==first && !calls);
+    CHECK(point->identity=="counter-v1" && point->next_begin_us==dag.window_us);
+    // Removing the verifier must not convert an externally guarded cut to a plain one.
+    CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
+    hooks.checkpoint->resume = true;
+    CHECK(failed(launch(dir,next,1,Mode::Normal,hooks),Error::InvalidBoundary));
+    CHECK(calls==1 && ticks(dir)=="0\n1\n");
+    hooks.checkpoint->reconcile = [](const StreamRecoveryPoint&) -> bool { throw 1; };
+    CHECK(failed(launch(dir,next,1,Mode::Normal,hooks),Error::InvalidBoundary));
+    hooks.checkpoint->reconcile = [&](const StreamRecoveryPoint& current) {
+        ++calls;
+        CHECK(!inspect_stream_checkpoint(dir.path)); // exclusive lease spans verification
+        return current.previous==point->previous && current.origin_us==point->origin_us &&
+               current.next_begin_us==point->next_begin_us && ticks(dir)=="0\n1\n";
+    };
+    CHECK(std::get<StreamReport>(launch(dir,next,1,Mode::Normal,hooks)).timing_pass());
+    CHECK(calls==2 && ticks(dir)=="0\n1\n2\n3\n");
+    const RunId third{3,30,9,1};
+    // A verifier holding an older observation sees the latest cut and refuses.
+    CHECK(failed(launch(dir,third,1,Mode::Normal,hooks),Error::InvalidBoundary));
+    const auto current = inspect_stream_checkpoint(dir.path);
+    CHECK(current && current->previous==next && current->next_begin_us==2*dag.window_us);
+    CHECK(calls==3 && ticks(dir)=="0\n1\n2\n3\n");
+    hooks.checkpoint->reconcile = [&](const StreamRecoveryPoint& actual) {
+        ++calls;
+        using namespace std::chrono;
+        std::this_thread::sleep_until(steady_clock::time_point(
+            microseconds(actual.origin_us+actual.next_begin_us)));
+        return true;
+    };
+    CHECK(failed(launch(dir,third,1,Mode::Normal,hooks),Error::InvalidBoundary));
+    CHECK(calls==4 && ticks(dir)=="0\n1\n2\n3\n");
+    const auto expired = inspect_stream_checkpoint(dir.path);
+    CHECK(expired && expired->previous==next);
+
+    Directory dirty;
+    hooks.checkpoint->directory = dirty.path;
+    hooks.checkpoint->resume = false;
+    CHECK(failed(launch(dirty,first,2,Mode::Lost,hooks),Error::WorkerUnavailable));
+    hooks.checkpoint->resume = true;
+    CHECK(failed(launch(dirty,next,1,Mode::Normal,hooks),Error::InvalidBoundary));
+    CHECK(!inspect_stream_checkpoint(dirty.path) && calls==4 && ticks(dirty)=="0\n1\n2\n");
 }
 }  // namespace
 
@@ -132,4 +191,5 @@ int main() {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     takeover();
     uncertain();
+    reconcile();
 }

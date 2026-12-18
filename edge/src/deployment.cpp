@@ -649,6 +649,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
                                    std::move(slice.graph),std::move(slice.plan),&exchange});
             }
+            if (cut && base && !total.windows &&
+                origin+base*dag.window_us<=duration_cast<microseconds>(
+                    steady_clock::now().time_since_epoch()).count())
+                return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
             if (cut && !cut->begin(run))
                 return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin);

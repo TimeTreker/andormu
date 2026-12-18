@@ -51,10 +51,23 @@ Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const Process
                                 std::chrono::milliseconds timeout = std::chrono::seconds(3),
                                 const PayloadCodec& codec = {},DispatchTrace* trace = nullptr);
 
+struct StreamRecoveryPoint {
+    std::string identity;
+    RunId previous;
+    Time origin_us, next_begin_us;
+    bool reconciliation_required;
+};
+// Read-only hint for a service manager. Does not authorize execution or
+// reserve the cut. Recovery rereads and validates it under exclusive lock.
+std::optional<StreamRecoveryPoint> inspect_stream_checkpoint(const std::string& directory);
+
 struct StreamCheckpoint {
     std::string directory;  // trusted, private, already provisioned directory
     std::string identity;   // deployment, operator state format and payload codec revision
     bool resume = false;    // same Linux boot, fresh session and Master, next epoch
+    // Supplying a verifier at provisioning persists the requirement. Called
+    // only on resume, before forking. It must be read-only and time bounded.
+    std::function<bool(const StreamRecoveryPoint&)> reconcile{};
 };
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
