@@ -639,6 +639,28 @@ with TemporaryDirectory() as tmp:
             (location / f"{len(series['runs']):02d}-{load}-{label}.txt").write_bytes(miss + observed)
             series["runs"].append(dict(later_run, load=load, deployment=label))
         assert len(pressure.summarize(location, series)) == 6
+        series.update(groups=pressure.summarize(location, series), inputs={})
+        later = handoff.verify(location, series, ["a"], 2, later=True)["later_misses"]
+        assert len(later) == 6
+        for result in later:
+            assert result["crossings"] == {"supervision": 2}
+            assert result["counts"] == dict(missed=2, supervision_measured=2, supervision_switched=2)
+        source = dict(series["runs"][0], missing_bindings={"z/1": {"root": "a/1"}})
+        for change, label in ((dict(offset_us=8, simultaneous=True), "same_release"),
+                              (dict(offset_us=8), "earlier_release"), (dict(offset_us=17), "before_check"),
+                              (dict(offset_us=21), "decision"),
+                              (dict(claimed_us=25, dispatched_us=24, offset_us=22), "dispatched"),
+                              (dict(claimed_us=25, dispatched_us=23, offset_us=23), "claim")):
+            run = dict(source, missed_dispatches={"a/1": dict(row, **change)})
+            result, = handoff.later_crossings([run], ["a"], 2, "z")
+            assert result["crossings"] == result["consumers"] == {label: 1}
+        for node, limit in (("absent", 2), ("a", 0), ("a", 4)):
+            try:
+                handoff.later_crossings([source], [node], limit)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("incorrect limit or unknown node accepted")
         series["runs"][-1]["missed_dispatches"] = {}
         try:
             pressure.summarize(location, series)
