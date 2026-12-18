@@ -97,7 +97,9 @@ sequenceDiagram
 
 [激活预唤醒配置](../applications/autodrive/deployment-activation.yaml)沿用 `timer_slack_ns: 1`，另设 `adaptive_wait` 的 20 至 500 微秒和最多 3 个轮询工作线程。带监督和终态回调、已有授权时刻且首批从窗起点开始的稳态时钟执行，可以在该时刻前启用已有的提前等待策略。调度器和工作线程沿用各自的提前量，首批参与轮询名额分配。计时器只能唤醒，不能派发。仍在激活时刻到达后检查监督许可，迟到不平移时钟。没有配置提前等待时保持原流程。
 
-[仅首批预唤醒](../applications/autodrive/deployment-startup.yaml)在 `cpu.adaptive_wait` 下增加 `initial_release_only: true`。只有同时注册监督和终态回调、窗口起点和任务计划时刻均为逻辑时间 0 的首批使用提前等待。后续任务和滚动窗使用普通等待，不再分配自适应轮询名额或采集压力样本。恢复旧时间轴不会重新触发首批。省略或显式填 `false` 沿用全程自适应等待。启用会改变计划指纹。公共结构新增字段后需重编译库及调用方。此配置仅供对照，未通过生产时限验收。
+[仅首批预唤醒](../applications/autodrive/deployment-startup.yaml)在 `cpu.adaptive_wait` 下增加 `initial_release_only: true`。只有同时注册监督和终态回调、窗口起点和任务计划时刻均为逻辑时间 0 的首批使用提前等待。后续任务和滚动窗使用普通等待，不再分配自适应轮询名额或采集压力样本。恢复旧时间轴不会重新触发首批。两个范围开关均省略或显式填 `false` 沿用全程自适应等待。启用会改变计划指纹。公共结构新增字段后需重编译库及调用方。此配置仅供对照，未通过生产时限验收。
+
+[仅换窗预唤醒](../applications/autodrive/deployment-window.yaml)启用 `window_release_only: true`，与 `initial_release_only: true` 互斥。监督执行时，只有计划时刻恰好等于当前计划边界的任务才参与轮询分配，包含非零滚动边界。若首个任务晚于边界，则本窗不轮询。仍须收到激活许可并等待原计划时刻。普通执行禁用此范围。一次性展开多个窗口的 `qualify` 只有一个计划起点，滚动对照应使用 `stream`。启用会改变指纹，调用方应随库重新编译。默认配置保持不变。
 
 `qualify --supervised` 的自适应等待报告携带 `activation_polling: true`，允许逻辑时刻 0 参与轮询分配。`initial_release_only: true` 将压力样本和轮询分配都限制到首批，非监督模式下两者均关闭。任务错槽总数仍覆盖完整计划。离线工具对旧记录按原有规则复算。
 

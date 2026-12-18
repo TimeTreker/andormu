@@ -106,6 +106,16 @@ int main(int argc, char** argv) {
     for (const auto* invalid : {"1","null","yes","[]","true, initial_release_only: false"})
         CHECK(failed(with_cpu(initial+invalid+"}}"),Error::InvalidGraph));
     CHECK(fingerprint(plan)!=fingerprint(std::get<Plan>(compiled)));
+    auto window = std::get<Dag>(with_cpu(initial+"false, window_release_only: true}}"));
+    auto scoped = std::get<Graph>(expand(window.graph,{0,3*dag.window_us}));
+    const auto scoped_plan = std::get<Plan>(compile(scoped));
+    CHECK(scoped_plan.cpu().adaptive_wait->window_release_only);
+    CHECK(fingerprint(scoped_plan)!=fingerprint(startup_plan));
+    CHECK(validate(scoped,startup_plan)->code==Error::PlanMismatch);
+    CHECK(failed(with_cpu(initial+"true, window_release_only: true}}"),Error::InvalidGraph));
+    CHECK(failed(with_cpu(initial+"false, window_release_only: yes}}"),Error::InvalidGraph));
+    scoped.cpu.adaptive_wait->initial_release_only = true;
+    CHECK(failed(compile(scoped),Error::InvalidGraph));
     const std::string polling = "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
                                 "poll_policy: ";
     auto fair = std::get<Dag>(with_cpu(polling+"fair_share}}"));

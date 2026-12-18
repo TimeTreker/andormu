@@ -85,6 +85,7 @@ std::uint64_t fingerprint(const Plan& plan) {
             h.add(wait->max_us);
             h.add(wait->max_polling_workers);
             if (wait->initial_release_only) h.add("initial-release-only-v1");
+            if (wait->window_release_only) h.add("window-release-only-v1");
             if (wait->poll_policy==PollPolicy::FairShare) h.add("poll-fair-share-v1");
             if (const auto& lead = wait->worker_lead) {
                 h.add("worker-lead-v1");

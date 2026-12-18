@@ -305,7 +305,7 @@ void supervised_activation(bool permit) {
     CHECK(result.waiting.dispatcher_max_us==500 && result.waiting.worker_max_us<=500);
 }
 
-void initial_release_only(bool limited) {
+void release_scope(bool limited,bool window=false,Time start=0) {
     Graph g{"startup",{fixtures::source("a","left",0,20000,50000),
                        fixtures::source("b","right",0,20000,50000),
                        fixtures::source("c","left",1,20000,150000),
@@ -313,10 +313,19 @@ void initial_release_only(bool limited) {
     g.tasks[2].release = g.tasks[3].release = 70000;
     g.cpu.adaptive_wait = AdaptiveWait{250,250,1};
     g.cpu.adaptive_wait->initial_release_only = limited;
+    g.cpu.adaptive_wait->window_release_only = window;
+    g.boundary.at = start;
+    g.boundary.revision = g.revision;
+    for (auto& t : g.tasks) {
+        g.boundary.available[t.lane] = start;
+        t.release += start;
+        t.deadline += start;
+        t.source->sampled += start;
+    }
     CpuProgram p;
     p.cpu_lanes = {"left","right"};
-    for (const auto& t : g.tasks) p.callbacks[t.id] = [](const CpuCall& c) {
-        CHECK(c.epoch && Clock::now()>=*c.epoch+std::chrono::microseconds(c.slot.start));
+    for (const auto& t : g.tasks) p.callbacks[t.id] = [start](const CpuCall& c) {
+        CHECK(c.epoch && Clock::now()>=*c.epoch+std::chrono::microseconds(c.slot.start-start));
         return 1;
     };
     CpuHooks hooks;
@@ -329,7 +338,7 @@ void initial_release_only(bool limited) {
     CHECK(result.records.size()==4);
     for (const auto& r : result.records) {
         CHECK(r.outcome==CpuOutcome::Completed);
-        CHECK(r.poll_offer.has_value()==(!limited || r.planned==0));
+        CHECK(r.poll_offer.has_value()==(window ? r.planned==start : !limited || r.planned==0));
     }
 }
 
@@ -646,8 +655,10 @@ int main() {
     pressure_windows();
     supervised_activation(true);
     supervised_activation(false);
-    initial_release_only(true);
-    initial_release_only(false);
+    release_scope(true);
+    release_scope(false);
+    release_scope(true,false,100000);
+    release_scope(false,true,100000);
     pressure_quota();
     simultaneous(8,0,AdaptiveWait{100,500,5,{},WakePressure{1,1,1,0,300,100,2},PollPolicy::FairShare});
     light_load();

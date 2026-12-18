@@ -320,6 +320,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                       << ",\"max_lead_us\":" << stats.max_lead_us;
             if (!origin.empty()) std::cout << ",\"activation_polling\":true";
             if (wait->initial_release_only) std::cout << ",\"initial_release_only\":true";
+            if (wait->window_release_only) std::cout << ",\"window_release_only\":true";
             if (const auto& worker = wait->worker_lead)
                 std::cout << ",\"worker_lead\":{\"min_us\":" << worker->min_us
                           << ",\"max_us\":" << worker->max_us << '}';

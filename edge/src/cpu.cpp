@@ -221,7 +221,9 @@ struct LocalScheduler::Impl {
     }
 
     bool timer_enabled(Time at) const {
-        return !waiting || !waiting->initial_release_only || at==0;
+        if (!waiting) return true;
+        if (waiting->window_release_only) return at==plan.boundary().at;
+        return !waiting->initial_release_only || at==0;
     }
 
     Time lead_for(detail::WaitWindow& wait,Time at) const {
@@ -277,7 +279,8 @@ struct LocalScheduler::Impl {
         if (const auto& config = plan.cpu().adaptive_wait) {
             if (program.wake_ahead_us)
                 return Diagnostic{Error::InvalidProgram,{},"choose adaptive or fixed wake-ahead"};
-            if (!config->initial_release_only || (observers.remote && plan.boundary().at==0)) {
+            const bool scoped = config->initial_release_only || config->window_release_only;
+            if (!scoped || (observers.remote && (config->window_release_only || plan.boundary().at==0))) {
                 waiting = &*config;
                 dispatch_wait.configure(*waiting,false,&pressure);
             }

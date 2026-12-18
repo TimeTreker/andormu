@@ -191,6 +191,15 @@ with TemporaryDirectory() as folder:
                                                                  row["issue"] == "missed_slot"))
             render([*batch.values(), summary], 0)
             reject([*batch.values(), dict(summary, cpu=dict(adaptive_wait=dict(a, initial_release_only=False)))])
+        scoped = path / "window.yaml"
+        scoped.write_text(limited.read_text().replace("initial_release_only", "window_release_only"))
+        batch, summary = run("--windows", "3", "--supervised", deployment=scoped)
+        a = summary["cpu"]["adaptive_wait"]
+        assert a["window_release_only"] and "initial_release_only" not in a
+        assert all(("poll_offer" in r) == (r["planned_us"] == 0) for r in batch.values())
+        render([*batch.values(), summary], 0)
+        for bad in (dict(initial_release_only=True), dict(window_release_only=1), dict(window_release_only=False)):
+            reject([*batch.values(), dict(summary, cpu=dict(adaptive_wait=dict(a, **bad)))])
     short, short_summary = run("--windows", "3", deployment="deployment-short-poll.yaml")
     config = short_summary["cpu"]["adaptive_wait"]
     assert controlled["plan"] != short_summary["plan"] and short.keys() == receipts.keys()

@@ -126,8 +126,12 @@ def check_cpu(summary, counts, peak, claims):
     require(summary.get("wake_ahead_us") == 0 and 1 <= a["min_us"] <= a["max_us"] <= 1000 and
             a["max_polling_workers"] <= 1024, "invalid adaptive wait configuration")
     active = a.get("activation_polling", False)
-    limited = a.get("initial_release_only", False)
-    require(type(active) is bool and type(limited) is bool and
+    # qualify expands one finite plan, so either scope has one opening burst.
+    initial = a.get("initial_release_only", False)
+    window = a.get("window_release_only", False)
+    limited = initial or window
+    require(type(active) is bool and type(initial) is bool and type(window) is bool and
+            not (initial and window) and
             (not active or summary.get("supervised") is True), "invalid polling scope")
     polls = a["worker_polls"] + a["worker_fallbacks"]
     if limited:
@@ -203,7 +207,8 @@ def check_offers(settings, timers):
     stats = {}
     for at, entries in groupby(timers, key=lambda t: t[0]):
         group = list(entries)
-        eligible_time = settings.get("activation_polling", False) if not at else not settings.get("initial_release_only")
+        limited = settings.get("initial_release_only") or settings.get("window_release_only")
+        eligible_time = settings.get("activation_polling", False) if not at else not limited
         if not eligible_time or not limit or len(group) <= limit:
             require(all(t[3] is None for t in group), "uncontested polling offer")
             continue

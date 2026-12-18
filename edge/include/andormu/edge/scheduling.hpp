@@ -55,6 +55,7 @@ struct AdaptiveWait {
     std::optional<WakePressure> pressure{};
     PollPolicy poll_policy = PollPolicy::Oldest;
     bool initial_release_only = false; // supervised logical t=0 burst
+    bool window_release_only = false; // supervised burst exactly at this plan's boundary
 
     int normal_limit() const {
         return pressure && pressure->normal_polling_workers ?
@@ -62,6 +63,7 @@ struct AdaptiveWait {
     }
 
     bool valid() const {
+        if (initial_release_only && window_release_only) return false;
         if (poll_policy>PollPolicy::FairShare ||
             (poll_policy==PollPolicy::FairShare && !max_polling_workers)) return false;
         if (pressure) {
@@ -82,7 +84,8 @@ struct AdaptiveWait {
         return min_us==other.min_us && max_us==other.max_us &&
                max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead &&
                pressure==other.pressure && poll_policy==other.poll_policy &&
-               initial_release_only==other.initial_release_only;
+               initial_release_only==other.initial_release_only &&
+               window_release_only==other.window_release_only;
     }
 };
 
