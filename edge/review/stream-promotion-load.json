@@ -1,0 +1,300 @@
+{
+  "source": "#include \"durable.hpp\"\n#include \"recovery_fixture.hpp\"\n#include <iostream>\n#include <chrono>\n\nint main() {\n    using namespace andormu::edge;\n    using namespace std::chrono;\n    Directory dir(\"build\");\n    auto file = detail::DurableFile::open(dir.path,true);\n    CHECK(file);\n    for (auto size : {4096u, 16384u, 65536u}) for (bool pad : {false,true}) {\n        ipc::wire::Writer w(detail::DurableFile::limit);\n        w.bytes.resize(size,95);\n        if (pad) std::fill(w.bytes.begin()+3584,w.bytes.end(),0);\n        CHECK(file->save(w));\n        for (int i=0;i<1100;++i) {\n            const auto start = steady_clock::now();\n            auto data = file->load();\n            double ns = duration<double,std::nano>(steady_clock::now()-start).count();\n            CHECK(data==w.bytes);\n            if (i>=100) std::cout << size << ' ' << pad << ' ' << ns << '\\n';\n        }\n    }\n}\n",
+  "compile": "/usr/bin/c++ -O3 -DNDEBUG -Iinclude -Isrc -Itests load.cpp -o load build/libandormu_edge.a",
+  "binaries": {
+    "before": "910950565c38121564457c4a6223ba2d1bcf9272daa35c23adf68cff012d0a07",
+    "after": "f997d0c2674a90d09465650eb14542ca45f3c74b0238ece8e089611a24901b7c"
+  },
+  "runs": [
+    {
+      "binary": "before",
+      "sha256": "017688dcee248f6f6aa4c47715c31b3d4a5f698c35ee10e11b9e303f073c0e3f",
+      "results": [
+        {
+          "bytes": 4096,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 34996.0,
+          "p99_ns": 57755.0
+        },
+        {
+          "bytes": 4096,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 34957.0,
+          "p99_ns": 47785.0
+        },
+        {
+          "bytes": 16384,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 98516.5,
+          "p99_ns": 118383.0
+        },
+        {
+          "bytes": 16384,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 22051.0,
+          "p99_ns": 34617.0
+        },
+        {
+          "bytes": 65536,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 99285.5,
+          "p99_ns": 112885.0
+        },
+        {
+          "bytes": 65536,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 360004.5,
+          "p99_ns": 385774.0
+        }
+      ]
+    },
+    {
+      "binary": "after",
+      "sha256": "19d847fa7792d90a78d9ab5f209b08faff0f977eecdd7493d1540778acb34d69",
+      "results": [
+        {
+          "bytes": 4096,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 34732.5,
+          "p99_ns": 47547.0
+        },
+        {
+          "bytes": 4096,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 32357.0,
+          "p99_ns": 47016.0
+        },
+        {
+          "bytes": 16384,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 98514.0,
+          "p99_ns": 116020.0
+        },
+        {
+          "bytes": 16384,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 35484.0,
+          "p99_ns": 47548.0
+        },
+        {
+          "bytes": 65536,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 253788.5,
+          "p99_ns": 385632.0
+        },
+        {
+          "bytes": 65536,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 32153.0,
+          "p99_ns": 47958.0
+        }
+      ]
+    },
+    {
+      "binary": "after",
+      "sha256": "d264c5a5c59e51446ea41782ff92bbc8c309c6ff693d7e6f1bc795cfeb24772f",
+      "results": [
+        {
+          "bytes": 4096,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 21505.0,
+          "p99_ns": 45479.0
+        },
+        {
+          "bytes": 4096,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 19851.0,
+          "p99_ns": 33591.0
+        },
+        {
+          "bytes": 16384,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 65570.0,
+          "p99_ns": 82134.0
+        },
+        {
+          "bytes": 16384,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 23570.5,
+          "p99_ns": 38103.0
+        },
+        {
+          "bytes": 65536,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 235600.5,
+          "p99_ns": 258916.0
+        },
+        {
+          "bytes": 65536,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 29817.5,
+          "p99_ns": 45641.0
+        }
+      ]
+    },
+    {
+      "binary": "before",
+      "sha256": "36f40523f7c5f38a40796d9d6b820c9ffc891b7a1922ee9590644e395f168460",
+      "results": [
+        {
+          "bytes": 4096,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 35059.0,
+          "p99_ns": 48459.0
+        },
+        {
+          "bytes": 4096,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 35069.0,
+          "p99_ns": 46762.0
+        },
+        {
+          "bytes": 16384,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 87619.5,
+          "p99_ns": 126348.0
+        },
+        {
+          "bytes": 16384,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 98627.0,
+          "p99_ns": 131122.0
+        },
+        {
+          "bytes": 65536,
+          "padded": false,
+          "samples": 1000,
+          "p50_ns": 320161.0,
+          "p99_ns": 381236.0
+        },
+        {
+          "bytes": 65536,
+          "padded": true,
+          "samples": 1000,
+          "p50_ns": 360119.5,
+          "p99_ns": 426651.0
+        }
+      ]
+    }
+  ],
+  "pooled": [
+    {
+      "binary": "before",
+      "bytes": 4096,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 35030.0,
+      "p99_ns": 52529.0
+    },
+    {
+      "binary": "before",
+      "bytes": 4096,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 35020.0,
+      "p99_ns": 47314.0
+    },
+    {
+      "binary": "before",
+      "bytes": 16384,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 87876.5,
+      "p99_ns": 121894.0
+    },
+    {
+      "binary": "before",
+      "bytes": 16384,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 87870.0,
+      "p99_ns": 112286.0
+    },
+    {
+      "binary": "before",
+      "bytes": 65536,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 237173.0,
+      "p99_ns": 371976.0
+    },
+    {
+      "binary": "before",
+      "bytes": 65536,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 360056.0,
+      "p99_ns": 405031.0
+    },
+    {
+      "binary": "after",
+      "bytes": 4096,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 34651.0,
+      "p99_ns": 46123.0
+    },
+    {
+      "binary": "after",
+      "bytes": 4096,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 28544.5,
+      "p99_ns": 44337.0
+    },
+    {
+      "binary": "after",
+      "bytes": 16384,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 98116.5,
+      "p99_ns": 111358.0
+    },
+    {
+      "binary": "after",
+      "bytes": 16384,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 35242.5,
+      "p99_ns": 47131.0
+    },
+    {
+      "binary": "after",
+      "bytes": 65536,
+      "padded": false,
+      "samples": 2000,
+      "p50_ns": 238680.0,
+      "p99_ns": 381435.0
+    },
+    {
+      "binary": "after",
+      "bytes": 65536,
+      "padded": true,
+      "samples": 2000,
+      "p50_ns": 32017.5,
+      "p99_ns": 47434.0
+    }
+  ]
+}
