@@ -71,6 +71,8 @@ Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const Payloa
 Exchange::~Exchange() = default;
 
 void Exchange::restrict_to(const std::string& writer) {
+    staged.clear();
+    ready = false;
     if (!banks.empty()) {
         // Seeding used the live index before fork. Restrict the persistent
         // backing entries so a subsequent rotation cannot restore write access.
@@ -89,7 +91,16 @@ void Exchange::restrict_to(const std::string& writer) {
 // tags remain visible until a successful replacement, never as a fallback.
 void Exchange::rotate(const Rings& rings,const Outputs& required) {
     if (banks.empty()) banks.swap(slots);
-    slots.clear();
+    prepare_next(rings,required);
+    activate_next();
+}
+
+void Exchange::prepare_next(const Rings& rings,const Outputs& required) {
+    if (ready) throw std::logic_error("pool index already staged");
+    // Reclaim the retired index here, off the handoff path. Only copy
+    // descriptors from the fixed, permission-restricted banks. Neither
+    // active slots nor the bytes or generation tags in cells are accessed.
+    staged.clear();
     std::set<const Cell*> live;
     for (const auto& [id,prior] : required) {
         const auto slash = id.rfind('/');
@@ -106,8 +117,15 @@ void Exchange::rotate(const Rings& rings,const Outputs& required) {
         if (!live.insert(entry.read).second) throw std::runtime_error("live version collision");
         entry.generation = tick+1;
         entry.route.expected = prior;
-        slots.emplace(id,std::move(entry));
+        staged.emplace(id,std::move(entry));
     }
+    ready = true;
+}
+
+void Exchange::activate_next() {
+    if (!ready) throw std::logic_error("missing staged pool index");
+    slots.swap(staged);
+    ready = false;
 }
 
 std::optional<Time> Exchange::published(const std::string& id) const {

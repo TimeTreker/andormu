@@ -86,6 +86,7 @@ struct StreamPlan {
     detail::Routes banks;
     std::map<std::string,Time> expires;
     detail::Outputs required;
+    bool retain_for_cut = false;
     bool audit = false;
     std::vector<RemoteInput> inputs;
     std::map<std::string,Time> origins;
@@ -151,6 +152,8 @@ struct StreamPlan {
             expires.emplace(t.id,until);
             boundary.outputs.emplace(t.id,required.at(t.id));
         }
+        // A long lag can keep outputs live even in a window with no reader.
+        if (retain_for_cut) required.insert(boundary.outputs.begin(),boundary.outputs.end());
         boundary.at = end;
         if (remaining) --remaining;
         boundary.revision = dag.graph.revision;
@@ -251,13 +254,14 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
 }
 
 // The planner owns the nominal boundary from request() until take().
-// It never touches the active exchange or calls a user operator. Each process
-// holds at most one complete successor in addition to the current plan.
+// It builds a private successor index without touching live slots or calling
+// a user operator. take() runs at a drain barrier, before the next request.
 class Lookahead {
     using Frame = Result<std::vector<Slice>>;
     const Dag& dag;
     const ProcessLayout& layout;
     StreamPlan& plan;
+    detail::Exchange& exchange;
     const std::string local;
     const Time delay;
     std::mutex mutex;
@@ -284,6 +288,8 @@ class Lookahead {
                 lock.unlock();
                 detail::Routes routes;
                 auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
+                if (std::holds_alternative<std::vector<Slice>>(next))
+                    exchange.prepare_next(plan.rings,plan.required);
                 lock.lock();
                 pending.emplace(std::move(next));
                 changed.notify_one();
@@ -295,9 +301,9 @@ class Lookahead {
         }
     }
 public:
-    Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,
+    Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,detail::Exchange& pool,
               std::string process={},Time domain=0)
-        : dag(d),layout(p),plan(state),local(std::move(process)),
+        : dag(d),layout(p),plan(state),exchange(pool),local(std::move(process)),
           delay(p.planner_delay_us+domain*p.planner_spacing_us),thread(&Lookahead::work,this) {}
     ~Lookahead() {
         {
@@ -330,6 +336,7 @@ public:
         if (fault) std::rethrow_exception(fault);
         auto next = std::move(*pending);
         pending.reset();
+        if (std::holds_alternative<std::vector<Slice>>(next)) exchange.activate_next();
         return next;
     }
 };
@@ -418,7 +425,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
-        Lookahead ahead(dag,layout,plan,initial.name,static_cast<Time>(owner.domain));
+        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
         detail::CpuRotation rotation;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
@@ -454,8 +461,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 if (slice->name!=initial.name || slice->lanes!=initial.lanes)
                     return Diagnostic{Error::PlanMismatch,initial.name,"changed placement"};
             }
+            if (first) exchange.rotate(plan.rings,plan.required);
             first = false;
-            exchange.rotate(plan.rings,plan.required);
             if (command[0]==1) ahead.request(rotation.origin,slice->plan.boundary().at);
             if (auto d = execute_slice(channel.duplicate(),parent,run,owner,*slice,bind,timeout,
                                        &exchange,nullptr,&rotation)) return d;
@@ -598,6 +605,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
         plan.audit = hooks.audit_inputs;
+        plan.retain_for_cut = cut.has_value();
         plan.remaining = windows;
         auto prepared = partition(dag,layout,plan.horizon(dag,layout),routes,&plan);
         if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
@@ -616,6 +624,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 a.close();
                 links.clear();
                 plan.audit = false;
+                plan.retain_for_cut = false;
                 plan.inputs.clear();
                 plan.origins.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
@@ -634,7 +643,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 ready!=ipc::Packet{4})
                 return Diagnostic{Error::CallbackFailed,frame.names.at(i+1),"operator restore failed"};
         }
-        Lookahead ahead(dag,layout,plan);
+        Lookahead ahead(dag,layout,plan,exchange);
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
             if (hooks.stop && hooks.stop()) { total.requested_stop = true; break; }
@@ -659,10 +668,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             if (cut) {
                 boundary = plan.boundary;
                 expires = plan.expires;
-                // A long lag can keep outputs live even in a window with no reader.
-                plan.required.insert(boundary.outputs.begin(),boundary.outputs.end());
             }
-            exchange.rotate(plan.rings,plan.required);
+            if (!total.windows) exchange.rotate(plan.rings,plan.required);
             if (plan.audit) {
                 frame.remote_inputs = std::exchange(plan.inputs,{});
                 frame.end_to_end_origins = std::exchange(plan.origins,{});

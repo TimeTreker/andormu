@@ -47,11 +47,17 @@ class Exchange final : public CpuExchange {
     std::map<std::string,std::unique_ptr<Mapping>> pools;
     std::map<std::string,Entry> slots;
     std::map<std::string,Entry> banks;
+    std::map<std::string,Entry> staged;
+    bool ready = false;
 public:
     Exchange(const Routes&,const ProcessLayout&,const PayloadCodec&,RunId);
     ~Exchange();
     void restrict_to(const std::string& writer); // empty for Master
     void rotate(const Rings&,const Outputs&);
+    // One planner may stage the next index while slots are live. The
+    // supervisor may swap it in only after both planning and drain finish.
+    void prepare_next(const Rings&,const Outputs&);
+    void activate_next();
     // Copy a committed value at a drain barrier. Seed only before fork.
     ipc::Packet copy(const std::string&) const;
     bool seed(const std::string&,Time,const ipc::Packet&);

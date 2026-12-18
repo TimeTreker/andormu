@@ -89,6 +89,32 @@ void permissions() {
     writer.restrict_to("a");
     CHECK(writer.publish(r,1) && writer.published(r.task) && !writer.view(r.task));
     CHECK(!writer.publish(r,1));
+    detail::Rings ring{{"sensor",{"a",150000,150000,1}}};
+    auto expected = routes.at(r.task).expected;
+    writer.rotate(ring,{{r.task,expected}});
+    // Two live generations cannot alias even if only one has been written.
+    try {
+        writer.prepare_next(ring,{{r.task,expected},{"sensor/1",expected}});
+        CHECK(false);
+    } catch (const std::runtime_error&) {}
+    try {
+        writer.activate_next();
+        CHECK(false);
+    } catch (const std::logic_error&) {}
+    CHECK(writer.published(r.task));
+    writer.prepare_next(ring,{{"sensor/1",expected}});
+    CHECK(writer.published(r.task) && !writer.publish(r,1));
+    writer.activate_next();
+    r.task = "sensor/1";
+    CHECK(!writer.published(r.task) && writer.publish(r,1) && !writer.view(r.task));
+    r.task = "sensor/0";
+    reader.rotate(ring,{{r.task,expected}});
+    reader.prepare_next(ring,{{"sensor/1",expected}});
+    reader.activate_next();
+    r.task = "sensor/1";
+    CHECK(!reader.publish(r,1));
+    r.task = "sensor/0";
+    reader.rotate(ring,{{r.task,expected}});
     CHECK(!reader.published(r.task));
     detail::Exchange next(routes,layout,codec,{3,1,1,1});
     next.restrict_to("b");
