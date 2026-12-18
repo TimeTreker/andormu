@@ -30,6 +30,26 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_trace(parse("no_cut", 3, 80), evidence, "paired")
 
+    def test_no_cut_details(self):
+        row = "cut_failure 2 timing -50 6 2 1 0"
+        item = parse("no_cut", 3, 1000)
+        validate_trace(item, row, "paired")
+        self.assertEqual(item["failed_version"], 2)
+        self.assertEqual(item["first_missed_offset_us"], 0)
+        self.assertEqual(item["grant_slack_us"], -50)
+        self.assertFalse(item["passed"])
+        item = parse("no_cut", 3, 1000)
+        validate_trace(item, "cut_failure 1 coverage 10 0 0 0 -1", "paired")
+        self.assertIsNone(item["first_missed_offset_us"])
+        for bad in (row + "\n" + row, row.replace("2 timing", "4 timing"),
+                    row.replace("timing", "save"), row.replace("6 2", "0 2"),
+                    row.replace("1 0", "1 -1"), "cut_failure 1 timing 0 0 0 0 -1",
+                    "cut_failure 2 bad 0 0 0 0 -1"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse("no_cut", 3, 1000), bad, "paired")
+        with self.assertRaises(ValueError):
+            validate_trace(parse(self.sample, 0, 80), row + "\nreap_us 90 1100 310", "hot")
+
     def test_failed_rounds(self):
         self.assertFalse(parse("no_cut", 3, 1000)["passed"])
         for stages, calls in (("-1 -1 -1", 0), ("210 -1 -1", 1), ("210 801 -1", 1)):

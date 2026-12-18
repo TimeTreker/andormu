@@ -84,10 +84,17 @@ struct TakeoverTrace {
     // Steady-clock microseconds. A zero means that stage did not complete.
     Time released = 0, verified = 0, restored = 0, durable = 0;
 };
+enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {
     // Steady-clock microseconds. A failed save never sets durable.
     Time collecting = 0, saving = 0, durable = 0;
     Time file_sync_us = 0, directory_sync_us = 0; // included in save time
+    // Signed time left at the end of the optional activation guard.
+    std::optional<Time> grant_slack_us{};
+    // Failure counters describe this drained window only.
+    CutFailure failure = CutFailure::None;
+    std::uint64_t version = 0, incomplete = 0, events = 0, missed_slots = 0;
+    std::optional<Time> first_missed_offset_us{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

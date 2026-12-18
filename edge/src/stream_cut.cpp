@@ -368,7 +368,8 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     }
     // The v2 tag identifies a fixed-length body with checked zero padding.
     // Large cuts and the old exact-length format remain readable.
-    if (w.valid && file->reserved() && w.bytes.size()<DurableFile::window_bytes) {
+    if (!w.valid) return false;
+    if (file->reserved() && w.bytes.size()<DurableFile::window_bytes) {
         w.bytes[version] = '2';
         w.bytes.resize(DurableFile::window_bytes);
     }

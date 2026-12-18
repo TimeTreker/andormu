@@ -15,7 +15,7 @@ const Dag dag{{"counter@1",{
     {{"a","source"},{"b","sink"}},2*step};
 const ProcessLayout layout{"counter@1",{{"writer","one"},{"reader","two"}},4,64};
 constexpr RunId first{1,10,7,1}, next{2,20,8,1};
-enum class Mode { Normal, Lost, Oversize, Reject, ColdOnly };
+enum class Mode { Normal, Lost, Oversize, Reject, ColdOnly, Slow };
 
 class Count final : public StatefulOperator, public Checkpointable {
     Mode mode;
@@ -32,6 +32,8 @@ public:
             // Stand-in for a non-idempotent effect. Never append a tick twice.
             std::ofstream(log,std::ios::app) << tick << '\n';
             if (mode==Mode::Lost && tick==2) _exit(42);
+            if (mode==Mode::Slow && tick==2)
+                std::this_thread::sleep_for(std::chrono::milliseconds(120));
             return MockData{{"n",count}};
         }
         const auto& value = std::any_cast<const MockData&>(*c.inputs.at("in"));
@@ -351,7 +353,16 @@ void uncertain() {
     hooks.commit_trace = &trace;
     CHECK(failed(launch(large,first,1,Mode::Oversize,hooks),Error::CallbackFailed));
     CHECK(trace.collecting && !trace.saving && !trace.durable && !trace.file_sync_us && !trace.directory_sync_us);
+    CHECK(trace.failure==CutFailure::Collection && trace.version==1 && !trace.events);
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
+
+    Directory slow;
+    hooks.offer = [](RunId,const ipc::Packet&) {};
+    CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
+    CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
+    CHECK(trace.grant_slack_us && !trace.collecting && !trace.saving && !trace.durable);
+    CHECK(!inspect_stream_checkpoint(slow.path));
+    CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 
 // Record ordering across two independent standby Masters. A deliberate
@@ -433,12 +444,16 @@ void coverage_failure(Ack fault) {
                              {fault==Ack::WrongPeer ? pid : other,std::move(c)}}};
     StreamHooks hooks;
     hooks.coverage = &coverage;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
     hooks.retired = [](Time,const DeploymentReport&) { CHECK(false); return false; };
     const auto result = launch(dir,first,1,Mode::Normal,hooks);
     coverage.slots[0].channel.close();
     joined(pid);
     CHECK(failed(result,Error::CallbackFailed));
     CHECK(std::get<Diagnostic>(result).detail=="standby coverage lost before cut");
+    CHECK(trace.failure==CutFailure::Coverage && trace.version==1 && trace.grant_slack_us);
+    CHECK(!trace.incomplete && !trace.events && !trace.collecting && !trace.durable);
     CHECK(ticks(dir)=="0\n1\n" && !inspect_stream_checkpoint(dir.path));
     CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
 }

@@ -829,6 +829,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         return reject(Error::WorkerUnavailable,"standby preview delivery failed");
                 }
                 if (recovering && more) plan_next();
+                if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
@@ -860,12 +861,37 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             for (auto& input : frame.remote_inputs)
                 input.published = exchange.published(input.producer);
             ++total.windows;
-            if (hooks.coverage && total.timing_pass() &&
-                !covered(*hooks.coverage,total.windows-1,run,preview))
-                return Diagnostic{Error::CallbackFailed,{},"standby coverage lost before cut"};
-            if (cut && (!total.timing_pass() || (more && !ahead.storage_ready()) ||
-                !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,hooks.commit_trace)))
-                return Diagnostic{Error::CallbackFailed,{},"stream cut incomplete, recovery blocked"};
+            if (cut) {
+                auto* trace = hooks.commit_trace;
+                auto reject = [&](CutFailure reason,const char* message) {
+                    if (trace) {
+                        trace->failure = reason;
+                        trace->version = run.version;
+                        // Keep per-task diagnostic work off successful commits.
+                        for (const auto& [id,d] : frame.runtime.domains) {
+                            for (const auto& [task,record] : d.records) {
+                                trace->incomplete += record.outcome!=CpuOutcome::Completed;
+                                if (record.issue!=Error::MissedSlot) continue;
+                                ++trace->missed_slots;
+                                auto& first = trace->first_missed_offset_us;
+                                const auto offset = record.planned-frame.begin_us;
+                                if (!first || offset<*first) first = offset;
+                            }
+                            for (const auto& [task,events] : d.timing) trace->events += events.size();
+                        }
+                    }
+                    return Diagnostic{Error::CallbackFailed,{},message};
+                };
+                if (!total.timing_pass())
+                    return reject(CutFailure::Timing,"stream timing failed before cut");
+                if (hooks.coverage && !covered(*hooks.coverage,total.windows-1,run,preview))
+                    return reject(CutFailure::Coverage,"standby coverage lost before cut");
+                if (more && !ahead.storage_ready())
+                    return reject(CutFailure::Staging,"stream cut staging failed");
+                if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
+                    return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
+                                  "stream cut incomplete, recovery blocked");
+            }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
         }

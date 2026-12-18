@@ -53,6 +53,24 @@ struct ExitTrace {
     Time ready[4]{}, retired[4]{}, collecting[4]{};
 };
 
+// Read only after waiting for the primary. A failure may precede drain,
+// in which case there is no rejected-window trace.
+void rejected_cut(const CommitTrace& c) {
+    const char* reason = nullptr;
+    switch (c.failure) {
+        case CutFailure::None: return;
+        case CutFailure::Timing: reason = "timing"; break;
+        case CutFailure::Coverage: reason = "coverage"; break;
+        case CutFailure::Staging: reason = "staging"; break;
+        case CutFailure::Collection: reason = "collection"; break;
+        case CutFailure::Save: reason = "save"; break;
+    }
+    CHECK(reason && c.version && c.grant_slack_us && !c.durable);
+    std::cerr << "cut_failure " << c.version << ' ' << reason << ' ' << *c.grant_slack_us
+              << ' ' << c.incomplete << ' ' << c.events << ' ' << c.missed_slots << ' '
+              << c.first_missed_offset_us.value_or(-1) << '\n';
+}
+
 void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,Time end) {
     CHECK(frame.begin_us==begin && frame.end_us==end);
     for (const auto& [owner,domain] : frame.runtime.domains)
@@ -284,7 +302,11 @@ int main(int argc,char** argv) {
     if (hot) {
         if (!released) reap();
         if (paired) joined(alternate);
-        if (!committed) { std::cout << "no_cut\n"; return 3; }
+        if (!committed) {
+            if (sample) rejected_cut(sample->commit);
+            std::cout << "no_cut\n";
+            return 3;
+        }
         if (!at) inspect();
     }
     if (paired) {

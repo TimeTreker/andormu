@@ -43,16 +43,36 @@ def validate_trace(result, stderr, mode):
     """Tie the primary's last collection and exit stages to the Ready trace."""
     exits = []
     windows = []
+    failures = []
     for line in stderr.splitlines():
         fields = line.split()
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "coverage_us":
             windows.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "cut_failure":
+            failures.append(fields[1:])
     if result["result"] == "no_cut":
-        if exits or windows:
+        if exits or windows or len(failures) > 1:
             raise ValueError("uncommitted attempt has a final cut trace")
+        if failures:
+            version, reason, grant, incomplete, events, missed, first = failures[0]
+            version, grant, incomplete, events, missed, first = map(
+                int, (version, grant, incomplete, events, missed, first))
+            last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+            if (not 1 <= version <= last or reason not in
+                    ("timing", "coverage", "staging", "collection", "save") or
+                    (reason == "coverage" and not mode.startswith("paired")) or
+                    min(incomplete, events, missed) < 0 or missed > incomplete or
+                    (first < 0 if missed else first != -1) or
+                    (reason == "timing") != bool(incomplete or events)):
+                raise ValueError("inconsistent cut failure")
+            result.update(failed_version=version, cut_failure=reason, grant_slack_us=grant,
+                          incomplete=incomplete, timing_events=events, missed_slots=missed,
+                          first_missed_offset_us=first if missed else None)
         return
+    if failures:
+        raise ValueError("committed attempt has a failed cut")
     if (len(exits) != 1 or len(exits[0]) != 3 or min(exits[0]) < 0 or
             sum(exits[0]) != result["reap_us"]):
         raise ValueError("missing or inconsistent exit stages")
