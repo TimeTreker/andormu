@@ -27,6 +27,11 @@ public:
     // Validation only. Take a shared lock without syncing or removing pending.
     static std::unique_ptr<DurableFile> inspect(const std::string& directory,
                                               std::optional<std::uint64_t> volume={});
+    // Pre-open the same lock description inherited by standby workers.
+    // Only the creating process may claim it, and only after the old group
+    // has released all references. No image access until promotion.
+    static std::unique_ptr<DurableFile> standby(const std::string& directory);
+    bool promote();
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
     bool owned() const;
@@ -38,7 +43,7 @@ public:
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
 private:
-    enum class Access { Provision, Recover, Inspect };
+    enum class Access { Provision, Recover, Inspect, Standby };
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
@@ -47,6 +52,7 @@ private:
     int dir_ = -1, lock_ = -1;
     pid_t owner_ = 0;
     std::string boot_;
+    std::string standby_path_;
     bool failed_ = false, read_only_ = false;
 };
 

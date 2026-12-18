@@ -98,6 +98,9 @@ int main() {
     data.put(99);
     detail::SyncTimes times{-1ns,-1ns};
     CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
+    auto standby = DurableFile::standby(inspect.path);
+    CHECK(standby && !standby->owned() && !standby->promote());
+    CHECK(standby->load().empty() && !standby->save(data));
     log.reset();
     std::ofstream(inspect.path+"/pending") << "evidence";
     auto view = DurableFile::inspect(inspect.path);
@@ -105,6 +108,30 @@ int main() {
     CHECK(!DurableFile::open(inspect.path,false));
     CHECK(std::filesystem::file_size(inspect.path+"/pending")==8);
     view.reset();
+    int release[2];
+    CHECK(!pipe(release));
+    const auto worker = fork();
+    CHECK(worker>=0);
+    if (!worker) {
+        close(release[1]);
+        CHECK(!standby->promote() && !standby->owned());
+        char done;
+        CHECK(read(release[0],&done,1)==1 && !standby->owned());
+        _exit(0);
+    }
+    close(release[0]);
+    CHECK(standby->promote() && standby->owned() && !standby->promote());
+    CHECK(standby->load()==data.bytes && !std::filesystem::exists(inspect.path+"/pending"));
+    standby.reset();
+    CHECK(!DurableFile::open(inspect.path,false)); // Worker still pins the lease.
+    CHECK(write(release[1],"!",1)==1);
+    close(release[1]);
+    joined(worker);
+    CHECK(DurableFile::open(inspect.path,false));
+    auto stale = DurableFile::standby(inspect.path);
+    CHECK(stale && std::filesystem::remove(inspect.path+"/lock"));
+    std::ofstream(inspect.path+"/lock") << "different";
+    CHECK(!stale->promote() && !stale->owned());
 #ifdef EDGE_TEST_IO_ERRORS
     for (auto injection : {Fault::Interrupted,Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory disk;

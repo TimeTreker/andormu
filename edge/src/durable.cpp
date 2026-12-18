@@ -54,6 +54,26 @@ std::unique_ptr<DurableFile> DurableFile::inspect(const std::string& directory,
     return acquire(directory,Access::Inspect,volume);
 }
 
+std::unique_ptr<DurableFile> DurableFile::standby(const std::string& directory) {
+    return acquire(directory,Access::Standby,{});
+}
+
+bool DurableFile::promote() {
+    if (standby_path_.empty() || failed_ || owner_!=getpid() ||
+        flock(lock_,LOCK_EX|LOCK_NB)) return false;
+    failed_ = true;
+    // An old descriptor must not fence a new directory or a replaced lock.
+    struct stat dir{},path{},held{},named{};
+    if (fstat(dir_,&dir) || lstat(standby_path_.c_str(),&path) ||
+        dir.st_dev!=path.st_dev || dir.st_ino!=path.st_ino ||
+        !regular(lock_,held) || fstatat(dir_,"lock",&named,AT_SYMLINK_NOFOLLOW) ||
+        held.st_dev!=named.st_dev || held.st_ino!=named.st_ino ||
+        (unlinkat(dir_,"pending",0) && errno!=ENOENT) || fsync(dir_)) return false;
+    standby_path_.clear();
+    failed_ = false;
+    return true;
+}
+
 bool DurableFile::qualified() const {
     if (!volume_) return true;
     if (!*volume_) return false;
@@ -76,7 +96,13 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
     const int mode = (inspect ? O_RDONLY : O_RDWR)|flags|(provision ? O_CREAT|O_EXCL : 0);
     const int lock = file->lock_ = openat(dir,"lock",mode,0600);
     struct stat st{};
-    if (lock<0 || !regular(lock,st) || flock(lock,(inspect ? LOCK_SH : LOCK_EX)|LOCK_NB)) return {};
+    if (lock<0 || !regular(lock,st)) return {};
+    if (access==Access::Standby) {
+        file->standby_path_ = directory;
+        file->owner_ = getpid();
+        return file;
+    }
+    if (flock(lock,(inspect ? LOCK_SH : LOCK_EX)|LOCK_NB)) return {};
     if (provision && (fstatat(dir,"image",&st,AT_SYMLINK_NOFOLLOW)==0 || errno!=ENOENT))
         return {};
     // A crash can leave an uncommitted staging file. Never read or promote it.
@@ -91,7 +117,7 @@ DurableFile::~DurableFile() {
     if (lock_>=0) ::close(lock_);
     if (dir_>=0) ::close(dir_);
 }
-bool DurableFile::owned() const { return !failed_ && owner_==getpid(); }
+bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && owner_==getpid(); }
 
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times) {
     if (times) *times = {};
