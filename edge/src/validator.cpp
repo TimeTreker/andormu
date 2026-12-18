@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace andormu::edge {
@@ -42,7 +43,18 @@ bool matches(const Task& expected, const Task& candidate) {
         expected.max_skew != candidate.max_skew || bool(expected.source) != bool(candidate.source) ||
         expected.inputs.size() != candidate.inputs.size()) return false;
     if (expected.source && !same(*expected.source,*candidate.source)) return false;
-    std::map<std::string,const Binding*> ports;
+    // Compiled inputs are canonical. Avoid building a tree for an already
+    // ordered declaration, while still rejecting empty or repeated ports.
+    std::size_t i = 0;
+    for (; i<expected.inputs.size(); ++i) {
+        const auto& b = expected.inputs[i];
+        if (b.port.empty()) return false;
+        if (i && b.port<=expected.inputs[i-1].port) break;
+    }
+    if (i==expected.inputs.size())
+        return std::equal(expected.inputs.begin(),expected.inputs.end(),candidate.inputs.begin(),
+                          [](const Binding& a,const Binding& b) { return same(a,b); });
+    std::map<std::string_view,const Binding*> ports;
     for (const auto& b : expected.inputs)
         if (b.port.empty() || !ports.emplace(b.port,&b).second) return false;
     auto it = ports.begin();
@@ -52,10 +64,20 @@ bool matches(const Task& expected, const Task& candidate) {
     }
     return true;
 }
+// All views and pointers are borrowed from immutable graph/plan storage
+// for this validation call only. A declared slot has no usable output
+// until it passes the chronological walk.
+struct Output {
+    std::string_view type;
+    Time finish;
+    Stamp stamp;
+};
 struct Entry {
-    const Slot* slot;
-    std::size_t position;
-    Time latest;
+    const Task* expected = nullptr;
+    const Slot* slot = nullptr;
+    std::size_t position = 0;
+    Time latest = 0;
+    std::optional<Output> output{};
 };
 }  // namespace
 
@@ -70,29 +92,33 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
     for (const auto& [lane,at] : boundary.available)
         if (lane.empty() || at < boundary.at)
             return Diagnostic{Error::InvalidBoundary,lane,"availability"};
-    auto outputs = boundary.outputs;
-    for (const auto& [id,v] : outputs)
+    std::map<std::string_view,Entry> index;
+    for (const auto& [id,v] : boundary.outputs) {
         if (id.empty() || v.type.empty() || v.stamp.sampled < 0 ||
             v.finish < v.stamp.sampled || v.finish > boundary.at)
             return Diagnostic{Error::InvalidBoundary,id,"imported output"};
-    for (const auto& [id,v] : boundary.remote)
+        index.try_emplace(index.end(),id)->second.output = Output{v.type,v.finish,v.stamp};
+    }
+    for (const auto& [id,v] : boundary.remote) {
         if (id.empty() || v.type.empty() || v.stamp.sampled<0 || v.finish<=boundary.at ||
-            v.finish<v.stamp.sampled || !outputs.emplace(id,v).second)
+            v.finish<v.stamp.sampled)
             return Diagnostic{Error::InvalidBoundary,id,"remote output"};
+        auto [it,inserted] = index.try_emplace(id);
+        if (!inserted) return Diagnostic{Error::InvalidBoundary,id,"remote output"};
+        it->second.output = Output{v.type,v.finish,v.stamp};
+    }
 
-    std::map<std::string,const Task*> expected;
     for (const auto& t : graph.tasks)
-        if (t.id.empty() || outputs.count(t.id) || !expected.emplace(t.id,&t).second)
+        if (t.id.empty() || !index.emplace(t.id,Entry{&t}).second)
             return Diagnostic{Error::InvalidGraph,t.id,"instance identity"};
 
-    std::map<std::string,Entry> index;
-    std::vector<const Slot*> chronological;
+    std::vector<Entry*> chronological;
+    chronological.reserve(slots.size());
     for (const auto& s : slots) {
         const auto& t = s.task;
-        const auto it = expected.find(t.id);
-        if (it == expected.end() || !matches(*it->second,t))
+        const auto it = index.find(t.id);
+        if (it==index.end() || !it->second.expected || it->second.slot || !matches(*it->second.expected,t))
             return Diagnostic{Error::PlanMismatch,t.id,"task or binding changed"};
-        expected.erase(it);
         if (t.lane.empty() || t.output_type.empty() || t.source.has_value()!=t.inputs.empty() ||
             t.min_execution_us<1 || t.min_execution_us>t.budget ||
             t.release < boundary.at || (t.max_skew && *t.max_skew < 0))
@@ -102,21 +128,26 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             return Diagnostic{Error::Deadline,t.id,"release, duration or deadline"};
         if (s.latest_start < s.start || s.latest_start > t.deadline - t.budget)
             return Diagnostic{Error::InvalidSlack,t.id,"latest start outside window"};
-        index.emplace(t.id,Entry{&s,chronological.size(),t.deadline - t.budget});
-        chronological.push_back(&s);
+        auto& entry = it->second;
+        entry.slot = &s;
+        entry.position = chronological.size();
+        entry.latest = t.deadline-t.budget;
+        chronological.push_back(&entry);
     }
 
     // Check the supplied intervals directly. Neither the compiler's ready queue
     // nor its forward/backward traversal is used to build a second plan.
-    std::sort(chronological.begin(),chronological.end(),[](const Slot* a,const Slot* b) {
-        return std::tie(a->start,a->task.id) < std::tie(b->start,b->task.id);
+    std::sort(chronological.begin(),chronological.end(),[](const Entry* a,const Entry* b) {
+        return std::tie(a->slot->start,a->slot->task.id) < std::tie(b->slot->start,b->slot->task.id);
     });
-    std::map<std::string,Entry*> lanes;
+    std::map<std::string_view,Entry*> lanes;
     if (!graph.cpu.valid()) return Diagnostic{Error::InvalidGraph,{},"invalid CPU schedule"};
     std::multiset<Time> finishes;
     std::map<int,Time> pinned_until;
     constexpr Time limit = std::numeric_limits<Time>::max();
-    for (const Slot* s : chronological) {
+    for (auto* current : chronological) {
+        auto& entry = *current;
+        const auto* s = entry.slot;
         const Task& t = s->task;
         if (const auto& cap = graph.cpu.admission) {
             // Independent check using the validator's chronological walk.
@@ -132,7 +163,6 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
                 pinned_until[cpu] = s->finish;
             }
         }
-        auto& entry = index.at(t.id);
         auto& prev = lanes[t.lane];
         Time earliest = t.release;
         if (prev) {
@@ -157,9 +187,10 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             return Diagnostic{Error::InvalidTime,t.id,"source stamp"};
         Time newest = 0;
         for (const auto& b : t.inputs) {
-            const auto it = outputs.find(b.producer);
-            if (it == outputs.end()) return Diagnostic{Error::MissingInput,t.id,b.port};
-            const auto& out = it->second;
+            const auto parent = index.find(b.producer);
+            if (parent==index.end() || !parent->second.output)
+                return Diagnostic{Error::MissingInput,t.id,b.port};
+            const auto& out = *parent->second.output;
             if (out.type != b.type) return Diagnostic{Error::TypeMismatch,t.id,b.port};
             if (b.transfer < 0 || (b.max_age && *b.max_age < 0))
                 return Diagnostic{Error::InvalidTime,t.id,b.port};
@@ -179,8 +210,7 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             }
             if (visible > s->start) return Diagnostic{Error::NotVisible,t.id,b.port};
             earliest = std::max(earliest,visible);
-            const auto parent = index.find(b.producer);
-            if (parent != index.end()) {
+            if (parent->second.slot) {
                 auto& p = parent->second;
                 if (!t.timeout.skip_on_degrade && p.slot->task.timeout.skip_on_degrade)
                     return Diagnostic{Error::InvalidGraph,t.id,"required input skipped on degrade: "+b.port};
@@ -219,12 +249,12 @@ std::optional<Diagnostic> validate_slots(const Graph& graph, const std::string& 
             return Diagnostic{Error::Skew,t.id,"input group"};
         if (s->start != earliest)
             return Diagnostic{Error::PlanMismatch,t.id,"unexplained delay in static plan"};
-        outputs.emplace(t.id,PriorOutput{t.output_type,s->finish,*oldest});
+        entry.output = Output{t.output_type,s->finish,*oldest};
     }
     // Every local latest-start equation must hold, even when slack was understated.
     for (const auto& [id,item] : index)
-        if (item.latest != item.slot->latest_start)
-            return Diagnostic{Error::InvalidSlack,id,"successor or age bound"};
+        if (item.slot && item.latest != item.slot->latest_start)
+            return Diagnostic{Error::InvalidSlack,item.slot->task.id,"successor or age bound"};
     for (const auto& worker : graph.cpu.workers)
         if (!lanes.count(worker.first)) return Diagnostic{Error::InvalidGraph,worker.first,"unknown worker lane"};
     return std::nullopt;

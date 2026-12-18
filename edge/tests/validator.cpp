@@ -56,6 +56,29 @@ int main() {
     slots[0].start = std::numeric_limits<Time>::min();
     reject(g,slots,Error::Deadline);
 
+    // A declaration alone cannot satisfy a dependency. The later task D
+    // has an index entry but no result when B is checked.
+    auto future = chains();
+    slots = plan.slots();
+    future.tasks[1].inputs[0].producer = "D";
+    slots[1].task.inputs = future.tasks[1].inputs;
+    reject(future,slots,Error::MissingInput);
+
+    auto ports = chains();
+    auto& inputs = ports.tasks[1].inputs;
+    inputs.push_back(inputs.front());
+    inputs.back().port = "also";
+    auto multi = std::get<Plan>(compile(ports));
+    CHECK(!validate(ports,multi)); // Unsorted declaration, canonical plan.
+    std::reverse(inputs.begin(),inputs.end());
+    CHECK(!validate(ports,multi));
+    slots = multi.slots();
+    std::swap(slots[1].task.inputs[0],slots[1].task.inputs[1]);
+    reject(ports,slots,Error::PlanMismatch);
+    inputs[1].port = inputs[0].port;
+    slots[1].task.inputs = inputs;
+    reject(ports,slots,Error::PlanMismatch);
+
     g = timed();
     plan = std::get<Plan>(compile(g));
     CHECK(!validate(g,plan));
@@ -90,6 +113,15 @@ int main() {
     plan = std::get<Plan>(compile(g));
     CHECK(!validate(g,plan));
     auto boundary = g.boundary;
+    auto collision = g;
+    collision.boundary.remote.emplace("prev",PriorOutput{"data",11,{2,1,7}});
+    reject(collision,plan.slots(),Error::InvalidBoundary);
+    collision = g;
+    collision.boundary.outputs.emplace("new",PriorOutput{"data",8,{2,1,7}});
+    reject(collision,plan.slots(),Error::InvalidGraph);
+    slots = plan.slots();
+    slots[0].task.id = "prev";
+    reject(g,slots,Error::PlanMismatch);
     boundary.outputs.at("prev").stamp.sampled++;
     CHECK(validate_slots(g,g.revision,boundary,plan.slots())->code==Error::InvalidBoundary);
     slots = plan.slots();
