@@ -960,6 +960,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     return ActivationDecision::Deny;
                 };
                 if (handoff) handoff->ready = now_us();
+                // The rolling preview only reads immutable identity and our
+                // private boundary. Encode it while the planner syncs the
+                // marker. Keep every callback and send behind the join.
+                if (overlap) preview = cut->preview(run,at-frame.begin_us,boundary,expires);
                 if (overlap && !ahead.await_intent())
                     return reject(Error::WorkerUnavailable,"stream intent not durable");
                 if (promoting) {
@@ -987,7 +991,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         return reject(Error::WorkerUnavailable,"recovery intent not durable");
                 }
                 if (hooks.offer || hooks.coverage) {
-                    preview = cut->preview(run,at-frame.begin_us,boundary,expires);
+                    if (!overlap) preview = cut->preview(run,at-frame.begin_us,boundary,expires);
                     if (preview.empty()) return reject(Error::Capacity,"standby preview too large");
                     if (hooks.offer) hooks.offer(run,preview);
                     else if (hooks.coverage->slots[total.windows%2].channel.send_packet(preview)!=ipc::Status::Ok)

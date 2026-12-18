@@ -414,8 +414,17 @@ void uncertain() {
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
 
     Directory slow;
-    hooks.offer = [](RunId,const ipc::Packet&) {};
+    int offers = 0;
+    hooks.offer = [&](RunId run,const ipc::Packet& preview) {
+        ++offers;
+        CHECK(run.version==std::uint64_t(offers) && !preview.empty());
+        if (offers==2) {
+            CHECK(trace.ready && trace.intent_durable && !trace.grant_slack_us);
+            CHECK(trace.intent_started && trace.intent_started<=trace.intent_durable);
+        }
+    };
     CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
+    CHECK(offers==2);
     CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
     CHECK(trace.by_limit.at(static_cast<std::size_t>(TimingLimit::Budget))>0);
     std::uint64_t counted = 0;
