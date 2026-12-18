@@ -51,21 +51,22 @@ public:
 struct ExitTrace {
     CommitTrace commit;
     Time exiting = 0;
-    Time ready[4]{}, retired[4]{}, collecting[4]{};
+    static constexpr Time capacity = 6;
+    Time ready[capacity]{}, retired[capacity]{}, collecting[capacity]{};
     // Keep only the last completed predecessor, even in a long probe.
     CommitTrace prior;
     Time prior_boundary = 0, prior_version = 0, observed = 0;
-    // The probe exits after at most four windows. No output until reaped.
+    // The probe exits after at most six windows. No output until reaped.
     struct Handoff {
         Time slack, start, durable, ready, guard, grant;
         Time available, collect, save, file, directory, observer;
         Time preparing, sent, queued, intent_file, intent_directory;
     };
-    Handoff handoffs[3]{};
+    Handoff handoffs[capacity-1]{};
     struct Storage {
         Time start, end, requested, intent_sync, window_sync;
     };
-    Storage storage[4]{};
+    Storage storage[capacity]{};
     Time stored = 0;
     struct Sync {
         Time file_begin, file_end, directory_begin, directory_end;
@@ -74,7 +75,7 @@ struct ExitTrace {
                       << ' ' << directory_begin << ' ' << directory_end << '\n';
         }
     };
-    Sync saves[4]{},markers[3]{};
+    Sync saves[capacity]{},markers[capacity-1]{};
     static Sync offsets(const CommitTrace::Barriers& b,Time start,Time end,bool marker) {
         CHECK(start && start<=b.directory_begin && b.directory_begin<=b.directory_end &&
               b.directory_end<=end);
@@ -85,7 +86,7 @@ struct ExitTrace {
     }
     void record(Time version) {
         if (version==1) return;
-        CHECK(version>=2 && version<=4 && prior_version==version-1);
+        CHECK(version>=2 && version<=capacity && prior_version==version-1);
         const auto& c = commit;
         const auto base = prior.durable;
         CHECK(prior.collecting && prior.collecting<=prior.saving && prior.saving<=base &&
@@ -165,20 +166,24 @@ void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,
 
 int main(int argc,char** argv) {
     const bool expire = argc==6 && std::string_view(argv[5])=="--expire";
-    const bool even = argc==6 && std::string_view(argv[5])=="--paired-even";
-    const bool paired = even || (argc==6 && std::string_view(argv[5])=="--paired");
+    const std::string_view mode = argc==6 ? argv[5] : "";
+    const Time cut = mode=="--paired" ? 3 : mode=="--paired-even" ? 4 :
+                     mode=="--paired-five" ? 5 : mode=="--paired-six" ? 6 : 0;
+    const bool paired = cut!=0;
+    const bool even = paired && cut%2==0;
     const bool follow = paired || (argc==6 && std::string_view(argv[5])=="--follow");
     const bool hot = follow || (argc==6 && std::string_view(argv[5])=="--hot");
     if (argc!=5 && !expire && !hot) {
         std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES "
-                     "[--expire|--hot|--follow|--paired|--paired-even]\n";
+                     "[--expire|--hot|--follow|--paired|--paired-even|--paired-five|--paired-six]\n";
         return 2;
     }
     std::ifstream top(argv[1]),dep(argv[2]),profile(argv[3]),groups(argv[4]);
     auto config = load_dag(top,dep);
     CHECK(std::holds_alternative<Dag>(config));
     const auto& dag = std::get<Dag>(config);
-    const Time primary_windows = even ? 4 : follow ? 3 : 1;
+    const Time primary_windows = paired ? cut : follow ? 3 : 1;
+    CHECK(primary_windows<=ExitTrace::capacity);
     CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/(primary_windows+1));
     auto loaded = load_mocks(dag,profile);
     auto processes = load_processes(dag,groups);
@@ -501,7 +506,7 @@ int main(int argc,char** argv) {
     const auto final = inspect_stream_checkpoint(dir.path);
     CHECK(final && final->origin_us+start==at && final->next_begin_us==end);
     if (follow) {
-        CHECK(prepared==(paired ? 2 : primary_windows) && final->previous.epoch==next.epoch &&
+        CHECK(prepared==(paired ? (primary_windows+1)/2 : primary_windows) && final->previous.epoch==next.epoch &&
               final->previous.session!=first.session && final->previous.master_boot!=first.master_boot);
     } else CHECK(final->previous==next);
     std::cout << "resumed " << slack << ' ' << delay << '\n';

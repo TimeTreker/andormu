@@ -9,6 +9,10 @@ import subprocess
 import sys
 
 
+DEPTHS = ("paired", "paired-even", "paired-five", "paired-six")
+WINDOWS = {"hot": 1, "follow": 3, **dict(zip(DEPTHS, range(3, 7)))}
+
+
 # Same order as timing_names in graph.hpp. Separate from terminal outcomes.
 LIMITS = ("missed_slot", "budget", "deadline", "cutoff", "visibility", "age", "skew", "end_to_end")
 PROMOTION = ("loss_notice_us", "release_gap_us", "lock_us", "identity_us", "sync_us", "load_us")
@@ -160,7 +164,7 @@ def validate_trace(result, stderr, mode):
             version, reason, grant, incomplete, events, missed, first, *detail = failures[0]
             version, grant, incomplete, events, missed, first = map(
                 int, (version, grant, incomplete, events, missed, first))
-            last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+            last = WINDOWS[mode]
             if (not 1 <= version <= last or reason not in
                     ("timing", "coverage", "staging", "collection", "save") or
                     (reason == "coverage" and not mode.startswith("paired")) or
@@ -203,7 +207,7 @@ def validate_trace(result, stderr, mode):
             raise ValueError("invalid promotion fields")
         result["promotion"] = dict(zip(PROMOTION, promotions[0]))
         check_promotion(result, mode)
-    expected = {"paired": 3, "paired-even": 4}.get(mode, 0)
+    expected = WINDOWS[mode] if mode.startswith("paired") else 0
     if len(windows) != expected:
         raise ValueError("incomplete standby coverage")
     if expected:
@@ -221,7 +225,7 @@ def validate_handoffs(result, stderr, mode):
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
     cuts = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["primary_cut_us"]]
     work = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_work_us"]]
-    last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    last = WINDOWS[mode]
     if result["result"] == "no_cut":
         # A failure before drain might not have any completed observations.
         last = result.get("failed_version", 1)
@@ -325,7 +329,7 @@ def check_storage(result, mode):
             raise ValueError("barriers without storage trace")
         return  # No completed prewrites or an older probe.
     expected = (result.get("failed_version", 1) - 1 if result["result"] == "no_cut"
-                else {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode])
+                else WINDOWS[mode])
     rows = result["storage"]
     if (not isinstance(rows, list) or not rows or len(rows) != expected or
             len(result.get("handoffs", [])) != expected - int(result["result"] != "no_cut")):
@@ -342,11 +346,20 @@ def check_storage(result, mode):
 
 def block_size(compare, alternate, mode):
     size = 8 if alternate else 4 if compare else 1
+    if mode == "paired-depth":
+        return size * len(DEPTHS)
     return size * (2 if mode == "paired-mixed" else 1)
 
 
 def trial(index, compare, alternate, mode=None):
     """Interleave whole blocks without changing the number of attempts."""
+    if mode == "paired-depth":
+        # Match a fourth-window exit against the same save before two
+        # later exits. Rotate the first target to balance order effects.
+        block, offset = divmod(index, len(DEPTHS))
+        binary, layout, tags = trial(block, compare, alternate)
+        tags["cut_mode"] = DEPTHS[(offset + block) % len(DEPTHS)]
+        return binary, layout, tags
     if mode == "paired-mixed":
         # Each binary/layout sees both cuts back-to-back. Reverse which
         # follower wins first on every pair, including within an ABBA block.
@@ -373,7 +386,7 @@ def main():
     parser.add_argument("--binary-b", type=Path, help="compare binaries in A B B A order")
     parser.add_argument("--alternate-processes", type=Path, help="repeat A B B A for a second layout")
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
-    parser.add_argument("--mode", choices=("hot", "follow", "paired", "paired-even", "paired-mixed"),
+    parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth"),
                         default="follow")
     parser.add_argument("--rounds", required=True, type=int)
     parser.add_argument("--max-first-start-us", required=True, type=int)

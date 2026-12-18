@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import boundary, crossed_barrier, primary_boundary, summarize
+from stream_boundary import check_coverage, boundary, crossed_barrier, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -88,6 +88,26 @@ class Takeover(unittest.TestCase):
                 mixed_rows[0]["cut_mode"] = "paired-even"
                 with self.assertRaises(ValueError):
                     list(summarize(map(json.dumps, [h, *mixed_rows, totals])))
+
+                depth = ("--mode", "paired-depth", *second, *other)
+                with self.assertRaises(SystemExit):
+                    run(16, *depth)
+                child.reset_mock()
+                child.side_effect = [fail]*32
+                code, (h, *rows, totals) = run(32, *depth)
+                self.assertEqual(code, 3)
+                modes = ["paired", "paired-even", "paired-five", "paired-six"]
+                for i, (call, item) in enumerate(zip(child.call_args_list, rows)):
+                    mode = modes[(i//4+i) % 4]
+                    self.assertEqual(call.args[0][-1], "--" + mode)
+                    self.assertEqual(item["cut_mode"], mode)
+                    self.assertEqual(item["side"], "abba"[i//4 % 4])
+                    self.assertEqual(item["layout"], "ab"[i//16])
+                report, = summarize(map(json.dumps, [h, *rows, totals]))
+                self.assertEqual(len(report["stages"]), 8)
+                rows[4]["cut_mode"] = "paired"
+                with self.assertRaises(ValueError):
+                    list(summarize(map(json.dumps, [h, *rows, totals])))
 
                 def changed(*args, **kwargs):
                     (base / "y").write_text("changed")
@@ -367,6 +387,22 @@ class Takeover(unittest.TestCase):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
         with self.assertRaises(ValueError):
             validate_trace(parse(self.sample, 0, 80), row + "\nreap_us 90 1100 310", "hot")
+
+    def test_extended_coverage(self):
+        for n, mode in ((5, "paired-five"), (6, "paired-six")):
+            item = parse(self.sample, 0, 80)
+            evidence = "".join(f"coverage_us {i} 77000 {100 if i > 1 else 0}\n"
+                               for i in range(1, n+1)) + "reap_us 90 1100 310\n"
+            validate_trace(item, evidence, mode)
+            check_coverage(item, mode)
+            for bad in (dict(overlap_us=[100]*(n-2)), dict(overlap_us=[-1]*(n-1)),
+                        dict(ready_to_collect_us=[76999]*n), dict(result="no_cut")):
+                with self.assertRaises(ValueError):
+                    check_coverage(dict(item, **bad), mode)
+            with self.assertRaises(ValueError):
+                check_coverage(dict(result="no_cut", failed_version=n+1), mode)
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), evidence, "paired-even")
 
     def test_rejected_window_counts(self):
         base = "cut_failure 1 timing 50 4 3 1 0 "

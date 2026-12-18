@@ -6,9 +6,9 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .stream_takeover import block_size, check_events, check_promotion, check_storage, trial
+    from .stream_takeover import WINDOWS, block_size, check_events, check_promotion, check_storage, trial
 else:
-    from stream_takeover import block_size, check_events, check_promotion, check_storage, trial
+    from stream_takeover import WINDOWS, block_size, check_events, check_promotion, check_storage, trial
 
 
 def boundary(row, limit):
@@ -57,7 +57,7 @@ def boundary(row, limit):
 def primary_boundary(row, mode):
     """Locate the original activation time in the failed primary window's trace."""
     version = row.get("failed_version")
-    limit = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    limit = WINDOWS[mode]
     history = row.get("handoffs")
     if ((version is not None and not 1 <= version <= limit) or
             (history is not None and [h["version"] for h in history] != list(range(2, (version or 1)+1)))):
@@ -131,7 +131,7 @@ def crossed_barrier(row, stage):
 
 def checkpoint_sync(row, mode):
     """Emit every observed save once, including predecessors of a failed window."""
-    last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    last = WINDOWS[mode]
     committed = row["result"] != "no_cut"
     version = last if committed else row.get("failed_version")
     history = row.get("handoffs", [])
@@ -157,6 +157,22 @@ def checkpoint_sync(row, mode):
         yield version, True, row["file_sync_us"], row["directory_sync_us"]
 
 
+def check_coverage(row, mode):
+    """New extended captures always include the full coverage of a committed target."""
+    expected = WINDOWS[mode]
+    if row["result"] == "no_cut":
+        if ("ready_to_collect_us" in row or "overlap_us" in row or
+                not 1 <= row.get("failed_version", 1) <= expected):
+            raise ValueError("unexpected coverage on a failed cut")
+        return
+    leads, overlaps = row.get("ready_to_collect_us"), row.get("overlap_us")
+    if (not isinstance(leads, list) or not isinstance(overlaps, list) or
+            len(leads) != expected or len(overlaps) != expected-1 or
+            any(type(t) is not int or t < 0 for t in leads + overlaps) or
+            leads[-1] != row["ready_slack_us"] - row["collecting_slack_us"]):
+        raise ValueError("incomplete or inconsistent extended coverage")
+
+
 def summarize(lines, *, timing=False, sync_threshold_us=None):
     """Read an unmodified capture or concatenated batches with series names."""
     if sync_threshold_us is not None and sync_threshold_us <= 0:
@@ -167,6 +183,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         compare = "binary_b" in header["sha256"]
         alternate = "alternate_processes" in header["sha256"]
         mode = header["mode"]
+        if mode not in (*WINDOWS, "paired-mixed", "paired-depth"):
+            raise ValueError("invalid probe mode")
         if count < 1 or limit < 0 or (alternate and not compare) or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
@@ -181,6 +199,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
             if row.get("index") != i or any(row.get(k) != tags.get(k) for k in keys):
                 raise ValueError("missing attempt or changed trial order")
             result = row["result"]
+            if mode == "paired-depth" or mode in ("paired-five", "paired-six"):
+                check_coverage(row, tags.get("cut_mode", mode))
             check_events(row)
             check_storage(row, tags.get("cut_mode", mode))
             check_promotion(row, tags.get("cut_mode", mode))
