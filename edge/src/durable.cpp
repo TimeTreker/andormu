@@ -12,7 +12,7 @@
 namespace andormu::edge::detail {
 namespace {
 constexpr int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-constexpr std::size_t overhead = 4+2+36+8+8;
+constexpr std::size_t overhead = DurableFile::envelope_bytes;
 constexpr unsigned magic = 0x45444701; // EDG v1
 bool regular(int fd,struct stat& st) {
     return fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_nlink==1;
@@ -93,8 +93,10 @@ bool DurableFile::pin_image(int& slot) {
     return !failed_;
 }
 
-bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim) {
-    if (read_only_ || !owned() || staging_ || !prepared_record_.empty()) return false;
+bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim,
+                               std::size_t body_bytes) {
+    if (!body_bytes || body_bytes>limit || read_only_ || !owned() || staging_ ||
+        !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
     // planner pay for the last reference to its unlinked inode.
     for (auto* slot : {&retired_,&retired_checkpoint_}) {
@@ -107,7 +109,8 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
     staging_ = true;
     if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.
     window_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
-    ipc::Packet space(window_bytes+overhead);
+    reserved_bytes_ = body_bytes;
+    ipc::Packet space(reserved_bytes_+overhead);
     if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,nullptr) ||
         lseek(window_,0,SEEK_SET)!=0) {
         failed_ = true;
@@ -215,9 +218,9 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         if (!synced) {
             auto bytes = envelope(boot_,record);
             if (bytes.empty() || !transfer(staged,bytes,true) ||
-                (record.bytes.size()<window_bytes && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
+                (record.bytes.size()<reserved_bytes_ && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,
-                           record.bytes.size()==window_bytes)) return false;
+                           record.bytes.size()==reserved_bytes_)) return false;
         }
         // Unnamed data has no recovery authority until fully synced.
         const auto path = "/proc/self/fd/"+std::to_string(staged);

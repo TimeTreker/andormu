@@ -13,6 +13,7 @@ struct ProcessLayout {
     bool earliest_start_limit = false; // stream only, for simultaneous releases
     Time handoff_advance_us = 0; // advance internal drain boundaries, keep finite end
     Time checkpoint_stage_us = 0; // optional offset from activation for anonymous file preparation
+    std::size_t checkpoint_reserve_bytes = 0; // total file size including envelope, zero keeps v2
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

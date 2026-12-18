@@ -97,6 +97,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
                                       layout.checkpoint_stage_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
+    if (layout.checkpoint_reserve_bytes &&
+        (layout.checkpoint_reserve_bytes<=detail::DurableFile::envelope_bytes ||
+         layout.checkpoint_reserve_bytes>detail::DurableFile::limit+detail::DurableFile::envelope_bytes))
+        return Diagnostic{Error::Capacity,{},"checkpoint reservation outside file bounds"};
     if (layout.slots>100000 || layout.slot_bytes>1048576 || bool(layout.slots)!=bool(layout.slot_bytes) ||
         layout.slots*(layout.slot_bytes+128)>64*1024*1024)
         return Diagnostic{Error::Capacity,{},"invalid pool or over 64 MiB"};
@@ -692,7 +696,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "handoff_advance_us","checkpoint_stage_us"});
+                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes"});
+        if (doc["spec"]["checkpoint_reserve_bytes"]) {
+            const auto bytes = number(doc["spec"],"checkpoint_reserve_bytes");
+            if (static_cast<std::uint64_t>(bytes)>SIZE_MAX)
+                return Diagnostic{Error::Capacity,{},"checkpoint reservation overflow"};
+            layout.checkpoint_reserve_bytes = static_cast<std::size_t>(bytes);
+        }
         if (doc["spec"]["checkpoint_stage_us"])
             layout.checkpoint_stage_us = number(doc["spec"],"checkpoint_stage_us");
         if (doc["spec"]["handoff_advance_us"])

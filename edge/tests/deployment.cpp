@@ -71,6 +71,11 @@ void launch(Fault fault) {
 int main() {
     auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
     CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
+    auto sized = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 8192");
+    CHECK(std::get<ProcessLayout>(sized).checkpoint_reserve_bytes==8192);
+    for (const auto* invalid : {"-1","58","8388667","4294975488","x"})
+        CHECK(std::holds_alternative<Diagnostic>(
+            parse(std::string("{x: [io,cpu]}\n  checkpoint_reserve_bytes: ")+invalid)));
     for (const auto* invalid : {"-1","4999","95000","100000","x"}) {
         auto layout = parse(std::string("{x: [io,cpu]}\n  planner_delay_us: 5000\n")+
                             "  handoff_advance_us: 5000\n  checkpoint_stage_us: "+invalid);

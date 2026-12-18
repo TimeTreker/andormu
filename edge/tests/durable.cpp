@@ -194,16 +194,19 @@ int main() {
     CHECK(stale && std::filesystem::remove(inspect.path+"/lock"));
     std::ofstream(inspect.path+"/lock") << "different";
     CHECK(!stale->promote() && !stale->owned());
-    for (auto size : {8u,16384u,32000u}) {
+    for (auto reserve : {8134u,16384u}) for (auto size : {8u,8134u,16384u,32000u}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);
         ipc::wire::Writer body(DurableFile::limit);
         body.bytes.resize(size,77);
         CHECK(owner && owner->save(data));
-        CHECK(owner->stage_window(replacement) && !owner->stage_window(replacement));
+        CHECK(!owner->stage_window(replacement,false,0));
+        CHECK(!owner->stage_window(replacement,false,DurableFile::limit+1));
+        CHECK(owner->stage_window(replacement,false,reserve) && !owner->stage_window(replacement));
         CHECK(!owner->save(replacement) && owner->load()==data.bytes);
         CHECK(!std::filesystem::exists(stream.path+"/pending"));
         CHECK(owner->save_window(body) && owner->load()==body.bytes);
+        CHECK(std::filesystem::file_size(stream.path+"/image")==size+DurableFile::envelope_bytes);
         CHECK(!owner->save(data) && owner->load()==body.bytes);
         CHECK(owner->save(replacement) && owner->load()==replacement.bytes);
         CHECK(owner->stage_window(data));

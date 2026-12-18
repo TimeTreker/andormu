@@ -11,15 +11,20 @@ constexpr auto guarded_cut = "cpu-cut-reconciled-1";
 
 std::optional<StreamRecoveryPoint> header(Reader& r,std::uint64_t& signature,bool& padded) {
     const auto tag = r.string();
-    padded = tag=="cpu-cut-2" || tag=="cpu-cut-reconciled-2";
-    if (padded ? r.bytes.size()!=DurableFile::window_bytes : tag!=plain_cut && tag!=guarded_cut) return {};
+    const bool fixed = tag=="cpu-cut-2" || tag=="cpu-cut-reconciled-2";
+    const bool sized = tag=="cpu-cut-3" || tag=="cpu-cut-reconciled-3";
+    padded = fixed || sized;
+    if ((fixed && r.bytes.size()!=DurableFile::window_bytes) ||
+        (sized && r.bytes.size()==DurableFile::window_bytes) ||
+        (!padded && tag!=plain_cut && tag!=guarded_cut)) return {};
     auto identity = r.string();
     signature = r.get();
     const auto previous = get_run(r);
     const auto origin = r.time(), next = r.time();
     if (!r.valid || !previous.valid() || !origin || !next || origin>INT64_MAX-next) return {};
     return StreamRecoveryPoint{std::move(identity),previous,origin,next,
-                               tag==guarded_cut || tag=="cpu-cut-reconciled-2"};
+                               tag==guarded_cut || tag=="cpu-cut-reconciled-2" ||
+                               tag=="cpu-cut-reconciled-3"};
 }
 
 bool future(const StreamRecoveryPoint& point) {
@@ -48,6 +53,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_stage_us) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
+    }
+    if (layout.checkpoint_reserve_bytes) {
+        h.add("checkpoint-reserve-bytes");
+        h.add(layout.checkpoint_reserve_bytes);
     }
     if (layout.handoff_advance_us) {
         h.add("handoff-advance-us");
@@ -110,6 +119,8 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     guarded = bool(options.reconcile);
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
+    if (layout.checkpoint_reserve_bytes)
+        body_bytes = layout.checkpoint_reserve_bytes-DurableFile::envelope_bytes;
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
     if (options.resume) for (const auto& t : dag.graph.tasks)
@@ -175,7 +186,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     std::uint64_t stored = 0;
     bool padded = false;
     const auto point = header(r,stored,padded);
-    if (!point || point->identity!=identity || stored!=signature ||
+    if (!point || (padded && bytes.size()!=body_bytes) || point->identity!=identity || stored!=signature ||
         point->reconciliation_required!=guarded || !future(*point)) return false;
     const auto prior = point->previous;
     if (run.session==prior.session || run.master_boot==prior.master_boot ||
@@ -317,7 +328,7 @@ bool StreamCut::stage_intent(RunId run) {
 bool StreamCut::stage_window(RunId run) {
     if (run.version==UINT64_MAX) return true;
     ++run.version;
-    return file->stage_window(intent(run),defer_marker_reclaim);
+    return file->stage_window(intent(run),defer_marker_reclaim,body_bytes);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {
@@ -334,7 +345,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
     if (trace) trace->collecting = now();
     Writer w(DurableFile::limit);
-    w.bytes.reserve(DurableFile::window_bytes);
+    w.bytes.reserve(body_bytes);
     w.string(guarded ? guarded_cut : plain_cut);
     const auto version = w.bytes.size()-1;
     w.string(identity);
@@ -377,11 +388,11 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     }
     // Preserve the canonical v1/v2 layout and combined image limit.
     w.bytes.insert(w.bytes.begin()+state_offset,states_body.bytes.begin(),states_body.bytes.end());
-    // The v2 tag identifies a fixed-length body with checked zero padding.
-    // Large cuts and the old exact-length format remain readable.
-    if (file->reserved() && w.bytes.size()<DurableFile::window_bytes) {
-        w.bytes[version] = '2';
-        w.bytes.resize(DurableFile::window_bytes);
+    // The legacy fixed body uses v2. Custom-sized v3 cuts must match the
+    // configured length at recovery. Larger records use exact v1 as before.
+    if (file->reserved() && w.bytes.size()<body_bytes) {
+        w.bytes[version] = body_bytes==DurableFile::window_bytes ? '2' : '3';
+        w.bytes.resize(body_bytes);
     }
     if (!trace) return file->save_window(w);
     trace->saving = now();
