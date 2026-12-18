@@ -71,6 +71,24 @@ int main() {
                     after("join/0","detect/0/left","cpu",3,1)}};
     g.tasks[2].inputs.push_back({"second","detect/0/right","data",0,{},{}});
     CHECK(std::get<Plan>(compile(g)).slots()[2].start == 2);
+    // B becomes ready ahead of Z through two ports and a lane edge.
+    // A remote input sorts between those ports and tightens the age bound.
+    const std::string root = "A/producer/with/a/long/name";
+    auto join = after("B",root,"shared",2,3);
+    join.inputs.push_back({"z",root,"data",2,{},{}});
+    join.inputs.push_back({"mid","remote","data",0,{},8});
+    Graph mixed{"indexed",{source("Z","independent",1,2),join,source(root,"shared",1,1)}};
+    mixed.boundary.revision = mixed.revision;
+    mixed.boundary.remote.emplace("remote",PriorOutput{"data",5,{1,1,1}});
+    for (int i=0; i<2; ++i) {
+        const auto compiled = std::get<Plan>(compile(mixed));
+        const auto& slots = compiled.slots();
+        CHECK(slots.size()==3 && slots[0].task.id==root && slots[2].task.id=="Z");
+        CHECK(slots[1].task.id=="B" && slots[1].sequence==2 && slots[1].start==5);
+        CHECK(slots[1].latest_start==9 && slots[0].latest_start==6);
+        std::reverse(mixed.tasks.begin(),mixed.tasks.end());
+        std::reverse(mixed.tasks[1].inputs.begin(),mixed.tasks[1].inputs.end());
+    }
     g.tasks[1].source->clock_epoch++;
     CHECK(failed(compile(g), Error::ClockEpoch));
 }

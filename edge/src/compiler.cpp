@@ -5,15 +5,24 @@
 #include <algorithm>
 #include <limits>
 #include <map>
-#include <set>
 
 namespace andormu::edge {
 namespace {
 using Id = std::string;
+// Node addresses are stable in the ordered map for the entire compilation.
+// Inputs follow the sorted binding order, including distinct ports of one producer.
 struct Node {
+    struct Input {
+        Node* local;
+        const PriorOutput* imported;
+        Time finish() const { return local ? local->finish : imported->finish; }
+        const Stamp& origin() const { return local ? local->origin : imported->stamp; }
+    };
+    Task* task = nullptr;
     std::size_t incoming = 0;
-    std::vector<Id> successors;
-    Id resource_parent;
+    std::vector<Node*> successors;
+    std::vector<Input> inputs;
+    Node* resource_parent = nullptr;
     std::size_t sequence = 0;
     Time finish = 0;
     Time latest_finish = 0;
@@ -28,9 +37,8 @@ Diagnostic issue(Error code, const Task& task, std::string detail) {
 Result<Plan> compile(Graph graph) {
     if (graph.revision.empty() || graph.tasks.empty())
         return Diagnostic{Error::InvalidGraph, {}, "missing revision or tasks"};
-    std::map<Id, Task*> tasks;
     std::map<Id, Node> nodes;
-    std::map<Id, std::map<std::uint32_t,Id>> lanes;
+    std::map<Id, std::map<std::uint32_t,Node*>> lanes;
     const auto& boundary = graph.boundary;
     if (boundary.at < 0 || !boundary.applies_to(graph.revision))
         return Diagnostic{Error::InvalidBoundary, {}, "window start or revision"};
@@ -61,62 +69,78 @@ Result<Plan> compile(Graph graph) {
         if (t.release < 0 || t.budget <= 0 || t.deadline < 0 ||
             (t.max_skew && *t.max_skew < 0))
             return issue(Error::InvalidTime, t, "negative time or nonpositive budget");
-        if (!tasks.emplace(t.id, &t).second)
-            return issue(Error::DuplicateId, t, t.id);
-        if (!lanes[t.lane].emplace(t.order, t.id).second)
+        const auto [it,inserted] = nodes.try_emplace(t.id);
+        if (!inserted) return issue(Error::DuplicateId, t, t.id);
+        auto& n = it->second;
+        if (!lanes[t.lane].emplace(t.order, &n).second)
             return issue(Error::DuplicateOrder, t, t.lane);
-        nodes[t.id].latest_finish = t.deadline;
+        n.task = &t;
+        n.latest_finish = t.deadline;
         std::sort(t.inputs.begin(), t.inputs.end(),
                   [](const Binding& a, const Binding& b) { return a.port < b.port; });
     }
 
-    auto link = [&](const Id& from, const Id& to) {
-        nodes.at(from).successors.push_back(to);
-        ++nodes.at(to).incoming;
+    auto link = [](Node& from, Node& to) {
+        from.successors.push_back(&to);
+        ++to.incoming;
     };
-    for (const auto& [id, t] : tasks) {
+    for (auto& [id,n] : nodes) {
+        const auto* t = n.task;
+        n.inputs.reserve(t->inputs.size());
         Id previous;
         for (const auto& b : t->inputs) {
             if (b.port.empty() || b.port == previous)
                 return issue(Error::InvalidPort, *t, b.port);
             previous = b.port;
             const auto prior = imports.find(b.producer);
-            const bool imported = prior != imports.end();
-            if (!imported && !tasks.count(b.producer))
+            const auto* imported = prior == imports.end() ? nullptr : &prior->second;
+            const auto parent = imported ? nodes.end() : nodes.find(b.producer);
+            auto* local = parent == nodes.end() ? nullptr : &parent->second;
+            if (!imported && !local)
                 return issue(Error::UnknownProducer, *t, b.producer);
-            if (!imported && !t->timeout.skip_on_degrade && tasks.at(b.producer)->timeout.skip_on_degrade)
+            if (local && !t->timeout.skip_on_degrade && local->task->timeout.skip_on_degrade)
                 return issue(Error::InvalidGraph,*t,"required input skipped on degrade: "+b.port);
-            if (b.type != (imported ? prior->second.type : tasks.at(b.producer)->output_type))
+            if (b.type != (imported ? imported->type : local->task->output_type))
                 return issue(Error::TypeMismatch, *t, b.port);
             if (b.transfer < 0 || (b.max_age && *b.max_age < 0) ||
                 (b.timing && (b.timing->guard <= 0 || b.timing->guard > b.timing->cutoff ||
                               b.timing->cutoff > b.timing->visible)))
                 return issue(Error::InvalidTime, *t, b.port);
-            if (!imported) link(b.producer, id);
+            n.inputs.push_back({local,imported});
+            if (local) link(*local,n);
         }
     }
     for (const auto& lane : lanes) {
-        Id prev;
+        Node* prev = nullptr;
         std::size_t sequence = 0;
         for (const auto& entry : lane.second) {
-            const auto& id = entry.second;
-            nodes.at(id).sequence = ++sequence;
-            nodes.at(id).resource_parent = prev;
-            if (!prev.empty()) link(prev, id);
-            prev = id;
+            auto* n = entry.second;
+            n->sequence = ++sequence;
+            n->resource_parent = prev;
+            if (prev) link(*prev,*n);
+            prev = n;
         }
     }
 
-    std::set<Id> ready;
-    for (const auto& [id,n] : nodes)
-        if (n.incoming == 0) ready.insert(id);
-    std::vector<Id> order;
+    // Choose the smallest ready ID, even when newly unblocked. All task
+    // identities stay intact until the entire topological order is fixed.
+    auto later = [](const Node* a, const Node* b) { return a->task->id > b->task->id; };
+    std::vector<Node*> ready, order;
+    ready.reserve(lanes.size());
+    order.reserve(nodes.size());
+    for (auto& [id,n] : nodes)
+        if (n.incoming == 0) ready.push_back(&n);
+    std::make_heap(ready.begin(),ready.end(),later);
     while (!ready.empty()) {
-        const Id id = *ready.begin();
-        ready.erase(ready.begin());
-        order.push_back(id);
-        for (const auto& child : nodes.at(id).successors)
-            if (--nodes.at(child).incoming == 0) ready.insert(child);
+        std::pop_heap(ready.begin(),ready.end(),later);
+        auto* n = ready.back();
+        ready.pop_back();
+        order.push_back(n);
+        for (auto* child : n->successors) {
+            if (--child->incoming) continue;
+            ready.push_back(child);
+            std::push_heap(ready.begin(),ready.end(),later);
+        }
     }
     for (const auto& [id,n] : nodes)
         if (n.incoming) return Diagnostic{Error::Cycle, id, "blocked after adding lane order"};
@@ -127,20 +151,21 @@ Result<Plan> compile(Graph graph) {
     for (const auto& item : graph.cpu.workers)
         if (!lanes.count(item.first)) return Diagnostic{Error::InvalidGraph,item.first,"unknown worker lane"};
     plan.cpu_ = std::move(graph.cpu);
-    for (const auto& id : order) {
-        auto& n = nodes.at(id);
-        Task& t = *tasks.at(id);
+    plan.slots_.reserve(order.size());
+    for (auto* node : order) {
+        auto& n = *node;
+        Task& t = *n.task;
         Time start = t.release;
         const auto free_at = plan.boundary().available.find(t.lane);
         if (free_at != plan.boundary().available.end()) start = std::max(start, free_at->second);
-        if (!n.resource_parent.empty())
-            start = std::max(start, nodes.at(n.resource_parent).finish);
+        if (n.resource_parent)
+            start = std::max(start, n.resource_parent->finish);
         std::vector<Arrival> arrivals;
-        for (const auto& b : t.inputs) {
-            const auto prior = imports.find(b.producer);
-            const bool imported = prior != imports.end();
-            const Time finish = imported ? prior->second.finish : nodes.at(b.producer).finish;
-            const Stamp origin = imported ? prior->second.stamp : nodes.at(b.producer).origin;
+        arrivals.reserve(t.inputs.size());
+        for (std::size_t i=0; i<t.inputs.size(); ++i) {
+            const auto& b = t.inputs[i];
+            const Time finish = n.inputs[i].finish();
+            const Stamp origin = n.inputs[i].origin();
             if (finish > limit - b.transfer)
                 return issue(Error::Overflow, t, b.port);
             const Time registration = finish + b.transfer;
@@ -167,30 +192,30 @@ Result<Plan> compile(Graph graph) {
     }
 
     // Forward feasibility implies every subtraction below has a nonnegative result.
-    for (auto it = plan.slots_.rbegin(); it != plan.slots_.rend(); ++it) {
-        auto& slot = *it;
+    for (std::size_t index=order.size(); index>0; --index) {
+        auto& slot = plan.slots_[index-1];
         const auto& t = slot.task;
-        const auto& n = nodes.at(t.id);
+        const auto& n = *order[index-1];
         Time latest = n.latest_finish - t.budget;
-        for (const auto& b : t.inputs) {
-            const auto prior = imports.find(b.producer);
-            const Time sampled = prior == imports.end()
-                ? nodes.at(b.producer).origin.sampled : prior->second.stamp.sampled;
+        for (std::size_t i=0; i<t.inputs.size(); ++i) {
+            const auto& b = t.inputs[i];
+            const Time sampled = n.inputs[i].origin().sampled;
             // A mathematical bound above the representable horizon cannot tighten it.
             if (b.max_age && *b.max_age <= limit - sampled)
                 latest = std::min(latest, sampled + *b.max_age);
         }
         if (latest < slot.start) return issue(Error::Deadline,t,"negative slack");
         slot.latest_start = latest;
-        if (!n.resource_parent.empty()) {
-            auto& parent = nodes.at(n.resource_parent);
+        if (n.resource_parent) {
+            auto& parent = *n.resource_parent;
             parent.latest_finish = std::min(parent.latest_finish,latest);
         }
-        for (const auto& b : t.inputs) {
-            if (imports.count(b.producer)) continue;
-            auto& parent = nodes.at(b.producer);
+        for (std::size_t i=0; i<t.inputs.size(); ++i) {
+            auto* parent = n.inputs[i].local;
+            if (!parent) continue;
+            const auto& b = t.inputs[i];
             const Time bound = b.timing ? b.timing->cutoff - b.timing->guard : latest;
-            parent.latest_finish = std::min(parent.latest_finish, bound - b.transfer);
+            parent->latest_finish = std::min(parent->latest_finish, bound - b.transfer);
         }
     }
     if (auto issue = detail::check_cpu_capacity(plan.cpu(),plan.slots())) return *issue;
