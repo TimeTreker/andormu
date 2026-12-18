@@ -124,6 +124,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 C++ 可单独开启 `StreamHooks::audit_openings`。每个进程独占一个对齐的共享单元，父进程确认排空后读取 `DeploymentReport::openings`。这里使用单调时钟绝对微秒，未记录到超时则目标和返回均为零。关闭时不建立这块映射。使用方需重新编译。[短轮询对照](../applications/autodrive/deployment-window-brief.yaml)仅将每窗首发的轮询提前量上限从 500 改为 90 微秒，原预算不变。
 
+用 `python3 -B benchmarks/stream_opening.py DIRECTORY gnss 500` 复核开启 `--audit-openings` 的整个批次。只统计该节点计划时间等于窗边界且已错槽的任务。按负载和部署报告首次达到观测阈值的阶段及错槽终态。这里的 500 微秒取自示例 GNSS 的启动上限。其他节点应按其计划选择阈值。没有计时返回时跳过该观察点。到第一次监督后仍未观察到越界的归为 `not_observed`，其中可能有后续派发或工作线程迟到。不能据此判定单一根因。
+
 `missing_bindings` 从每个缺输入任务起，沿首个缺失端口逐层回溯，记录直接绑定、是否跨窗、跳数及首个未报告缺输入的上游实例。分组的 `missing_roots` 按消费节点和该上游节点计数。一次丢失可能影响多个下游。排空时已完成不保证冻结时可用，未检查的其他端口也可能缺失。
 
 保留 `--audit-bindings` 的结果目录后，运行 `python3 -B benchmarks/stream_impact.py DIRECTORY control`。可将 `control` 换成任一已记录的消费节点。工具先按回执摘要和逐次绑定复算分组，再按负载、部署、上游节点和终态分类。

@@ -457,7 +457,28 @@ with TemporaryDirectory() as tmp:
         for label in "abba":
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(traced)
             data["runs"].append(dict(load=load, deployment=label, **info))
-    assert len(pressure.summarize(root, data)) == 6
+    import stream_opening
+    data["groups"] = pressure.summarize(root, data)
+    data["inputs"] = {}
+    groups = stream_opening.verify(root, data, "a", 3)["groups"]
+    assert len(groups) == 6
+    for group in groups:
+        assert group["missed"] == 2
+        assert group["stages"] == [dict(stage="checked", outcome="worker_miss", instances=2)]
+    assert all(not row["stages"] for row in stream_opening.verify(root, data, "b", 1)["groups"])
+    assert stream_opening.classify(info["openings"][1], 1) == "accepted"
+    for threshold, stage in enumerate(["returned", "opened", "checked", "not_observed"], 2):
+        assert stream_opening.classify(dict(accepted_us=-1, returned_us=2, opened_us=3,
+                                            checked_us=4), threshold) == stage
+    assert stream_opening.classify(info["openings"][1], 2) == "opened"
+    for bad, node, threshold in (({"audit_openings": False}, "a", 1), ({"groups": []}, "a", 1),
+                                 ({}, "unknown", 1), ({}, "a", 0), ({}, "a", -1)):
+        try:
+            stream_opening.verify(root, {**data, **bad}, node, threshold)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("bad crossing query accepted")
     data["runs"][-1]["openings"] = []
     for flags in ({}, {"audit_bindings": False}, {"audit_openings": False}):
         try:
