@@ -2,6 +2,7 @@
 #include "andormu/edge/mock.hpp"
 #include "../src/exchange.hpp"
 #include "../src/rolling_team.hpp"
+#include "../src/worker_window.hpp"
 #include "check.hpp"
 
 #include <cerrno>
@@ -19,15 +20,25 @@ const Dag dag{{"lag@1",{
      {{{"in","sample","Count"},2}},{},2}}},
     {{"sample","source"},{"read","consumer"}},3*step};
 const ProcessLayout layout{"lag@1",{{"io","a"},{"cpu","b"}},6,64};
-enum class Fault { None, Drop, Lost, Late, Local };
+enum class Fault { None, Drop, Lost, Late, Local, Bind };
 
-class Test final : public StatefulOperator {
+class Test final : public Operator {
     int calls = 0;
     Fault fault;
     std::thread::id thread;
+    const std::thread::id dispatcher = std::this_thread::get_id();
 public:
     explicit Test(Fault f) : fault(f) {}
-    std::any process(const CpuCall& c) override {
+    CpuCallback bind(const Task& task) override {
+        if (fault==Fault::Bind && task.release>=dag.window_us) {
+            CHECK(std::this_thread::get_id()!=dispatcher);
+            return {}; // A prepared failure cannot invalidate the running slice.
+        }
+        if (fault==Fault::Local)
+            CHECK((task.release<dag.window_us)==(std::this_thread::get_id()==dispatcher));
+        return [this](const CpuCall& c){return process(c);};
+    }
+    std::any process(const CpuCall& c) {
         if (!calls) thread = std::this_thread::get_id();
         CHECK(thread==std::this_thread::get_id());
         const auto tick = c.slot.task.release/step;
@@ -156,7 +167,7 @@ void exercise(Fault f) {
                                 0,mock_codec(),hooks,1s);
     CHECK(workers.size()==2);
     for (auto item : workers) CHECK(waitpid(item.second,nullptr,WNOHANG)==-1 && errno==ECHILD);
-    if (f==Fault::Lost) {
+    if (f==Fault::Lost || f==Fault::Bind) {
         CHECK(count==1 && failed(report,Error::WorkerUnavailable));
         return;
     }
@@ -165,9 +176,44 @@ void exercise(Fault f) {
     if (f==Fault::Late) CHECK(r.completed<22 && r.events && !r.timing_pass());
     else CHECK(r.completed==(f==Fault::Drop ? 20 : 22));
 }
+
+void stale_worker() {
+    struct Pool : CpuExchange {
+        std::optional<Time> published(const std::string&) const override { CHECK(false); return {}; }
+        CpuValue view(const std::string&) const override { CHECK(false); return {}; }
+        bool publish(const CpuRecord&,Time) override { CHECK(false); return false; }
+    } pool;
+    auto graph = std::get<Graph>(expand(dag.graph,{0,dag.window_us}));
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram program;
+    program.exchange = &pool;
+    for (const auto& task : graph.tasks) {
+        program.cpu_lanes.insert(task.lane);
+        program.callbacks.emplace(task.id,[](const CpuCall&){ CHECK(false); return 1; });
+    }
+    const RunId run{1,2,3,4};
+    const Owner owner{2,1};
+    auto [a,b] = ipc::Channel::pair();
+    detail::WorkerWindow window;
+    detail::CpuRotation rotation;
+    auto reject = [&](RunId id,Owner domain,Time at) {
+        CHECK(window.serve(a.duplicate(),getpid(),id,domain,at,100ms,rotation).status==ipc::Status::Invalid);
+        ipc::Packet packet;
+        CHECK(b.receive_packet(getpid(),packet,0ms)==ipc::Status::Timeout);
+    };
+    CHECK(!window.prepare(run,owner,graph,plan,program,rotation.polling));
+    CHECK(window.prepare(run,owner,graph,plan,program,rotation.polling));
+    reject({1,2,3,5},owner,0);
+    reject(run,owner,0); // Failed attempts consume the prepared window.
+    CHECK(!window.prepare(run,owner,graph,plan,program,rotation.polling));
+    reject(run,{1,1},0);
+    CHECK(!window.prepare(run,owner,graph,plan,program,rotation.polling));
+    reject(run,owner,1);
+}
 }  // namespace
 
 int main() {
+    stale_worker();
     capacity();
     handoff(false);
     handoff(true);
@@ -207,6 +253,7 @@ int main() {
     CHECK(failed(deploy_stream(dag,registry(Fault::None),layout,{1,2,1,UINT64_MAX},2,mock_codec()),Error::InvalidProgram));
     exercise(Fault::Drop);
     exercise(Fault::Lost);
+    exercise(Fault::Bind);
     exercise(Fault::Late);
     exercise(Fault::None);
 }

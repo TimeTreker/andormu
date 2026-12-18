@@ -2,6 +2,7 @@
 #include "andormu/edge/validator.hpp"
 #include "receipts.hpp"
 #include "master_window.hpp"
+#include "worker_window.hpp"
 #include "journal.hpp"
 #include "admission.hpp"
 #include "storage.hpp"
@@ -535,14 +536,15 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
     return std::move(result);
 }
 
-LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
-                      Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory,
-                      std::optional<std::uint64_t> required_volume,milliseconds max_lease,
-                      detail::CpuRotation* rotation) {
+static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& slice,
+                               LocalScheduler& local,CpuExchange* exchange,milliseconds timeout,
+                               const std::string& receipt_directory,std::optional<std::uint64_t> required_volume,
+                               milliseconds max_lease,detail::CpuRotation* rotation,bool prepared) {
     if (timeout.count() <= 0 || timeout.count() > INT_MAX) return {Status::Invalid,{}};
     if (required_volume && (!*required_volume || receipt_directory.empty() || max_lease.count()<=0 ||
         max_lease.count()>INT_MAX)) return {Status::Invalid,{}};
-    Link link(channel,master,{run,owner,fingerprint(plan)});
+    const auto& plan = detail::WindowTeam::plan(local);
+    Link link(channel,master,slice);
     std::optional<detail::ReceiptJournal> journal;
     if (!receipt_directory.empty()) {
         auto provisioned = journal.emplace().provision(receipt_directory,link.slice,plan);
@@ -553,7 +555,7 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
             link.volume = *required_volume;
             link.max_lease = duration_cast<microseconds>(max_lease).count();
         }
-    } else {
+    } else if (!prepared) {
         for (const auto& slot : plan.slots())
             if (!detail::receipt_size(link.slice,slot)) return {Status::Invalid,{}};
     }
@@ -561,13 +563,11 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     auto status = link.send(Kind::Register);
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
-    auto* exchange = program.exchange;
     Time activation = 0;
     const auto boundary = plan.boundary().at;
     if (exchange && (!receipt_directory.empty() || (boundary && !rotation))) return {Status::Invalid,{}};
     if (rotation && (!exchange || bool(rotation->origin)!=bool(boundary) ||
         rotation->origin>INT64_MAX-boundary)) return {Status::Invalid,{}};
-    LocalScheduler local(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
     hooks.arm = [&]() -> std::optional<Clock::time_point> {
         if (required_volume && (status=journal->check_volume(*required_volume))!=Status::Ok)
@@ -652,8 +652,10 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     if (rotation) {
         // Overlap local validation and storage allocation with Master validation.
         // No pool reads, worker submissions or Ready until Load is authenticated.
-        if (auto issue = detail::WindowTeam::prepare(local,hooks,rotation->polling))
-            return {Status::Invalid,Result<CpuReport>(*issue)};
+        if (!prepared) {
+            if (auto issue = detail::WindowTeam::prepare(local,hooks,rotation->polling))
+                return {Status::Invalid,Result<CpuReport>(*issue)};
+        }
         status = link.expect(Kind::Load,m,timeout);
         if (status!=Status::Ok) return {status,{}};
     }
@@ -668,5 +670,40 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);
     if (status == Status::Ok) notify(Kind::Stopped);
     return {status,std::move(execution)};
+}
+
+LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph graph,
+                      Plan plan,CpuProgram program,milliseconds timeout,const std::string& receipt_directory,
+                      std::optional<std::uint64_t> required_volume,milliseconds max_lease,
+                      detail::CpuRotation* rotation) {
+    const ipc::Slice slice{run,owner,fingerprint(plan)};
+    auto* exchange = program.exchange;
+    LocalScheduler local(std::move(graph),std::move(plan),std::move(program));
+    return serve_local(std::move(channel),master,slice,local,exchange,timeout,receipt_directory,
+                       required_volume,max_lease,rotation,false);
+}
+
+std::optional<Diagnostic> detail::WorkerWindow::prepare(RunId run,Owner owner,Graph graph,Plan plan,
+                                                         CpuProgram program,Rotation& polling) {
+    if (local || !run.valid() || !owner.valid() || !program.exchange)
+        return Diagnostic{Error::InvalidProgram,{},"invalid worker preparation"};
+    slice = {run,owner,fingerprint(plan)};
+    for (const auto& slot : plan.slots())
+        if (!receipt_size(slice,slot))
+            return Diagnostic{Error::Capacity,slot.task.id,"worker receipt too large"};
+    exchange = program.exchange;
+    auto next = std::make_unique<LocalScheduler>(std::move(graph),std::move(plan),std::move(program));
+    if (auto issue = WindowTeam::prepare_supervised(*next,polling)) return issue;
+    process = getpid();
+    local = std::move(next);
+    return {};
+}
+
+LocalReport detail::WorkerWindow::serve(Channel channel,pid_t master,RunId run,Owner owner,
+                                       Time boundary,milliseconds timeout,CpuRotation& rotation) {
+    auto ready = std::move(local);
+    if (!ready || process!=getpid() || !(run==slice.run) || !(owner==slice.local) ||
+        boundary!=WindowTeam::plan(*ready).boundary().at) return {Status::Invalid,{}};
+    return serve_local(std::move(channel),master,slice,*ready,exchange,timeout,{},{},{},&rotation,true);
 }
 }  // namespace andormu::edge

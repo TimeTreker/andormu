@@ -240,7 +240,13 @@ struct LocalScheduler::Impl {
         lock.lock();
     }
 
-    std::optional<Diagnostic> prepare(const CpuHooks& hooks,detail::Rotation* rotation=nullptr) {
+    struct Observers {
+        bool remote, any;
+        static Observers from(const CpuHooks& hooks) {
+            return {hooks.supervise && hooks.terminal,hooks.supervise || hooks.timing || hooks.terminal};
+        }
+    };
+    std::optional<Diagnostic> prepare(Observers observers,detail::Rotation* rotation=nullptr) {
         if (!plan.cpu().empty() && clock!=CpuClock::Steady)
             return Diagnostic{Error::InvalidProgram,{},"CPU schedule requires steady clock"};
         if (program.wake_ahead_us<0 || program.wake_ahead_us>1000 ||
@@ -286,15 +292,14 @@ struct LocalScheduler::Impl {
         }
         if (program.imports.size() != outputs.size())
             return Diagnostic{Error::InvalidProgram,{},"unused import"};
-        if (!plan.boundary().remote.empty() &&
-            (!hooks.supervise || !hooks.terminal || !program.exchange))
+        if (!plan.boundary().remote.empty() && (!observers.remote || !program.exchange))
             return Diagnostic{Error::InvalidProgram,{},"remote inputs need supervised exchange"};
         for (const auto& [id,v] : plan.boundary().remote) {
             outputs.emplace(id,v);
             publications.emplace(id,&program.imports[id]);
         }
         const bool local = clock==CpuClock::Steady && !plan.cpu().has_thread_settings() &&
-                           !hooks.supervise && !hooks.timing && !hooks.terminal && !monitor_policy;
+                           !observers.any && !monitor_policy;
         direct = local && counts.size()==1 &&
                  std::all_of(ordered.begin(),ordered.end(),[](auto* s){return s->task.source.has_value();});
         inline_receipts = local && !direct;
@@ -936,7 +941,7 @@ struct LocalScheduler::Impl {
             return Diagnostic{Error::InvalidProgram,{},"supervision requires a steady clock"};
         std::optional<Diagnostic> issue;
         try {
-            if (!team) issue = prepare(hooks);
+            if (!team) issue = prepare(Observers::from(hooks));
             if (!issue) {
                 if (hooks.timing || monitor_policy) events.reserve(3*lanes.size()+3);
                 // A drained stream team already owns its threads and prepare()
@@ -993,7 +998,14 @@ LocalScheduler::~LocalScheduler() = default;
 
 std::optional<Diagnostic> detail::WindowTeam::prepare(LocalScheduler& local,const CpuHooks& hooks,
                                                       Rotation& rotation) {
-    return local.impl_->prepare(hooks,&rotation);
+    return local.impl_->prepare(LocalScheduler::Impl::Observers::from(hooks),&rotation);
+}
+
+std::optional<Diagnostic> detail::WindowTeam::prepare_supervised(LocalScheduler& local,
+                                                                 Rotation& rotation) {
+    // Stream workers always install supervision, timing and terminal hooks
+    // on the dispatcher. No live callback or channel is lent to the planner.
+    return local.impl_->prepare({true,true},&rotation);
 }
 
 const Plan& detail::WindowTeam::plan(const LocalScheduler& local) { return local.impl_->plan; }

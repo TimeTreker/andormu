@@ -3,6 +3,7 @@
 #include "dag_yaml.hpp"
 #include "exchange.hpp"
 #include "master_window.hpp"
+#include "worker_window.hpp"
 #include "rolling_team.hpp"
 #include "stream_cut.hpp"
 
@@ -492,11 +493,8 @@ public:
     ~Children() { finish(0ms); }
 };
 
-std::optional<Diagnostic> execute_slice(ipc::Channel channel,pid_t parent,RunId run,Owner owner,
-                                       Slice& slice,const OperatorRegistry::Binder& bind,
-                                       milliseconds timeout,detail::Exchange* exchange,
-                                       DispatchPhase* trace,detail::CpuRotation* rotation) {
-    CpuProgram program;
+std::optional<Diagnostic> bind_slice(CpuProgram& program,const Slice& slice,
+                                     const OperatorRegistry::Binder& bind,detail::Exchange* exchange) {
     program.exchange = exchange;
     for (const auto& task : slice.graph.tasks) {
         program.cpu_lanes.insert(task.lane);
@@ -511,8 +509,16 @@ std::optional<Diagnostic> execute_slice(ipc::Channel channel,pid_t parent,RunId 
         }
         program.callbacks.emplace(task.id,std::move(fn));
     }
+    return {};
+}
+
+std::optional<Diagnostic> execute_slice(ipc::Channel channel,pid_t parent,RunId run,Owner owner,
+                                       Slice& slice,const OperatorRegistry::Binder& bind,
+                                       milliseconds timeout,detail::Exchange* exchange,DispatchPhase* trace) {
+    CpuProgram program;
+    if (auto issue = bind_slice(program,slice,bind,exchange)) return issue;
     auto report = serve_cpu(std::move(channel),parent,run,owner,std::move(slice.graph),
-                            std::move(slice.plan),std::move(program),timeout,{},{},seconds(1),rotation);
+                            std::move(slice.plan),std::move(program),timeout);
     if (report.status!=ipc::Status::Ok || !report.execution ||
         !std::holds_alternative<CpuReport>(*report.execution))
         return Diagnostic{Error::WorkerUnavailable,slice.name,"supervision failed"};
@@ -530,7 +536,7 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     if (exchange) exchange->restrict_to(slice.name);
     auto d = registry.execute(dag,[&](const auto& bind) -> std::optional<Diagnostic> {
-        return execute_slice(std::move(channel),parent,run,owner,slice,bind,timeout,exchange,trace,nullptr);
+        return execute_slice(std::move(channel),parent,run,owner,slice,bind,timeout,exchange,trace);
     },slice.lanes);
     return d ? 1 : 0;
 }
@@ -546,7 +552,6 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
-        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
         detail::CpuRotation rotation;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
@@ -558,6 +563,27 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
         }
         if (auto d = rotation.team.start(local)) return d;
+        // Admission must sample the dispatcher's current CPU set. A cold-only
+        // operator must never bind before its checkpoint state is settled.
+        bool prebind = !dag.graph.cpu.admission;
+        if (cut) for (const auto& [name,node] : nodes) {
+            const auto* state = dynamic_cast<const Checkpointable*>(node);
+            if (!state || !state->can_prebind()) prebind = false;
+        }
+        auto prepare = [&](detail::WorkerWindow& window,RunId id,Slice& slice)
+                -> std::optional<Diagnostic> {
+            if (slice.name!=initial.name || slice.lanes!=initial.lanes)
+                return Diagnostic{Error::PlanMismatch,initial.name,"changed placement"};
+            CpuProgram program;
+            if (auto d = bind_slice(program,slice,bind,&exchange)) return d;
+            return window.prepare(id,owner,std::move(slice.graph),std::move(slice.plan),
+                                  std::move(program),rotation.polling);
+        };
+        // Join the planner before destroying its private callbacks, polling
+        // rotation or operator session, including on stop and channel loss.
+        std::unique_ptr<detail::WorkerWindow> successor;
+        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
+        auto begin = initial.plan.boundary().at;
         bool first = true;
         for (;;) {
             ipc::Packet command;
@@ -582,14 +608,32 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 if (next.size()!=1)
                     return Diagnostic{Error::PlanMismatch,initial.name,"missing local slice"};
                 slice = &next.front();
-                if (slice->name!=initial.name || slice->lanes!=initial.lanes)
-                    return Diagnostic{Error::PlanMismatch,initial.name,"changed placement"};
             }
             if (first) exchange.rotate(plan.rings,plan.required);
             first = false;
-            if (command[0]==1) ahead.request(rotation.origin,slice->plan.boundary().at);
-            if (auto d = execute_slice(channel.duplicate(),parent,run,owner,*slice,bind,timeout,
-                                       &exchange,nullptr,&rotation)) return d;
+            auto current = std::move(successor);
+            if (!current) {
+                current = std::make_unique<detail::WorkerWindow>();
+                if (auto d = prepare(*current,run,*slice)) return d;
+            }
+            const auto end = plan.boundary.at;
+            if (command[0]==1) {
+                if (!prebind || rotation.restore) ahead.request(rotation.origin,begin);
+                else ahead.request(rotation.origin,begin,{},[&prepare,&successor,run](
+                        std::vector<Slice>& parts) -> std::optional<Diagnostic> {
+                    if (run.version==UINT64_MAX || parts.size()!=1)
+                        return Diagnostic{Error::PlanMismatch,{},"invalid worker successor"};
+                    auto id = run;
+                    ++id.version;
+                    successor = std::make_unique<detail::WorkerWindow>();
+                    return prepare(*successor,id,parts.front());
+                });
+            }
+            auto report = current->serve(channel.duplicate(),parent,run,owner,begin,timeout,rotation);
+            if (report.status!=ipc::Status::Ok || !report.execution ||
+                !std::holds_alternative<CpuReport>(*report.execution))
+                return Diagnostic{Error::WorkerUnavailable,initial.name,"supervision failed"};
+            begin = end;
         }
     };
     return registry.execute_session(dag,execute,initial.lanes) ? 1 : 0;

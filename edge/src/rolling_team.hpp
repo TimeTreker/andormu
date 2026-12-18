@@ -44,6 +44,7 @@ public:
     void submit(const std::string& lane,std::function<void()> job);
     void drain();
     static std::optional<Diagnostic> prepare(LocalScheduler&,const CpuHooks&,Rotation&);
+    static std::optional<Diagnostic> prepare_supervised(LocalScheduler&,Rotation&);
     static const Plan& plan(const LocalScheduler&);
     static void import_history(LocalScheduler&);
     Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&);
