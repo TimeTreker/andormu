@@ -19,11 +19,21 @@ struct PayloadCodec {
 };
 PayloadCodec mock_codec();
 
+// One required cross-process binding, even when the consumer did not run.
+// latest is the inclusive publication limit after transfer and any cutoff.
+struct RemoteInput {
+    std::string consumer,port,producer;
+    Time latest;
+    std::optional<Time> published{};
+    bool late() const { return published && *published>latest; }
+};
+
 struct DeploymentReport {
     RuntimeReport runtime;
     std::map<std::uint64_t,std::string> names;
     std::map<std::uint64_t,pid_t> children;
     bool clean_exit = false;
+    std::vector<RemoteInput> remote_inputs{};
 };
 
 struct DispatchPhase {
@@ -49,6 +59,7 @@ struct StreamHooks {
     std::function<bool(Time,const DeploymentReport&)> retired{};
     std::function<bool()> stop{};
     std::optional<StreamCheckpoint> checkpoint{};
+    bool audit_inputs = false; // snapshot committed generations after global drain
 };
 struct StreamReport {
     Time windows = 0;

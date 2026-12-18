@@ -60,3 +60,9 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 可选的 [processes-delayed.yaml](../applications/autodrive/processes-delayed.yaml) 在 Processes 的 spec 下设置 `planner_delay_us: 2500`。默认值 0，取值为非负整数且小于 window_us。只用于滚动路径。首次激活前可以立即编译后继窗，后续以当前窗原定激活时刻加该偏移为规划线程唤醒时间。若当前窗提前排空并请求下一窗，就提前解除等待。停止信号也能结束等待。
 
 该选项可降低规划线程和同一时刻唤醒的工作线程之间的竞争，也可能使规划工作与后续任务重叠。它不调整节点释放、预约、预算或截止时间。部署前应同时检查错槽、缺输入、超预算和已启动任务的尾延迟。见[压力对照](../review/STREAM_PRESSURE.zh-CN.md)。
+
+### 逐端口核对
+
+设置 `StreamHooks::audit_inputs` 后，Master 在每窗排空后、轮换前填写 `DeploymentReport::remote_inputs`。每个跨进程消费端口记录消费者、端口、绑定的生产者实例、最晚可接受的发布时间和实际提交时刻。普通边从冻结时刻扣除传输时间，定时边还要求登记严格早于截止。计数包括未启动的消费者。同一生产者可能影响多个端口，未提交可能源于上游任务错槽或失败，不能直接解释为传输丢包。
+
+用 `edge_process_receipts` 的 `--stream-inputs` 代替 `--stream` 可在开始偏差之后追加三列，依次是跨进程绑定数、排空后仍未提交数、已提交但迟到数。对照脚本 `benchmarks/stream_pressure.py` 接受 `--audit-inputs`，检查每个已启动任务的跨进程输入均已及时提交。

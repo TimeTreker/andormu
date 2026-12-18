@@ -17,7 +17,7 @@ const Dag dag{{"lag@1",{
      {{{"in","sample","Count"},2}},{},2}}},
     {{"sample","source"},{"read","consumer"}},3*step};
 const ProcessLayout layout{"lag@1",{{"io","a"},{"cpu","b"}},6,64};
-enum class Fault { None, Drop, Lost, Late };
+enum class Fault { None, Drop, Lost, Late, Local };
 
 class Test final : public StatefulOperator {
     int calls = 0;
@@ -37,7 +37,7 @@ public:
             return MockData{{"n",tick+1},{"pid",getpid()}};
         }
         const auto& m = std::any_cast<const MockData&>(*c.inputs.at("in"));
-        CHECK(m.at("n")==tick-1 && m.at("pid")!=getpid());
+        CHECK(m.at("n")==tick-1 && (m.at("pid")==getpid())==(fault==Fault::Local));
         CHECK(c.snapshot.origin.sampled==(tick-2)*step);
         return 1;
     }
@@ -54,6 +54,7 @@ void exercise(Fault f) {
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
+    hooks.audit_inputs = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -62,6 +63,14 @@ void exercise(Fault f) {
             workers = frame.children;
         }
         CHECK(frame.children==workers && frame.runtime.activation==origin+i*dag.window_us);
+        CHECK(frame.remote_inputs.size()==(i ? 3u : 1u));
+        for (const auto& link : frame.remote_inputs) {
+            const auto tick = link.latest/step;
+            CHECK(link.port=="in" && link.consumer=="read/"+std::to_string(tick));
+            CHECK(link.producer=="sample/"+std::to_string(tick-2));
+            if (f==Fault::Drop && tick==4) CHECK(!link.published && !link.late());
+            else if (f!=Fault::Late) CHECK(link.published && !link.late());
+        }
         for (const auto& [id,d] : frame.runtime.domains) {
             CHECK(d.stopped && d.drained && d.slice.run.version==static_cast<unsigned>(i)+1);
             if (i==1 && id==2 && f==Fault::Drop) {
@@ -98,6 +107,23 @@ void exercise(Fault f) {
 }  // namespace
 
 int main() {
+    RemoteInput input{"read/2","in","sample/0",42};
+    CHECK(!input.published && !input.late());
+    input.published = 42;
+    CHECK(!input.late());
+    input.published = 43;
+    CHECK(input.late());
+    // Same-process history uses the same backing pool without crossing IPC.
+    auto local = layout;
+    local.processes["cpu"] = "a";
+    StreamHooks audit;
+    audit.audit_inputs = true;
+    audit.retired = [](Time,const DeploymentReport& frame) {
+        CHECK(frame.remote_inputs.empty());
+        return true;
+    };
+    CHECK(std::get<StreamReport>(deploy_stream(dag,registry(Fault::Local),local,
+        {8,2,1,1},2,mock_codec(),audit)).timing_pass());
     auto small = layout;
     small.slots = 5;
     CHECK(failed(deploy_stream(dag,registry(Fault::None),small,{1,2,1,1},2,mock_codec()),Error::Capacity));

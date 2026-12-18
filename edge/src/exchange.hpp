@@ -10,6 +10,7 @@ struct Route {
 };
 using Routes = std::map<std::string,Route>;
 struct Ring {
+    std::string writer;
     Time period = 0, retention = 0;
     std::size_t count = 0;
 };

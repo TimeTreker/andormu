@@ -13,6 +13,7 @@
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
+#include <utility>
 #include <unistd.h>
 
 namespace andormu::edge {
@@ -77,6 +78,8 @@ struct StreamPlan {
     detail::Routes banks;
     std::map<std::string,Time> expires;
     detail::Outputs required;
+    bool audit = false;
+    std::vector<RemoteInput> inputs;
 
     std::optional<Diagnostic> configure(const Dag& dag,const ProcessLayout& layout) {
         std::map<std::string,const PeriodicTask*> paths;
@@ -106,9 +109,9 @@ struct StreamPlan {
                 static_cast<std::size_t>(current+previous)>layout.slots-banks.size())
                 return Diagnostic{Error::Capacity,key,"stream pool smaller than live version bound"};
             ring.count = static_cast<std::size_t>(current+previous);
-            const auto& writer = layout.processes.at(paths.at(key)->lane);
+            ring.writer = layout.processes.at(paths.at(key)->lane);
             for (std::size_t i=0; i<ring.count; ++i)
-                banks.emplace(key+"/"+std::to_string(i),detail::Route{writer,readers.at(key),{}});
+                banks.emplace(key+"/"+std::to_string(i),detail::Route{ring.writer,readers.at(key),{}});
         }
         return {};
     }
@@ -168,6 +171,14 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         }
         part.tasks.push_back(t);
         for (const auto& input : t.inputs) {
+            if (stream && stream->audit) {
+                const auto path = input.producer.substr(0,input.producer.rfind('/'));
+                if (stream->rings.at(path).writer!=process) {
+                    const auto limit = input.timing ?
+                        std::min(slot.start,input.timing->cutoff-1) : slot.start;
+                    stream->inputs.push_back({t.id,input.port,input.producer,limit-input.transfer});
+                }
+            }
             if (original.boundary().outputs.count(input.producer)) {
                 part.boundary.outputs.emplace(input.producer,nominal.at(input.producer));
                 continue;
@@ -538,6 +549,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         if (windows>(INT64_MAX-plan.boundary.at)/dag.window_us)
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
+        plan.audit = hooks.audit_inputs;
         auto prepared = partition(dag,layout,dag.window_us,routes,&plan);
         if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
         auto& slices = std::get<std::vector<Slice>>(prepared);
@@ -554,6 +566,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             if (!pid) {
                 a.close();
                 links.clear();
+                plan.audit = false;
+                plan.inputs.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut)); }
                 catch (...) { _exit(1); }
@@ -599,6 +613,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.required.insert(boundary.outputs.begin(),boundary.outputs.end());
             }
             exchange.rotate(plan.rings,plan.required);
+            if (plan.audit) frame.remote_inputs = std::exchange(plan.inputs,{});
             if (more) ahead.request(origin,slices.front().plan.boundary().at);
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {
@@ -633,6 +648,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 }
                 for (const auto& event : d.timing) total.events += event.second.size();
             }
+            for (auto& input : frame.remote_inputs)
+                input.published = exchange.published(input.producer);
             ++total.windows;
             if (cut && (!total.timing_pass() ||
                 !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout)))

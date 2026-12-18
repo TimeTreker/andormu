@@ -26,7 +26,7 @@ def metrics(rows):
 
 def measure(args, binary, deployment, processes, output, expected):
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
-           processes, str(args.windows), "--stream"]
+           processes, str(args.windows), "--stream-inputs" if args.audit_inputs else "--stream"]
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
@@ -36,8 +36,15 @@ def measure(args, binary, deployment, processes, output, expected):
     by_node = defaultdict(list)
     ids = set()
     windows = set()
+    remote = Counter(required=0, absent=0, late=0)
     for line in raw.decode().splitlines():
         index, key, done, missing, delay, *events = line.split()
+        if args.audit_inputs:
+            required, absent, late = map(int, events[:3])
+            events = events[3:]
+            if min(absent, late) < 0 or absent + late > required or (int(delay) >= 0 and absent + late):
+                raise ValueError(f"inconsistent remote inputs {line}")
+            remote.update(required=required, absent=absent, late=late)
         if key in ids or done not in ("0", "1") or missing not in ("0", "1") or int(delay) < -1:
             raise ValueError(f"invalid receipt {line}")
         ids.add(key)
@@ -47,6 +54,8 @@ def measure(args, binary, deployment, processes, output, expected):
         raise ValueError("changed task set or incomplete window sequence")
     expected.update(ids)
     total = metrics([r for rows in by_node.values() for r in rows])
+    if args.audit_inputs:
+        total["remote"] = dict(remote)
     if (p.returncode == 0) != (total["tasks"] == total["completed"] and not total["events"]):
         raise ValueError("exit code does not match receipts")
     return dict(exit=p.returncode, elapsed_s=round(time.monotonic()-start, 3), sha256=sha(raw),
@@ -69,6 +78,7 @@ def main():
     for name in ("binary", "dag", "a", "b", "mock", "processes", "output"):
         p.add_argument(name, type=Path)
     p.add_argument("--windows", type=int, default=20)
+    p.add_argument("--audit-inputs", action="store_true", help="audit exact cross-process bindings after drain")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
