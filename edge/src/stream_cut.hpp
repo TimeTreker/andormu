@@ -42,6 +42,6 @@ public:
     bool begin(RunId);
     bool commit(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,Time,
                 const BoundaryState&,const std::map<std::string,Time>& expires,
-                const Exchange&,std::chrono::milliseconds timeout);
+                const Exchange&,std::chrono::milliseconds timeout,CommitTrace*);
 };
 }  // namespace andormu::edge::detail

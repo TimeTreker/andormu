@@ -310,7 +310,10 @@ bool StreamCut::begin(RunId run) {
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
                        RunId run,Time start,const BoundaryState& b,
                        const std::map<std::string,Time>& expires,const Exchange& pool,
-                       std::chrono::milliseconds timeout) {
+                       std::chrono::milliseconds timeout,CommitTrace* trace) {
+    using namespace std::chrono;
+    auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
+    if (trace) trace->collecting = now();
     Writer w(DurableFile::limit);
     w.string(guarded ? guarded_cut : plain_cut);
     w.string(identity);
@@ -349,7 +352,14 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
         w.blob(pool.copy(id));
         if (!w.valid) return false;
     }
-    return file->save(w);
+    if (!trace) return file->save(w);
+    trace->saving = now();
+    SyncTimes times;
+    const bool ok = file->save(w,&times);
+    if (ok) trace->durable = now();
+    trace->file_sync_us = duration_cast<microseconds>(times.file).count();
+    trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
+    return ok;
 }
 }  // namespace andormu::edge::detail
 

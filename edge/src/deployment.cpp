@@ -587,6 +587,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                                    const ProcessLayout& layout,RunId run,Time windows,
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
     if (hooks.takeover_trace) *hooks.takeover_trace = {};
+    if (hooks.commit_trace) *hooks.commit_trace = {};
     if (!run.valid() || windows<0 || dag.window_us<=0 || windows>INT64_MAX/dag.window_us ||
         (windows && static_cast<std::uint64_t>(windows-1)>UINT64_MAX-run.version) ||
         timeout<=lead || timeout.count()>INT_MAX)
@@ -660,6 +661,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
             if (hooks.stop && hooks.stop()) { total.requested_stop = true; break; }
+            if (hooks.commit_trace) *hooks.commit_trace = {};
             if (total.windows && run.version==UINT64_MAX)
                 return Diagnostic{Error::Overflow,{},"stream version"};
             // A one-byte control command starts preparation only. Every
@@ -779,7 +781,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 input.published = exchange.published(input.producer);
             ++total.windows;
             if (cut && (!total.timing_pass() ||
-                !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout)))
+                !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,hooks.commit_trace)))
                 return Diagnostic{Error::CallbackFailed,{},"stream cut incomplete, recovery blocked"};
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};

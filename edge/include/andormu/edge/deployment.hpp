@@ -84,6 +84,11 @@ struct TakeoverTrace {
     // Steady-clock microseconds. A zero means that stage did not complete.
     Time released = 0, verified = 0, restored = 0, durable = 0;
 };
+struct CommitTrace {
+    // Steady-clock microseconds. A failed save never sets durable.
+    Time collecting = 0, saving = 0, durable = 0;
+    Time file_sync_us = 0, directory_sync_us = 0; // included in save time
+};
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
     std::function<bool(Time,const DeploymentReport&)> retired{};
@@ -94,6 +99,7 @@ struct StreamHooks {
     std::function<void(RunId,const ipc::Packet&)> offer{};
     std::optional<StreamStandby> standby{};
     TakeoverTrace* takeover_trace = nullptr; // optional, last attempt, supervisor only
+    CommitTrace* commit_trace = nullptr; // optional, current window, supervisor only
 };
 struct StreamReport {
     Time windows = 0;

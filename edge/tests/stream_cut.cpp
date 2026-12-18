@@ -79,9 +79,13 @@ void takeover() {
         close(ready[0]);
         close(ack[1]);
         StreamHooks hooks;
+        CommitTrace commit;
+        hooks.commit_trace = &commit;
         hooks.retired = [&](Time index,const DeploymentReport& report) -> bool {
             CHECK(index==0);
             const auto t = report.runtime.activation;
+            CHECK(commit.collecting>=t && commit.saving>=commit.collecting && commit.durable>=commit.saving);
+            CHECK(commit.file_sync_us+commit.directory_sync_us<=commit.durable-commit.saving);
             CHECK(write(ready[1],&t,sizeof(t))==sizeof(t));
             char go;
             CHECK(read(ack[0],&go,1)==1);
@@ -325,7 +329,11 @@ void uncertain() {
     CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
     CHECK(ticks(dir)=="0\n1\n2\n");
     Directory large;
-    CHECK(failed(launch(large,first,1,Mode::Oversize),Error::CallbackFailed));
+    CommitTrace trace{1,1,1,1,1};
+    StreamHooks hooks;
+    hooks.commit_trace = &trace;
+    CHECK(failed(launch(large,first,1,Mode::Oversize,hooks),Error::CallbackFailed));
+    CHECK(trace.collecting && !trace.saving && !trace.durable && !trace.file_sync_us && !trace.directory_sync_us);
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 

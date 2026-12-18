@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstring>
 #include <string_view>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <thread>
 
@@ -110,11 +111,21 @@ int main(int argc,char** argv) {
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
         [](const StreamRecoveryPoint&) { return false; }};
     auto [sender,receiver] = ipc::Channel::pair();
+    // The primary alone writes the optional sample. Read after waitpid so
+    // no diagnostic I/O is added to the critical path before Master loss.
+    std::shared_ptr<CommitTrace> sample;
+    if (std::getenv("EDGE_TAKEOVER_TRACE")) {
+        void* p = mmap(nullptr,sizeof(CommitTrace),PROT_READ|PROT_WRITE,
+                       MAP_ANONYMOUS|MAP_SHARED,-1,0);
+        CHECK(p!=MAP_FAILED);
+        sample.reset(new (p) CommitTrace{},[](CommitTrace* t) { munmap(t,sizeof(*t)); });
+    }
     const auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
         CHECK(!setpgid(0,0));
         receiver.close();
+        hooks.commit_trace = sample.get();
         if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
             CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
         };
@@ -133,7 +144,7 @@ int main(int argc,char** argv) {
         _exit(1);
     }
     sender.close();
-    Time ready = 0, released = 0, at = 0;
+    Time ready = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
     auto reap = [&] {
         int status;
@@ -143,7 +154,7 @@ int main(int argc,char** argv) {
         // Reap only the old process group, never the standby workers.
         do { child = waitpid(-pid,nullptr,0); } while (child>0 || (child<0 && errno==EINTR));
         CHECK(child<0 && errno==ECHILD);
-        released = now();
+        reaped = released = now();
         CHECK(WEXITSTATUS(status)==3 || WEXITSTATUS(status)==23);
         committed = WEXITSTATUS(status)==23;
         if (!committed) CHECK(!inspect_stream_checkpoint(dir.path));
@@ -205,6 +216,16 @@ int main(int argc,char** argv) {
         if (!released) reap();
         if (!committed) { std::cout << "no_cut\n"; return 3; }
         if (!at) inspect();
+    }
+    if (sample) {
+        const auto& c = *sample;
+        CHECK(c.collecting && c.collecting<=c.saving && c.saving<=c.durable && c.durable<=reaped);
+        CHECK(c.file_sync_us+c.directory_sync_us<=c.durable-c.saving);
+        std::cout << "cut " << at-c.collecting << ' ' << c.saving-c.collecting << ' '
+                  << c.durable-c.saving << ' ' << c.file_sync_us << ' '
+                  << c.directory_sync_us << ' ' << reaped-c.durable << ' ';
+    }
+    if (hot) {
         auto elapsed = [](Time a,Time b) { return b ? b-a : -1; };
         std::cout << "hot " << (ready ? at-ready : 0) << ' '
                   << elapsed(trace.released,trace.verified) << ' '
