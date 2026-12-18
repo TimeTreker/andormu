@@ -58,6 +58,10 @@ auto result = deploy_stream(dag, registry, layout, new_run_id, windows, codec, h
 
 ### 热备与预备接管
 
+持续运行时，主组规划线程在下一窗切片准备后，预写并同步下一版本在途标记，另在独立匿名文件中预留并同步 16 KiB 正文空间。排空后才写入实际检查点。等长覆盖使用 fdatasync，其余写入使用 fsync。原子替换和目录同步保持不变。匿名文件不受支持时回到同步路径。每个 Master 至多多占两个匿名文件描述符。
+
+小检查点可以使用 CPU cut v2，正文填充至 16 KiB，校验覆盖填充区，读取时要求填充全零。较大检查点、非预留路径和旧提交点保持 v1。升级主备双方后再开启滚动预备，旧版进程无法接续 v2。
+
 [接口](../include/andormu/edge/deployment.hpp) · [两进程示例](../tests/stream_takeover.cpp) · [所有权决策](../adr/0005-stream-standby.md)
 
 1. 单线程服务管理器在启动主 Master 前创建私有 `ipc::Channel::pair()`。主 Master 提供 `StreamHooks::offer`，每窗在激活前发送一次本窗 RunId 对应的下窗预告。回调应保持非阻塞。包内只有身份、配置摘要、时间和名义历史，受 16 KiB 上限约束。超限时拒绝该次运行。

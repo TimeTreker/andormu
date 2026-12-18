@@ -39,6 +39,7 @@ public:
     bool prepare(const std::string& process,const OperatorRegistry::Nodes&) const;
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool stage_intent(RunId);
+    bool stage_window(RunId);
     bool begin(RunId);
     bool commit(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,Time,
                 const BoundaryState&,const std::map<std::string,Time>& expires,

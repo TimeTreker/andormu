@@ -31,6 +31,11 @@ extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
     return __real_write(fd,data,size);
 }
 extern "C" int __real_fsync(int);
+extern "C" int __real_fdatasync(int);
+extern "C" int __wrap_fdatasync(int fd) {
+    if (armed==Fault::FileSync) return fault(EIO);
+    return __real_fdatasync(fd);
+}
 extern "C" int __wrap_fsync(int fd) {
     if (armed==Fault::FileSync || armed==Fault::DirSync) {
         struct stat st{};
@@ -138,7 +143,38 @@ int main() {
     CHECK(stale && std::filesystem::remove(inspect.path+"/lock"));
     std::ofstream(inspect.path+"/lock") << "different";
     CHECK(!stale->promote() && !stale->owned());
+    for (auto size : {8u,16384u,32000u}) {
+        Directory stream;
+        auto owner = DurableFile::open(stream.path,true);
+        ipc::wire::Writer body(DurableFile::limit);
+        body.bytes.resize(size,77);
+        CHECK(owner && owner->save(data));
+        CHECK(owner->stage_window(replacement) && !owner->stage_window(replacement));
+        CHECK(!owner->save(replacement) && owner->load()==data.bytes);
+        CHECK(!std::filesystem::exists(stream.path+"/pending"));
+        CHECK(owner->save_window(body) && owner->load()==body.bytes);
+        CHECK(!owner->save(data) && owner->load()==body.bytes);
+        CHECK(owner->save(replacement) && owner->load()==replacement.bytes);
+        CHECK(owner->stage_window(data));
+        owner.reset(); // Abandoned anonymous files must never become recovery images.
+        CHECK(DurableFile::inspect(stream.path)->load()==replacement.bytes);
+    }
 #ifdef EDGE_TEST_IO_ERRORS
+    for (auto injection : {Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+        Directory stream;
+        auto owner = DurableFile::open(stream.path,true);
+        CHECK(owner && owner->save(data) && owner->stage_window(replacement));
+        ipc::wire::Writer body;
+        body.bytes.resize(DurableFile::window_bytes,42);
+        writes = 0;
+        armed = injection;
+        CHECK(!owner->save_window(body) && armed==Fault::None);
+        CHECK(!owner->owned() && !owner->save(replacement));
+        owner.reset();
+        auto view = DurableFile::open(stream.path,false);
+        CHECK(view && view->load()==(injection==Fault::DirSync ? body.bytes : data.bytes));
+    }
+    writes = 0;
     for (auto injection : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory disk;
         auto prior = DurableFile::open(disk.path,true);

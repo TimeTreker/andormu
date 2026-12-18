@@ -1,5 +1,6 @@
 #include "stream_cut.hpp"
 #include "hash.hpp"
+#include <algorithm>
 
 namespace andormu::edge::detail {
 namespace {
@@ -8,15 +9,17 @@ using ipc::wire::Writer;
 constexpr auto plain_cut = "cpu-cut-1";
 constexpr auto guarded_cut = "cpu-cut-reconciled-1";
 
-std::optional<StreamRecoveryPoint> header(Reader& r,std::uint64_t& signature) {
+std::optional<StreamRecoveryPoint> header(Reader& r,std::uint64_t& signature,bool& padded) {
     const auto tag = r.string();
-    if (tag!=plain_cut && tag!=guarded_cut) return {};
+    padded = tag=="cpu-cut-2" || tag=="cpu-cut-reconciled-2";
+    if (padded ? r.bytes.size()!=DurableFile::window_bytes : tag!=plain_cut && tag!=guarded_cut) return {};
     auto identity = r.string();
     signature = r.get();
     const auto previous = get_run(r);
     const auto origin = r.time(), next = r.time();
     if (!r.valid || !previous.valid() || !origin || !next || origin>INT64_MAX-next) return {};
-    return StreamRecoveryPoint{std::move(identity),previous,origin,next,tag==guarded_cut};
+    return StreamRecoveryPoint{std::move(identity),previous,origin,next,
+                               tag==guarded_cut || tag=="cpu-cut-reconciled-2"};
 }
 
 bool future(const StreamRecoveryPoint& point) {
@@ -164,7 +167,8 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     const auto bytes = file->load();
     Reader r{bytes};
     std::uint64_t stored = 0;
-    const auto point = header(r,stored);
+    bool padded = false;
+    const auto point = header(r,stored,padded);
     if (!point || point->identity!=identity || stored!=signature ||
         point->reconciliation_required!=guarded || !future(*point)) return false;
     const auto prior = point->previous;
@@ -210,7 +214,10 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
         expires.emplace(id,until);
         retained.emplace(id,std::make_pair(at,std::move(data)));
     }
-    if (!r.done()) return false;
+    if (padded) {
+        if (!r.valid || !std::all_of(bytes.begin()+r.pos,bytes.end(),[](auto c) { return !c; }))
+            return false;
+    } else if (!r.done()) return false;
     if (!hot) pool.rotate(rings,b.outputs);
     for (const auto& [id,data] : retained)
         if (!pool.seed(id,data.first,data.second)) return false;
@@ -301,6 +308,12 @@ bool StreamCut::stage_intent(RunId run) {
     return standby && file->prewrite(intent(run));
 }
 
+bool StreamCut::stage_window(RunId run) {
+    if (run.version==UINT64_MAX) return true;
+    ++run.version;
+    return file->stage_window(intent(run));
+}
+
 bool StreamCut::begin(RunId run) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
@@ -316,6 +329,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     if (trace) trace->collecting = now();
     Writer w(DurableFile::limit);
     w.string(guarded ? guarded_cut : plain_cut);
+    const auto version = w.bytes.size()-1;
     w.string(identity);
     w.put(signature);
     put_run(w,run);
@@ -352,10 +366,16 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
         w.blob(pool.copy(id));
         if (!w.valid) return false;
     }
-    if (!trace) return file->save(w);
+    // The v2 tag identifies a fixed-length body with checked zero padding.
+    // Large cuts and the old exact-length format remain readable.
+    if (w.valid && file->reserved() && w.bytes.size()<DurableFile::window_bytes) {
+        w.bytes[version] = '2';
+        w.bytes.resize(DurableFile::window_bytes);
+    }
+    if (!trace) return file->save_window(w);
     trace->saving = now();
     SyncTimes times;
-    const bool ok = file->save(w,&times);
+    const bool ok = file->save_window(w,&times);
     if (ok) trace->durable = now();
     trace->file_sync_us = duration_cast<microseconds>(times.file).count();
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
@@ -370,6 +390,7 @@ std::optional<StreamRecoveryPoint> inspect_stream_checkpoint(const std::string& 
     const auto bytes = file->load();
     ipc::wire::Reader r{bytes};
     std::uint64_t signature = 0;
-    return detail::header(r,signature);
+    bool padded = false;
+    return detail::header(r,signature,padded);
 }
 }  // namespace andormu::edge

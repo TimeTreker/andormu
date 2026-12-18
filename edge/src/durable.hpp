@@ -34,6 +34,12 @@ public:
     // Sync an unnamed record before promotion. Unsupported filesystems
     // retain the ordinary synchronous save path.
     bool prewrite(const ipc::wire::Writer&);
+    // Under the stream lease, stage anonymous storage for the next cut
+    // and the exact intent that must follow it. Publish in that order.
+    static constexpr std::size_t window_bytes = 16384;
+    bool stage_window(const ipc::wire::Writer& next_intent);
+    bool reserved() const { return window_>=0; }
+    bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     bool promote();
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -50,6 +56,8 @@ private:
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
+    bool stage(const ipc::wire::Writer&);
+    bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*);
     std::optional<std::uint64_t> volume_;
     DurableFile() = default;
     int dir_ = -1, lock_ = -1;
@@ -57,6 +65,8 @@ private:
     std::string boot_;
     std::string standby_path_;
     int prepared_ = -1;
+    int window_ = -1;
+    bool staging_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;
 };

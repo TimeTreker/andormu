@@ -1,6 +1,7 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
 #include "recovery_fixture.hpp"
+#include "../src/durable.hpp"
 #include <sys/prctl.h>
 #include <thread>
 
@@ -152,6 +153,22 @@ void advanced_boundary() {
     CHECK(std::get<StreamReport>(initial).requested_stop);
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
+    // A checksummed but malformed padded cut is not an activation grant.
+    auto image = detail::DurableFile::open(dir.path,false);
+    CHECK(image);
+    ipc::wire::Writer valid;
+    valid.bytes = image->load();
+    if (valid.bytes.size()==detail::DurableFile::window_bytes) {
+        CHECK(valid.bytes.back()==0);
+        auto invalid = valid;
+        invalid.bytes.back() = 7;
+        CHECK(image->save(invalid));
+        image.reset();
+        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
+        image = detail::DurableFile::open(dir.path,false);
+        CHECK(image && image->save(valid));
+    }
+    image.reset();
     auto changed = groups;
     changed.handoff_advance_us = 0;
     CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));

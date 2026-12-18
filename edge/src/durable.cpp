@@ -34,11 +34,12 @@ bool transfer(int fd,ipc::Packet& bytes,bool writing) {
     }
     return true;
 }
-bool sync_file(int fd,std::chrono::nanoseconds* elapsed) {
-    if (!elapsed) return fsync(fd)==0;
+bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false) {
+    auto sync = [&] { return data_only ? fdatasync(fd) : fsync(fd); };
+    if (!elapsed) return sync()==0;
     using namespace std::chrono;
     const auto start = steady_clock::now();
-    const auto rc = fsync(fd);
+    const auto rc = sync();
     *elapsed = duration_cast<nanoseconds>(steady_clock::now()-start);
     return rc==0;
 }
@@ -65,7 +66,11 @@ std::unique_ptr<DurableFile> DurableFile::standby(const std::string& directory) 
 }
 
 bool DurableFile::prewrite(const ipc::wire::Writer& record) {
-    if (standby_path_.empty() || failed_ || owner_!=getpid() || !prepared_record_.empty() ||
+    return !standby_path_.empty() && stage(record);
+}
+
+bool DurableFile::stage(const ipc::wire::Writer& record) {
+    if (failed_ || owner_!=getpid() || !prepared_record_.empty() ||
         !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
     auto bytes = envelope(boot_,record);
     if (bytes.empty()) return false;
@@ -76,6 +81,17 @@ bool DurableFile::prewrite(const ipc::wire::Writer& record) {
     } else if (!transfer(prepared_,bytes,true) || !sync_file(prepared_,nullptr)) {
         failed_ = true;
     }
+    return !failed_;
+}
+
+bool DurableFile::stage_window(const ipc::wire::Writer& next) {
+    if (read_only_ || !owned() || staging_ || !stage(next)) return false;
+    staging_ = true;
+    if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.
+    window_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+    ipc::Packet space(window_bytes+overhead);
+    if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,nullptr) ||
+        lseek(window_,0,SEEK_SET)!=0) failed_ = true;
     return !failed_;
 }
 
@@ -135,6 +151,7 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
 }
 
 DurableFile::~DurableFile() {
+    if (window_>=0) ::close(window_);
     if (prepared_>=0) ::close(prepared_);
     if (lock_>=0) ::close(lock_);
     if (dir_>=0) ::close(dir_);
@@ -142,30 +159,49 @@ DurableFile::~DurableFile() {
 bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && owner_==getpid(); }
 
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (staging_ || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
+    if (!publish(record,prepared_,prepared_>=0,times)) return false;
+    prepared_record_.clear();
+    return true;
+}
+
+bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (!staging_) return save(record,times);
+    if (!publish(record,window_,false,times)) return false;
+    staging_ = false;
+    return true;
+}
+
+bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synced,SyncTimes* times) {
     if (times) *times = {};
     if (read_only_ || !owned() || !record.valid || record.bytes.empty() ||
         record.bytes.size()>limit) return false;
-    if (!prepared_record_.empty() && record.bytes!=prepared_record_) return false;
     // A failed directory sync can leave either generation durable. Stop writing
     // until a new owner has reopened and validated the actual committed image.
     failed_ = true;
     if (!qualified()) return false;
-    if (prepared_>=0) {
-        // Name the private O_TMPFILE only after acquiring the exclusive lease.
-        const auto path = "/proc/self/fd/"+std::to_string(prepared_);
+    if (staged>=0) {
+        if (!synced) {
+            auto bytes = envelope(boot_,record);
+            if (bytes.empty() || !transfer(staged,bytes,true) ||
+                (record.bytes.size()<window_bytes && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
+                !sync_file(staged,times ? &times->file : nullptr,
+                           record.bytes.size()==window_bytes)) return false;
+        }
+        // Unnamed data has no recovery authority until fully synced.
+        const auto path = "/proc/self/fd/"+std::to_string(staged);
         if (linkat(AT_FDCWD,path.c_str(),dir_,"pending",AT_SYMLINK_FOLLOW)) return false;
-        const int fd = prepared_;
-        prepared_ = -1;
+        const int fd = staged;
+        staged = -1;
         if (::close(fd)) return false;
     } else {
         auto bytes = envelope(boot_,record);
         if (bytes.empty()) return false;
         const auto fd = openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600);
         if (fd<0) return false;
-        const bool synced = transfer(fd,bytes,true) && sync_file(fd,times ? &times->file : nullptr);
-        if (::close(fd) || !synced) return false;
+        const bool written = transfer(fd,bytes,true) && sync_file(fd,times ? &times->file : nullptr);
+        if (::close(fd) || !written) return false;
     }
-    prepared_record_.clear();
     if (renameat(dir_,"pending",dir_,"image") ||
         !sync_file(dir_,times ? &times->directory : nullptr)) return false;
     failed_ = false;

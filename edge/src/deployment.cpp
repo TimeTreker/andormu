@@ -270,6 +270,8 @@ class Lookahead {
     std::optional<Frame> pending;
     std::exception_ptr fault;
     bool requested = false, closing = false, needed = false;
+    std::function<bool()> stage;
+    bool staged = false;
     steady_clock::time_point earliest{};
     std::thread thread;
 
@@ -291,7 +293,11 @@ class Lookahead {
                 auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
                 if (std::holds_alternative<std::vector<Slice>>(next))
                     exchange.prepare_next(plan.rings,plan.required);
+                // Only writes anonymous files. The Master waits for this
+                // generation before publishing anything under the lease.
+                const bool ok = !stage || stage();
                 lock.lock();
+                staged = ok;
                 pending.emplace(std::move(next));
                 changed.notify_one();
             }
@@ -314,8 +320,9 @@ public:
         changed.notify_one();
         thread.join();
     }
-    void request(Time origin,Time begin) {
+    void request(Time origin,Time begin,std::function<bool()> storage = {}) {
         std::lock_guard lock(mutex);
+        stage = std::move(storage);
         earliest = {};
         needed = false;
         if (origin && delay) {
@@ -326,6 +333,13 @@ public:
         }
         requested = true;
         changed.notify_one();
+    }
+    bool storage_ready() {
+        std::unique_lock lock(mutex);
+        needed = true;
+        changed.notify_one();
+        changed.wait(lock,[&]{return pending || fault;});
+        return !fault && staged;
     }
     Frame take() {
         std::unique_lock lock(mutex);
@@ -692,7 +706,11 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             frame.begin_us = slices.front().plan.boundary().at;
             frame.end_us = plan.boundary.at;
             const bool promoting = hot && !total.windows;
-            if (more && !promoting) ahead.request(origin,frame.begin_us);
+            auto plan_next = [&] {
+                if (cut) ahead.request(origin,frame.begin_us,[&cut,run] { return cut->stage_window(run); });
+                else ahead.request(origin,frame.begin_us);
+            };
+            if (more && !cut) plan_next();
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {
                 auto& slice = slices[i];
@@ -709,6 +727,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
             if (cut && !recovering && !cut->begin(run))
                 return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
+            if (cut && more && !recovering) plan_next();
             std::optional<Diagnostic> refused;
             ActivationGuard arm;
             if (recovering || hooks.offer) arm = [&](Time at) {
@@ -736,7 +755,6 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"standby intent not durable");
                     if (trace) trace->durable = now();
-                    if (more) ahead.request(origin,frame.begin_us);
                 } else if (recovering) {
                     // Cold preparation may itself exhaust the original window.
                     // Keep the committed image intact until the Ready barrier.
@@ -749,6 +767,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     if (packet.empty()) return reject(Error::Capacity,"standby preview too large");
                     hooks.offer(run,packet);
                 }
+                if (recovering && more) plan_next();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
@@ -780,7 +799,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             for (auto& input : frame.remote_inputs)
                 input.published = exchange.published(input.producer);
             ++total.windows;
-            if (cut && (!total.timing_pass() ||
+            if (cut && (!total.timing_pass() || (more && !ahead.storage_ready()) ||
                 !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,hooks.commit_trace)))
                 return Diagnostic{Error::CallbackFailed,{},"stream cut incomplete, recovery blocked"};
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
