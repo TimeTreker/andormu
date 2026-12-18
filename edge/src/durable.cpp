@@ -3,6 +3,7 @@
 #include "storage.hpp"
 
 #include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #include <sys/file.h>
@@ -18,8 +19,20 @@ bool regular(int fd,struct stat& st) {
     return fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_nlink==1;
 }
 std::uint64_t checksum(const ipc::Packet& bytes,std::size_t n) {
+    // A zero byte only multiplies the FNV state. Fold full, verified zero
+    // blocks at the end of a padded cut without changing the wire checksum.
+    static constexpr unsigned char zeros[256]{};
+    constexpr auto factor = [] {
+        Hash h{1};
+        for (auto b : zeros) h.byte(b);
+        return h.value;
+    }();
+    const auto end = n;
+    while (n>=sizeof(zeros) && !std::memcmp(bytes.data()+n-sizeof(zeros),zeros,sizeof(zeros)))
+        n -= sizeof(zeros);
     Hash hash;
     for (std::size_t i=0; i<n; ++i) hash.byte(bytes[i]);
+    for (; n<end; n+=sizeof(zeros)) hash.value *= factor;
     return hash.value;
 }
 bool transfer(int fd,ipc::Packet& bytes,bool writing) {
@@ -250,23 +263,39 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
     return true;
 }
 
-ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot) const {
+ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot,
+                             ipc::Packet bytes) const {
     if (!owned() || bound>limit || previous_boot==boot_ ||
         (!previous_boot.empty() && previous_boot.size()!=36)) return {};
     const int fd = openat(dir_,"image",O_RDONLY|flags);
     if (fd<0) return {};
     struct stat st{};
-    ipc::Packet bytes;
-    if (regular(fd,st) && st.st_size>0 && static_cast<std::uint64_t>(st.st_size)<=bound+overhead)
+    if (!regular(fd,st) || st.st_size<=static_cast<off_t>(overhead) ||
+        static_cast<std::uint64_t>(st.st_size)>bound+overhead) {
+        ::close(fd);
+        return {};
+    }
+    try {
         bytes.resize(static_cast<std::size_t>(st.st_size));
-    const bool ok = !bytes.empty() && transfer(fd,bytes,false);
+    } catch (...) {
+        ::close(fd);
+        throw;
+    }
+    const bool ok = transfer(fd,bytes,false);
     if (::close(fd) || !ok) return {};
     ipc::wire::Reader r{bytes};
     const auto& expected = previous_boot.empty() ? boot_ : previous_boot;
     if (r.get(4)!=magic || r.string()!=expected) return {};
-    auto record = r.blob(bound);
+    // The envelope has a fixed-size boot ID and exactly one length-prefixed
+    // record. Verify in place before exposing or moving any payload bytes.
+    const auto size = bytes.size()-overhead;
+    if (r.get()!=size || !r.valid) return {};
+    const auto begin = r.pos;
+    r.pos += size;
     const auto hash = checksum(bytes,r.pos);
     if (r.get()!=hash || !r.done()) return {};
-    return record;
+    bytes.resize(begin+size);
+    bytes.erase(bytes.begin(),bytes.begin()+begin);
+    return bytes;
 }
 }  // namespace andormu::edge::detail

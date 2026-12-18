@@ -61,7 +61,8 @@ public:
               bool defer_checkpoint_reclaim=false);
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
-    ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {}) const;
+    ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {},
+                     ipc::Packet scratch = {}) const;
 private:
     enum class Access { Provision, Recover, Inspect, Standby };
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,

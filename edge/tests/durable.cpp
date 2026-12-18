@@ -76,6 +76,39 @@ int pins(const struct stat& image) {
     return count;
 }
 
+void padded_image() {
+    using detail::DurableFile;
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    CHECK(owner);
+    const auto path = dir.path+"/image";
+    for (auto padding : {0u,1u,255u,256u,257u,1024u,16384u,32768u}) {
+        ipc::wire::Writer body(DurableFile::limit);
+        body.put(0x0a0b0c0d);
+        body.bytes.resize(body.bytes.size()+padding);
+        CHECK(owner->save(body));
+        std::ifstream f(path,std::ios::binary);
+        const ipc::Packet image{std::istreambuf_iterator<char>(f),{}};
+        CHECK(image.size()==body.bytes.size()+DurableFile::envelope_bytes);
+        // Byte-at-a-time reference for both full and partial padding blocks.
+        std::uint64_t hash = 14695981039346656037ULL;
+        for (std::size_t i=0; i<image.size()-8; ++i) hash = (hash^image[i])*1099511628211ULL;
+        ipc::wire::Reader r{image};
+        r.pos = image.size()-8;
+        CHECK(r.get()==hash && r.done());
+        ipc::Packet scratch(DurableFile::window_bytes+DurableFile::envelope_bytes,0xa5);
+        const auto* storage = scratch.data();
+        const auto fit = image.size()<=scratch.capacity();
+        auto loaded = owner->load(body.bytes.size(),{},std::move(scratch));
+        CHECK(loaded==body.bytes && (!fit || loaded.data()==storage));
+        CHECK(owner->load(body.bytes.size()-1,{},image).empty());
+        std::fstream changed(path,std::ios::binary|std::ios::in|std::ios::out);
+        changed.seekp(-9,std::ios::end);
+        CHECK(changed.put('!').flush());
+        CHECK(owner->load(DurableFile::limit,{},image).empty());
+    }
+}
+
 void deferred_reclaim(bool marker,bool checkpoint) {
     using detail::DurableFile;
     Directory dir;
@@ -140,6 +173,7 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 }  // namespace
 
 int main() {
+    padded_image();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;

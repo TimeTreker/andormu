@@ -197,7 +197,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         RunId run,const Rings& rings,BoundaryState& b,
                         std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
                         TakeoverTrace* trace) {
-    const auto bytes = file->load();
+    const auto bytes = file->load(DurableFile::limit,{},std::move(load_buffer));
     if (trace && !bytes.empty()) trace->loaded = now_us();
     Reader r{bytes};
     std::uint64_t stored = 0;
@@ -339,7 +339,11 @@ static ipc::wire::Writer intent(RunId run) {
 }
 
 bool StreamCut::stage_intent(RunId run) {
-    return standby && file->prewrite(intent(run));
+    if (!standby || !file->prewrite(intent(run))) return false;
+    // Fault in private pages after fork, before Ready. Never read the image
+    // before promotion. Larger records still use the normal bounded resize.
+    load_buffer.resize(std::min(body_bytes,DurableFile::window_bytes)+DurableFile::envelope_bytes);
+    return true;
 }
 
 bool StreamCut::stage_window(RunId run,StageTimes* times) {

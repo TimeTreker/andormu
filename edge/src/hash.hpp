@@ -6,7 +6,7 @@ namespace andormu::edge::detail {
 // FNV-1a over length-prefixed bytes and big-endian integers. No native padding.
 struct Hash {
     std::uint64_t value = 14695981039346656037ULL;
-    void byte(unsigned char b) { value = (value ^ b) * 1099511628211ULL; }
+    constexpr void byte(unsigned char b) { value = (value ^ b) * 1099511628211ULL; }
     void add(std::uint64_t n) {
         for (int i=56; i>=0; i-=8) byte(static_cast<unsigned char>(n >> i));
     }
