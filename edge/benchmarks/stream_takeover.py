@@ -151,6 +151,21 @@ def check_promotion(result, mode):
         raise ValueError("activation expired during promotion")
 
 
+EXIT_FIELDS = ("cpu_us", "voluntary", "involuntary", "minor_faults", "major_faults",
+               "input_blocks", "output_blocks", "max_rss_kib")
+
+
+def check_exit_usage(result):
+    if "exit_usage" not in result:
+        return  # Older probes did not collect exit accounting.
+    pair = result["exit_usage"]
+    if (result["result"] == "no_cut" or not isinstance(pair, dict) or set(pair) != {"before", "after"} or
+            any(not isinstance(s, dict) or set(s) != set(EXIT_FIELDS) or
+                any(type(n) is not int or n < 0 for n in s.values()) for s in pair.values()) or
+            any(pair["after"][k] < pair["before"][k] for k in EXIT_FIELDS)):
+        raise ValueError("invalid Master exit accounting")
+
+
 def validate_trace(result, stderr, mode):
     """Tie the primary's last collection and exit stages to the Ready trace."""
     exits = []
@@ -165,6 +180,13 @@ def validate_trace(result, stderr, mode):
             headers.append(fields[1:])
         if fields and fields[0] == "cut_event":
             events_by_task.append(fields[1:])
+        if fields and fields[0] == "exit_usage":
+            n = len(EXIT_FIELDS)
+            if "exit_usage" in result or len(fields) != 1 + 2*n:
+                raise ValueError("invalid exit accounting fields")
+            result["exit_usage"] = {key: dict(zip(EXIT_FIELDS, map(int, fields[pos:pos+n])))
+                                    for key, pos in (("before", 1), ("after", n+1))}
+            check_exit_usage(result)
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "promotion_thread":

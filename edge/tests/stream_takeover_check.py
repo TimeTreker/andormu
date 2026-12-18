@@ -360,6 +360,33 @@ class Takeover(unittest.TestCase):
             dict(version=1, offset_us=0, constraint="missed_slot", task="source/0", count=2),
             dict(version=2, offset_us=5000, constraint="missed_slot", task="source/0", count=1)])
 
+    def test_exit_usage(self):
+        trace = "reap_us 90 1100 310\n"
+        line = "exit_usage 300 7 1 500 0 8 120 4000 860 8 1 502 0 8 120 4000\n"
+        row = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(row, trace + line, "hot")
+        self.assertEqual(row["exit_usage"]["before"]["cpu_us"], 300)
+        self.assertEqual(row["exit_usage"]["after"]["cpu_us"], 860)
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+
+        def read(record):
+            return next(summarize(map(json.dumps, (header, record, totals)), trace_slack=True))
+        self.assertEqual(read(row)["passed"], 1)
+        for bad in (line + line, line.replace("860", "299"), line.replace("860", "-1"),
+                    line.replace("860 8", "860"), line.replace("502", "499")):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), trace + bad, "hot")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), line, "hot")
+        for bad in ({}, None, {"after": {}}, {"before": [], "after": []}):
+            with self.assertRaises(ValueError):
+                read(dict(row, exit_usage=bad))
+        for value in (True, 299, -1, 1000.5):
+            row["exit_usage"]["after"]["cpu_us"] = value
+            with self.assertRaises(ValueError):
+                read(row)
+
     def test_promotion(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         observed = parse(self.sample, 0, 80)

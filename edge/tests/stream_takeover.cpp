@@ -8,6 +8,7 @@
 #include <string_view>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <thread>
 
 using namespace andormu::edge;
@@ -52,7 +53,19 @@ std::ostream& operator<<(std::ostream& stream,const SyncActivity& work) {
     return stream << work.cpu_ns << ' ' << work.voluntary << ' ' << work.involuntary;
 }
 
+// Both snapshots cover the old Master process, including its planner.
+// It has not waited for any worker when the fault is injected.
+void usage(const rusage& sample) {
+    auto us = [](timeval t) { return Time(t.tv_sec)*1000000+t.tv_usec; };
+    std::cerr << ' ' << us(sample.ru_utime)+us(sample.ru_stime)
+              << ' ' << sample.ru_nvcsw << ' ' << sample.ru_nivcsw
+              << ' ' << sample.ru_minflt << ' ' << sample.ru_majflt
+              << ' ' << sample.ru_inblock << ' ' << sample.ru_oublock
+              << ' ' << sample.ru_maxrss;
+}
+
 struct ExitTrace {
+    rusage before{};
     CommitTrace commit;
     Time exiting = 0;
     static constexpr Time capacity = 6;
@@ -302,7 +315,10 @@ int main(int argc,char** argv) {
                 }
                 return true;
             }
-            if (sample) sample->exiting = now();
+            if (sample) {
+                CHECK(getrusage(RUSAGE_SELF,&sample->before)==0);
+                sample->exiting = now();
+            }
             _exit(23); // Master loss after commit, before the next intent.
         };
         const auto result = deploy_stream(dag,registry,layout,first,0,mock_codec(),hooks);
@@ -363,10 +379,11 @@ int main(int argc,char** argv) {
     }
     Time ready = 0, noticed = 0, master = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
+    rusage after{};
     auto reap = [&] {
         int status;
         pid_t child;
-        do { child = waitpid(pid,&status,0); } while (child<0 && errno==EINTR);
+        do { child = wait4(pid,&status,0,&after); } while (child<0 && errno==EINTR);
         CHECK(child==pid && WIFEXITED(status));
         master = now();
         // Reap only the old process group, never the standby workers.
@@ -470,6 +487,10 @@ int main(int argc,char** argv) {
         CHECK(c.durable<=sample->exiting && sample->exiting<=master && master<=reaped);
         std::cerr << "reap_us " << sample->exiting-c.durable << ' '
                   << master-sample->exiting << ' ' << reaped-master << '\n';
+        std::cerr << "exit_usage";
+        usage(sample->before);
+        usage(after);
+        std::cerr << '\n';
         CHECK(c.file_sync_us+c.directory_sync_us<=c.durable-c.saving);
         std::cout << "cut " << at-c.collecting << ' ' << c.saving-c.collecting << ' '
                   << c.durable-c.saving << ' ' << c.file_sync_us << ' '
