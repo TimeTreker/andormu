@@ -1,0 +1,1414 @@
+[
+  {
+    "batch": "service-a0",
+    "candidate": "3ce1feb94469e2eeb6958933f28affede29502d03d358216dee9d5352e96097b",
+    "sha256": "4ded61e326ca5e70131b3aa8745ced8877304f6b4c355083d508f2dc4f542a4b",
+    "rows": [
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 4853,
+            "signal_to_record_us": 17307,
+            "record_to_lost_us": 5774,
+            "lost_to_intent_us": 2305,
+            "intent_to_running_us": 10819
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 25060,
+            "signal_to_record_us": 43026,
+            "record_to_lost_us": 7254,
+            "lost_to_intent_us": 2264,
+            "intent_to_running_us": 17602
+          }
+        ],
+        "sessions": [
+          "16104303844598803632",
+          "8462551903399108534",
+          "2627124277610729577"
+        ],
+        "terminal": {
+          "state": "completed",
+          "attempt": 2,
+          "at_us": 312051983298,
+          "code": 0,
+          "activation_us": 312048942457,
+          "session": "2627124277610729577",
+          "recovery_us": 798416
+        },
+        "journal_sha256": "ef205483844d77d1636158c628bf1dffbe0da11cf02485cc225e57fb0723cf5c",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 216492,
+        "first_signal_to_activation_us": 803269,
+        "last_signal_to_activation_us": 286638,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 0,
+          "timing_pass": true
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 25363,
+            "signal_to_record_us": 43274,
+            "record_to_lost_us": 4978,
+            "lost_to_intent_us": 2008,
+            "intent_to_running_us": 9769
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 5112,
+            "signal_to_record_us": 27675,
+            "record_to_lost_us": 5185,
+            "lost_to_intent_us": 2126,
+            "intent_to_running_us": 15475
+          }
+        ],
+        "sessions": [
+          "4435299080315904991",
+          "17956885281799862637",
+          "15334751822580945268"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312056412333,
+          "code": 3,
+          "activation_us": 312053371329,
+          "session": "15334751822580945268",
+          "timing_sample": {
+            "task": "imu/553",
+            "constraint": "missed_slot",
+            "limit_us": 2765500,
+            "observed_us": 2765505
+          },
+          "recovery_us": 691471
+        },
+        "journal_sha256": "da86e95062a998bbb4ed3fa74b05ee74e593219d90f547989b9074de02f96ee7",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 121435,
+        "first_signal_to_activation_us": 716834,
+        "last_signal_to_activation_us": 171896,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2389,
+          "timing_events": 1,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/553",
+            "constraint": "missed_slot",
+            "limit_us": 2765500,
+            "observed_us": 2765505
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 22750,
+            "signal_to_record_us": 40488,
+            "record_to_lost_us": 4894,
+            "lost_to_intent_us": 2316,
+            "intent_to_running_us": 8945
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 23298,
+            "signal_to_record_us": 40781,
+            "record_to_lost_us": 5343,
+            "lost_to_intent_us": 2563,
+            "intent_to_running_us": 9506
+          }
+        ],
+        "sessions": [
+          "1804915558591366488",
+          "13744309973369267002",
+          "1310649220063235265"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312060841949,
+          "code": 3,
+          "activation_us": 312057804688,
+          "session": "1310649220063235265",
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 519
+          },
+          "recovery_us": 725206
+        },
+        "journal_sha256": "588ceaf4daec9ed59d4b4f850c0a970cf7c21906f4c1aa232e048a2a79caea5a",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 206441,
+        "first_signal_to_activation_us": 747956,
+        "last_signal_to_activation_us": 264634,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2330,
+          "timing_events": 10,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 519
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 3983,
+            "signal_to_record_us": 27699,
+            "record_to_lost_us": 6840,
+            "lost_to_intent_us": 2463,
+            "intent_to_running_us": 8902
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 6718,
+            "signal_to_record_us": 24383,
+            "record_to_lost_us": 9688,
+            "lost_to_intent_us": 2850,
+            "intent_to_running_us": 9420
+          }
+        ],
+        "sessions": [
+          "4784703909699298980",
+          "3698155736870317649",
+          "14373426495125490794"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312065277140,
+          "code": 3,
+          "activation_us": 312062236432,
+          "session": "14373426495125490794",
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 511
+          },
+          "recovery_us": 783775
+        },
+        "journal_sha256": "0cc6566930da61f6665fd747441964f7debc8ee0d0d036f463dabd0bcfb7caf9",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 214216,
+        "first_signal_to_activation_us": 787758,
+        "last_signal_to_activation_us": 260557,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2372,
+          "timing_events": 4,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 511
+          }
+        }
+      },
+      {
+        "restarts": 1,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 4037,
+            "signal_to_record_us": 27429,
+            "record_to_lost_us": 4782,
+            "lost_to_intent_us": 2993,
+            "intent_to_running_us": 9334
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 22577,
+            "signal_to_record_us": 40224,
+            "record_to_lost_us": 4932
+          }
+        ],
+        "sessions": [
+          "12664566076713013962",
+          "10853782597478569735"
+        ],
+        "terminal": {
+          "state": "blocked",
+          "attempt": 1,
+          "at_us": 312066565604
+        },
+        "journal_sha256": "856805c58eaa0a9d6de250ad037a9e95d74ab9b2e6dbd965749ba264cc844cf0",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a"
+      }
+    ]
+  },
+  {
+    "batch": "service-b1",
+    "candidate": "c47dfb46a76e7c30cf01a95a54cc962ee9b00183122be4622978e7b21db9eba6",
+    "sha256": "ff85ce72d449b8b03a779487d1e5ec25d351af9d666aba801d7e8411224a9f6e",
+    "rows": [
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 2522,
+            "signal_to_record_us": 24565,
+            "record_to_lost_us": 12894,
+            "lost_to_intent_us": 4354,
+            "intent_to_running_us": 13390
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 19837,
+            "signal_to_record_us": 37510,
+            "record_to_lost_us": 6562,
+            "lost_to_intent_us": 2665,
+            "intent_to_running_us": 14430
+          }
+        ],
+        "sessions": [
+          "9571725157925606818",
+          "414942193786749139",
+          "16605110973754297333"
+        ],
+        "terminal": {
+          "state": "completed",
+          "attempt": 2,
+          "at_us": 312074520646,
+          "code": 0,
+          "activation_us": 312071481841,
+          "session": "16605110973754297333",
+          "recovery_us": 786194
+        },
+        "journal_sha256": "ab6bd6eb30997f972685cacf44e5426cc187a26dd33accc1b5d5a85bd128138f",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 188047,
+        "first_signal_to_activation_us": 788716,
+        "last_signal_to_activation_us": 249214,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 0,
+          "timing_pass": true
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 20167,
+            "signal_to_record_us": 38891,
+            "record_to_lost_us": 7010,
+            "lost_to_intent_us": 3648,
+            "intent_to_running_us": 9506
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1673,
+            "signal_to_record_us": 18966,
+            "record_to_lost_us": 5287,
+            "lost_to_intent_us": 2177,
+            "intent_to_running_us": 9284
+          }
+        ],
+        "sessions": [
+          "10310490408394720162",
+          "7313897110245359259",
+          "10838474819630822820"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312079036870,
+          "code": 3,
+          "activation_us": 312075999483,
+          "session": "10838474819630822820",
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 508
+          },
+          "recovery_us": 722711
+        },
+        "journal_sha256": "0a3dd6e98f06a8905157a2b04f6973d748b05ca121fddb82d9672a4be6b19f1d",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 202341,
+        "first_signal_to_activation_us": 742878,
+        "last_signal_to_activation_us": 238055,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 2,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 508
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21467,
+            "signal_to_record_us": 39480,
+            "record_to_lost_us": 6975,
+            "lost_to_intent_us": 2447,
+            "intent_to_running_us": 9020
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21425,
+            "signal_to_record_us": 39493,
+            "record_to_lost_us": 12486,
+            "lost_to_intent_us": 4345,
+            "intent_to_running_us": 13648
+          }
+        ],
+        "sessions": [
+          "10972741563151587690",
+          "3277195563420769941",
+          "5102944802709513579"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312083575857,
+          "code": 3,
+          "activation_us": 312080538750,
+          "session": "5102944802709513579",
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 509
+          },
+          "recovery_us": 779317
+        },
+        "journal_sha256": "7a2b33799d396f89a2939e88a19e688baed1d2844ad2938a15b9ea7063095f29",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 203010,
+        "first_signal_to_activation_us": 800784,
+        "last_signal_to_activation_us": 272982,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2377,
+          "timing_events": 3,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 509
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1971,
+            "signal_to_record_us": 23441,
+            "record_to_lost_us": 10641,
+            "lost_to_intent_us": 4275,
+            "intent_to_running_us": 12481
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1453,
+            "signal_to_record_us": 23014,
+            "record_to_lost_us": 5485,
+            "lost_to_intent_us": 2483,
+            "intent_to_running_us": 9110
+          }
+        ],
+        "sessions": [
+          "12495103795157120383",
+          "12134959232942401931",
+          "209323668605894075"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312088133720,
+          "code": 3,
+          "activation_us": 312085095602,
+          "session": "209323668605894075",
+          "timing_sample": {
+            "task": "imu/381",
+            "constraint": "missed_slot",
+            "limit_us": 1905500,
+            "observed_us": 1905504
+          },
+          "recovery_us": 780534
+        },
+        "journal_sha256": "4a9dd095f27459c3dc3af4d7137da23a11026450b6a617179286541c28b4ff5a",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 214178,
+        "first_signal_to_activation_us": 782505,
+        "last_signal_to_activation_us": 254270,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2381,
+          "timing_events": 3,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/381",
+            "constraint": "missed_slot",
+            "limit_us": 1905500,
+            "observed_us": 1905504
+          }
+        }
+      },
+      {
+        "restarts": 1,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1740,
+            "signal_to_record_us": 23362,
+            "record_to_lost_us": 6610,
+            "lost_to_intent_us": 2191,
+            "intent_to_running_us": 9344
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21235,
+            "signal_to_record_us": 39347,
+            "record_to_lost_us": 9059
+          }
+        ],
+        "sessions": [
+          "6456229404944800158",
+          "17972122453838716354"
+        ],
+        "terminal": {
+          "state": "blocked",
+          "attempt": 1,
+          "at_us": 312089427877
+        },
+        "journal_sha256": "b6740287b61750e1f523b7c57ab8bef4fe89bcd5ebc3e71785d081c2a5de0d5a",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893"
+      }
+    ]
+  },
+  {
+    "batch": "service-b2",
+    "candidate": "c47dfb46a76e7c30cf01a95a54cc962ee9b00183122be4622978e7b21db9eba6",
+    "sha256": "f211442c81665fbb792dffec18ddd4360365d56ccf2cccc9f4b62b910c2ed674",
+    "rows": [
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1961,
+            "signal_to_record_us": 23951,
+            "record_to_lost_us": 6916,
+            "lost_to_intent_us": 2625,
+            "intent_to_running_us": 9350
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 23972,
+            "signal_to_record_us": 41435,
+            "record_to_lost_us": 5142,
+            "lost_to_intent_us": 2108,
+            "intent_to_running_us": 8750
+          }
+        ],
+        "sessions": [
+          "13063740244706969192",
+          "6357537725931108226",
+          "10152904342013497556"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312097773426,
+          "code": 3,
+          "activation_us": 312094734093,
+          "session": "10152904342013497556",
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 516
+          },
+          "recovery_us": 698420
+        },
+        "journal_sha256": "51b695ab66b607bf7e3f6d95580191cbb8b76ee3d157e6693e80f78b1d85bc89",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 203303,
+        "first_signal_to_activation_us": 700381,
+        "last_signal_to_activation_us": 260738,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2389,
+          "timing_events": 5,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 516
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 24649,
+            "signal_to_record_us": 43028,
+            "record_to_lost_us": 7069,
+            "lost_to_intent_us": 2598,
+            "intent_to_running_us": 8999
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 2013,
+            "signal_to_record_us": 23454,
+            "record_to_lost_us": 5965,
+            "lost_to_intent_us": 2694,
+            "intent_to_running_us": 18487
+          }
+        ],
+        "sessions": [
+          "9266607758368799295",
+          "16746861376847437647",
+          "7015183030848761602"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312102176928,
+          "code": 3,
+          "activation_us": 312099140055,
+          "session": "7015183030848761602",
+          "timing_sample": {
+            "task": "imu/313",
+            "constraint": "missed_slot",
+            "limit_us": 1565500,
+            "observed_us": 1565516
+          },
+          "recovery_us": 714901
+        },
+        "journal_sha256": "81b796871d3cddc332eebdd1d8c6dd8ce3996a09beef0fb64007d76cdcde2c5e",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 144384,
+        "first_signal_to_activation_us": 739550,
+        "last_signal_to_activation_us": 194984,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2376,
+          "timing_events": 5,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/313",
+            "constraint": "missed_slot",
+            "limit_us": 1565500,
+            "observed_us": 1565516
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 18808,
+            "signal_to_record_us": 31496,
+            "record_to_lost_us": 9082,
+            "lost_to_intent_us": 2390,
+            "intent_to_running_us": 8900
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 18488,
+            "signal_to_record_us": 36086,
+            "record_to_lost_us": 6361,
+            "lost_to_intent_us": 3719,
+            "intent_to_running_us": 9497
+          }
+        ],
+        "sessions": [
+          "6219280361371654173",
+          "5048275412035988939",
+          "14761461944709898156"
+        ],
+        "terminal": {
+          "state": "completed",
+          "attempt": 2,
+          "at_us": 312106682185,
+          "code": 0,
+          "activation_us": 312103633376,
+          "session": "14761461944709898156",
+          "recovery_us": 706918
+        },
+        "journal_sha256": "b4aeadc957ff6983a605cf31683521ec91fff27890097a5e48b3889121a64e69",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 206264,
+        "first_signal_to_activation_us": 725726,
+        "last_signal_to_activation_us": 261927,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 0,
+          "timing_pass": true
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1785,
+            "signal_to_record_us": 17538,
+            "record_to_lost_us": 4767,
+            "lost_to_intent_us": 2034,
+            "intent_to_running_us": 9047
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1802,
+            "signal_to_record_us": 22801,
+            "record_to_lost_us": 5099,
+            "lost_to_intent_us": 2487,
+            "intent_to_running_us": 8928
+          }
+        ],
+        "sessions": [
+          "13392607936080669244",
+          "12500413708217709723",
+          "321763902865450406"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312111245048,
+          "code": 3,
+          "activation_us": 312108207772,
+          "session": "321763902865450406",
+          "timing_sample": {
+            "task": "gnss/13",
+            "constraint": "missed_slot",
+            "limit_us": 1300500,
+            "observed_us": 1300501
+          },
+          "recovery_us": 771084
+        },
+        "journal_sha256": "6dccad990700efc035efaee2f74ab7886caf6cd042db2d544a3766ee3525abb7",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 215119,
+        "first_signal_to_activation_us": 772869,
+        "last_signal_to_activation_us": 254434,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2292,
+          "timing_events": 11,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "gnss/13",
+            "constraint": "missed_slot",
+            "limit_us": 1300500,
+            "observed_us": 1300501
+          }
+        }
+      },
+      {
+        "restarts": 1,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1714,
+            "signal_to_record_us": 22943,
+            "record_to_lost_us": 4901,
+            "lost_to_intent_us": 2043,
+            "intent_to_running_us": 8589
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 19953,
+            "signal_to_record_us": 37401,
+            "record_to_lost_us": 4886
+          }
+        ],
+        "sessions": [
+          "9462363742177631921",
+          "4460888498635809121"
+        ],
+        "terminal": {
+          "state": "blocked",
+          "attempt": 1,
+          "at_us": 312112441510
+        },
+        "journal_sha256": "0b50d9638e315b79f7f9ac44b1ffe264a6ab76e770e9e99f70ed65f1822d1a55",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893"
+      }
+    ]
+  },
+  {
+    "batch": "service-a3",
+    "candidate": "3ce1feb94469e2eeb6958933f28affede29502d03d358216dee9d5352e96097b",
+    "sha256": "1c004ce37b04ac9fec23cc5b5a4daa2f7b96b8ca888e15df091b42ff40ba899f",
+    "rows": [
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 4992,
+            "signal_to_record_us": 22572,
+            "record_to_lost_us": 5470,
+            "lost_to_intent_us": 2095,
+            "intent_to_running_us": 8901
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 22412,
+            "signal_to_record_us": 39805,
+            "record_to_lost_us": 5817,
+            "lost_to_intent_us": 2578,
+            "intent_to_running_us": 9037
+          }
+        ],
+        "sessions": [
+          "13307065622931016411",
+          "4951909094689184886",
+          "11084403771977057150"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312120001605,
+          "code": 3,
+          "activation_us": 312116962548,
+          "session": "11084403771977057150",
+          "timing_sample": {
+            "task": "imu/437",
+            "constraint": "missed_slot",
+            "limit_us": 2185500,
+            "observed_us": 2185503
+          },
+          "recovery_us": 784782
+        },
+        "journal_sha256": "c7d329d593ba6bb0fa15f28ebaf210f550f9ef2af5d9732778abd708c8367d5c",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 214681,
+        "first_signal_to_activation_us": 789774,
+        "last_signal_to_activation_us": 271918,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2354,
+          "timing_events": 8,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/437",
+            "constraint": "missed_slot",
+            "limit_us": 2185500,
+            "observed_us": 2185503
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21929,
+            "signal_to_record_us": 39483,
+            "record_to_lost_us": 4984,
+            "lost_to_intent_us": 2394,
+            "intent_to_running_us": 9012
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 3460,
+            "signal_to_record_us": 26290,
+            "record_to_lost_us": 4973,
+            "lost_to_intent_us": 2406,
+            "intent_to_running_us": 8743
+          }
+        ],
+        "sessions": [
+          "589014397829085938",
+          "11333814168694687989",
+          "10660967469595623850"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312124538537,
+          "code": 3,
+          "activation_us": 312121499145,
+          "session": "10660967469595623850",
+          "timing_sample": {
+            "task": "vehicle_status/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 509
+          },
+          "recovery_us": 745795
+        },
+        "journal_sha256": "796f5b61011cd83188aa03ecf5ddca995458134fe7a0682c2f454d7d7ba1b8b9",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 185930,
+        "first_signal_to_activation_us": 767724,
+        "last_signal_to_activation_us": 228342,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 1,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "vehicle_status/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 509
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 26507,
+            "signal_to_record_us": 44558,
+            "record_to_lost_us": 5597,
+            "lost_to_intent_us": 2692,
+            "intent_to_running_us": 9205
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 18684,
+            "signal_to_record_us": 36825,
+            "record_to_lost_us": 7308,
+            "lost_to_intent_us": 2223,
+            "intent_to_running_us": 9045
+          }
+        ],
+        "sessions": [
+          "14971280578281962259",
+          "4004058948578245520",
+          "13799453356073120444"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312129137759,
+          "code": 3,
+          "activation_us": 312126099375,
+          "session": "13799453356073120444",
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 503
+          },
+          "recovery_us": 776557
+        },
+        "journal_sha256": "d7431827fc5cbc29253586f16faac292910ebd4cd8052b7315c02471a95a6a25",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 208882,
+        "first_signal_to_activation_us": 803064,
+        "last_signal_to_activation_us": 264283,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2373,
+          "timing_events": 6,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 503
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 5946,
+            "signal_to_record_us": 23551,
+            "record_to_lost_us": 5141,
+            "lost_to_intent_us": 2410,
+            "intent_to_running_us": 8632
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 4651,
+            "signal_to_record_us": 21970,
+            "record_to_lost_us": 5082,
+            "lost_to_intent_us": 2135,
+            "intent_to_running_us": 8818
+          }
+        ],
+        "sessions": [
+          "12254062123343835100",
+          "6647594845280387390",
+          "3815816233351784642"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312133634738,
+          "code": 3,
+          "activation_us": 312130594669,
+          "session": "3815816233351784642",
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 531
+          },
+          "recovery_us": 731736
+        },
+        "journal_sha256": "cfc7dc26cf523b46e6958ad14272a8dcc1513f57923eeb0c6d8ac206eec5a71b",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a",
+        "running_to_activation_us": 216696,
+        "first_signal_to_activation_us": 737682,
+        "last_signal_to_activation_us": 254701,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2375,
+          "timing_events": 6,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "gnss/0",
+            "constraint": "budget",
+            "limit_us": 500,
+            "observed_us": 531
+          }
+        }
+      },
+      {
+        "restarts": 1,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 4230,
+            "signal_to_record_us": 27018,
+            "record_to_lost_us": 11736,
+            "lost_to_intent_us": 3433,
+            "intent_to_running_us": 16887
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 18691,
+            "signal_to_record_us": 36267,
+            "record_to_lost_us": 5844
+          }
+        ],
+        "sessions": [
+          "4884935904293096160",
+          "15207349127055369422"
+        ],
+        "terminal": {
+          "state": "blocked",
+          "attempt": 1,
+          "at_us": 312134923701
+        },
+        "journal_sha256": "e4aa7a625734966ebc09b385e288e95749a5e00e9606a0fa955005c93ef7f589",
+        "binary_sha256": "6b7730e13fe580d5bfeaa26131d53accc30bdeb055c855be8e6fdd97fb725c1c",
+        "supervisor_sha256": "748d8db95324c9dd31bbb30bb2bb1856b422cd46e525ffc5dcb52ee80390a60a"
+      }
+    ]
+  },
+  {
+    "batch": "restart",
+    "candidate": "055314dc38830e8f58c8ea108319262f13086bfdc06f7f32a7a04f838dc1acf2",
+    "sha256": "4b9cd0f46cc33a0ecdf8cc0f4366f16a6354b26b2d8bbb790840ef4751283f8a",
+    "rows": [
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1545,
+            "signal_to_record_us": 22849,
+            "record_to_lost_us": 5826,
+            "lost_to_intent_us": 2146,
+            "intent_to_running_us": 9690
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 28349,
+            "signal_to_record_us": 47736,
+            "record_to_lost_us": 15805,
+            "lost_to_intent_us": 18865,
+            "intent_to_running_us": 18495
+          }
+        ],
+        "sessions": [
+          "10831455662413797971",
+          "16040648490027699337",
+          "6182690461412838717"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312321202356,
+          "code": 3,
+          "activation_us": 312318165031,
+          "session": "6182690461412838717",
+          "timing_sample": {
+            "task": "imu/10",
+            "constraint": "missed_slot",
+            "limit_us": 50500,
+            "observed_us": 50602
+          },
+          "recovery_us": 809064
+        },
+        "journal_sha256": "295742289f07977ac9ffa40d69e7cf75190297daa0ff6ced30a58ab3165f1334",
+        "binary_sha256": "15706699bb625675ee41651716798ed9a6a842e4ff3df65e174aacc23f5da944",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 224337,
+        "first_signal_to_activation_us": 810609,
+        "last_signal_to_activation_us": 325238,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2369,
+          "timing_events": 5,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "imu/10",
+            "constraint": "missed_slot",
+            "limit_us": 50500,
+            "observed_us": 50602
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21336,
+            "signal_to_record_us": 39278,
+            "record_to_lost_us": 9048,
+            "lost_to_intent_us": 3189,
+            "intent_to_running_us": 9796
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1932,
+            "signal_to_record_us": 21894,
+            "record_to_lost_us": 6079,
+            "lost_to_intent_us": 2363,
+            "intent_to_running_us": 10731
+          }
+        ],
+        "sessions": [
+          "6059339523764387109",
+          "8988160693266767025",
+          "10712311756406289426"
+        ],
+        "terminal": {
+          "state": "completed",
+          "attempt": 2,
+          "at_us": 312325717669,
+          "code": 0,
+          "activation_us": 312322681726,
+          "session": "10712311756406289426",
+          "recovery_us": 740546
+        },
+        "journal_sha256": "aa41da88a0b401679567fed93dbcfc4e11812492d20a9965504587db47591db2",
+        "binary_sha256": "15706699bb625675ee41651716798ed9a6a842e4ff3df65e174aacc23f5da944",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 173727,
+        "first_signal_to_activation_us": 761882,
+        "last_signal_to_activation_us": 214794,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2392,
+          "timing_events": 0,
+          "timing_pass": true
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 21470,
+            "signal_to_record_us": 39459,
+            "record_to_lost_us": 4651,
+            "lost_to_intent_us": 2029,
+            "intent_to_running_us": 8717
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 20736,
+            "signal_to_record_us": 38451,
+            "record_to_lost_us": 5660,
+            "lost_to_intent_us": 2712,
+            "intent_to_running_us": 9274
+          }
+        ],
+        "sessions": [
+          "15280738073754617396",
+          "7757665511298356907",
+          "14459572500066163330"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312330267776,
+          "code": 3,
+          "activation_us": 312327236943,
+          "session": "14459572500066163330",
+          "timing_sample": {
+            "task": "vehicle_status/210",
+            "constraint": "missed_slot",
+            "limit_us": 2100500,
+            "observed_us": 2100535
+          },
+          "recovery_us": 791999
+        },
+        "journal_sha256": "fb0023a5fb2057b3ab86e8339b9629468b8afc5fa9f76564302fd5ae3e0ca48d",
+        "binary_sha256": "15706699bb625675ee41651716798ed9a6a842e4ff3df65e174aacc23f5da944",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 218535,
+        "first_signal_to_activation_us": 813469,
+        "last_signal_to_activation_us": 274632,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2375,
+          "timing_events": 1,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "vehicle_status/210",
+            "constraint": "missed_slot",
+            "limit_us": 2100500,
+            "observed_us": 2100535
+          }
+        }
+      },
+      {
+        "restarts": 2,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1701,
+            "signal_to_record_us": 22755,
+            "record_to_lost_us": 5774,
+            "lost_to_intent_us": 2313,
+            "intent_to_running_us": 10101
+          },
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 2124,
+            "signal_to_record_us": 23339,
+            "record_to_lost_us": 7107,
+            "lost_to_intent_us": 2689,
+            "intent_to_running_us": 10182
+          }
+        ],
+        "sessions": [
+          "5781292899436069955",
+          "12602963630706585458",
+          "8768363576260642529"
+        ],
+        "terminal": {
+          "state": "timing_failed",
+          "attempt": 2,
+          "at_us": 312334804183,
+          "code": 3,
+          "activation_us": 312331780107,
+          "session": "8768363576260642529",
+          "timing_sample": {
+            "task": "vehicle_status/15",
+            "constraint": "missed_slot",
+            "limit_us": 150500,
+            "observed_us": 150514
+          },
+          "recovery_us": 788678
+        },
+        "journal_sha256": "fa910a7e046e4aba53d5eb1643e8f00b442834b4d1d26ff0ef0ef410a2785b47",
+        "binary_sha256": "15706699bb625675ee41651716798ed9a6a842e4ff3df65e174aacc23f5da944",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893",
+        "running_to_activation_us": 221821,
+        "first_signal_to_activation_us": 790379,
+        "last_signal_to_activation_us": 265138,
+        "summary": {
+          "kind": "deployment",
+          "mock": true,
+          "tasks": 2392,
+          "completed": 2386,
+          "timing_events": 2,
+          "timing_pass": false,
+          "timing_sample": {
+            "task": "vehicle_status/15",
+            "constraint": "missed_slot",
+            "limit_us": 150500,
+            "observed_us": 150514
+          }
+        }
+      },
+      {
+        "restarts": 1,
+        "losses": [
+          {
+            "role": "master",
+            "code": -9,
+            "signal_to_observation_us": 1329,
+            "signal_to_record_us": 16873,
+            "record_to_lost_us": 5979,
+            "lost_to_intent_us": 2429,
+            "intent_to_running_us": 9958
+          },
+          {
+            "role": "worker",
+            "code": 1,
+            "signal_to_observation_us": 20545,
+            "signal_to_record_us": 38492,
+            "record_to_lost_us": 5831
+          }
+        ],
+        "sessions": [
+          "1037806450408341488",
+          "6209088630001627253"
+        ],
+        "terminal": {
+          "state": "blocked",
+          "attempt": 1,
+          "at_us": 312336105744
+        },
+        "journal_sha256": "48dbb43f131331accfddd7f79be15c959bf4c5c69928d800f9e313d8f2da277a",
+        "binary_sha256": "15706699bb625675ee41651716798ed9a6a842e4ff3df65e174aacc23f5da944",
+        "supervisor_sha256": "8a09d9fec01210bd1bc24d09191ec16319e3f77f60aef0001d7158b5ecf2d893"
+      }
+    ]
+  }
+]

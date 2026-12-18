@@ -1,0 +1,60 @@
+{
+  "previous": [
+    {
+      "action": "probe-mock",
+      "loader_path": true,
+      "code": 0,
+      "current_unchanged": true,
+      "sha256": "3ce1feb94469e2eeb6958933f28affede29502d03d358216dee9d5352e96097b",
+      "protocol": 1,
+      "loader_exit": 0
+    },
+    {
+      "action": "probe-mock",
+      "loader_path": false,
+      "code": 1,
+      "current_unchanged": true,
+      "sha256": "3ce1feb94469e2eeb6958933f28affede29502d03d358216dee9d5352e96097b",
+      "protocol": null,
+      "loader_exit": 127
+    },
+    {
+      "action": "activate-mock",
+      "loader_path": false,
+      "code": 1,
+      "current_unchanged": true,
+      "sha256": "3ce1feb94469e2eeb6958933f28affede29502d03d358216dee9d5352e96097b",
+      "protocol": null,
+      "loader_exit": 127
+    }
+  ],
+  "current": [
+    {
+      "action": "probe-mock",
+      "loader_path": true,
+      "code": 0,
+      "current_unchanged": true,
+      "sha256": "055314dc38830e8f58c8ea108319262f13086bfdc06f7f32a7a04f838dc1acf2",
+      "protocol": 1,
+      "loader_exit": 0
+    },
+    {
+      "action": "probe-mock",
+      "loader_path": false,
+      "code": 1,
+      "current_unchanged": true,
+      "sha256": "055314dc38830e8f58c8ea108319262f13086bfdc06f7f32a7a04f838dc1acf2",
+      "protocol": null,
+      "loader_exit": 127
+    },
+    {
+      "action": "activate-mock",
+      "loader_path": false,
+      "code": 1,
+      "current_unchanged": true,
+      "sha256": "055314dc38830e8f58c8ea108319262f13086bfdc06f7f32a7a04f838dc1acf2",
+      "protocol": null,
+      "loader_exit": 127
+    }
+  ]
+}
