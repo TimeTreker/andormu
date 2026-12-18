@@ -1,0 +1,173 @@
+{
+  "packages": {
+    "a": {
+      "binary": "e21a862ad62fe22536482d9a9ad7701fdbeede273472d0745a61d425cf353c68",
+      "archive": "e3e88865925a8dbd54154d40960bcd0cf0f6939e8fb14f04792c3ec5005737c4"
+    },
+    "b": {
+      "binary": "7f824ae560e26963f0fe39aa133ffed2f480c451909a0ae17cba3ec04bf273a7",
+      "archive": "ec44be13d29ba73cb33ab09572ad63e9a6e7c32c5a8f4e6827e8465b5d47e978"
+    }
+  },
+  "inputs": {
+    "tools/service.py": "3a71640c0e2dcae965aaec4302871de4f722b037ff8253e12a012ccd2643682a",
+    "applications/autodrive/dag.yaml": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+    "applications/autodrive/deployment.yaml": "5eed865244a6dc063a5b02401d8815d93ee1b22887cf56ea4befb16045b23fbd",
+    "applications/autodrive/mock.yaml": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+    "applications/autodrive/processes.yaml": "ac0b3258bc7443d82076f5857b9620124a2474d8fbb34420da5031f0f9920651"
+  },
+  "windows": 30,
+  "tasks": 2392,
+  "runs": [
+    {
+      "index": 0,
+      "side": "a",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2372,
+      "timing_events": 5,
+      "stdout_sha256": "860bd2bcfe694e7c57e20386b189d69f711341f97f414c416d7437d21cbc4a98"
+    },
+    {
+      "index": 1,
+      "side": "b",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2389,
+      "timing_events": 3,
+      "stdout_sha256": "e42728342ade9914bb10ca9692d3a71f3cbc9603e97cbcb69fd5872297704ecb"
+    },
+    {
+      "index": 2,
+      "side": "b",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2388,
+      "timing_events": 2,
+      "stdout_sha256": "77b22d5984d91b03af2e947188a28d84f3c13ca9ffd1e9bf4e484bd9fd1a33ea"
+    },
+    {
+      "index": 3,
+      "side": "a",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2305,
+      "timing_events": 19,
+      "stdout_sha256": "2d88ccd1345d7050757e40ca39b18243a276299d92702ac725866106eddcf7f3"
+    },
+    {
+      "index": 4,
+      "side": "a",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2387,
+      "timing_events": 2,
+      "stdout_sha256": "c6988c577cff674a9480fd28fccb6a8d1853080282b6a15b7f50ea2c267fa891"
+    },
+    {
+      "index": 5,
+      "side": "b",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2374,
+      "timing_events": 2,
+      "stdout_sha256": "8f09790e5b1cabda7ad640acac0330a8acca17ee065bb111aa6628e586ff3c52"
+    },
+    {
+      "index": 6,
+      "side": "b",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2389,
+      "timing_events": 2,
+      "stdout_sha256": "50894ce9549663d4db238b883d03b96bd5b73bc58e0b498d63a7277427281089"
+    },
+    {
+      "index": 7,
+      "side": "a",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2331,
+      "timing_events": 6,
+      "stdout_sha256": "9347ddcdca6f298ddb196a1463dcd943f371946471482e2e61f7eb7482ed4fc3"
+    },
+    {
+      "index": 8,
+      "side": "b",
+      "mode": "service",
+      "exit": 0,
+      "completed": 2392,
+      "timing_events": 0,
+      "stdout_sha256": "6461f335c0597eee4f7b170a1e2767f575e1500ebd21002a6a5628b0d9e4aa80"
+    },
+    {
+      "index": 9,
+      "side": "a",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2346,
+      "timing_events": 10,
+      "stdout_sha256": "9a939775c51f65f3a1fdda96b3865aaacdc457d60b67a54054336818005a99ef"
+    },
+    {
+      "index": 10,
+      "side": "a",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2375,
+      "timing_events": 4,
+      "stdout_sha256": "a2a919a035cef3fe16873de18251220854c86c08034391616d0cdca8e54ebf94"
+    },
+    {
+      "index": 11,
+      "side": "b",
+      "mode": "service",
+      "exit": 3,
+      "completed": 2282,
+      "timing_events": 15,
+      "stdout_sha256": "dddb3fe2c3084c97fb4be868a183c1ceb4e7cd61e83e757ecdd479bd80f90504"
+    },
+    {
+      "index": 12,
+      "side": "b",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2332,
+      "timing_events": 7,
+      "stdout_sha256": "36522673c8772d86afcd253597fa852b04c53bbc44e842d11ecb2b0a4f9c5f6c"
+    },
+    {
+      "index": 13,
+      "side": "a",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2388,
+      "timing_events": 1,
+      "stdout_sha256": "dc0986f74e03a54c301c538757db1a38a7ce4fb103ed0f8b7b16e32d1c33adca"
+    },
+    {
+      "index": 14,
+      "side": "a",
+      "mode": "stream",
+      "exit": 3,
+      "completed": 2383,
+      "timing_events": 3,
+      "stdout_sha256": "fae550739e7621f30d102334d53f7a1ef3ac0bfa158966f383f2a345c4653b85"
+    },
+    {
+      "index": 15,
+      "side": "b",
+      "mode": "stream",
+      "exit": 0,
+      "completed": 2392,
+      "timing_events": 0,
+      "stdout_sha256": "ec633c2d8ca77c9c7e3206b3a3b6a20b7cc5ad786633b502a9c78f9e93cf8e4b"
+    }
+  ],
+  "loader_failure": {
+    "side": "a",
+    "mode": "stream",
+    "exit": 127,
+    "missing": "libyaml-cpp.so.0.8"
+  }
+}

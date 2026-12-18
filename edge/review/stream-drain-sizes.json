@@ -1,0 +1,106 @@
+{
+  "mode": "paired-even",
+  "source": "#include <cstdio>\n#include <cstring>\n#include <unistd.h>\nextern \"C\" ssize_t __real_write(int,const void*,size_t);\nextern \"C\" ssize_t __wrap_write(int fd,const void* data,size_t size) {\n    auto n=__real_write(fd,data,size);\n    auto p=static_cast<const unsigned char*>(data);\n    if (n==static_cast<ssize_t>(size) && size>90 && !memcmp(p,\"\\x45\\x44\\x47\\x01\",4)\n        && !memcmp(p+52,\"cpu-cut-\",8) && p[50]==0 && p[51]<=30)\n        dprintf(STDERR_FILENO,\"%zu %.*s\\n\",size,p[51],reinterpret_cast<const char*>(p+52));\n    return n;\n}\n",
+  "device": 66306,
+  "binary": "3fbabb3fbd48e7cb2ae6c525b2d72c0ad5a0ec66a2bde0e207d7146bea004bc6",
+  "inputs": {
+    "dag.yaml": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+    "mock.yaml": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+    "deployment-timer.yaml": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+    "processes-spaced.yaml": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+    "processes-compact.yaml": "c347b6dde0da2119b99bfefa9110acb7dbcd0b8de41437399f9233ce667f473c",
+    "compact4.yaml": "e2675c952f63e63f9f4839cbdb53024a47eae6c7b4d8ca4c81fb97467c3a7e6b"
+  },
+  "runs": [
+    {
+      "processes": "processes-spaced.yaml",
+      "attempt": 1,
+      "stdout": "no_cut\n",
+      "stderr": "before cut: stream timing failed before cut\ncut_failure 1 timing 49934 0 1 0 -1 0 0 1 0 0 0 0 0 0\n"
+    },
+    {
+      "processes": "processes-spaced.yaml",
+      "attempt": 2,
+      "stdout": "no_cut\n",
+      "stderr": "16442 cpu-cut-reconciled-2\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -16406 80 17 17 0 37 17 0 0 0 0 0 0 0\nprior_cut_us 1 3386 155 18141 16450 1300 -14910\nprimary_cut_us 1 3386 155 18141 16450 1300 139\nhandoff_us 2 -14910 393 1454 660 1496 -16406\nintent_work_us 2 160 198 200 0 931\n"
+    },
+    {
+      "processes": "processes-spaced.yaml",
+      "attempt": 3,
+      "stdout": "no_cut\n",
+      "stderr": "16442 cpu-cut-reconciled-2\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -16241 80 17 17 0 37 17 0 0 0 0 0 0 0\nprior_cut_us 1 3304 309 18229 16677 1204 -15234\nprimary_cut_us 1 3304 309 18229 16677 1204 133\nhandoff_us 2 -15234 255 968 880 1007 -16241\nintent_work_us 2 155 193 195 0 539\n"
+    },
+    {
+      "processes": "processes-spaced.yaml",
+      "attempt": 4,
+      "stdout": "no_cut\n",
+      "stderr": "16442 cpu-cut-reconciled-2\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -15320 80 17 17 0 37 17 0 0 0 0 0 0 0\nprior_cut_us 1 3332 315 17411 16345 721 -14394\nprimary_cut_us 1 3332 315 17411 16345 721 154\nhandoff_us 2 -14394 255 885 559 926 -15320\nintent_work_us 2 175 206 208 0 455\n"
+    },
+    {
+      "processes": "processes-spaced.yaml",
+      "attempt": 5,
+      "stdout": "no_cut\n",
+      "stderr": "before cut: stream timing failed before cut\ncut_failure 1 timing 49958 0 2 0 -1 0 0 2 0 0 0 0 0 0\n"
+    },
+    {
+      "processes": "processes-compact.yaml",
+      "attempt": 1,
+      "stdout": "no_cut\n",
+      "stderr": "8192 cpu-cut-reconciled-3\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -252 65 3 3 0 34 3 0 0 0 0 0 0 0\nprior_cut_us 1 3314 304 1626 640 719 1384\nprimary_cut_us 1 3314 304 1626 640 719 52\nhandoff_us 2 1384 285 1597 494 1636 -252\nintent_work_us 2 63 74 75 0 1121\n"
+    },
+    {
+      "processes": "processes-compact.yaml",
+      "attempt": 2,
+      "stdout": "no_cut\n",
+      "stderr": "8192 cpu-cut-reconciled-3\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -292 65 3 3 0 34 3 0 0 0 0 0 0 0\nprior_cut_us 1 3309 464 2048 510 1178 797\nprimary_cut_us 1 3309 464 2048 510 1178 80\nhandoff_us 2 797 354 1055 568 1089 -292\nintent_work_us 2 132 162 164 0 527\n"
+    },
+    {
+      "processes": "processes-compact.yaml",
+      "attempt": 3,
+      "stdout": "cut 3542 293 11857 10559 1168 3084 hot 88127 -1 -1 -1 rejected -11692 0 -13850\n",
+      "stderr": "8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\nprimary_cut_us 1 3309 333 1761 359 1125 55\nhandoff_us 2 1215 135 847 510 879 336\nintent_work_us 2 67 80 81 0 531\nprimary_cut_us 2 3690 285 1200 309 732 50\nhandoff_us 3 2205 121 1228 454 1250 955\nintent_work_us 3 59 73 73 0 928\nprimary_cut_us 3 3588 310 1621 313 1159 42\nhandoff_us 4 1657 129 893 289 918 739\nintent_work_us 4 51 62 63 0 601\ncoverage_us 1 133303 0\ncoverage_us 2 83532 83731\ncoverage_us 3 84577 84774\ncoverage_us 4 84585 84785\nreap_us 78 2975 31\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "processes-compact.yaml",
+      "attempt": 4,
+      "stdout": "no_cut\n",
+      "stderr": "before cut: stream timing failed before cut\ncut_failure 1 timing 49946 0 1 0 -1 0 0 1 0 0 0 0 0 0\n"
+    },
+    {
+      "processes": "processes-compact.yaml",
+      "attempt": 5,
+      "stdout": "cut 3697 246 12070 10653 1277 1725 hot 87815 -1 -1 -1 rejected -10344 0 -12597\n",
+      "stderr": "8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\n8192 cpu-cut-reconciled-3\nprimary_cut_us 1 3286 303 1761 379 1115 56\nhandoff_us 2 1222 113 767 485 800 422\nintent_work_us 2 68 79 81 0 489\nprimary_cut_us 2 3469 266 1656 352 1046 61\nhandoff_us 3 1547 110 763 937 1001 546\nintent_work_us 3 73 86 87 0 514\nprimary_cut_us 3 3483 306 1459 652 588 71\nhandoff_us 4 1718 316 939 461 963 755\nintent_work_us 4 84 96 97 0 473\ncoverage_us 1 133372 0\ncoverage_us 2 83538 83770\ncoverage_us 3 84450 84643\ncoverage_us 4 84118 84310\nreap_us 122 1125 478\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "compact4.yaml",
+      "attempt": 1,
+      "stdout": "cut 3355 288 11836 10928 724 1988 hot 87048 -1 -1 -1 rejected -10757 0 -12911\n",
+      "stderr": "4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\nprimary_cut_us 1 3323 307 1777 545 999 49\nhandoff_us 2 1239 248 989 432 1017 222\nintent_work_us 2 60 72 75 0 529\nprimary_cut_us 2 3489 297 1660 596 955 53\nhandoff_us 3 1532 127 800 414 822 710\nintent_work_us 3 62 74 75 0 508\nprimary_cut_us 3 3453 311 1631 755 693 54\nhandoff_us 4 1511 293 949 352 980 531\nintent_work_us 4 69 82 83 0 493\ncoverage_us 1 133264 0\ncoverage_us 2 83069 83274\ncoverage_us 3 84902 85092\ncoverage_us 4 83693 83935\nreap_us 118 1281 589\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "compact4.yaml",
+      "attempt": 2,
+      "stdout": "cut 3692 82 11588 10381 1074 1696 hot 88070 -1 -1 -1 rejected -9674 0 -11677\n",
+      "stderr": "4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\nprimary_cut_us 1 3315 306 1273 341 688 49\nhandoff_us 2 1736 113 1011 506 1043 693\nintent_work_us 2 60 70 71 0 699\nprimary_cut_us 2 3532 289 1336 297 923 52\nhandoff_us 3 1907 267 1227 470 1249 658\nintent_work_us 3 61 77 77 0 766\nprimary_cut_us 3 3518 315 1243 336 756 64\nhandoff_us 4 1960 292 1028 260 1054 906\nintent_work_us 4 74 85 86 0 578\ncoverage_us 1 133067 0\ncoverage_us 2 83953 84202\ncoverage_us 3 84532 84720\ncoverage_us 4 84378 84598\nreap_us 85 1010 601\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "compact4.yaml",
+      "attempt": 3,
+      "stdout": "cut 3379 306 11828 10917 739 1675 hot 88368 -1 -1 -1 rejected -10430 0 -12575\n",
+      "stderr": "4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\nprimary_cut_us 1 3634 294 1900 332 1327 51\nhandoff_us 2 1440 276 1025 428 1055 385\nintent_work_us 2 62 75 76 0 578\nprimary_cut_us 2 3520 277 1228 313 769 55\nhandoff_us 3 2015 125 755 394 776 1239\nintent_work_us 3 64 77 78 0 465\nprimary_cut_us 3 3535 322 1495 297 1079 42\nhandoff_us 4 1718 98 789 269 816 902\nintent_work_us 4 50 65 65 0 534\ncoverage_us 1 132605 0\ncoverage_us 2 81169 81414\ncoverage_us 3 84233 84430\ncoverage_us 4 84989 85210\nreap_us 159 1320 196\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "compact4.yaml",
+      "attempt": 4,
+      "stdout": "cut 3546 313 11156 10376 691 1867 hot 88234 -1 -1 -1 rejected -9790 0 -12156\n",
+      "stderr": "4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\n4096 cpu-cut-reconciled-3\nprimary_cut_us 1 3443 311 1634 345 1047 54\nhandoff_us 2 1498 283 969 443 1000 498\nintent_work_us 2 66 78 79 0 511\nprimary_cut_us 2 3549 313 996 282 607 54\nhandoff_us 3 2240 299 945 452 968 1272\nintent_work_us 3 64 76 77 0 473\nprimary_cut_us 3 3551 329 1473 281 1098 41\nhandoff_us 4 1749 91 813 248 836 913\nintent_work_us 4 48 60 61 0 561\ncoverage_us 1 132648 0\ncoverage_us 2 83763 83981\ncoverage_us 3 84436 84653\ncoverage_us 4 84688 84909\nreap_us 69 1224 574\nresume: standby release or checkpoint rejected\n"
+    },
+    {
+      "processes": "compact4.yaml",
+      "attempt": 5,
+      "stdout": "no_cut\n",
+      "stderr": "4096 cpu-cut-reconciled-3\nbefore cut: stream timing failed before cut\ncut_failure 2 timing -571 72 5 5 0 38 5 0 0 0 0 0 0 0\nprior_cut_us 1 3207 308 1913 635 1054 986\nprimary_cut_us 1 3207 308 1913 635 1054 47\nhandoff_us 2 986 251 1526 503 1557 -571\nintent_work_us 2 58 68 70 0 1062\n"
+    }
+  ]
+}
