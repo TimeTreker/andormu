@@ -211,7 +211,16 @@ Linux 上用受信临时父目录，轮数为 6 的倍数，范围 6 到 120。�
 
 首行为字段名。run 从 0 开始，version 从 1 开始。reserved 表示实际取得预留文件，stage 和 save 的 begin、end 是相对本轮起点的微秒时刻。其余微秒列是相应同步耗时，marker 表示当前在途标记，stage 表示预写，`file_us` 和 `dir_us` 为实际镜像文件和目录同步。基准不启动工作进程，也不模拟备用 Master 的并发写入。结束码 0 仅表示写入和读回检查通过。
 
-启用屏障跟踪时，Linux 进程在同步调用两侧读取线程 CPU 时钟和线程主动、非主动上下文切换计数。测量开销包含在墙钟耗时内，三项读数均为 −1 表示跳过或不可用。独立基准最后六列分别为文件与目录的 CPU 纳秒数、主动和非主动切换次数。接管探针的 `save_sync_us_thread`、`marker_sync_us_thread` 在版本号后附带同样六列，`promotion_thread` 仅附带目录三列。公共跟踪结构变更后须重编译。
+可选 `--compare-stage-us OFFSET` 以相同的计划保存时刻比较两档预写偏移。轮数为 12 的倍数，最多 120。每四轮固定同一首次保存时刻，按 ABBA 切换，A 为 2,500，B 必须大于 2,500 且小于 100,000，单位为微秒。输出末列为该轮偏移。两侧首窗均立即准备，从第二窗开始相对上次计划保存时刻等待。此模式使用隐式补零并核对完整读回。它与主图的基准时刻不同，不包含规划线程和激活消息。
+
+```sh
+build/edge_checkpoint_cadence build 24 --compare-stage-us 72500 > build/paired-stage.txt
+python3 -B benchmarks/checkpoint_phase.py build/paired-stage.txt 24 72500
+```
+
+[复核程序](../benchmarks/checkpoint_phase.py)要求所有窗口都实际预留，首窗单独合并为 `stage_us=0`。默认慢操作阈值为 10,000 微秒，可通过 `--threshold-us` 指定。除分别统计准备、文件同步与目录同步外，`late_preparations` 表示准备晚于计划保存时刻的次数，`slow_finishes` 按实际保存完成减计划保存时刻判断，包含已发生的等待。
+
+启用屏障跟踪时，Linux 进程在同步调用两侧读取线程 CPU 时钟和线程主动、非主动上下文切换计数。测量开销包含在墙钟耗时内，三项读数均为 −1 表示跳过或不可用。独立基准在 dir_us 后的六列分别为文件与目录的 CPU 纳秒数、主动和非主动切换次数。接管探针的 `save_sync_us_thread`、`marker_sync_us_thread` 在版本号后附带同样六列，`promotion_thread` 仅附带目录三列。公共跟踪结构变更后须重编译。
 
 接管记录中的 `sync_activity` 按版本和屏障对应，`promotion_activity` 单独对应提升时目录同步。离线校验允许旧记录省略整组，跳过同步时禁止出现有效读数。使用 `--sync-threshold-us` 时，保存统计中的 `activity` 按文件和目录各自耗时分组，只统计有读数的样本。voluntary、involuntary 统计出现至少一次相应切换的屏障数。墙钟微秒转纳秒后减去线程 CPU，因取整导致的负差按零计。差值可以包含睡眠、调度等待和观测成本，不能直接解释为设备服务时间。
 

@@ -17,6 +17,36 @@ from stream_boundary import check_coverage, boundary, crossed_barrier, primary_b
 class Takeover(unittest.TestCase):
     sample = "cut 3000 300 200 120 60 1500 hot 80000 200 350 110 resumed 1000 80"
 
+    def test_paired_checkpoint_phase(self):
+        from checkpoint_phase import FIELDS, compare
+        lines = [" ".join(FIELDS)]
+        for run in range(12):
+            first = (90, 140, 190)[run // 4]
+            offset = (2500, 72500, 72500, 2500)[run % 4]
+            for version in range(1, 7):
+                due = first * 1000 + (version - 1) * 100000
+                begin = 1 if version == 1 else due - 100000 + offset
+                ready = due + 10001 if version == 4 and offset == 72500 else begin + 20
+                start = max(ready, due)
+                row = [run, first, version, 1, 0, 1, begin, ready, 10, 10, start, start+4, 2, 2,
+                       2000, 1, 0, -1, -1, -1, offset]
+                lines.append(" ".join(map(str, row)))
+        groups = compare(lines, 12, 72500)["groups"]
+        self.assertEqual(len(groups), 11)
+        self.assertEqual(groups[0]["saves"], 12)
+        late = next(g for g in groups if g["stage_us"] == 72500 and g["version"] == 4)
+        self.assertEqual((late["late_preparations"], late["slow_files"], late["slow_finishes"]), (6, 0, 6))
+        for bad in (lines[:-1], lines + lines[-1:], lines[::-1]):
+            with self.assertRaises(ValueError):
+                compare(bad, 12, 72500)
+        for field, value in (("version", 1), ("reserved", 0), ("stage_us", 72500),
+                             ("stage_begin_us", 92000), ("save_begin_us", 189999),
+                             ("file_cpu_ns", 3000), ("dir_voluntary", 0), ("file_us", 3)):
+            row = lines[2].split()
+            row[FIELDS.index(field)] = str(value)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                compare(lines[:2] + [" ".join(row)] + lines[3:], 12, 72500)
+
     def test_comparison(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
