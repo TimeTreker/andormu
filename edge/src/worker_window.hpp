@@ -8,6 +8,7 @@ namespace andormu::edge::detail {
 // its channel, import real publications or submit work to the live team.
 class WorkerWindow {
     std::unique_ptr<LocalScheduler> local;
+    std::unique_ptr<LocalScheduler> drained;
     CpuExchange* exchange = nullptr;
     ipc::Slice slice{};
     pid_t process = 0;

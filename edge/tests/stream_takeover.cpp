@@ -25,6 +25,7 @@ public:
     CountedMock(const MockOperators& m,const PeriodicTask& task)
         : ops(m),period(task.period),tick(task.first_tick) {}
     bool can_prebind() const override { return true; }
+    bool can_checkpoint_bound() const override { return true; }
     CpuCallback bind(const Task& task) override {
         return [this,fn=bind_mock(ops,task.id)](const CpuCall& call) -> std::any {
             if (tick==INT64_MAX || call.slot.task.release/period!=tick) return {};

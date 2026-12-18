@@ -72,6 +72,58 @@ std::string ticks(const Directory& dir) {
     return {std::istreambuf_iterator<char>(input),{}};
 }
 
+// The decision is per worker, including nodes that share a process. Track
+// only bindings that actually ran, since a successor can already be bound.
+class BindingProbe final : public Operator, public Checkpointable {
+    bool opt_in, expected;
+    std::weak_ptr<int> last;
+    Time boundary = -1;
+public:
+    BindingProbe(bool allow,bool retained) : opt_in(allow),expected(retained) {}
+    bool can_checkpoint_bound() const override { return opt_in; }
+    CpuCallback bind(const Task&) override {
+        return [this,token=std::make_shared<int>()](const CpuCall& call) {
+            if (call.boundary_us!=boundary) CHECK(last.expired());
+            boundary = call.boundary_us;
+            last = token;
+            return MockData{{"n",1}};
+        };
+    }
+    std::optional<Bytes> checkpoint() const override {
+        CHECK(boundary>=0 && last.expired()!=expected);
+        return Bytes{1};
+    }
+    bool restore(const Bytes&) override { return false; }
+    void stop() noexcept override { CHECK(last.expired()); }
+};
+
+void snapshot_lifetime() {
+    auto graph = dag;
+    graph.window_us = 200000;
+    for (auto& t : graph.graph.tasks) {
+        t.period = 100000;
+        t.budget = 15000;
+        t.relative_deadline = 30000;
+    }
+    for (bool mixed : {false,true}) {
+        Directory dir;
+        auto groups = layout;
+        if (mixed) groups.processes["reader"] = "one";
+        OperatorRegistry ops;
+        auto factory = [mixed](const PeriodicTask& t) {
+            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed);
+        };
+        CHECK(!ops.add("source",{{},"Value"},factory));
+        CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
+        StreamHooks hooks;
+        hooks.checkpoint = StreamCheckpoint{dir.path,"probe-v1"};
+        auto result = deploy_stream(graph,ops,groups,first,2,mock_codec(),hooks);
+        CHECK(std::get<StreamReport>(result).timing_pass());
+        const auto point = inspect_stream_checkpoint(dir.path);
+        CHECK(point && point->previous.version==2 && point->next_begin_us==400000);
+    }
+}
+
 void takeover() {
     Directory dir;
     int ready[2], ack[2];
@@ -562,6 +614,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     CHECK(argc==1);
+    snapshot_lifetime();
     takeover();
     hot_standby();
     follow(false);

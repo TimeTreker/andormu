@@ -36,6 +36,8 @@ Result<RollingReport> count(const Dag& dag) {
 
 通过 C++ 的 `deploy_stream` 显式启用。应用提供已创建的私有目录，每个部署一处。每个算子都必须同时实现 `Checkpointable`。启动、恢复、绑定、保存和停止都不能产生外部副作用。使用新的 Master 和会话，Epoch 严格增加一。示例中的身份字符串应由应用绑定部署内容、实际实现、状态格式和载荷编解码器版本。默认 CLI 和 Python Mock 服务没有开启这项能力。
 
+`Checkpointable::can_checkpoint_bound()` 默认返回 false。只有同一工作进程内全部算子明确允许，才可以在本窗回调闭包和输出仍驻留时执行 `checkpoint()`。此时回调已执行完毕，主组已核对全局排空并发出请求。发送快照后再释放本窗调度对象，收到下一条命令前释放完毕。只有在这些对象的存活及析构不影响快照、恢复或外部资源时才可选择 true。此能力与 `can_prebind()` 独立。接口增加虚函数，算子和宿主需一起重编译。
+
 ```cpp
 StreamHooks hooks;
 hooks.checkpoint = StreamCheckpoint{directory, deployment_identity, resume};

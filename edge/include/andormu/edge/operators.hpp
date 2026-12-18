@@ -39,6 +39,10 @@ public:
     // Hot standbys bind callbacks before restore. Opt in only if binding
     // cannot capture mutable state and startup has no external effects.
     virtual bool can_prebind() const { return false; }
+    // A drained window may still own its callback closures and outputs
+    // during checkpoint(). Opt in only if neither their lifetime nor their
+    // destruction affects the snapshot, restoration or external resources.
+    virtual bool can_checkpoint_bound() const { return false; }
 };
 
 using OperatorFactory = std::function<std::unique_ptr<Operator>(const PeriodicTask&)>;

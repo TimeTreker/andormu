@@ -589,9 +589,11 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         // Admission must sample the dispatcher's current CPU set. A cold-only
         // operator must never bind before its checkpoint state is settled.
         bool prebind = !dag.graph.cpu.admission;
+        bool checkpoint_bound = cut.has_value();
         if (cut) for (const auto& [name,node] : nodes) {
             const auto* state = dynamic_cast<const Checkpointable*>(node);
             if (!state || !state->can_prebind()) prebind = false;
+            if (!state || !state->can_checkpoint_bound()) checkpoint_bound = false;
         }
         auto prepare = [&](detail::WorkerWindow& window,RunId id,Slice& slice)
                 -> std::optional<Diagnostic> {
@@ -613,11 +615,6 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"lost stream owner"};
             if (command==ipc::Packet{0}) return {};
-            if (cut && !first && command==ipc::Packet{3}) {
-                if (!cut->reply(channel,run,nodes))
-                    return Diagnostic{Error::CallbackFailed,initial.name,"operator checkpoint rejected"};
-                continue;
-            }
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
                 return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
             std::vector<Slice> next;
@@ -656,6 +653,19 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (report.status!=ipc::Status::Ok || !report.execution ||
                 !std::holds_alternative<CpuReport>(*report.execution))
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"supervision failed"};
+            if (!checkpoint_bound) {
+                current.reset();
+                report.execution.reset();
+            }
+            if (cut) {
+                // Stop acknowledges a local drain. Only the authenticated
+                // request after the global barrier authorizes a snapshot.
+                if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok ||
+                    command!=ipc::Packet{3})
+                    return Diagnostic{Error::WorkerUnavailable,initial.name,"missing checkpoint request"};
+                if (!cut->reply(channel,run,nodes))
+                    return Diagnostic{Error::CallbackFailed,initial.name,"operator checkpoint rejected"};
+            }
             begin = end;
         }
     };

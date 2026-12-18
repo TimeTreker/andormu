@@ -695,7 +695,7 @@ LocalReport serve_cpu(Channel channel,pid_t master,RunId run,Owner owner,Graph g
 
 std::optional<Diagnostic> detail::WorkerWindow::prepare(RunId run,Owner owner,Graph graph,Plan plan,
                                                          CpuProgram program,Rotation& polling) {
-    if (local || !run.valid() || !owner.valid() || !program.exchange)
+    if (local || drained || !run.valid() || !owner.valid() || !program.exchange)
         return Diagnostic{Error::InvalidProgram,{},"invalid worker preparation"};
     slice = {run,owner,fingerprint(plan)};
     for (const auto& slot : plan.slots())
@@ -714,6 +714,10 @@ LocalReport detail::WorkerWindow::serve(Channel channel,pid_t master,RunId run,O
     auto ready = std::move(local);
     if (!ready || process!=getpid() || !(run==slice.run) || !(owner==slice.local) ||
         boundary!=WindowTeam::plan(*ready).boundary().at) return {Status::Invalid,{}};
-    return serve_local(std::move(channel),master,slice,*ready,exchange,timeout,{},{},{},&rotation,true);
+    auto report = serve_local(std::move(channel),master,slice,*ready,exchange,timeout,{},{},{},&rotation,true);
+    // The link is already closed. A checkpoint-capable worker can keep the
+    // drained storage until its snapshot reply, never across a new dispatch.
+    if (report.status==Status::Ok) drained = std::move(ready);
+    return report;
 }
 }  // namespace andormu::edge
