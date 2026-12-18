@@ -592,6 +592,23 @@ counters = b"6 1999 0 1 1001 1 0"
 observed = burst.replace(b"10 11 0", b"10 11 " + counters + b" 0").replace(
     b"4 6 0", b"4 6 0 23 0 0 -1 -1 -1 0")
 activity_run = pressure.parse(observed, False, 1, {}, 0, 0, activity=True)
+# Later decisions share the window clock, even when their task names
+# sort before the commands at the boundary.
+miss = (b"0 a/1 0 0 -1 0 0 0 0 20 -1 1 -5 -1 0 0 1 "
+        b"2 22 23 -1 -1 -1 19 30 0 1 -1 -1 -1 0 missed_slot\n")
+later_run = pressure.parse(miss + observed, False, 1, {}, 3, 0, dispatch=True)
+assert later_run["handoffs"] == activity_run["handoffs"]
+row = later_run["missed_dispatches"]["a/1"]
+assert row["offset_us"] == 20 and row["previous_us"] == 11 and not row["simultaneous"]
+assert row["decision_us"] == 23 and row["supervision"]["involuntary"] == 1
+for invalid in (miss.replace(b"20 -1", b"24 -1"), miss.replace(b"2 22", b"3 22"),
+                miss.replace(b"19 30", b"10 30"), miss.replace(b"19 30", b"24 30")):
+    try:
+        pressure.parse(observed + invalid, False, 1, {}, 3, 0, dispatch=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid later release accepted")
 assert activity_run["handoffs"]["a/0"]["supervision"] == dict(cpu_ns=1999, voluntary=0, involuntary=1)
 assert activity_run["handoffs"]["z/0"]["notification"] is None
 for bad in (b"5 23 0 1 1001 1 0", b"8 23 0 1 1001 1 0", b"6 2000 0 1 1001 1 0",
@@ -614,6 +631,21 @@ with TemporaryDirectory() as tmp:
             data["runs"].append(dict(load=load, deployment=label, **activity_run))
     assert len(pressure.summarize(root, data)) == 6
     import stream_activity
+    with TemporaryDirectory() as other:
+        location = Path(other)
+        series = dict(data, runs=[], audit_dispatch=True)
+        for run in data["runs"]:
+            label, load = run["deployment"], run["load"]
+            (location / f"{len(series['runs']):02d}-{load}-{label}.txt").write_bytes(miss + observed)
+            series["runs"].append(dict(later_run, load=load, deployment=label))
+        assert len(pressure.summarize(location, series)) == 6
+        series["runs"][-1]["missed_dispatches"] = {}
+        try:
+            pressure.summarize(location, series)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("changed missed dispatch accepted")
     data.update(groups=pressure.summarize(root, data), inputs={})
     stats = stream_activity.verify(root, data, 11)["groups"]
     assert len(stats) == 12

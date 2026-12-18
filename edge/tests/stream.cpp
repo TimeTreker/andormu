@@ -135,7 +135,8 @@ void exercise(Fault f) {
     StreamHooks hooks;
     hooks.audit_receipts = true;
     hooks.audit_bindings = true;
-    hooks.audit_activity = true;
+    hooks.audit_dispatch = f==Fault::Drop;
+    hooks.audit_activity = !hooks.audit_dispatch;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -147,7 +148,7 @@ void exercise(Fault f) {
         CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
         CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
         CHECK(frame.openings.size()==workers.size());
-        std::size_t simultaneous = 0;
+        std::size_t traced = 0;
         for (const auto& [id,t] : frame.openings) {
             CHECK(workers.count(id) && t.accepted && t.accepted<=t.opened);
             CHECK(t.opened>=frame.runtime.activation && t.checked>=t.opened);
@@ -157,10 +158,11 @@ void exercise(Fault f) {
             std::set<std::size_t> ranks;
             for (const auto& [name,r] : frame.runtime.domains.at(id).records) {
                 if (r.started) CHECK(*r.started+origin>=t.checked);
-                if (r.planned!=frame.begin_us) continue;
-                ++simultaneous;
+                if (!hooks.audit_dispatch && r.planned!=frame.begin_us) continue;
+                ++traced;
                 const auto& h = frame.handoffs.at(name);
                 CHECK(ranks.insert(h.rank).second);
+                CHECK(h.decision>=r.planned-frame.begin_us);
                 CHECK(h.checked>=t.checked-frame.runtime.activation && h.checked<=h.decision);
                 CHECK(h.checking>=0 && h.checking<=h.checked);
                 auto measured = [](OpeningHandoff::Activity a,Time duration) {
@@ -173,12 +175,12 @@ void exercise(Fault f) {
                 if (h.dispatched<0) CHECK(!r.started && h.notifying==-1 && h.notified==-1);
                 else {
                     CHECK(h.decision<=h.dispatched && h.dispatched<=h.notifying && h.notifying<=h.notified);
-                    if (r.started) CHECK(h.dispatched<=*r.started-r.planned);
+                    if (r.started) CHECK(h.dispatched<=*r.started-frame.begin_us);
                 }
             }
             if (!ranks.empty()) CHECK(*ranks.rbegin()==ranks.size()-1);
         }
-        CHECK(frame.handoffs.size()==simultaneous);
+        CHECK(frame.handoffs.size()==traced);
         CHECK(frame.remote_inputs.size()==(i ? 3u : 1u));
         for (const auto& link : frame.remote_inputs) {
             const auto tick = link.latest/step;
@@ -331,8 +333,26 @@ int main() {
     advanced.slots = 7; // Five final releases plus three retained generations.
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),Error::Capacity));
     ++advanced.slots;
+    StreamHooks extended;
+    extended.audit_dispatch = true;
+    extended.retired = [](Time index,const DeploymentReport& frame) {
+        // The last drain interval covers five releases per lane.
+        CHECK(frame.handoffs.size()==(index ? 10u : 4u));
+        for (const auto& [domain,d] : frame.runtime.domains) {
+            for (const auto& [name,r] : d.records) {
+                const auto& sample = frame.handoffs.at(name);
+                // The consumer's first_tick is 2, so its first local
+                // command is read/2, even though its rank is zero.
+                const auto first = !index && domain==2 ? 2*step : frame.begin_us;
+                CHECK(sample.rank==static_cast<std::size_t>((r.planned-first)/step));
+                CHECK(sample.decision>=r.planned-frame.begin_us);
+                CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
+            }
+        }
+        return true;
+    };
     const auto final = std::get<StreamReport>(
-        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()));
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(final.pool_slots==8 && final.tasks==14 && final.completed==14);
     advanced.handoff_advance_us = 20001; // Last reservation ends at 160000.
     CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),

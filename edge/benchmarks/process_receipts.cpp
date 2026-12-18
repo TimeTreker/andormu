@@ -17,7 +17,8 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool activity = argc==7 && std::string_view(argv[6])=="--stream-activity";
+    const bool dispatch = argc==7 && std::string_view(argv[6])=="--stream-dispatch";
+    const bool activity = dispatch || (argc==7 && std::string_view(argv[6])=="--stream-activity");
     const bool handoffs = activity || (argc==7 && std::string_view(argv[6])=="--stream-handoffs");
     const bool openings = handoffs || (argc==7 && std::string_view(argv[6])=="--stream-openings");
     const bool bindings = openings || (argc==7 && std::string_view(argv[6])=="--stream-bindings");
@@ -28,7 +29,7 @@ int main(int argc,char** argv) {
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch]\n";
         return 2;
     }
     Time windows = 0;
@@ -56,8 +57,9 @@ int main(int argc,char** argv) {
         hooks.audit_openings = openings;
         hooks.audit_handoffs = handoffs;
         hooks.audit_activity = activity;
+        hooks.audit_dispatch = dispatch;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
@@ -93,7 +95,7 @@ int main(int argc,char** argv) {
                                 else std::cout << " - -";
                                 std::cout << ' ' << t.opened-at << ' ' << t.checked-at;
                             }
-                            if (handoffs && p.planned==frame.begin_us) {
+                            if (handoffs && (dispatch || p.planned==frame.begin_us)) {
                                 const auto& h = frame.handoffs.at(name);
                                 std::cout << ' ' << h.rank << ' ' << h.checked << ' ' << h.decision
                                           << ' ' << h.dispatched << ' ' << h.notifying << ' ' << h.notified;

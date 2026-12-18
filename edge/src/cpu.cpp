@@ -186,7 +186,7 @@ struct LocalScheduler::Impl {
     OpeningTrace* opening = nullptr;
     OpeningHandoff* handoffs = nullptr;
     Time last_checked = -1, last_checking = -1;
-    bool audit_activity = false;
+    bool audit_activity = false, audit_dispatch = false;
     OpeningHandoff::Activity last_supervision{};
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
@@ -362,9 +362,10 @@ struct LocalScheduler::Impl {
         if (rotation && observers.remote) {
             opening = rotation->opening;
             handoffs = rotation->handoffs;
-            audit_activity = rotation->audit_activity;
+            audit_dispatch = rotation->audit_dispatch;
+            audit_activity = rotation->audit_activity || audit_dispatch;
             if (handoffs && ordered.size()>rotation->handoff_capacity &&
-                ordered[rotation->handoff_capacity]->start==plan.boundary().at)
+                (audit_dispatch || ordered[rotation->handoff_capacity]->start==plan.boundary().at))
                 return Diagnostic{Error::Invariant,{},"opening handoff capacity"};
         }
         if (rotation && rotation->receipt_trace && observers.remote) {
@@ -791,10 +792,10 @@ struct LocalScheduler::Impl {
         }
         r.decision = now();
         OpeningHandoff* sample = nullptr;
-        if (handoffs && s.start==plan.boundary().at) {
+        if (handoffs && (audit_dispatch || s.start==plan.boundary().at)) {
             // Report order is canonical even if dispatch uses start_limit.
             sample = &handoffs[cmd.record-report.records.data()];
-            *sample = {next,stopping ? -1 : last_checked,r.decision-s.start};
+            *sample = {next,stopping ? -1 : last_checked,r.decision-plan.boundary().at};
             if (audit_activity && !stopping) {
                 sample->checking = last_checking;
                 sample->supervision = last_supervision;
@@ -837,7 +838,7 @@ struct LocalScheduler::Impl {
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
-                if (sample) sample->dispatched = *r.dispatched-s.start;
+                if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
                 if (sample && audit_activity) {
                     measure_opening(sample->notifying,sample->notified,sample->notification,
                                     [&]{ lane.ready.notify_one(); });
@@ -907,7 +908,7 @@ struct LocalScheduler::Impl {
             if (!stopping && hooks.supervise) {
                 if (samples) activity = DispatcherActivity::Control;
                 const bool tracing = handoffs && next<commands.size() &&
-                                     commands[next].slot->start==plan.boundary().at;
+                                     (audit_dispatch || commands[next].slot->start==plan.boundary().at);
                 std::optional<Steady::time_point> deadline;
                 auto supervise = [&] {
                     lock.unlock();

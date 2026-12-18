@@ -239,6 +239,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
         mode = "--stream-openings" if args.audit_openings else "--stream-bindings"
     if args.audit_handoffs:
         mode = "--stream-activity" if args.audit_activity else "--stream-handoffs"
+    if args.audit_dispatch:
+        mode = "--stream-dispatch"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -251,7 +253,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
                  stages=args.audit_publication, receipts=args.audit_receipts,
                  bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
-                 activity=args.audit_activity)
+                 activity=args.audit_activity, dispatch=args.audit_dispatch)
 
 
 def thread_activity(values, begin, end):
@@ -266,7 +268,8 @@ def thread_activity(values, begin, end):
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False):
+          stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False):
+    activity = activity or dispatch
     handoffs = handoffs or activity
     openings = openings or handoffs
     commands, bursts = {}, defaultdict(list)
@@ -331,7 +334,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         snapshots.setdefault((index, domain), sample) != sample):
                     raise ValueError(f"invalid opening trace {line}")
                 owners[key] = domain
-                if handoffs and planned == begin:
+                if handoffs and (dispatch or planned == begin):
                     if len(events) < 6:
                         raise ValueError(f"short handoff trace {line}")
                     rank, control, decision, sent, signal, returned = map(int, events[:6])
@@ -340,7 +343,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     # A worker can claim between inbox unlock and notify_one.
                     # Never require it to wait for the signal or its return.
                     if (rank < 0 or not checked <= decision < 2**63 or
-                            (control != -1 and not checked <= control <= decision) or
+                            (control != -1 and (decision < planned-begin or not checked <= control <= decision)) or
                             (claim < 0 and (sent, signal, returned) != (-1, -1, -1)) or
                             (claim >= 0 and (control < 0 or not decision <= sent <= claim or
                                              not sent <= signal <= returned < 2**63))):
@@ -360,7 +363,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         commands[key].update(checking_us=checking,
                                              supervision=thread_activity(reading[1:4], checking, control),
                                              notification=thread_activity(reading[4:7], signal, returned))
-                    bursts[index, domain].append((rank, checking, decision, returned))
+                    bursts[index, domain].append((rank, planned-begin, checking, decision, returned, key))
             if bindings:
                 if not events:
                     raise ValueError(f"missing local binding count {line}")
@@ -406,11 +409,21 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             ids[key] = required
         windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
+    missed_dispatches = {}
     for burst in bursts.values():
-        previous = 0
-        for i, (rank, checking, decision, returned) in enumerate(sorted(burst)):
-            if rank != i or decision < previous or (checking != -1 and checking < previous):
-                raise ValueError("inconsistent opening handoff order")
+        previous = previous_plan = 0
+        for i, (rank, offset, checking, decision, returned, key) in enumerate(sorted(burst)):
+            if (rank != i or offset < previous_plan or decision < previous or
+                    (checking != -1 and checking < previous)):
+                raise ValueError("inconsistent handoff order")
+            if offset:
+                # Preserve the separate boundary-only series used by the
+                # opening audits. Keep later details only for missed slots.
+                sample = commands.pop(key)
+                if outcomes[key].missed:
+                    missed_dispatches[key] = dict(sample, offset_us=offset, previous_us=previous,
+                                                  simultaneous=i > 0 and previous_plan == offset)
+            previous_plan = offset
             previous = max(decision, returned)
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
     if openings:
@@ -450,6 +463,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["openings"] = [dict(row, misses=misses[k]) for k, row in sorted(snapshots.items())]
     if handoffs:
         result["handoffs"] = commands
+    if dispatch:
+        result["missed_dispatches"] = missed_dispatches
     return result
 
 
@@ -471,6 +486,9 @@ def summarize(root, data):
     openings = data.get("audit_openings", False)
     handoffs = data.get("audit_handoffs", False)
     activity = data.get("audit_activity", False)
+    dispatch = data.get("audit_dispatch", False)
+    if dispatch and not activity:
+        raise ValueError("full dispatch audit requires activity")
     if activity and not handoffs:
         raise ValueError("dispatcher activity requires handoffs")
     if handoffs and not openings:
@@ -501,7 +519,9 @@ def summarize(root, data):
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity)
+                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity, dispatch=dispatch)
+            if run.get("missed_dispatches") != checked.get("missed_dispatches"):
+                raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
                 raise ValueError("changed handoff trace")
             if run.get("openings") != checked.get("openings"):
@@ -590,10 +610,13 @@ def main():
                    help="include opening times, dispatch order, mailbox handoff and signal return")
     p.add_argument("--audit-activity", action="store_true",
                    help="include handoffs with dispatcher thread CPU and context switch deltas")
+    p.add_argument("--audit-dispatch", action="store_true",
+                   help="include activity for all releases and retain later missed-slot traces")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_activity = args.audit_activity or args.audit_dispatch
     args.audit_handoffs = args.audit_handoffs or args.audit_activity
     args.audit_openings = args.audit_openings or args.audit_handoffs
     args.audit_bindings = args.audit_bindings or args.audit_openings
@@ -654,6 +677,8 @@ def main():
         data["audit_handoffs"] = True
     if args.audit_activity:
         data["audit_activity"] = True
+    if args.audit_dispatch:
+        data["audit_dispatch"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
