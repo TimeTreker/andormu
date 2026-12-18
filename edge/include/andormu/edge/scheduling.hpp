@@ -54,6 +54,7 @@ struct AdaptiveWait {
     std::optional<WorkerLead> worker_lead{}; // mailbox workers only
     std::optional<WakePressure> pressure{};
     PollPolicy poll_policy = PollPolicy::Oldest;
+    bool initial_release_only = false; // supervised logical t=0 burst
 
     int normal_limit() const {
         return pressure && pressure->normal_polling_workers ?
@@ -80,7 +81,8 @@ struct AdaptiveWait {
     bool operator==(const AdaptiveWait& other) const {
         return min_us==other.min_us && max_us==other.max_us &&
                max_polling_workers==other.max_polling_workers && worker_lead==other.worker_lead &&
-               pressure==other.pressure && poll_policy==other.poll_policy;
+               pressure==other.pressure && poll_policy==other.poll_policy &&
+               initial_release_only==other.initial_release_only;
     }
 };
 

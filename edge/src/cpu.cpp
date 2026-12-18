@@ -155,6 +155,7 @@ struct LocalScheduler::Impl {
     bool used = false, stopping = false, shutdown = false;
     std::atomic<bool> interrupt_poll{false};
     detail::WaitWindow dispatch_wait;
+    const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
     bool monitor_policy = false;
@@ -203,19 +204,23 @@ struct LocalScheduler::Impl {
         return epoch+Micros(offset);
     }
 
-    bool early() const { return program.wake_ahead_us || plan.cpu().adaptive_wait; }
+    bool early() const { return program.wake_ahead_us || waiting; }
 
     bool worker_hints() const {
-        const auto& config = plan.cpu().adaptive_wait;
-        return config ? config->max_polling_workers>0 : program.wake_ahead_us!=0;
+        return waiting ? waiting->max_polling_workers>0 : program.wake_ahead_us!=0;
+    }
+
+    bool timer_enabled(Time at) const {
+        return !waiting || !waiting->initial_release_only || at==0;
     }
 
     Time lead_for(detail::WaitWindow& wait,Time at) const {
-        return plan.cpu().adaptive_wait ? wait.lead(at) : program.wake_ahead_us;
+        if (!timer_enabled(at)) return 0;
+        return waiting ? wait.lead(at) : program.wake_ahead_us;
     }
 
     void sample(detail::WaitWindow& wait,Steady::time_point wake) const {
-        if (plan.cpu().adaptive_wait)
+        if (waiting)
             wait.observe(std::chrono::duration_cast<Micros>(Steady::now()-wake).count());
     }
 
@@ -225,7 +230,7 @@ struct LocalScheduler::Impl {
         const auto target = due-Micros(lead_for(wait,at));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
-            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target)
+            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target && timer_enabled(at))
                 sample(wait,wake);
             return;
         }
@@ -260,7 +265,10 @@ struct LocalScheduler::Impl {
         if (const auto& config = plan.cpu().adaptive_wait) {
             if (program.wake_ahead_us)
                 return Diagnostic{Error::InvalidProgram,{},"choose adaptive or fixed wake-ahead"};
-            dispatch_wait.configure(*config,false,&pressure);
+            if (!config->initial_release_only || (observers.remote && plan.boundary().at==0)) {
+                waiting = &*config;
+                dispatch_wait.configure(*waiting,false,&pressure);
+            }
         }
         std::map<std::string,std::size_t> counts;
         std::vector<const Slot*> ordered;
@@ -308,8 +316,7 @@ struct LocalScheduler::Impl {
             if (rotation) lane.polling = rotation->lanes[name];
             if (plan.cpu().admission) lane.pin = detail::pinned_cpu(plan.cpu(),name);
             // A direct lane owns the dispatch timer and never waits on a mailbox.
-            if (const auto& config = plan.cpu().adaptive_wait)
-                lane.waiting.configure(*config,!direct,&pressure);
+            if (waiting) lane.waiting.configure(*waiting,!direct,&pressure);
             lane.slots.reserve(count);
         }
         std::sort(ordered.begin(),ordered.end(),[](const Slot* a,const Slot* b) {
@@ -354,7 +361,7 @@ struct LocalScheduler::Impl {
         }
         const auto offset = rotation ? rotation->ticket : 0;
         if (commands.size()>SIZE_MAX-offset) return Diagnostic{Error::Overflow,{},"poll ticket"};
-        if (const auto& wait = plan.cpu().adaptive_wait; wait && worker_hints() &&
+        if (const auto* wait = waiting; wait && worker_hints() &&
             static_cast<std::size_t>(wait->normal_limit())<lanes.size()) {
             const auto limit = static_cast<std::size_t>(wait->normal_limit());
             std::vector<detail::PollTurn> burst;
@@ -367,7 +374,8 @@ struct LocalScheduler::Impl {
                     burst.push_back({&cmd.lane->polling,cmd.slot->cpu_start_limit(),&cmd.record->poll_offer});
                 }
                 // A supervised activation can arm the first burst in advance.
-                if ((observers.remote || at>(rotation ? 0 : plan.boundary().at)) && burst.size()>limit) {
+                if (timer_enabled(at) && (observers.remote || at>(rotation ? 0 : plan.boundary().at)) &&
+                    burst.size()>limit) {
                     detail::assign_timers(burst,limit,offset+i,wait->poll_policy);
                     for (auto j=i-burst.size(); j<i; ++j)
                         commands[j].poll_rank = commands[j].lane->polling.rank;
@@ -430,7 +438,7 @@ struct LocalScheduler::Impl {
 
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
-        const auto& config = plan.cpu().adaptive_wait;
+        const auto* config = waiting;
         if ((worker_hints() || !lane.simultaneous.empty()) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
         while (!ready() && hint<lane.simultaneous.size()) {
@@ -454,6 +462,7 @@ struct LocalScheduler::Impl {
             }
             const auto* cmd = lane.slots[hint];
             const auto at = cmd->slot->start;
+            if (!timer_enabled(at)) break; // later releases wait for their actual handoff
             const auto lead = config ? lane.waiting.lead(at,cmd->poll_rank) : program.wake_ahead_us;
             const auto wall = Steady::now();
             const auto due = release_time(at,wall);
@@ -670,7 +679,7 @@ struct LocalScheduler::Impl {
         if (*lane.active->state != State::HandedOff || !lane.timeline.complete(s.sequence))
             return false;
         r.started = ack.started;
-        if (const auto& wait = plan.cpu().adaptive_wait; wait && wait->pressure) {
+        if (const auto* wait = waiting; wait && wait->pressure && timer_enabled(s.start)) {
             // A worker that missed entry records its claim in finished.
             const auto claim = ack.started.value_or(ack.finished);
             r.pressure_order = pressure.observe(*wait->pressure,claim-s.start,report.pressure);
@@ -735,7 +744,7 @@ struct LocalScheduler::Impl {
             cmd.reject(Error::MissedSlot,"dispatcher missed reservation");
             // No worker will claim this slot. Preserve the actual decision
             // delay so a stalled dispatcher cannot hide scheduling pressure.
-            if (const auto& wait = plan.cpu().adaptive_wait; wait && wait->pressure)
+            if (const auto* wait = waiting; wait && wait->pressure && timer_enabled(s.start))
                 r.pressure_order = pressure.observe(*wait->pressure,r.decision-s.start,report.pressure);
         } else if (lane.timeline.released() != s.sequence-1 || lane.free_at > s.start) {
             cmd.reject(Error::Blocked,r.lane);
@@ -926,7 +935,7 @@ struct LocalScheduler::Impl {
         if (team) team->drain();
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();
-        if (plan.cpu().adaptive_wait) {
+        if (waiting) {
             auto& stats = report.waiting;
             for (const auto& item : lanes) item.second.waiting.merge(stats);
             if (!direct) {

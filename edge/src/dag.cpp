@@ -97,7 +97,8 @@ CpuSchedule schedule(const Node& n) {
         cpu.admission = CpuAdmission{static_cast<int>(cap),static_cast<int>(reserve)};
     }
     if (const auto wait = n["adaptive_wait"]) {
-        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead","pressure","poll_policy"});
+        fields(wait,{"min_us","max_us","max_polling_workers","worker_lead","pressure","poll_policy",
+                     "initial_release_only"});
         const auto low = number(wait,"min_us",1);
         const auto high = number(wait,"max_us",1);
         const auto workers = number(wait,"max_polling_workers",0);
@@ -105,6 +106,12 @@ CpuSchedule schedule(const Node& n) {
             throw std::invalid_argument("adaptive_wait needs 1..1000 us and 0..1024 polling workers");
         cpu.adaptive_wait = AdaptiveWait{static_cast<int>(low),static_cast<int>(high),
                                          static_cast<int>(workers)};
+        if (const auto initial = wait["initial_release_only"]) {
+            const auto flag = name(initial);
+            if (flag!="true" && flag!="false")
+                throw std::invalid_argument("initial_release_only needs true or false");
+            cpu.adaptive_wait->initial_release_only = flag=="true";
+        }
         if (const auto policy = wait["poll_policy"]) {
             const auto value = name(policy);
             const auto it = std::find(poll_policy_names.begin(),poll_policy_names.end(),value);

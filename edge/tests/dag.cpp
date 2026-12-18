@@ -94,6 +94,17 @@ int main(int argc, char** argv) {
     auto adaptive = std::get<Graph>(expand(waiting.graph,{0,3*dag.window_us}));
     const auto plan = std::get<Plan>(compile(adaptive));
     CHECK((plan.cpu().adaptive_wait==AdaptiveWait{80,500,4}));
+    const std::string initial = "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
+                                "initial_release_only: ";
+    const auto startup = std::get<Dag>(with_cpu(initial+"true}}"));
+    auto startup_graph = std::get<Graph>(expand(startup.graph,{0,3*dag.window_us}));
+    const auto startup_plan = std::get<Plan>(compile(startup_graph));
+    CHECK(startup_plan.cpu().adaptive_wait->initial_release_only);
+    CHECK(validate(adaptive,startup_plan)->code==Error::PlanMismatch);
+    CHECK(fingerprint(startup_plan)!=fingerprint(plan));
+    CHECK(std::get<Dag>(with_cpu(initial+"false}}")).graph.cpu.adaptive_wait==plan.cpu().adaptive_wait);
+    for (const auto* invalid : {"1","null","yes","[]","true, initial_release_only: false"})
+        CHECK(failed(with_cpu(initial+invalid+"}}"),Error::InvalidGraph));
     CHECK(fingerprint(plan)!=fingerprint(std::get<Plan>(compiled)));
     const std::string polling = "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4, "
                                 "poll_policy: ";

@@ -305,6 +305,34 @@ void supervised_activation(bool permit) {
     CHECK(result.waiting.dispatcher_max_us==500 && result.waiting.worker_max_us<=500);
 }
 
+void initial_release_only(bool limited) {
+    Graph g{"startup",{fixtures::source("a","left",0,20000,50000),
+                       fixtures::source("b","right",0,20000,50000),
+                       fixtures::source("c","left",1,20000,150000),
+                       fixtures::source("d","right",1,20000,150000)}};
+    g.tasks[2].release = g.tasks[3].release = 70000;
+    g.cpu.adaptive_wait = AdaptiveWait{250,250,1};
+    g.cpu.adaptive_wait->initial_release_only = limited;
+    CpuProgram p;
+    p.cpu_lanes = {"left","right"};
+    for (const auto& t : g.tasks) p.callbacks[t.id] = [](const CpuCall& c) {
+        CHECK(c.epoch && Clock::now()>=*c.epoch+std::chrono::microseconds(c.slot.start));
+        return 1;
+    };
+    CpuHooks hooks;
+    hooks.arm = []{return Clock::now()+20ms;};
+    hooks.supervise = []{return Clock::now()+1s;};
+    hooks.terminal = [](const CpuRecord&){return true;};
+    const auto plan = compile(g);
+    CHECK(std::holds_alternative<Plan>(plan));
+    auto result = std::get<CpuReport>(LocalScheduler(g,std::get<Plan>(plan),p).run(hooks));
+    CHECK(result.records.size()==4);
+    for (const auto& r : result.records) {
+        CHECK(r.outcome==CpuOutcome::Completed);
+        CHECK(r.poll_offer.has_value()==(!limited || r.planned==0));
+    }
+}
+
 void pressure_windows() {
     const WakePressure policy{4,200,3,1,300,250};
     const AdaptiveWait wait{100,500,2,WorkerLead{150,400},policy};
@@ -618,6 +646,8 @@ int main() {
     pressure_windows();
     supervised_activation(true);
     supervised_activation(false);
+    initial_release_only(true);
+    initial_release_only(false);
     pressure_quota();
     simultaneous(8,0,AdaptiveWait{100,500,5,{},WakePressure{1,1,1,0,300,100,2},PollPolicy::FairShare});
     light_load();
