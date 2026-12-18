@@ -144,6 +144,10 @@ void takeover() {
             const auto t = report.runtime.activation;
             CHECK(commit.collecting>=t && commit.saving>=commit.collecting && commit.durable>=commit.saving);
             CHECK(commit.file_sync_us+commit.directory_sync_us<=commit.durable-commit.saving);
+            const auto& span = commit.checkpoint_sync;
+            CHECK(commit.saving<=span.file_begin && span.file_begin<=span.file_end &&
+                  span.file_end<=span.directory_begin && span.directory_begin<=span.directory_end &&
+                  span.directory_end<=commit.durable);
             CHECK(write(ready[1],&t,sizeof(t))==sizeof(t));
             char go;
             CHECK(read(ack[0],&go,1)==1);
@@ -517,6 +521,10 @@ void uncertain() {
     CHECK(trace.preparing && trace.preparing<=trace.prepare_sent && trace.prepare_sent<=trace.intent_queued);
     CHECK(trace.intent_queued<=trace.intent_started && trace.intent_queued<=trace.ready);
     CHECK(trace.intent_file_sync_us+trace.intent_directory_sync_us<=trace.intent_durable-trace.intent_started);
+    CHECK(trace.intent_sync.directory_begin>=trace.intent_started &&
+          trace.intent_sync.directory_begin<=trace.intent_sync.directory_end &&
+          trace.intent_sync.directory_end<=trace.intent_durable);
+    CHECK(!trace.checkpoint_sync.file_begin && !trace.checkpoint_sync.directory_begin);
     CHECK(!inspect_stream_checkpoint(slow.path));
     CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }

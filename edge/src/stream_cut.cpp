@@ -422,6 +422,8 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     if (ok) trace->durable = now();
     trace->file_sync_us = duration_cast<microseconds>(times.file).count();
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
+    trace->checkpoint_sync = {times.file_span.begin,times.file_span.end,
+                              times.directory_span.begin,times.directory_span.end};
     return ok;
 }
 }  // namespace andormu::edge::detail

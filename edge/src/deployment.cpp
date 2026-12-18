@@ -310,6 +310,8 @@ struct StreamIntent {
         trace->intent_durable = now_us();
         trace->intent_file_sync_us = duration_cast<microseconds>(times.file).count();
         trace->intent_directory_sync_us = duration_cast<microseconds>(times.directory).count();
+        trace->intent_sync = {times.file_span.begin,times.file_span.end,
+                              times.directory_span.begin,times.directory_span.end};
         return true;
     }
 };

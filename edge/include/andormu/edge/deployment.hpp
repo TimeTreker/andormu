@@ -126,6 +126,13 @@ struct CommitTrace {
     // sync durations are included in [stage_started,stage_finished].
     Time stage_started = 0, stage_finished = 0, stage_requested = 0;
     Time stage_intent_sync_us = 0, stage_window_sync_us = 0;
+    // Absolute steady-clock microseconds, zero when no sync was attempted.
+    // A staged intent already has a synced file. Only its directory needs
+    // a barrier during publication. Durability still requires success.
+    struct Barriers {
+        Time file_begin = 0, file_end = 0, directory_begin = 0, directory_end = 0;
+    };
+    Barriers checkpoint_sync{},intent_sync{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

@@ -47,13 +47,17 @@ bool transfer(int fd,ipc::Packet& bytes,bool writing) {
     }
     return true;
 }
-bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false) {
+bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
+               SyncTimes::Span* span=nullptr) {
     auto sync = [&] { return data_only ? fdatasync(fd) : fsync(fd); };
     if (!elapsed) return sync()==0;
     using namespace std::chrono;
     const auto start = steady_clock::now();
     const auto rc = sync();
-    *elapsed = duration_cast<nanoseconds>(steady_clock::now()-start);
+    const auto end = steady_clock::now();
+    *elapsed = duration_cast<nanoseconds>(end-start);
+    if (span) *span = {duration_cast<microseconds>(start.time_since_epoch()).count(),
+                       duration_cast<microseconds>(end.time_since_epoch()).count()};
     return rc==0;
 }
 ipc::Packet envelope(const std::string& boot,const ipc::wire::Writer& record) {
@@ -241,7 +245,8 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
             if (bytes.empty() || !transfer(staged,bytes,true) ||
                 (record.bytes.size()<reserved_bytes_ && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||
                 !sync_file(staged,times ? &times->file : nullptr,
-                           record.bytes.size()==reserved_bytes_)) return false;
+                           record.bytes.size()==reserved_bytes_,times ? &times->file_span : nullptr))
+                return false;
         }
         // Unnamed data has no recovery authority until fully synced.
         const auto path = "/proc/self/fd/"+std::to_string(staged);
@@ -254,11 +259,13 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         if (bytes.empty()) return false;
         const auto fd = openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600);
         if (fd<0) return false;
-        const bool written = transfer(fd,bytes,true) && sync_file(fd,times ? &times->file : nullptr);
+        const bool written = transfer(fd,bytes,true) &&
+            sync_file(fd,times ? &times->file : nullptr,false,times ? &times->file_span : nullptr);
         if (::close(fd) || !written) return false;
     }
     if (renameat(dir_,"pending",dir_,"image") ||
-        !sync_file(dir_,times ? &times->directory : nullptr)) return false;
+        !sync_file(dir_,times ? &times->directory : nullptr,false,times ? &times->directory_span : nullptr))
+        return false;
     failed_ = false;
     return true;
 }

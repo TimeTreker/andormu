@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import boundary, primary_boundary, summarize
+from stream_boundary import boundary, crossed_barrier, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -160,6 +160,53 @@ class Takeover(unittest.TestCase):
                         dict(last, timing_details=[dict(event, planned_us=1)])):
             with self.assertRaises(ValueError):
                 read(first, changed)
+
+    def test_sync_spans(self):
+        header = dict(rounds=1, max_first_start_us=80, mode="follow", sha256={})
+        trace = ("cut_failure 2 timing -70 1 1 1 0\n"
+                 "prior_cut_us 1 430 100 200 70 80 130\n"
+                 "primary_cut_us 1 430 100 200 70 80 5\n"
+                 "handoff_us 2 130 40 170 120 200 -70\n"
+                 "intent_work_us 2 10 20 30 0 80\n"
+                 "storage_us 1 900 500 520 100 280\n")
+        save = "save_sync_us 1 5 76 100 180\n"
+        marker = "marker_sync_us 2 -1 -1 30 110\n"
+        totals = dict(counts=dict(no_cut=1), passed=0, checks_pass=False)
+
+        def attempt(spans):
+            item = dict(parse("no_cut", 3, 80), index=0, exit=3)
+            validate_trace(item, trace, "follow")
+            validate_handoffs(item, trace + spans, "follow")
+            return item
+
+        def report(item):
+            return next(summarize(map(json.dumps, (header, item, totals)), timing=True))
+
+        item = attempt(save + marker)
+        self.assertEqual(report(item)["crossed_barriers"],
+                         {"single/primary": {"intent_directory_sync": 1}})
+        self.assertNotIn("crossed_barriers", report(attempt("")))
+        for slack, phase in ((5, "before_file"), (6, "file_sync"), (76, "file_sync"),
+                             (77, "before_directory"), (180, "directory_sync"), (181, "after_directory")):
+            row = dict(item, prior_collecting_slack_us=100+slack)
+            self.assertEqual(crossed_barrier(row, "save"), "save_" + phase)
+        for bad in (save, marker, save + save + marker, save + marker.replace("2 ", "3 "),
+                    save.replace("5 76", "-1 -1") + marker, save.replace("76", "77") + marker,
+                    save.replace("100 180", "70 150") + marker, save + marker.replace("30 110", "60 140"),
+                    save + marker.replace("-1 -1", "10 -1")):
+            with self.assertRaises(ValueError):
+                attempt(bad)
+        item["barriers"]["save"][0]["file_end_us"] = 74
+        with self.assertRaises(ValueError):
+            report(item)
+
+        hot = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(hot, "reap_us 90 1100 310", "hot")
+        validate_handoffs(hot, "storage_us 1 900 500 520 100 280\n"
+                          "save_sync_us 1 10 130 140 200", "hot")
+        self.assertIsNone(crossed_barrier(hot, "intent"))
+        hot["collecting_slack_us"] = 430
+        self.assertEqual(crossed_barrier(hot, "save"), "save_file_sync")
 
     def test_checkpoint_sync(self):
         header = dict(rounds=2, max_first_start_us=80, mode="follow", sha256={})

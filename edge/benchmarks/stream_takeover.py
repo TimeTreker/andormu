@@ -273,11 +273,56 @@ def validate_handoffs(result, stderr, mode):
             result["storage"].append(dict(version=version, stage_us=start-end, staged_lead_us=end,
                                           wait_to_collect_us=requested, intent_sync_us=intent,
                                           window_sync_us=window))
-        check_storage(result, mode)
+    spans = {}
+    for kind in ("save", "marker"):
+        rows = [line.split()[1:] for line in stderr.splitlines()
+                if line.split()[:1] == [kind + "_sync_us"]]
+        if rows:
+            spans[kind] = []
+            for row in rows:
+                version, a, b, c, d = map(int, row)
+                spans[kind].append(dict(version=version, file_begin_us=a, file_end_us=b,
+                                        directory_begin_us=c, directory_end_us=d))
+    if spans:
+        result["barriers"] = spans
+    check_storage(result, mode)
+
+
+def check_barriers(result, count):
+    spans = result["barriers"]
+    history = result["handoffs"]
+    if (not isinstance(spans, dict) or set(spans) != ({"save", "marker"} if history else {"save"}) or
+            not isinstance(spans["save"], list) or len(spans["save"]) != count or
+            (history and (not isinstance(spans["marker"], list) or len(spans["marker"]) != len(history)))):
+        raise ValueError("incomplete barrier trace")
+    for kind, rows in spans.items():
+        for i, span in enumerate(rows):
+            marker = kind == "marker"
+            fields = ("version", "file_begin_us", "file_end_us", "directory_begin_us", "directory_end_us")
+            if not isinstance(span, dict) or any(type(span.get(k)) is not int for k in fields):
+                raise ValueError("invalid barrier fields")
+            version, a, b, c, d = (span[k] for k in fields)
+            target = i == len(history)
+            source = result if target else history[i]
+            prefix = "intent_" if marker else "" if target else "prior_"
+            keys = ("intent_us" if marker else prefix + "save_us", prefix + "file_sync_us",
+                    prefix + "directory_sync_us")
+            if not isinstance(source, dict) or any(type(source.get(k)) is not int for k in keys):
+                raise ValueError("missing barrier durations")
+            total, file, directory = (source[k] for k in keys)
+            # Durations truncate the difference. Subtracting two timestamps
+            # truncated independently can yield one additional microsecond.
+            skipped = marker and a == b == -1 and file == 0
+            if (version != i + 1 + marker or (not target and source.get("version") != i + 2) or
+                    not 0 <= c <= d <= total or directory < 0 or d-c not in (directory, directory+1) or
+                    not (skipped or (0 <= a <= b <= c and file >= 0 and b-a in (file, file+1)))):
+                raise ValueError("inconsistent sync barrier")
 
 
 def check_storage(result, mode):
     if "storage" not in result:
+        if "barriers" in result:
+            raise ValueError("barriers without storage trace")
         return  # No completed prewrites or an older probe.
     expected = (result.get("failed_version", 1) - 1 if result["result"] == "no_cut"
                 else {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode])
@@ -291,6 +336,8 @@ def check_storage(result, mode):
         if (not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields)
                 or row["version"] != i or row["intent_sync_us"] + row["window_sync_us"] > row["stage_us"]):
             raise ValueError("invalid storage phase")
+    if "barriers" in result:
+        check_barriers(result, expected)
 
 
 def block_size(compare, alternate, mode):

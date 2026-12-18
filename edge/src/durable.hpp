@@ -16,6 +16,8 @@ inline bool boot_id(const std::string& value) {
 
 struct SyncTimes {
     std::chrono::nanoseconds file{},directory{};
+    struct Span { Time begin = 0, end = 0; };
+    Span file_span{},directory_span{};
 };
 
 struct StageTimes {

@@ -108,6 +108,27 @@ def primary_boundary(row, mode):
     return "guard"
 
 
+def crossed_barrier(row, stage):
+    """Refine the first exhausted save or marker, not every slow sync."""
+    if "barriers" not in row or stage not in ("save", "intent", "intent_and_ready"):
+        return None
+    if row["result"] != "no_cut" and stage != "save":
+        return None  # No spans for the promoted standby's marker.
+    if stage == "save":
+        prefix = "prior_" if row["result"] == "no_cut" else ""
+        remaining = row[prefix + "collecting_slack_us"] - row[prefix + "collect_us"]
+        span = row["barriers"]["save"][-1]
+    else:
+        h = row["handoffs"][-1]
+        remaining = h["prior_durable_slack_us"] - h["intent_begin_us"]
+        span = row["barriers"]["marker"][-1]
+    for key, name in (("file_begin", "before_file"), ("file_end", "file_sync"),
+                      ("directory_begin", "before_directory"), ("directory_end", "directory_sync")):
+        if remaining <= span[key + "_us"]:
+            return stage + "_" + name
+    return stage + "_after_directory"
+
+
 def checkpoint_sync(row, mode):
     """Emit every observed save once, including predecessors of a failed window."""
     last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
@@ -151,6 +172,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         groups, primary, results = {}, {}, Counter()
         observed, events = 0, Counter()
         syncs = defaultdict(list)
+        crossings = defaultdict(Counter)
         passed = 0
         for i in range(count):
             row = next(records, {})
@@ -182,6 +204,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
             groups.setdefault(key, Counter())[stage] += 1
+            at = stage
             if result == "no_cut":
                 at = primary_boundary(row, tags.get("cut_mode", mode))
                 primary.setdefault(key, Counter())[at] += 1
@@ -190,6 +213,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                     for event in row["timing_details"]:
                         offset = event["planned_us"] - row["failed_begin_us"]
                         events[(row["failed_version"], offset, event["constraint"], event["task"])] += 1
+            if timing and (phase := crossed_barrier(row, at)):
+                source = "primary" if result == "no_cut" else "target"
+                crossings[key + "/" + source][phase] += 1
             results[result] += 1
             passed += int(row["passed"])
         if next(records, None) != dict(counts=dict(results), passed=passed, checks_pass=passed == count):
@@ -197,6 +223,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         report = dict(series=header.get("series"), mode=header["mode"], rounds=count,
                       passed=passed, stages=groups, failed_primary=primary)
         if timing:
+            if crossings:
+                report["crossed_barriers"] = dict(crossings)
             report["no_cut"] = results["no_cut"]
             report["traced_windows"] = observed
             report["timing"] = [

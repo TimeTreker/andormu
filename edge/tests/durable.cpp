@@ -185,6 +185,8 @@ int main() {
     data.put(99);
     detail::SyncTimes times{-1ns,-1ns};
     CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
+    CHECK(times.file_span.begin && times.file_span.begin<=times.file_span.end &&
+          times.file_span.end<=times.directory_span.begin && times.directory_span.begin<=times.directory_span.end);
     auto standby = DurableFile::standby(inspect.path);
     detail::PromotionTimes promotion{1,2,3};
     CHECK(standby && !standby->owned() && !standby->promote(&promotion));
@@ -219,7 +221,9 @@ int main() {
     CHECK(promotion.locked && promotion.syncing>=promotion.locked && promotion.synced>=promotion.syncing);
     CHECK(standby->load()==data.bytes && !std::filesystem::exists(inspect.path+"/pending"));
     CHECK(!standby->save(data));
-    CHECK(standby->save(replacement,nullptr,true) && standby->load()==replacement.bytes);
+    CHECK(standby->save(replacement,&times,true) && standby->load()==replacement.bytes);
+    CHECK(times.directory_span.begin && times.directory_span.begin<=times.directory_span.end);
+    if (!times.file_span.begin) CHECK(!times.file_span.end && !times.file.count());
     standby.reset();
     CHECK(!pins(original));
     CHECK(!DurableFile::open(inspect.path,false)); // Worker still pins the lease.

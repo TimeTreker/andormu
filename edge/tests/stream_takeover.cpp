@@ -67,6 +67,22 @@ struct ExitTrace {
     };
     Storage storage[4]{};
     Time stored = 0;
+    struct Sync {
+        Time file_begin, file_end, directory_begin, directory_end;
+        void print(const char* label,Time version) const {
+            std::cerr << label << ' ' << version << ' ' << file_begin << ' ' << file_end
+                      << ' ' << directory_begin << ' ' << directory_end << '\n';
+        }
+    };
+    Sync saves[4]{},markers[3]{};
+    static Sync offsets(const CommitTrace::Barriers& b,Time start,Time end,bool marker) {
+        CHECK(start && start<=b.directory_begin && b.directory_begin<=b.directory_end &&
+              b.directory_end<=end);
+        CHECK((marker && !b.file_begin && !b.file_end) ||
+              (start<=b.file_begin && b.file_begin<=b.file_end && b.file_end<=b.directory_begin));
+        return {b.file_begin ? b.file_begin-start : -1,b.file_end ? b.file_end-start : -1,
+                b.directory_begin-start,b.directory_end-start};
+    }
     void record(Time version) {
         if (version==1) return;
         CHECK(version>=2 && version<=4 && prior_version==version-1);
@@ -79,6 +95,7 @@ struct ExitTrace {
               c.intent_started>=c.intent_queued && c.ready>=c.intent_queued &&
               c.intent_file_sync_us+c.intent_directory_sync_us<=c.intent_durable-c.intent_started);
         const auto slack = prior_boundary-base;
+        markers[version-2] = offsets(c.intent_sync,c.intent_started,c.intent_durable,true);
         handoffs[version-2] = {slack,c.intent_started-base,c.intent_durable-base,c.ready-base,
                                slack-*c.grant_slack_us,*c.grant_slack_us,
                                prior_boundary-prior.collecting,prior.saving-prior.collecting,
@@ -89,11 +106,13 @@ struct ExitTrace {
     void report(Time last) const {
         for (Time i=0; i<stored; ++i) {
             const auto& s = storage[i];
+            saves[i].print("save_sync_us",i+1);
             std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
                       << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << '\n';
         }
         for (Time v=2; v<=last; ++v) {
             const auto& h = handoffs[v-2];
+            markers[v-2].print("marker_sync_us",v);
             CHECK(h.guard>=h.ready && h.guard>=h.durable);
             std::cerr << "primary_cut_us " << v-1 << ' ' << h.available << ' ' << h.collect << ' '
                       << h.save << ' ' << h.file << ' ' << h.directory << ' ' << h.observer << '\n';
@@ -252,6 +271,7 @@ int main(int argc,char** argv) {
                 const auto& c = sample->commit;
                 CHECK(c.stage_started && c.stage_started<=c.stage_finished && c.stage_finished<=c.collecting);
                 CHECK(c.stage_requested && c.stage_requested<=c.collecting);
+                sample->saves[index] = ExitTrace::offsets(c.checkpoint_sync,c.saving,c.durable,false);
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
                                            c.stage_window_sync_us};
