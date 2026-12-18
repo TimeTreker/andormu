@@ -24,9 +24,9 @@ def metrics(rows):
                 max_us=jitter[-1] if jitter else None)
 
 
-def measure(args, binary, deployment, processes, output, expected):
+def measure(args, binary, deployment, processes, count, output, expected):
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
-           processes, str(args.windows), "--stream-inputs" if args.audit_inputs else "--stream"]
+           processes, str(count), "--stream-inputs" if args.audit_inputs else "--stream"]
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
@@ -34,11 +34,12 @@ def measure(args, binary, deployment, processes, output, expected):
     if p.returncode not in (0, 3):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     by_node = defaultdict(list)
-    ids = set()
+    ids = {}
     windows = set()
     remote = Counter(required=0, absent=0, late=0)
     for line in raw.decode().splitlines():
         index, key, done, missing, delay, *events = line.split()
+        required = None
         if args.audit_inputs:
             required, absent, late = map(int, events[:3])
             events = events[3:]
@@ -47,11 +48,11 @@ def measure(args, binary, deployment, processes, output, expected):
             remote.update(required=required, absent=absent, late=late)
         if key in ids or done not in ("0", "1") or missing not in ("0", "1") or int(delay) < -1:
             raise ValueError(f"invalid receipt {line}")
-        ids.add(key)
+        ids[key] = required
         windows.add(int(index))
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
-    if windows != set(range(args.windows)) or (expected and ids != expected):
-        raise ValueError("changed task set or incomplete window sequence")
+    if windows != set(range(count)) or (expected and ids != expected):
+        raise ValueError("changed task set, remote binding count or incomplete window sequence")
     expected.update(ids)
     total = metrics([r for rows in by_node.values() for r in rows])
     if args.audit_inputs:
@@ -78,14 +79,17 @@ def main():
     for name in ("binary", "dag", "a", "b", "mock", "processes", "output"):
         p.add_argument(name, type=Path)
     p.add_argument("--windows", type=int, default=20)
+    p.add_argument("--windows-b", type=int, help="compare another horizon over the same task instances")
     p.add_argument("--audit-inputs", action="store_true", help="audit exact cross-process bindings after drain")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    counts = dict(a=args.windows, b=args.windows if args.windows_b is None else args.windows_b)
     cpus = [int(i) for i in args.cpus.split(",")]
     if (not 2 <= len(cpus) <= 8 or len(set(cpus)) != len(cpus) or
-            not set(cpus) <= os.sched_getaffinity(0) or not 1 <= args.windows <= 200):
+            not set(cpus) <= os.sched_getaffinity(0) or
+            any(not 1 <= count <= 200 for count in counts.values())):
         p.error("expected 2..8 distinct available CPUs and 1..200 windows")
     args.output.mkdir()
     paths = dict(a_binary=args.binary, b_binary=args.binary_b or args.binary,
@@ -93,7 +97,7 @@ def main():
                  b_processes=args.processes_b or args.processes)
     hashes = {k: sha(path.read_bytes()) for k, path in paths.items()}
     runs = []
-    expected = set()
+    expected = {}
     for load in (0, len(cpus)//2, len(cpus)):
         children = []
         try:
@@ -106,7 +110,7 @@ def main():
             for label in "abba":
                 file = args.output / f"{len(runs):02d}-{load}-{label}.txt"
                 run = measure(args, paths[label+"_binary"], paths[label],
-                              paths[label+"_processes"], file, expected)
+                              paths[label+"_processes"], counts[label], file, expected)
                 if any(child.poll() is not None for child in children):
                     raise RuntimeError("competitor exited early")
                 runs.append(dict(load=load, deployment=label, **run))
@@ -118,7 +122,7 @@ def main():
                 child.stdout.close()
     if any(hashes[k] != sha(path.read_bytes()) for k, path in paths.items()):
         raise ValueError("benchmark input changed")
-    data = dict(cpus=cpus, windows=args.windows, inputs=hashes, runs=runs)
+    data = dict(cpus=cpus, windows=args.windows, windows_b=counts["b"], inputs=hashes, runs=runs)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
 
