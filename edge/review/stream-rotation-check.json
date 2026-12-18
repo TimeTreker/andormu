@@ -1,0 +1,535 @@
+{
+  "auto": {
+    "config": {
+      "sha256": {
+        "binary": "847a6ceb7d533d33673e9899433a6e6b236801cbb08843b480a3e2255aa2fcbc",
+        "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+        "deployment": "6b3b26a732f1e4d9897c3721e108c1af249866e109e1b2a3095d73c2c11d63f6",
+        "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+        "processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+      },
+      "device": 66306,
+      "mode": "paired",
+      "rounds": 3,
+      "max_first_start_us": 1000
+    },
+    "attempts": [
+      {
+        "result": "no_cut",
+        "passed": false,
+        "index": 0,
+        "exit": 3
+      },
+      {
+        "result": "no_cut",
+        "passed": false,
+        "index": 1,
+        "exit": 3
+      },
+      {
+        "result": "no_cut",
+        "passed": false,
+        "index": 2,
+        "exit": 3
+      }
+    ],
+    "summary": {
+      "counts": {
+        "no_cut": 3
+      },
+      "passed": 0,
+      "checks_pass": false
+    }
+  },
+  "build-cuda-paired-even": {
+    "config": {
+      "sha256": {
+        "binary": "847a6ceb7d533d33673e9899433a6e6b236801cbb08843b480a3e2255aa2fcbc",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired-even",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48760,
+        "collect_us": 72,
+        "save_us": 12525,
+        "file_sync_us": 10921,
+        "directory_sync_us": 1247,
+        "reap_us": 1086,
+        "ready_slack_us": 143627,
+        "release_slack_us": 35077,
+        "verify_us": 2058,
+        "restore_us": 309,
+        "intent_us": 617,
+        "passed": true,
+        "first_start_us": 178,
+        "observer_us": 11,
+        "master_exit_us": 1043,
+        "worker_reap_us": 32,
+        "ready_to_collect_us": [
+          98543,
+          92514,
+          94127,
+          94867
+        ],
+        "overlap_us": [
+          92761,
+          94321,
+          95071
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48681,
+        "collect_us": 123,
+        "save_us": 12400,
+        "file_sync_us": 10932,
+        "directory_sync_us": 1140,
+        "reap_us": 1280,
+        "ready_slack_us": 141451,
+        "release_slack_us": 34878,
+        "verify_us": 950,
+        "restore_us": 319,
+        "intent_us": 616,
+        "passed": true,
+        "first_start_us": 300,
+        "observer_us": 11,
+        "master_exit_us": 1250,
+        "worker_reap_us": 19,
+        "ready_to_collect_us": [
+          97550,
+          82323,
+          93610,
+          92770
+        ],
+        "overlap_us": [
+          82522,
+          93796,
+          92964
+        ],
+        "index": 1,
+        "exit": 0
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 2
+      },
+      "passed": 2,
+      "checks_pass": true
+    }
+  },
+  "build-cuda-paired": {
+    "config": {
+      "sha256": {
+        "binary": "847a6ceb7d533d33673e9899433a6e6b236801cbb08843b480a3e2255aa2fcbc",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48652,
+        "collect_us": 82,
+        "save_us": 1818,
+        "file_sync_us": 361,
+        "directory_sync_us": 1147,
+        "reap_us": 1159,
+        "ready_slack_us": 142846,
+        "release_slack_us": 45593,
+        "verify_us": 981,
+        "restore_us": 320,
+        "intent_us": 620,
+        "passed": true,
+        "first_start_us": 308,
+        "observer_us": 7,
+        "master_exit_us": 1132,
+        "worker_reap_us": 20,
+        "ready_to_collect_us": [
+          97461,
+          92003,
+          94194
+        ],
+        "overlap_us": [
+          92202,
+          94442
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48664,
+        "collect_us": 95,
+        "save_us": 2125,
+        "file_sync_us": 608,
+        "directory_sync_us": 1185,
+        "reap_us": 1228,
+        "ready_slack_us": 143076,
+        "release_slack_us": 45216,
+        "verify_us": 811,
+        "restore_us": 328,
+        "intent_us": 560,
+        "passed": true,
+        "first_start_us": 181,
+        "observer_us": 9,
+        "master_exit_us": 1172,
+        "worker_reap_us": 47,
+        "ready_to_collect_us": [
+          98444,
+          81286,
+          94412
+        ],
+        "overlap_us": [
+          81447,
+          94632
+        ],
+        "index": 1,
+        "exit": 0
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 2
+      },
+      "passed": 2,
+      "checks_pass": true
+    }
+  },
+  "build-paired-even": {
+    "config": {
+      "sha256": {
+        "binary": "847a6ceb7d533d33673e9899433a6e6b236801cbb08843b480a3e2255aa2fcbc",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired-even",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48666,
+        "collect_us": 104,
+        "save_us": 12376,
+        "file_sync_us": 10743,
+        "directory_sync_us": 1302,
+        "reap_us": 1144,
+        "ready_slack_us": 121006,
+        "release_slack_us": 35042,
+        "verify_us": 947,
+        "restore_us": 273,
+        "intent_us": 618,
+        "passed": true,
+        "first_start_us": 235,
+        "observer_us": 11,
+        "master_exit_us": 1110,
+        "worker_reap_us": 23,
+        "ready_to_collect_us": [
+          97352,
+          82988,
+          83105,
+          72340
+        ],
+        "overlap_us": [
+          83172,
+          83293,
+          72412
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48666,
+        "collect_us": 131,
+        "save_us": 11806,
+        "file_sync_us": 10754,
+        "directory_sync_us": 709,
+        "reap_us": 1111,
+        "ready_slack_us": 131646,
+        "release_slack_us": 35618,
+        "verify_us": 933,
+        "restore_us": 316,
+        "intent_us": 776,
+        "passed": true,
+        "first_start_us": 161,
+        "observer_us": 11,
+        "master_exit_us": 1063,
+        "worker_reap_us": 37,
+        "ready_to_collect_us": [
+          97480,
+          83292,
+          83132,
+          82980
+        ],
+        "overlap_us": [
+          83482,
+          83317,
+          83192
+        ],
+        "index": 1,
+        "exit": 0
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 2
+      },
+      "passed": 2,
+      "checks_pass": true
+    }
+  },
+  "build-paired": {
+    "config": {
+      "sha256": {
+        "binary": "847a6ceb7d533d33673e9899433a6e6b236801cbb08843b480a3e2255aa2fcbc",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 48782,
+        "collect_us": 76,
+        "save_us": 12336,
+        "file_sync_us": 10750,
+        "directory_sync_us": 1340,
+        "reap_us": 1097,
+        "ready_slack_us": 132200,
+        "release_slack_us": 35273,
+        "verify_us": 872,
+        "restore_us": 119,
+        "intent_us": 546,
+        "passed": true,
+        "first_start_us": 140,
+        "observer_us": 7,
+        "master_exit_us": 797,
+        "worker_reap_us": 293,
+        "ready_to_collect_us": [
+          98453,
+          82477,
+          83418
+        ],
+        "overlap_us": [
+          82551,
+          83622
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "resumed",
+        "collecting_slack_us": 49180,
+        "collect_us": 93,
+        "save_us": 9872,
+        "file_sync_us": 8880,
+        "directory_sync_us": 691,
+        "reap_us": 1141,
+        "ready_slack_us": 133092,
+        "release_slack_us": 38074,
+        "verify_us": 1522,
+        "restore_us": 323,
+        "intent_us": 652,
+        "passed": true,
+        "first_start_us": 178,
+        "observer_us": 8,
+        "master_exit_us": 988,
+        "worker_reap_us": 145,
+        "ready_to_collect_us": [
+          96951,
+          69532,
+          83912
+        ],
+        "overlap_us": [
+          69730,
+          83975
+        ],
+        "index": 1,
+        "exit": 0
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 2
+      },
+      "passed": 2,
+      "checks_pass": true
+    }
+  },
+  "build-sanitize-paired-even": {
+    "config": {
+      "sha256": {
+        "binary": "20314517e51daf64630240aab59858a7c8042dbd364c5bb6fb93fce3d5de0d45",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired-even",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 45376,
+        "collect_us": 1066,
+        "save_us": 23997,
+        "file_sync_us": 21280,
+        "directory_sync_us": 1334,
+        "reap_us": 6573,
+        "ready_slack_us": 65978,
+        "release_slack_us": 13740,
+        "verify_us": 6081,
+        "restore_us": 825,
+        "intent_us": 1164,
+        "passed": true,
+        "first_start_us": 382,
+        "observer_us": 126,
+        "master_exit_us": 5712,
+        "worker_reap_us": 735,
+        "ready_to_collect_us": [
+          49684,
+          24070,
+          47517,
+          20602
+        ],
+        "overlap_us": [
+          24561,
+          48017,
+          21000
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "no_cut",
+        "passed": false,
+        "index": 1,
+        "exit": 3
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 1,
+        "no_cut": 1
+      },
+      "passed": 1,
+      "checks_pass": false
+    }
+  },
+  "build-sanitize-paired": {
+    "config": {
+      "sha256": {
+        "binary": "20314517e51daf64630240aab59858a7c8042dbd364c5bb6fb93fce3d5de0d45",
+        "dag": "686ee8fb4b403086056895bc472c3caee32e5e720d9f29d244deeb8f8f3ac800",
+        "deployment": "9e89039fcf8561c833663808ab5834dc504b0ecaf528550489413e05c3f10cdf",
+        "mock": "90f629b02499ec9aaaa1c642c78d2eaf5823c70e6056465f259658a19b76d95a",
+        "processes": "8c57e1a390abed7d9e63b98e8e424ee7e100c94b46bb7f1f6fadc5773c3b9653"
+      },
+      "device": 66306,
+      "mode": "paired",
+      "rounds": 2,
+      "max_first_start_us": 20000
+    },
+    "attempts": [
+      {
+        "result": "resumed",
+        "collecting_slack_us": 44994,
+        "collect_us": 1566,
+        "save_us": 23958,
+        "file_sync_us": 21038,
+        "directory_sync_us": 1462,
+        "reap_us": 6205,
+        "ready_slack_us": 88861,
+        "release_slack_us": 13265,
+        "verify_us": 8633,
+        "restore_us": 1163,
+        "intent_us": 1484,
+        "passed": true,
+        "first_start_us": 368,
+        "observer_us": 101,
+        "master_exit_us": 5469,
+        "worker_reap_us": 635,
+        "ready_to_collect_us": [
+          77253,
+          38792,
+          43867
+        ],
+        "overlap_us": [
+          39268,
+          44320
+        ],
+        "index": 0,
+        "exit": 0
+      },
+      {
+        "result": "resumed",
+        "collecting_slack_us": 45023,
+        "collect_us": 1082,
+        "save_us": 24097,
+        "file_sync_us": 20947,
+        "directory_sync_us": 1600,
+        "reap_us": 6449,
+        "ready_slack_us": 90173,
+        "release_slack_us": 13395,
+        "verify_us": 5923,
+        "restore_us": 1139,
+        "intent_us": 2948,
+        "passed": true,
+        "first_start_us": 399,
+        "observer_us": 125,
+        "master_exit_us": 6183,
+        "worker_reap_us": 141,
+        "ready_to_collect_us": [
+          70067,
+          54682,
+          45150
+        ],
+        "overlap_us": [
+          55187,
+          45677
+        ],
+        "index": 1,
+        "exit": 0
+      }
+    ],
+    "summary": {
+      "counts": {
+        "resumed": 2
+      },
+      "passed": 2,
+      "checks_pass": true
+    }
+  }
+}

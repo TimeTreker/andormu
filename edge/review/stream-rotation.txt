@@ -1,0 +1,220 @@
+datasync disk hot 1 spaced a 3 cut 3019 319 7944 6923 707 1544 hot 136341 -1 -1 -1 rejected -6788 0 -10056
+datasync disk hot 1 spaced b 3 cut 3070 383 7730 6207 1146 1497 hot 135350 -1 -1 -1 rejected -6540 0 -9470
+datasync disk hot 1 spaced b 3 cut 2877 355 7597 6096 1132 1585 hot 139134 -1 -1 -1 rejected -6660 0 -10111
+datasync disk hot 1 spaced a 3 cut 2549 371 7410 6540 522 1553 hot 133575 -1 -1 -1 rejected -6785 0 -10192
+datasync disk hot 1 advance a 3 cut 2921 341 7417 6462 650 1577 hot 129723 -1 -1 -1 rejected -6414 0 -10379
+datasync disk hot 1 advance b 3 no_cut
+datasync disk hot 1 advance b 3 cut 3066 400 7559 6335 850 1504 hot 130730 -1 -1 -1 rejected -6397 0 -10488
+datasync disk hot 1 advance a 3 cut 2814 349 2239 1372 574 1589 hot 128363 -1 -1 -1 rejected -1363 0 -4609
+datasync disk hot 2 spaced a 3 cut 2657 352 1722 955 485 1614 hot 135367 -1 -1 -1 rejected -1031 0 -4796
+datasync disk hot 2 spaced b 3 cut 3027 329 1796 365 1038 1538 hot 135280 -1 -1 -1 rejected -636 0 -3928
+datasync disk hot 2 spaced b 3 cut 2367 351 1698 366 954 1656 hot 135357 -1 -1 -1 rejected -1338 0 -4656
+datasync disk hot 2 spaced a 3 no_cut
+datasync disk hot 2 advance a 3 cut 3064 302 1712 936 500 1587 hot 130517 -1 -1 -1 rejected -537 0 -3858
+datasync disk hot 2 advance b 3 cut 3002 369 1348 376 591 1624 hot 131288 -1 -1 -1 rejected -339 0 -3922
+datasync disk hot 2 advance b 3 cut 3167 328 1321 361 559 1756 hot 130584 -1 -1 -1 rejected -238 0 -3925
+datasync disk hot 2 advance a 3 cut 2891 360 1448 689 478 1534 hot 130475 -1 -1 -1 rejected -451 0 -3918
+datasync disk hot 3 spaced a 3 cut 3088 377 1431 664 487 1550 hot 135454 -1 -1 -1 rejected -270 0 -3956
+datasync disk hot 3 spaced b 3 cut 2810 380 1563 376 794 1532 hot 136058 -1 -1 -1 rejected -665 0 -3924
+datasync disk hot 3 spaced b 3 cut 2607 413 1974 368 1202 1692 hot 135004 -1 -1 -1 rejected -1472 0 -4899
+datasync disk hot 3 spaced a 3 cut 2770 351 2236 1396 568 1742 hot 135605 -1 -1 -1 rejected -1559 0 -4974
+datasync disk hot 3 advance a 3 no_cut
+datasync disk hot 3 advance b 3 cut 2974 359 1855 356 1113 1441 hot 130383 -1 -1 -1 rejected -681 0 -4235
+datasync disk hot 3 advance b 3 cut 2951 372 1471 391 593 1684 hot 130394 -1 -1 -1 rejected -576 0 -4115
+datasync disk hot 3 advance a 3 cut 2864 369 2280 1436 577 1530 hot 130514 -1 -1 -1 rejected -1315 0 -4662
+datasync disk hot 4 spaced a 3 no_cut
+datasync disk hot 4 spaced b 3 cut 2684 393 1840 639 815 1565 hot 135873 -1 -1 -1 rejected -1114 0 -4498
+datasync disk hot 4 spaced b 3 cut 3241 357 1969 367 1205 1553 hot 135782 -1 -1 -1 rejected -638 0 -4199
+datasync disk hot 4 spaced a 3 cut 3253 364 1533 781 449 1632 hot 133470 -1 -1 -1 rejected -276 0 -4315
+datasync disk hot 4 advance a 3 cut 2930 324 1905 1111 490 1792 hot 130832 -1 -1 -1 rejected -1091 0 -4497
+datasync disk hot 4 advance b 3 cut 3219 380 1935 594 959 1571 hot 131762 -1 -1 -1 rejected -667 0 -5130
+datasync disk hot 4 advance b 3 no_cut
+datasync disk hot 4 advance a 3 no_cut
+reap disk hot 1 spaced a 3 cut 3290 152 17011 16084 567 1098 hot 136831 -1 -1 -1 rejected -14971 0 -17141
+reap disk hot 1 spaced b 3 cut 3275 329 17095 16089 629 1124 hot 138349 -1 -1 -1 rejected -15273 0 -16901 | reap_us 91 697 336
+reap disk hot 1 spaced b 3 cut 3319 162 11591 10640 615 1067 hot 137189 -1 -1 -1 rejected -9501 0 -11225 | reap_us 78 484 505
+reap disk hot 1 spaced a 3 cut 3384 280 17195 16222 602 1122 hot 137110 -1 -1 -1 rejected -15213 0 -17533
+reap disk follow 1 spaced a 3 no_cut
+reap disk follow 1 spaced b 3 no_cut
+reap disk follow 1 spaced b 3 cut 3380 315 962 310 434 1143 hot 90238 668 215 523 rejected 960 1 -1617 | reap_us 57 1022 64
+reap disk follow 1 spaced a 3 cut 3368 295 1119 425 477 1176 hot 86044 778 290 -1 rejected 778 1 -2166
+reap disk hot 1 advance a 3 cut 3293 294 1344 328 656 1074 hot 131720 -1 -1 -1 rejected 581 0 -2304
+reap disk hot 1 advance b 3 cut 3337 152 1224 325 559 1033 hot 132060 815 111 582 rejected 928 1 -2373 | reap_us 55 757 221
+reap disk hot 1 advance b 3 cut 3460 164 1126 324 455 926 hot 131959 733 80 583 rejected 1244 1 -1511 | reap_us 55 641 230
+reap disk hot 1 advance a 3 cut 3362 318 1166 344 492 1083 hot 131788 831 296 -1 rejected 795 1 -2644
+reap disk follow 1 advance a 3 cut 3269 297 1201 357 563 1191 hot 85859 -1 -1 -1 rejected 580 0 -2309
+reap disk follow 1 advance b 3 cut 3364 311 1255 326 691 1234 hot 86358 -1 -1 -1 rejected 564 0 -1945 | reap_us 47 1165 22
+reap disk follow 1 advance b 3 cut 3380 326 1000 327 446 1269 hot 85638 801 297 -1 rejected 785 1 -1850 | reap_us 50 1198 21
+reap disk follow 1 advance a 3 cut 3317 174 983 307 450 1104 hot 86121 725 240 522 rejected 1056 1 -2330
+reap disk hot 2 spaced a 3 cut 3363 146 1257 353 571 1125 hot 136915 783 289 -1 rejected 835 1 -2147
+reap disk hot 2 spaced b 3 cut 3367 335 1302 334 667 1105 hot 137056 -1 -1 -1 rejected 625 0 -1925 | reap_us 50 895 160
+reap disk hot 2 spaced b 3 cut 3216 397 1432 500 534 1298 hot 136868 -1 -1 -1 rejected 89 0 -2764 | reap_us 57 963 278
+reap disk hot 2 spaced a 3 cut 3212 372 1475 480 610 1250 hot 136494 -1 -1 -1 rejected 115 0 -3122
+reap disk follow 2 spaced a 3 cut 3047 328 1575 319 1021 1703 hot 82514 -1 -1 -1 rejected -559 0 -3789
+reap disk follow 2 spaced b 3 no_cut
+reap disk follow 2 spaced b 3 no_cut
+reap disk follow 2 spaced a 3 cut 3013 331 1138 355 506 1751 hot 82375 -1 -1 -1 rejected -207 0 -3629
+reap disk hot 2 advance a 3 cut 2981 370 1700 375 955 1527 hot 122230 -1 -1 -1 rejected -616 0 -4301
+reap disk hot 2 advance b 3 cut 2832 392 1791 381 1036 1602 hot 130784 -1 -1 -1 rejected -953 0 -3315 | reap_us 68 1463 71
+reap disk hot 2 advance b 3 no_cut
+reap disk hot 2 advance a 3 cut 3075 390 1191 359 490 1496 hot 133549 -1 -1 -1 rejected -2 0 -3133
+reap disk follow 2 advance a 3 no_cut
+reap disk follow 2 advance b 3 no_cut
+reap disk follow 2 advance b 3 no_cut
+reap disk follow 2 advance a 3 cut 3011 358 1415 366 741 1696 hot 83109 -1 -1 -1 rejected -458 0 -4223
+reap disk hot 3 spaced a 3 cut 2780 360 1826 366 1078 1504 hot 135750 -1 -1 -1 rejected -910 0 -4399
+reap disk hot 3 spaced b 3 cut 3061 354 1672 377 930 1483 hot 135414 -1 -1 -1 rejected -448 0 -2528 | reap_us 61 1025 397
+reap disk hot 3 spaced b 3 no_cut
+reap disk hot 3 spaced a 3 no_cut
+reap disk follow 3 spaced a 3 no_cut
+reap disk follow 3 spaced b 3 no_cut
+reap disk follow 3 spaced b 3 no_cut
+reap disk follow 3 spaced a 3 no_cut
+reap disk hot 3 advance a 3 cut 2674 388 1416 362 666 1636 hot 130461 -1 -1 -1 rejected -766 0 -3972
+reap disk hot 3 advance b 3 cut 3050 411 1446 358 711 1528 hot 130766 -1 -1 -1 rejected -335 0 -2761 | reap_us 68 1241 219
+reap disk hot 3 advance b 3 cut 3105 401 1647 362 894 1579 hot 130563 -1 -1 -1 rejected -522 0 -2723 | reap_us 68 1059 452
+reap disk hot 3 advance a 3 cut 2978 367 1423 368 675 1395 hot 130649 -1 -1 -1 rejected -207 0 -3489
+reap disk follow 3 advance a 3 no_cut
+reap disk follow 3 advance b 3 no_cut
+reap disk follow 3 advance b 3 no_cut
+reap disk follow 3 advance a 3 no_cut
+reap memory hot 1 spaced a 3 cut 2691 408 285 1 1 1481 hot 135916 405 318 -1 rejected 517 1 -2974
+reap memory hot 1 spaced b 3 no_cut
+reap memory hot 1 spaced b 3 cut 3177 370 285 1 1 1589 hot 135146 485 332 182 rejected 933 1 -3423 | reap_us 79 1123 387
+reap memory hot 1 spaced a 0 cut 3170 369 271 1 1 1691 hot 135626 353 349 68 resumed 839 277
+reap memory follow 1 spaced a 0 cut 3088 166 142 0 0 1653 hot 82986 396 336 139 resumed 1127 70
+reap memory follow 1 spaced b 3 no_cut
+reap memory follow 1 spaced b 3 cut 2937 512 227 1 1 1695 hot 85330 380 345 -1 rejected 503 1 -2023 | reap_us 117 1544 34
+reap memory follow 1 spaced a 3 cut 2916 342 213 1 1 1685 hot 83576 409 339 -1 rejected 676 1 -3577
+reap memory hot 1 advance a 3 no_cut
+reap memory hot 1 advance b 3 cut 2978 389 286 1 1 1827 hot 132637 434 326 -1 rejected 476 1 -2424 | reap_us 92 1470 265
+reap memory hot 1 advance b 3 cut 2837 374 282 1 1 1485 hot 130311 409 362 -1 rejected 696 1 -2226 | reap_us 90 756 639
+reap memory hot 1 advance a 0 cut 3135 216 276 1 1 1462 hot 130573 371 319 73 resumed 1181 198
+reap memory follow 1 advance a 3 no_cut
+reap memory follow 1 advance b 3 cut 3187 385 223 1 1 1787 hot 84249 421 419 -1 rejected 792 1 -2083 | reap_us 70 1687 30
+reap memory follow 1 advance b 3 cut 3069 293 145 1 1 1776 hot 84523 399 466 -1 rejected 855 1 -2058 | reap_us 63 1682 31
+reap memory follow 1 advance a 3 cut 2811 345 186 1 1 1730 hot 83518 394 326 -1 rejected 550 1 -2798
+reap memory hot 2 spaced a 3 cut 2154 585 299 1 1 1561 hot 135952 -1 -1 -1 rejected -291 0 -3494
+reap memory hot 2 spaced b 3 cut 2731 375 275 1 1 1594 hot 136649 435 317 -1 rejected 487 1 -2260 | reap_us 80 1221 293
+reap memory hot 2 spaced b 0 cut 3047 358 283 1 1 1626 hot 136052 353 313 76 resumed 780 71 | reap_us 80 1035 511
+reap memory hot 2 spaced a 0 cut 3021 366 267 1 1 1451 hot 135761 339 333 67 resumed 937 245
+reap memory follow 2 spaced a 3 cut 3080 348 135 1 0 1739 hot 83250 427 332 132 rejected 858 1 -2776
+reap memory follow 2 spaced b 3 no_cut
+reap memory follow 2 spaced b 3 cut 3132 349 135 0 0 1704 hot 84971 391 374 138 rejected 944 1 -1965 | reap_us 73 1601 30
+reap memory follow 2 spaced a 3 cut 3011 371 195 1 1 1797 hot 83425 415 324 -1 rejected 648 1 -3294
+reap memory hot 2 advance a 3 cut 2611 413 276 1 1 1597 hot 130356 401 347 -1 rejected 325 1 -3928
+reap memory hot 2 advance b 0 cut 3392 113 167 1 0 1713 hot 130439 412 333 128 resumed 1399 190 | reap_us 53 672 988
+reap memory hot 2 advance b 3 cut 2987 391 270 1 1 1578 hot 129889 355 323 74 rejected 748 1 -2138 | reap_us 94 822 662
+reap memory hot 2 advance a 0 cut 3071 371 270 1 1 1476 hot 130461 439 328 128 resumed 954 242
+reap memory follow 2 advance a 3 cut 2818 418 166 1 0 1756 hot 85318 383 335 -1 rejected 478 1 -3526
+reap memory follow 2 advance b 3 cut 3211 343 228 1 1 2029 hot 86700 426 290 -1 rejected 611 1 -2248 | reap_us 78 1923 28
+reap memory follow 2 advance b 3 no_cut
+reap memory follow 2 advance a 3 cut 3055 331 135 0 1 1732 hot 83288 391 324 117 rejected 857 1 -3257
+reap memory hot 3 spaced a 3 cut 2720 421 283 1 1 1807 hot 135765 -1 -1 -1 rejected 209 0 -3032
+reap memory hot 3 spaced b 3 cut 3051 382 289 1 1 1654 hot 136080 424 340 -1 rejected 726 1 -1954 | reap_us 79 1056 519
+reap memory hot 3 spaced b 3 cut 2626 363 278 1 1 1609 hot 135406 404 279 -1 rejected 376 1 -2491 | reap_us 78 1243 288
+reap memory hot 3 spaced a 3 cut 2759 375 269 1 1 1447 hot 135805 407 336 -1 rejected 668 1 -3404
+reap memory follow 3 spaced a 3 cut 3265 347 151 1 0 1706 hot 82928 396 319 126 rejected 1061 1 -100497
+reap memory follow 3 spaced b 3 cut 3066 301 158 0 1 1622 hot 84621 377 473 138 rejected 985 1 -2116 | reap_us 77 1516 29
+reap memory follow 3 spaced b 3 cut 3093 334 160 1 0 1791 hot 85805 416 315 132 rejected 808 1 -1960 | reap_us 79 1688 24
+reap memory follow 3 spaced a 3 cut 3007 369 215 1 1 1759 hot 83728 408 346 -1 rejected 664 1 -2796
+reap memory hot 3 advance a 3 cut 3125 425 335 2 1 1559 hot 130720 433 353 133 rejected 806 1 -3177
+reap memory hot 3 advance b 3 cut 3046 370 288 1 1 1676 hot 130521 450 313 -1 rejected 712 1 -2108 | reap_us 100 1100 476
+reap memory hot 3 advance b 3 cut 2990 726 300 1 1 1593 hot 130607 368 275 -1 rejected 371 1 -2258 | reap_us 119 1165 309
+reap memory hot 3 advance a 3 cut 2823 346 292 1 1 1573 hot 130566 382 329 -1 rejected 612 1 -3582
+reap memory follow 3 advance a 3 cut 3165 348 227 1 1 1734 hot 83015 439 324 130 rejected 856 1 -2494
+reap memory follow 3 advance b 3 cut 3167 147 218 1 1 1622 hot 84341 393 595 161 rejected 1180 1 -1949 | reap_us 79 1486 57
+reap memory follow 3 advance b 3 no_cut
+reap memory follow 3 advance a 0 cut 3176 119 138 0 1 1731 hot 83621 411 348 143 resumed 1188 70
+compare disk follow 1 spaced a 3 no_cut
+compare disk paired 1 spaced b 3 no_cut
+compare disk paired 1 spaced b 3 no_cut
+compare disk follow 1 spaced a 3 no_cut
+compare disk follow 1 advance a 3 no_cut
+compare disk paired 1 advance b 3 no_cut
+compare disk paired 1 advance b 3 no_cut
+compare disk follow 1 advance a 3 cut 3396 138 1100 306 585 1223 hot 86519 787 232 -1 rejected 935 1 -1427 | reap_us 46 1158 19
+compare disk follow 2 spaced a 3 cut 3493 126 1138 318 577 1205 hot 86395 780 299 -1 rejected 1024 1 -1299 | reap_us 52 1132 21
+compare disk paired 2 spaced b 3 cut 3266 260 1123 323 553 1107 hot 88068 785 104 -1 rejected 776 1 -1578 | coverage_us 1 133366 0 | coverage_us 2 83596 83778 | coverage_us 3 84802 84835 | reap_us 53 1017 37
+compare disk paired 2 spaced b 3 cut 3347 295 1072 312 549 1143 hot 87943 815 283 -1 rejected 837 1 -1672 | coverage_us 1 133256 0 | coverage_us 2 83692 83850 | coverage_us 3 84596 84760 | reap_us 45 862 236
+compare disk follow 2 spaced a 3 cut 3376 108 1090 303 581 1153 hot 86649 801 289 -1 rejected 1025 1 -1407 | reap_us 48 1064 41
+compare disk follow 2 advance a 3 no_cut
+compare disk paired 2 advance b 3 cut 3349 314 1059 301 546 1034 hot 91170 794 102 571 rejected 942 1 -1716 | coverage_us 1 128608 0 | coverage_us 2 83042 83173 | coverage_us 3 87821 87858 | reap_us 49 580 405
+compare disk paired 2 advance b 3 no_cut
+compare disk follow 2 advance a 3 cut 2909 344 1428 370 764 1828 hot 84506 -1 -1 -1 rejected -691 0 -2403 | reap_us 57 1753 18
+compare disk follow 3 spaced a 3 no_cut
+compare disk paired 3 spaced b 3 no_cut
+compare disk paired 3 spaced b 3 no_cut
+compare disk follow 3 spaced a 3 no_cut
+compare disk follow 3 advance a 3 no_cut
+compare disk paired 3 advance b 3 no_cut
+compare disk paired 3 advance b 3 no_cut
+compare disk follow 3 advance a 3 no_cut
+compare disk follow 4 spaced a 3 no_cut
+compare disk paired 4 spaced b 3 no_cut
+compare disk paired 4 spaced b 3 no_cut
+compare disk follow 4 spaced a 3 no_cut
+compare disk follow 4 advance a 3 no_cut
+compare disk paired 4 advance b 3 no_cut
+compare disk paired 4 advance b 3 no_cut
+compare disk follow 4 advance a 3 no_cut
+compare disk follow 5 spaced a 3 cut 3083 293 1357 320 807 1802 hot 84867 -1 -1 -1 rejected -369 0 -2470 | reap_us 51 1723 28
+compare disk paired 5 spaced b 3 no_cut
+compare disk paired 5 spaced b 3 no_cut
+compare disk follow 5 spaced a 3 no_cut
+compare disk follow 5 advance a 3 no_cut
+compare disk paired 5 advance b 3 no_cut
+compare disk paired 5 advance b 3 no_cut
+compare disk follow 5 advance a 3 no_cut
+compare memory follow 1 spaced a 3 cut 3055 294 148 1 0 1928 hot 84495 384 318 -1 rejected 685 1 -2273 | reap_us 77 1823 28
+compare memory paired 1 spaced b 0 cut 3179 361 206 1 1 1643 hot 86771 461 331 107 resumed 969 83 | coverage_us 1 132217 0 | coverage_us 2 82329 82526 | coverage_us 3 83592 83665 | reap_us 81 1090 472
+compare memory paired 1 spaced b 3 cut 2984 337 177 1 1 1759 hot 86046 412 349 -1 rejected 711 1 -2058 | coverage_us 1 132423 0 | coverage_us 2 82823 83027 | coverage_us 3 83062 83326 | reap_us 77 1211 471
+compare memory follow 1 spaced a 3 cut 2905 341 225 1 1 1826 hot 84887 382 426 -1 rejected 513 1 -2257 | reap_us 89 1709 28
+compare memory follow 1 advance a 3 no_cut
+compare memory paired 1 advance b 3 no_cut
+compare memory paired 1 advance b 3 no_cut
+compare memory follow 1 advance a 0 cut 3052 330 148 1 0 1561 hot 85493 285 329 68 resumed 1013 202 | reap_us 66 1421 74
+compare memory follow 2 spaced a 3 cut 3182 334 242 1 1 2025 hot 85172 414 297 -1 rejected 581 1 -2060 | reap_us 87 1908 30
+compare memory paired 2 spaced b 3 cut 3050 357 174 1 1 1814 hot 85098 412 337 -1 rejected 705 1 -2101 | coverage_us 1 131729 0 | coverage_us 2 82124 82333 | coverage_us 3 82048 82134 | reap_us 77 1307 430
+compare memory paired 2 spaced b 0 cut 3089 355 149 1 0 1633 hot 85919 430 151 126 resumed 952 52 | coverage_us 1 131878 0 | coverage_us 2 82676 82868 | coverage_us 3 82830 83025 | reap_us 75 1215 343
+compare memory follow 2 spaced a 3 cut 2642 509 224 1 1 1854 hot 84455 -1 -1 -1 rejected 55 0 -2439 | reap_us 147 1680 27
+compare memory follow 2 advance a 3 cut 3028 339 160 1 1 1752 hot 83391 441 350 -1 rejected 777 1 -1885 | reap_us 67 1619 66
+compare memory paired 2 advance b 3 no_cut
+compare memory paired 2 advance b 0 cut 3086 328 168 1 1 1673 hot 84657 445 167 141 resumed 917 191 | coverage_us 1 127287 0 | coverage_us 2 82415 82622 | coverage_us 3 81571 81600 | reap_us 70 1420 183
+compare memory follow 2 advance a 3 cut 2964 383 249 2 1 1947 hot 84836 411 352 -1 rejected 385 1 -2440 | reap_us 81 1834 32
+compare memory follow 3 spaced a 3 cut 2959 333 238 1 1 1778 hot 84360 397 327 -1 rejected 610 1 -2142 | reap_us 88 1656 34
+compare memory paired 3 spaced b 0 cut 3233 333 142 1 0 1639 hot 86852 417 182 118 resumed 1119 59 | coverage_us 1 131708 0 | coverage_us 2 81690 81877 | coverage_us 3 83619 83813 | reap_us 73 1327 239
+compare memory paired 3 spaced b 3 no_cut
+compare memory follow 3 spaced a 3 cut 2904 303 144 1 0 1798 hot 84506 389 350 -1 rejected 659 1 -2379 | reap_us 78 1691 29
+compare memory follow 3 advance a 3 no_cut
+compare memory paired 3 advance b 3 no_cut
+compare memory paired 3 advance b 3 cut 3078 341 231 1 1 1638 hot 86348 439 283 131 rejected 868 1 -1882 | coverage_us 1 126699 0 | coverage_us 2 82302 82512 | coverage_us 3 83270 83463 | reap_us 75 1534 29
+compare memory follow 3 advance a 3 cut 2994 333 178 1 1 1852 hot 84027 382 325 -1 rejected 631 1 -1999 | reap_us 74 1750 28
+compare memory follow 4 spaced a 3 cut 3164 138 166 1 1 1812 hot 84816 434 321 129 rejected 1048 1 -99130 | reap_us 77 1678 57
+compare memory paired 4 spaced b 3 cut 3080 328 143 1 0 1748 hot 87104 406 282 131 rejected 861 1 -1994 | coverage_us 1 131910 0 | coverage_us 2 82772 82850 | coverage_us 3 84024 84212 | reap_us 77 1265 406
+compare memory paired 4 spaced b 0 cut 3038 323 154 1 0 1689 hot 86155 344 352 73 resumed 872 220 | coverage_us 1 132489 0 | coverage_us 2 83079 83295 | coverage_us 3 83117 83311 | reap_us 75 1126 488
+compare memory follow 4 spaced a 3 no_cut
+compare memory follow 4 advance a 3 cut 3091 352 167 1 0 1781 hot 85423 391 329 171 rejected 791 1 -1935 | reap_us 70 1683 28
+compare memory paired 4 advance b 0 cut 3256 363 177 1 1 1663 hot 86382 446 332 133 resumed 1053 303 | coverage_us 1 127048 0 | coverage_us 2 82625 82815 | coverage_us 3 83126 83389 | reap_us 77 1331 255
+compare memory paired 4 advance b 0 cut 2912 426 178 1 1 1637 hot 85995 336 155 84 resumed 671 64 | coverage_us 1 127180 0 | coverage_us 2 82823 83086 | coverage_us 3 83083 83397 | reap_us 77 1197 363
+compare memory follow 4 advance a 3 cut 2715 356 219 1 1 1818 hot 83487 428 333 -1 rejected 322 1 -2491 | reap_us 78 1710 30
+compare memory follow 5 spaced a 3 cut 3009 131 214 1 1 1779 hot 84403 439 328 134 rejected 885 1 -1943 | reap_us 81 1669 29
+compare memory paired 5 spaced b 0 cut 3087 123 163 1 0 1776 hot 89548 345 284 102 resumed 1025 58 | coverage_us 1 132521 0 | coverage_us 2 82675 82855 | coverage_us 3 86461 86666 | reap_us 80 1178 518
+compare memory paired 5 spaced b 0 cut 3074 344 146 1 0 1692 hot 86114 352 263 70 resumed 892 54 | coverage_us 1 132230 0 | coverage_us 2 82048 82276 | coverage_us 3 83040 83226 | reap_us 71 1317 304
+compare memory follow 5 spaced a 3 no_cut
+compare memory follow 5 advance a 3 no_cut
+compare memory paired 5 advance b 0 cut 3100 345 163 1 1 1739 hot 86165 317 150 71 resumed 853 275 | coverage_us 1 127260 0 | coverage_us 2 83087 83286 | coverage_us 3 83065 83261 | reap_us 71 1318 350
+compare memory paired 5 advance b 0 cut 2955 155 218 1 1 1757 hot 85824 364 267 82 resumed 825 214 | coverage_us 1 127262 0 | coverage_us 2 83136 83376 | coverage_us 3 82869 83094 | reap_us 78 1346 333
+compare memory follow 5 advance a 3 cut 2067 350 221 1 1 1800 hot 85603 -1 -1 -1 rejected -304 0 -2638 | reap_us 102 1669 29
+all-covered build paired 1 fixture b 0 cut 48395 135 11786 10789 568 1190 hot 141960 840 510 650 resumed 35284 272 | coverage_us 1 97813 0 | coverage_us 2 82542 82738 | coverage_us 3 93565 93641 | reap_us 13 1153 24
+all-covered build paired 2 fixture b 0 cut 48672 130 11754 10733 688 1003 hot 140869 837 285 636 resumed 35785 347 | coverage_us 1 97836 0 | coverage_us 2 77573 77774 | coverage_us 3 92197 92440 | reap_us 11 881 111
+all-covered build paired-even 1 fixture b 0 cut 48561 128 1827 954 544 1179 hot 130864 1035 339 624 resumed 45427 274 | coverage_us 1 97973 0 | coverage_us 2 79324 79509 | coverage_us 3 91218 91406 | coverage_us 4 82303 82483 | reap_us 7 1138 34
+all-covered build paired-even 2 fixture b 0 cut 48393 83 2769 790 1672 1255 hot 131132 2727 305 1515 resumed 44286 324 | coverage_us 1 96436 0 | coverage_us 2 79797 79882 | coverage_us 3 92358 92552 | coverage_us 4 82739 82933 | reap_us 6 888 361
+all-covered build-cuda paired 1 fixture b 0 cut 48583 326 11946 10769 855 1284 hot 140201 1035 296 646 resumed 35027 297 | coverage_us 1 96569 0 | coverage_us 2 80779 80981 | coverage_us 3 91618 91810 | reap_us 10 1251 23
+all-covered build-cuda paired 2 fixture b 0 cut 48891 294 12427 10880 1230 1190 hot 140886 932 296 629 resumed 34980 401 | coverage_us 1 97996 0 | coverage_us 2 89785 90032 | coverage_us 3 91995 92045 | reap_us 9 1156 25
+all-covered build-cuda paired-even 1 fixture b 0 cut 48278 107 12242 10786 1135 1109 hot 140515 937 324 620 resumed 34820 301 | coverage_us 1 98116 0 | coverage_us 2 62317 62403 | coverage_us 3 82548 82599 | coverage_us 4 92237 92280 | reap_us 8 1027 74
+all-covered build-cuda paired-even 2 fixture b 0 cut 48750 104 3370 1266 1763 1271 hot 131176 985 324 1216 resumed 44005 296 | coverage_us 1 97620 0 | coverage_us 2 80742 80963 | coverage_us 3 92892 92983 | coverage_us 4 82426 82499 | reap_us 8 1239 24
+all-covered build-sanitize paired 1 fixture b 0 cut 45019 1070 12823 10855 663 6307 hot 90555 5893 807 908 resumed 24819 470 | coverage_us 1 68133 0 | coverage_us 2 42493 42969 | coverage_us 3 45536 46057 | reap_us 90 6016 201
+all-covered build-sanitize paired 2 fixture b 0 cut 45859 756 4622 1024 2272 6625 hot 100994 6619 865 1411 resumed 33856 597 | coverage_us 1 64037 0 | coverage_us 2 45057 45297 | coverage_us 3 55135 55458 | reap_us 68 6516 41
+all-covered build-sanitize paired-even 1 fixture b 0 cut 45960 1052 4523 854 2272 6433 hot 100349 5964 694 949 resumed 33952 507 | coverage_us 1 62560 0 | coverage_us 2 49563 50041 | coverage_us 3 54718 55238 | coverage_us 4 54389 54821 | reap_us 61 4899 1473
+all-covered build-sanitize paired-even 2 fixture b 0 cut 45390 1070 13655 10922 1250 6695 hot 88619 6279 827 1151 resumed 23970 358 | coverage_us 1 64401 0 | coverage_us 2 37339 37819 | coverage_us 3 39478 40024 | coverage_us 4 43229 43663 | reap_us 98 6357 240
