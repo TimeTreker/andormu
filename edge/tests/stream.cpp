@@ -85,6 +85,12 @@ void handoff(bool priority) {
 }
 
 void exercise(Fault f) {
+    auto processes = layout;
+    if (f==Fault::Drop || f==Fault::Lost) {
+        processes.planner_spacing_us = dag.window_us/4;
+        processes.handoff_advance_us = 10000;
+        ++processes.slots;
+    }
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
@@ -96,7 +102,9 @@ void exercise(Fault f) {
             origin = frame.runtime.activation;
             workers = frame.children;
         }
-        CHECK(frame.children==workers && frame.runtime.activation==origin+i*dag.window_us);
+        CHECK(frame.begin_us==i*dag.window_us-(i ? processes.handoff_advance_us : 0));
+        CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
+        CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
         CHECK(frame.remote_inputs.size()==(i ? 3u : 1u));
         for (const auto& link : frame.remote_inputs) {
             const auto tick = link.latest/step;
@@ -125,8 +133,6 @@ void exercise(Fault f) {
         }
         return true;
     };
-    auto processes = layout;
-    if (f==Fault::Drop || f==Fault::Lost) processes.planner_spacing_us = dag.window_us/4;
     auto report = deploy_stream(dag,registry(f),processes,{100+static_cast<unsigned>(f),2,1,1},
                                 0,mock_codec(),hooks,1s);
     CHECK(workers.size()==2);
@@ -136,7 +142,7 @@ void exercise(Fault f) {
         return;
     }
     const auto& r = std::get<StreamReport>(report);
-    CHECK(r.windows==4 && r.tasks==22 && r.requested_stop && r.pool_slots==6);
+    CHECK(r.windows==4 && r.tasks==22 && r.requested_stop && r.pool_slots==processes.slots);
     if (f==Fault::Late) CHECK(r.completed<22 && r.events && !r.timing_pass());
     else CHECK(r.completed==(f==Fault::Drop ? 20 : 22));
 }
@@ -165,6 +171,13 @@ int main() {
     auto small = layout;
     small.slots = 5;
     CHECK(failed(deploy_stream(dag,registry(Fault::None),small,{1,2,1,1},2,mock_codec()),Error::Capacity));
+    auto advanced = layout;
+    advanced.handoff_advance_us = 10000;
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),Error::Capacity));
+    ++advanced.slots;
+    advanced.handoff_advance_us = 20001; // Last reservation ends at 160000.
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidBoundary));
     CHECK(failed(deploy_stream(dag,registry(Fault::None),layout,{1,2,1,UINT64_MAX},2,mock_codec()),Error::InvalidProgram));
     exercise(Fault::Drop);
     exercise(Fault::Lost);

@@ -79,7 +79,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
             }
             std::cout << "{\"kind\":\"stream_window\",\"mock\":true,\"session\":\"" << run.session
                       << "\",\"index\":" << index << ",\"activation_us\":" << frame.runtime.activation
-                      << ",\"begin_us\":" << index*dag.window_us << ",\"tasks\":" << tasks
+                      << ",\"begin_us\":" << frame.begin_us << ",\"end_us\":" << frame.end_us
+                      << ",\"tasks\":" << tasks
                       << ",\"completed\":" << completed << ",\"missing_inputs\":" << missing
                       << ",\"timing_events\":" << events;
             if (audit) {

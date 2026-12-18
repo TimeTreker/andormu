@@ -25,6 +25,7 @@ def check(lines, code):
     for i, row in enumerate(rows):
         assert row["kind"] == "stream_window" and row["index"] == i
         assert row["begin_us"] == 100000 * i == row["activation_us"] - origin
+        assert row["end_us"] == 100000 * (i+1)
         assert row["tasks"] == (80 if i else 72)
         assert row["session"] == rows[0]["session"] and row["workers"] == rows[0]["workers"]
         assert len(set(row["workers"].values())) == 3
@@ -37,6 +38,18 @@ summary = check(p.stdout.splitlines(), p.returncode)
 assert summary["windows"] == 8 and not summary["requested_stop"]
 sampler = Path(__file__).resolve().parents[1] / "benchmarks" / "stream.py"
 sample = [sys.executable, sampler, exe, *cmd[2:], "--windows", "4", "--audit"]
+for count in (1, 4):
+    p = subprocess.run([sys.executable, sampler, exe, *cmd[2:-1], app / "processes-advance.yaml",
+                        "--windows", str(count), "--audit"], text=True, capture_output=True, timeout=10)
+    assert p.returncode in (0, 3), p.stderr
+    *frames, totals = map(json.loads, p.stdout.splitlines())
+    assert len(frames) == count and totals["tasks"] == 80*count-8
+    assert totals["remote_required"] == 79*count-8
+    edges = [0, *(100000*i-5000 for i in range(1, count)), 100000*count]
+    for i, row in enumerate(frames):
+        assert [row["begin_us"], row["end_us"]] == edges[i:i+2]
+        assert row["activation_us"] == frames[0]["activation_us"]+edges[i]
+    assert [row["tasks"] for row in frames] == ([72] if count==1 else [70, 80, 80, 82])
 for limit in ("1", "1000"):
     p = subprocess.run([*sample, "--max-threads", limit], text=True, capture_output=True, timeout=10)
     assert p.returncode in (0, 3), p.stderr
@@ -64,6 +77,11 @@ p = subprocess.run([*cmd, "--service-events"], capture_output=True, timeout=5)
 assert p.returncode == 2 and not p.stdout
 with TemporaryDirectory() as tmp:
     copy = Path(tmp) / "small.yaml"
+    for advance in (-1, 100000, 2**63-1, 20000, 4700):
+        # 20000 excludes the first control release. 4700 splits an IMU reservation.
+        copy.write_text(cmd[-1].read_text().replace("spec:", f"spec:\n  handoff_advance_us: {advance}"))
+        p = subprocess.run([*cmd[:-1], copy, "--windows", "3"], capture_output=True, timeout=5)
+        assert p.returncode == 1 and not p.stdout, p.stderr
     for order in ("start_limit", "task_id", "unknown"):
         copy.write_text(cmd[-1].read_text().replace("spec:", f"spec:\n  stream_order: {order}"))
         p = subprocess.run([*cmd[:-1], copy, "--windows", "3"], capture_output=True, text=True, timeout=8)

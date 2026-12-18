@@ -11,6 +11,7 @@ struct ProcessLayout {
     Time planner_delay_us = 0; // optional stream lookahead delay from current activation
     Time planner_spacing_us = 0; // offset between Master and each successive worker
     bool earliest_start_limit = false; // stream only, for simultaneous releases
+    Time handoff_advance_us = 0; // advance internal drain boundaries, keep finite end
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -37,6 +38,7 @@ struct DeploymentReport {
     bool clean_exit = false;
     std::vector<RemoteInput> remote_inputs{};
     std::map<std::string,Time> end_to_end_origins{}; // audited task -> oldest bound sample
+    Time begin_us = 0, end_us = 0; // absolute logical interval [begin,end)
 };
 
 struct DispatchPhase {

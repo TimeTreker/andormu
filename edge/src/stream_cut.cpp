@@ -42,6 +42,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.planner_spacing_us);
     }
     if (layout.earliest_start_limit) h.add("stream-order-start-limit");
+    if (layout.handoff_advance_us) {
+        h.add("handoff-advance-us");
+        h.add(layout.handoff_advance_us);
+    }
     for (const auto& t : dag.graph.tasks) {
         h.add(t.path);
         h.add(dag.operators.at(t.path));
@@ -91,7 +95,8 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     origin = point->origin_us;
     b.at = point->next_begin_us;
     b.revision = dag.graph.revision;
-    if (b.at%dag.window_us) return false;
+    const auto phase = b.at%dag.window_us;
+    if (phase && phase!=dag.window_us-layout.handoff_advance_us) return false;
     std::map<std::string,std::set<std::string>> nodes;
     for (const auto& t : dag.graph.tasks) {
         b.available[t.lane] = b.at;

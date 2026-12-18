@@ -36,7 +36,7 @@ if args.audit:
     command.append("--audit")
 with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
     summary = identity = None
-    windows = tasks = completed = events = samples = 0
+    windows = tasks = completed = events = samples = end = 0
     peak = dict(VmRSS=0, Threads=0, fd=0)
     totals = dict(missing_inputs=0)
     if args.audit:
@@ -55,6 +55,11 @@ with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as p:
             else:
                 if data["kind"] != "stream_window" or data["index"] != windows:
                     raise ValueError("window gap")
+                if end is not None and data["begin_us"] != end:
+                    raise ValueError("gap or overlap in logical time")
+                end = data.get("end_us")  # Earlier binaries only report begin_us.
+                if end is not None and end <= data["begin_us"]:
+                    raise ValueError("invalid window duration")
                 if not data["workers"] or len(set(data["workers"].values())) != len(data["workers"]):
                     raise ValueError("missing or duplicate workers")
                 key = (data["session"], data["workers"], data["activation_us"] - data["begin_us"])

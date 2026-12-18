@@ -125,6 +125,43 @@ void takeover() {
     CHECK(failed(launch(dir,{3,30,9,1},1,Mode::Normal),Error::InvalidBoundary));
 }
 
+void advanced_boundary() {
+    Directory dir;
+    auto groups = layout;
+    groups.handoff_advance_us = 150000;
+    ++groups.slots;
+    const auto boundary = dag.window_us-groups.handoff_advance_us;
+    StreamHooks stop;
+    int retired = 0;
+    stop.stop = [&] { return retired==1; };
+    stop.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(!index && frame.begin_us==0 && frame.end_us==boundary);
+        ++retired;
+        return true;
+    };
+    auto initial = launch(dir,first,0,Mode::Normal,stop,"counter-v1",groups);
+    CHECK(std::get<StreamReport>(initial).requested_stop);
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
+    auto changed = groups;
+    changed.handoff_advance_us = 0;
+    CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
+    StreamHooks resume;
+    resume.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(index==1 && frame.begin_us==boundary && frame.end_us==2*dag.window_us);
+        CHECK(frame.runtime.activation==point->origin_us+boundary);
+        return true;
+    };
+    const auto result = launch(dir,next,1,Mode::Normal,resume,"counter-v1",groups);
+    CHECK(std::get<StreamReport>(result).timing_pass());
+    const auto finite = inspect_stream_checkpoint(dir.path);
+    CHECK(finite && finite->next_begin_us==2*dag.window_us && ticks(dir)=="0\n1\n2\n3\n");
+    const RunId third{3,30,9,1};
+    const auto last = launch(dir,third,1,Mode::Normal,{},"counter-v1",groups);
+    CHECK(std::get<StreamReport>(last).timing_pass());
+    CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
+}
+
 void uncertain() {
     Directory dir;
     CHECK(failed(launch(dir,first,2,Mode::Lost),Error::WorkerUnavailable));
@@ -193,6 +230,7 @@ void reconcile() {
 int main() {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     takeover();
+    advanced_boundary();
     uncertain();
     reconcile();
 }

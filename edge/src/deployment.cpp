@@ -51,7 +51,11 @@ public:
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
-    if (layout.planner_delay_us<0 || layout.planner_delay_us>=dag.window_us)
+    if (layout.handoff_advance_us<0 || layout.handoff_advance_us>=dag.window_us ||
+        layout.handoff_advance_us>INT64_MAX-dag.window_us)
+        return Diagnostic{Error::InvalidProgram,{},"handoff advance outside window"};
+    const auto shortest = dag.window_us-layout.handoff_advance_us;
+    if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
     if (layout.slots>100000 || layout.slot_bytes>1048576 || bool(layout.slots)!=bool(layout.slot_bytes) ||
         layout.slots*(layout.slot_bytes+128)>64*1024*1024)
@@ -67,7 +71,7 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
     if (layout.planner_spacing_us<0 || layout.planner_spacing_us>
-        (dag.window_us-1-layout.planner_delay_us)/static_cast<Time>(names.size()))
+        (shortest-1-layout.planner_delay_us)/static_cast<Time>(names.size()))
         return Diagnostic{Error::InvalidProgram,{},"planner spacing outside window"};
     return {};
 }
@@ -77,6 +81,7 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
 // independently require the corresponding committed shared generation.
 struct StreamPlan {
     BoundaryState boundary;
+    Time remaining = 0; // zero means unbounded. Copied at fork, advanced only by the planner.
     detail::Rings rings;
     detail::Routes banks;
     std::map<std::string,Time> expires;
@@ -85,12 +90,20 @@ struct StreamPlan {
     std::vector<RemoteInput> inputs;
     std::map<std::string,Time> origins;
 
+    Time horizon(const Dag& dag,const ProcessLayout& layout) const {
+        // Only interior boundaries move. On resume the durable cut may be
+        // either an interior boundary or the exact end of a finite launch.
+        const auto carried = boundary.at%dag.window_us ? layout.handoff_advance_us : 0;
+        return dag.window_us+carried-(remaining==1 ? 0 : layout.handoff_advance_us);
+    }
+
     std::optional<Diagnostic> configure(const Dag& dag,const ProcessLayout& layout) {
+        const auto shortest = dag.window_us-layout.handoff_advance_us;
         std::map<std::string,const PeriodicTask*> paths;
         std::map<std::string,std::set<std::string>> readers;
         for (const auto& t : dag.graph.tasks) {
-            if (t.period>dag.window_us || t.end_tick || t.phase>=dag.window_us ||
-                t.first_tick>(dag.window_us-1-t.phase)/t.period)
+            if (t.period>dag.window_us || t.end_tick || t.phase>=shortest ||
+                t.first_tick>(shortest-1-t.phase)/t.period)
                 return Diagnostic{Error::InvalidProgram,t.path,"stream requires every lane in every window"};
             paths.emplace(t.path,&t);
         }
@@ -106,8 +119,8 @@ struct StreamPlan {
             readers[name].insert(layout.processes.at(t.lane));
         }
         for (auto& [key,ring] : rings) {
-            // One current window, plus every prior release still selectable.
-            const auto current = 1+(dag.window_us-1)/ring.period;
+            // Include the longest possible final window, even on recovery.
+            const auto current = 1+(dag.window_us+layout.handoff_advance_us-1)/ring.period;
             const auto previous = (ring.retention-1)/ring.period+1;
             if (current>100000 || previous>100000 ||
                 static_cast<std::size_t>(current+previous)>layout.slots-banks.size())
@@ -138,6 +151,7 @@ struct StreamPlan {
             boundary.outputs.emplace(t.id,required.at(t.id));
         }
         boundary.at = end;
+        if (remaining) --remaining;
         boundary.revision = dag.graph.revision;
         for (const auto& t : dag.graph.tasks) boundary.available[t.lane] = end;
     }
@@ -268,7 +282,7 @@ class Lookahead {
                 }
                 lock.unlock();
                 detail::Routes routes;
-                auto next = partition(dag,layout,dag.window_us,routes,&plan,local);
+                auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
                 lock.lock();
                 pending.emplace(std::move(next));
                 changed.notify_one();
@@ -454,7 +468,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order"});
+        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
+                            "handoff_advance_us"});
+        if (doc["spec"]["handoff_advance_us"])
+            layout.handoff_advance_us = number(doc["spec"],"handoff_advance_us");
         if (auto order = doc["spec"]["stream_order"]) {
             const auto key = name(order);
             if (key!="task_id" && key!="start_limit")
@@ -510,6 +527,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
             exchange = std::make_unique<detail::Exchange>(routes,layout,codec,run);
         }
         DeploymentReport result;
+        result.end_us = windows*dag.window_us;
         std::vector<std::string> ids;
         if (trace) for (auto& slice : slices) {
             for (const auto& slot : slice.plan.slots()) {
@@ -573,12 +591,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         if (hooks.checkpoint && !cut.emplace().open(*hooks.checkpoint,dag,layout,run,plan.rings,
                                                     plan.boundary,plan.expires,exchange))
             return Diagnostic{Error::InvalidBoundary,{},"stream checkpoint unavailable or unsafe"};
-        const auto base = plan.boundary.at/dag.window_us;
-        if (windows>(INT64_MAX-plan.boundary.at)/dag.window_us)
+        const auto start = plan.boundary.at;
+        const auto base = start/dag.window_us+(start%dag.window_us!=0);
+        if (windows>INT64_MAX/dag.window_us-base)
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
         plan.audit = hooks.audit_inputs;
-        auto prepared = partition(dag,layout,dag.window_us,routes,&plan);
+        plan.remaining = windows;
+        auto prepared = partition(dag,layout,plan.horizon(dag,layout),routes,&plan);
         if (auto* d = std::get_if<Diagnostic>(&prepared)) return *d;
         auto& slices = std::get<std::vector<Slice>>(prepared);
         StreamReport total;
@@ -646,7 +666,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 frame.remote_inputs = std::exchange(plan.inputs,{});
                 frame.end_to_end_origins = std::exchange(plan.origins,{});
             }
-            if (more) ahead.request(origin,slices.front().plan.boundary().at);
+            frame.begin_us = slices.front().plan.boundary().at;
+            frame.end_us = plan.boundary.at;
+            if (more) ahead.request(origin,frame.begin_us);
             std::vector<CpuDomain> domains;
             for (std::size_t i=0; i<links.size(); ++i) {
                 auto& slice = slices[i];
@@ -656,8 +678,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
                                    std::move(slice.graph),std::move(slice.plan),&exchange});
             }
-            if (cut && base && !total.windows &&
-                origin+base*dag.window_us<=duration_cast<microseconds>(
+            if (cut && start && !total.windows &&
+                origin+start<=duration_cast<microseconds>(
                     steady_clock::now().time_since_epoch()).count())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
             if (cut && !cut->begin(run))
