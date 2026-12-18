@@ -17,11 +17,12 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool schedule = argc==7 && std::string_view(argv[6])=="--stream-schedule";
+    const bool timeline = argc==7 && std::string_view(argv[6])=="--stream-timeline";
+    const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline]\n";
         return 2;
     }
     Time windows = 0;
@@ -44,7 +45,7 @@ int main(int argc,char** argv) {
         StreamHooks hooks;
         hooks.audit_inputs = audit;
         Time origin = 0;
-        hooks.retired = [audit,schedule,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
@@ -69,8 +70,11 @@ int main(int argc,char** argv) {
                         std::cout << ' ' << stats.total << ' ' << stats.absent << ' ' << stats.late;
                         if (schedule) {
                             std::cout << ' ' << frame.runtime.activation-origin << ' ' << p.planned;
-                            for (const auto* link : stats.links)
+                            if (timeline) std::cout << ' ' << p.finished.value_or(-1);
+                            for (const auto* link : stats.links) {
                                 std::cout << ' ' << link->port << ' ' << link->producer << ' ' << link->latest;
+                                if (timeline) std::cout << ' ' << link->published.value_or(-1);
+                            }
                         }
                     }
                     const auto events = domain.timing.find(name);

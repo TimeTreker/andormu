@@ -196,6 +196,47 @@ with TemporaryDirectory() as tmp:
     else:
         raise AssertionError("tampered producer counts accepted")
 
+# Separate dispatcher and worker misses. The same publication is late at
+# three different stages for three ports, and on time at exact equality.
+timeline = (b"0 c/0 0 1 -1 2 2 0 0 90 -1 x a/0 85 -1 y a/1 89 -1\n"
+            b"0 a/0 0 0 -1 0 0 0 0 0 -1 missed_slot\n"
+            b"0 a/1 0 0 -1 0 0 0 0 10 20 missed_slot\n"
+            b"0 a/2 1 0 1 0 0 0 0 70 78\n"
+            b"1 c/1 0 1 -1 5 1 3 100 120 -1 m c/0 100 -1 "
+            b"x a/2 70 81 y a/2 77 81 z a/2 80 81 w a/2 81 81\n")
+result = pressure.parse(timeline, False, 2, {}, 3, 0, timeline=True)
+assert result["producer_timing"] == {
+    "a": dict(dispatcher_miss=1, worker_miss=1, late_start=1, late_finish=1, late_publish=1),
+    "c": dict(missing_input=1)}
+for old, new in ((b"70 78", b"70 70"), (b"10 20", b"10 9"), (b"70 78", b"70 -1"),
+                 (b"20 missed_slot", b"20"), (b"85 -1", b"85 45"), (b"89 -1", b"89 -2"),
+                 (b"5 1 3", b"5 1 2"), (b" 81\n", b" 82\n"), (b" 81", b" -1"),
+                 (b" 81", b" 75"), (b" 81", b" 9223372036854775808"),
+                 (b"missed_slot", b"missed_slot missed_slot"), (b" 78", b" 78 0")):
+    try:
+        pressure.parse(timeline.replace(old, new), False, 2, {}, 3, 0, timeline=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"invalid timeline accepted {old} -> {new}")
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=2, runs=[], audit_schedule=True, audit_timeline=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(timeline)
+            data["runs"].append(dict(load=load, deployment=label, **result))
+    for group in pressure.summarize(root, data):
+        assert group["producer_timing"]["a"]["worker_miss"] == 2
+    data["runs"][1]["producer_timing"] = {}
+    try:
+        pressure.summarize(root, data)
+    except ValueError as e:
+        assert "changed producer timing" in str(e)
+    else:
+        raise AssertionError("tampered producer timing accepted")
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     data = dict(cpus=[0, 1], windows=1, runs=[])

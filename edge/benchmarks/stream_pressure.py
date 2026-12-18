@@ -16,6 +16,8 @@ def sha(data):
 
 
 Outcome = namedtuple("Outcome", "window at_handoff completed missed missing absent")
+Timeline = namedtuple("Timeline", "start finish publications late")
+LIMITS = {"missed_slot", "budget", "deadline", "cutoff", "visibility", "age", "skew", "end_to_end"}
 
 
 def absent_fanout(ids, outcomes):
@@ -48,6 +50,45 @@ def absent_fanout(ids, outcomes):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
+def producer_timing(ids, outcomes, times):
+    """Attribute each absent or late port after resolving all producer instances."""
+    counts = defaultdict(Counter)
+    seen = {}
+    for consumer, (_, ports) in ids.items():
+        late = 0
+        for port, (producer, latest) in ports.items():
+            publication = times[consumer].publications[port]
+            source = outcomes[producer]
+            t = times[producer]
+            if (publication != seen.setdefault(producer, publication) or
+                    source.completed != (publication >= 0) or
+                    (source.completed and publication < t.finish)):
+                raise ValueError(f"inconsistent publication for {producer}")
+            if not source.completed:
+                if source.missed:
+                    # A failed worker claim is recorded in finished. A dispatcher
+                    # miss has no worker receipt at all.
+                    reason = "dispatcher_miss" if t.finish < 0 else "worker_miss"
+                elif source.missing:
+                    reason = "missing_input"
+                else:
+                    reason = "other_absent"
+            elif publication > latest:
+                late += 1
+                if t.start > latest:
+                    reason = "late_start"
+                elif t.finish > latest:
+                    reason = "late_finish"
+                else:
+                    reason = "late_publish"
+            else:
+                continue
+            counts[producer.rsplit("/", 1)[0]][reason] += 1
+        if late != times[consumer].late:
+            raise ValueError(f"unmatched late ports for {consumer}")
+    return {k: dict(v) for k, v in sorted(counts.items())}
+
+
 def metrics(rows):
     jitter = sorted(d for _, _, d, _ in rows if d >= 0)
     events = Counter(e for _, _, _, ev in rows for e in ev)
@@ -60,8 +101,10 @@ def metrics(rows):
 
 def measure(args, binary, deployment, processes, count, output, expected):
     mode = "--stream-inputs" if args.audit_inputs else "--stream"
+    if args.audit_schedule:
+        mode = "--stream-timeline" if args.audit_timeline else "--stream-schedule"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
-           processes, str(count), "--stream-schedule" if args.audit_schedule else mode]
+           processes, str(count), mode]
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
@@ -69,10 +112,12 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if p.returncode not in (0, 3):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
-                 schedule=args.audit_schedule)
+                 schedule=args.audit_schedule, timeline=args.audit_timeline)
 
 
-def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False):
+def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False):
+    schedule = schedule or timeline
+    times = {}
     by_node = defaultdict(list)
     ids = {}
     outcomes = {}
@@ -96,17 +141,36 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         if schedule:
             begin, planned = map(int, events[:2])
             events = events[2:]
-            if (begin < 0 or planned < begin or starts.setdefault(index, begin) != begin or
-                    len(events) < 3*required):
+            width = 4 if timeline else 3
+            if (begin < 0 or not begin <= planned < 2**63 or starts.setdefault(index, begin) != begin or
+                    len(events) < width*required + int(timeline)):
                 raise ValueError(f"invalid reservation {line}")
+            if timeline:
+                finish = int(events.pop(0))
+                start = planned + int(delay) if int(delay) >= 0 else -1
+                if (not -1 <= finish < 2**63 or (finish >= 0 and finish < planned) or
+                        (start >= 0 and finish < start)):
+                    raise ValueError(f"invalid finish {line}")
+                times[key] = Timeline(start, finish, {}, late)
             last[index] = max(planned, last.get(index, 0))
             ports = {}
-            for i in range(0, 3*required, 3):
+            for i in range(0, width*required, width):
                 port, producer, latest = events[i:i+3]
-                if port in ports or int(latest) > planned:
+                if port in ports or not 0 <= int(latest) <= planned:
                     raise ValueError(f"invalid binding {line}")
                 ports[port] = (producer, int(latest))
-            events = events[3*required:]
+                if timeline:
+                    publication = int(events[i+3])
+                    if not -1 <= publication < 2**63:
+                        raise ValueError(f"invalid publication {line}")
+                    times[key].publications[port] = publication
+            events = events[width*required:]
+            if timeline:
+                if (not LIMITS.issuperset(events) or len(events) != len(set(events)) or
+                        (start >= 0 and missing == "1") or
+                        ("missed_slot" in events and (start >= 0 or missing == "1" or len(events) != 1)) or
+                        (start < 0 and finish >= 0 and "missed_slot" not in events)):
+                    raise ValueError(f"invalid timing receipt {line}")
             ids[key] = (planned, ports)
             outcomes[key] = Outcome(index, index > 0 and planned == begin, done == "1",
                                     "missed_slot" in events, missing == "1", absent)
@@ -125,6 +189,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     if code not in (0, 3) or (code == 0) != passed:
         raise ValueError("exit code does not match receipts")
     fanout = absent_fanout(ids, outcomes) if schedule else None
+    timing = producer_timing(ids, outcomes, times) if timeline else None
     expected.update(ids)
     if pooled is not None:
         for key, rows in by_node.items():
@@ -133,6 +198,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                   total=total, nodes={k: metrics(v) for k, v in sorted(by_node.items())})
     if schedule:
         result["absent_fanout"] = fanout
+    if timeline:
+        result["producer_timing"] = timing
     return result
 
 
@@ -147,10 +214,14 @@ def summarize(root, data):
         raise ValueError("incomplete ABBA series")
     audit = "remote" in data["runs"][0]["total"]
     schedule = data.get("audit_schedule", False)
+    timeline = data.get("audit_timeline", False)
+    if timeline and not (schedule and audit):
+        raise ValueError("timeline requires scheduled input audit")
     for load, label in dict.fromkeys(order):
         nodes = defaultdict(list)
         remote = Counter()
         fanout = defaultdict(Counter)
+        timing = defaultdict(Counter)
         for i, run in enumerate(data["runs"]):
             if order[i] != (load, label):
                 continue
@@ -158,7 +229,12 @@ def summarize(root, data):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
-                            schedule=schedule)
+                            schedule=schedule, timeline=timeline)
+            if timeline:
+                if run.get("producer_timing") != checked["producer_timing"]:
+                    raise ValueError("changed producer timing")
+                for key, stats in checked["producer_timing"].items():
+                    timing[key].update(stats)
             if schedule:
                 if "absent_fanout" in run and run["absent_fanout"] != checked["absent_fanout"]:
                     raise ValueError("changed absent fanout")
@@ -176,6 +252,8 @@ def summarize(root, data):
                      nodes={k: metrics(v) for k, v in sorted(nodes.items())})
         if schedule:
             group["absent_fanout"] = {k: dict(v) for k, v in sorted(fanout.items())}
+        if timeline:
+            group["producer_timing"] = {k: dict(v) for k, v in sorted(timing.items())}
         groups.append(group)
     return groups
 
@@ -200,10 +278,13 @@ def main():
     p.add_argument("--audit-inputs", action="store_true", help="audit exact cross-process bindings after drain")
     p.add_argument("--audit-schedule", action="store_true",
                    help="also require equal planned starts, remote versions and publication limits")
+    p.add_argument("--audit-timeline", action="store_true",
+                   help="include schedule checks and resolve absent and late ports by producer stage")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_schedule = args.audit_schedule or args.audit_timeline
     counts = dict(a=args.windows, b=args.windows if args.windows_b is None else args.windows_b)
     cpus = [int(i) for i in args.cpus.split(",")]
     if (not 2 <= len(cpus) <= 8 or len(set(cpus)) != len(cpus) or
@@ -243,6 +324,8 @@ def main():
         raise ValueError("benchmark input changed")
     data = dict(cpus=cpus, windows=args.windows, windows_b=counts["b"], inputs=hashes, runs=runs)
     data["audit_schedule"] = args.audit_schedule
+    if args.audit_timeline:
+        data["audit_timeline"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
