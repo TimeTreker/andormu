@@ -421,6 +421,37 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_trace(parse("no_cut", 3, 80), first + last, "hot")
 
+    def test_exit_margins(self):
+        from stream_boundary import exit_sample, exit_stats
+        trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\nreap_us 90 1100 310\n"
+                 "master_footprint 80 2 82000 5400 68 60 18\n"
+                 "exit_usage 300 7 1 500 0 8 120 4000 860 8 1 502 0 8 120 4000\n")
+        row = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(row, trace, "hot")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={}, audit_master=True)
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+
+        def read(flag):
+            batch = (dict(header, audit_master=flag), row, totals)
+            return next(summarize(map(json.dumps, batch), exits=True))["exits"][0]
+
+        group = read(True)
+        self.assertEqual(group["margin"], {"remaining": 1})
+        for key, value in (("master_elapsed_us", 80), ("master_cpu_us", 560), ("first_worker_us", 220),
+                           ("remaining_workers_us", 80), ("group_empty_us", 10)):
+            self.assertEqual(group["metrics"][key]["median"], value)
+        for flag in (0, 1, None, False):
+            with self.assertRaises(ValueError):
+                read(flag)
+        for slack, stage in ((-1500, "already_expired"), (-1410, "observer"), (-310, "master"),
+                             (-90, "first_worker"), (-10, "remaining_workers"), (0, "group_empty")):
+            self.assertEqual(exit_sample(dict(row, release_slack_us=slack))[0], stage)
+        legacy = {k: v for k, v in row.items() if k not in ("worker_exits", "master_footprint", "exit_usage")}
+        mixed = exit_stats(map(exit_sample, [row, dict(legacy, release_slack_us=0), {"result": "no_cut"}]))
+        self.assertEqual(mixed["margin"], dict(remaining=1, untraced_workers=1, no_cut=1))
+        self.assertEqual(mixed["metrics"]["master_threads"]["observed"], 1)
+        self.assertEqual(mixed["metrics"]["reap_us"]["observed"], 2)
+
     def test_promotion(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         observed = parse(self.sample, 0, 80)

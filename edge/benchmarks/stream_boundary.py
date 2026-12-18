@@ -268,7 +268,58 @@ def slack_stats(paths):
             for k, v in values.items()}
 
 
-def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False):
+def exit_sample(row):
+    """Attribute the first exhausted margin to observed waits, never to death order."""
+    if row["result"] == "no_cut":
+        return "no_cut", {}
+    sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
+                                  "reap_us", "release_slack_us")}
+    for field, value in row.get("master_footprint", {}).items():
+        sample["master_" + field] = value
+    if pair := row.get("exit_usage"):
+        sample["master_cpu_us"] = pair["after"]["cpu_us"] - pair["before"]["cpu_us"]
+    if workers := row.get("worker_exits"):
+        first, last = workers[0]["after_master_us"], workers[-1]["after_master_us"]
+        sample.update(first_worker_us=first, remaining_workers_us=last-first,
+                      group_empty_us=row["worker_reap_us"]-last)
+
+    # Walk backwards from ECHILD. Expiry at an exact boundary belongs
+    # to the ending interval. Do not subtract observer overhead.
+    after = row["release_slack_us"]
+    before_workers = after + row["worker_reap_us"]
+    if after > 0:
+        stage = "remaining"
+    elif after + row["reap_us"] <= 0:
+        stage = "already_expired"
+    elif before_workers + row["master_exit_us"] <= 0:
+        stage = "observer"
+    elif before_workers <= 0:
+        stage = "master"
+    elif not workers:
+        stage = "untraced_workers"
+    elif before_workers <= workers[0]["after_master_us"]:
+        stage = "first_worker"
+    elif before_workers <= workers[-1]["after_master_us"]:
+        stage = "remaining_workers"
+    else:
+        stage = "group_empty"
+    return stage, sample
+
+
+def exit_stats(observations):
+    samples = defaultdict(list)
+    crossings = Counter()
+    for stage, sample in observations:
+        crossings[stage] += 1
+        for field, value in sample.items():
+            samples[field].append(value)
+    attempts = sum(crossings.values())
+    return dict(attempts=attempts, committed=attempts-crossings["no_cut"], margin=dict(crossings),
+                metrics={key: dict(observed=len(v), minimum=min(v), median=median(v), maximum=max(v))
+                         for key, v in samples.items()})
+
+
+def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False, exits=False):
     """Read an unmodified capture or concatenated batches with series names."""
     if sync_threshold_us is not None and sync_threshold_us <= 0:
         raise ValueError("expected positive sync threshold")
@@ -288,6 +339,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False)
         prewrites = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
         paths = defaultdict(list)
+        exit_rows = defaultdict(list)
+        if type(header.get("audit_master", False)) is not bool:
+            raise ValueError("invalid Master sampling mode")
         crossings = defaultdict(Counter)
         passed = 0
         for i in range(count):
@@ -302,6 +356,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False)
             check_events(row)
             check_exit_usage(row)
             check_worker_exits(row)
+            if header.get("audit_master") is False and "master_footprint" in row:
+                raise ValueError("unexpected Master footprint")
             check_footprint(row, header.get("audit_master", False))
             check_storage(row, tags.get("cut_mode", mode))
             check_promotion(row, tags.get("cut_mode", mode))
@@ -314,10 +370,13 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False)
                 if reap != row["reap_us"] or slack != row["release_slack_us"]:
                     raise ValueError("inconsistent boundary")
             stage = boundary(row, limit)
-            if trace_slack:
+            if trace_slack or exits:
                 group = (row.get("side", "single"), row.get("layout", "a"),
                          WINDOWS[tags.get("cut_mode", mode)])
-                paths[group].append((slack_path(row), stage == "resumed"))
+                if trace_slack:
+                    paths[group].append((slack_path(row), stage == "resumed"))
+                if exits:
+                    exit_rows[group].append(exit_sample(row))
             if sync_threshold_us is not None:
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
@@ -380,6 +439,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False)
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok in rows),
                                             stages=slack_stats(reached)))
+        if exits:
+            report["exits"] = [dict(side=side, layout=layout, version=version, **exit_stats(rows))
+                               for (side, layout, version), rows in sorted(exit_rows.items())]
         yield report
 
 
@@ -392,9 +454,11 @@ def main():
                         help="report sync tails and matching prewrite timings for each committed window")
     parser.add_argument("--slack", action="store_true",
                         help="report remaining time at observed takeover milestones by layout and target")
+    parser.add_argument("--exits", action="store_true",
+                        help="separate Master, first worker, remaining workers and group-empty observations")
     args = parser.parse_args()
     with args.capture.open() as stream:
-        batches = list(summarize(stream, timing=args.timing, trace_slack=args.slack,
+        batches = list(summarize(stream, timing=args.timing, trace_slack=args.slack, exits=args.exits,
                                  sync_threshold_us=args.sync_threshold_us))
     if not batches:
         raise ValueError("empty capture")

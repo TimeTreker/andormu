@@ -236,6 +236,8 @@ python3 -B benchmarks/checkpoint_phase.py build/paired-stage.txt 24 72500
 
 在 `benchmarks/stream_takeover.py` 加 `--audit-master`，目标提交后、注入退出前由旧 Master 读取自身的 `/proc/self/status`、`maps` 和 `fd`。依次记录采样耗时（微秒）、线程数、虚拟内存、RSS、页表（均为 KiB）、映射区间数和文件描述符数量（扣除目录遍历自身）。这是串行读数，不能当作原子快照。采样可能改变资源占用，时间已计入 `observer_us`。启用后提交成功而缺失采样时拒绝结果。未提交则不采样。单页与每窗回收规划线程的联合试验使用 [page-join](../applications/autodrive/processes-page-join.yaml)。
 
+执行 `python3 -B benchmarks/stream_boundary.py CAPTURE --exits --slack`，按二进制侧、布局和目标版本复算。`margin` 每次尝试只计一项。未提交记入 `no_cut`，提交时已无余量记入 `already_expired`。之后依次判断观测、Master 等待、首个工作进程等待、其余工作进程等待及确认旧组为空。恰好耗尽归入刚结束的区间。旧记录缺少逐域读数时使用 `untraced_workers`。`remaining` 表示旧组回收完仍有余量，后续提升、恢复和新意图仍可能超时。`metrics` 分列观测数、最小、中位和最大值。未采样时不填零，`master_cpu_us` 为退出前后的 CPU 增量。
+
 分配采样使用同一文件描述符的 `fstat`，`st_blocks` 以 512 字节计，读数不可用为 −1。采样耗时计入保存，文件同步单独计时。分配块数和写入量都不能表示设备实际写入量。JSON `images` 逐窗与 `storage` 对齐，校验填充、封装、写入长度、版本与顺序。旧记录可整组缺省。变更公共跟踪结构后需要重编译调用方。
 
 为 `CommitTrace` 增加 `checkpoint_sync` 和 `intent_sync`。文件和目录各记录同步调用开始及返回的绝对微秒数，未执行为零。同步返回不代表成功，仍以对应持久化完成时刻和保存结果为准。使用方须重新编译。
