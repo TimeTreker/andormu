@@ -135,6 +135,7 @@ void exercise(Fault f) {
     StreamHooks hooks;
     hooks.audit_receipts = true;
     hooks.audit_bindings = true;
+    hooks.audit_openings = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -145,6 +146,16 @@ void exercise(Fault f) {
         CHECK(frame.begin_us==i*dag.window_us-(i ? processes.handoff_advance_us : 0));
         CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
         CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
+        CHECK(frame.openings.size()==workers.size());
+        for (const auto& [id,t] : frame.openings) {
+            CHECK(workers.count(id) && t.accepted && t.accepted<=t.opened);
+            CHECK(t.opened>=frame.runtime.activation && t.checked>=t.opened);
+            CHECK(bool(t.timer)==bool(t.returned));
+            if (t.timer) CHECK(t.accepted<=t.timer && t.timer<=frame.runtime.activation &&
+                               t.timer<=t.returned && t.returned<=t.opened);
+            for (const auto& [name,r] : frame.runtime.domains.at(id).records)
+                if (r.started) CHECK(*r.started+origin>=t.checked);
+        }
         CHECK(frame.remote_inputs.size()==(i ? 3u : 1u));
         for (const auto& link : frame.remote_inputs) {
             const auto tick = link.latest/step;

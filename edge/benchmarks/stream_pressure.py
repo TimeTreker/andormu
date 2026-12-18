@@ -236,7 +236,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if args.audit_publication:
         mode = "--stream-receipts" if args.audit_receipts else "--stream-publication"
     if args.audit_bindings:
-        mode = "--stream-bindings"
+        mode = "--stream-openings" if args.audit_openings else "--stream-bindings"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -247,11 +247,15 @@ def measure(args, binary, deployment, processes, count, output, expected):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
-                 stages=args.audit_publication, receipts=args.audit_receipts, bindings=args.audit_bindings)
+                 stages=args.audit_publication, receipts=args.audit_receipts,
+                 bindings=args.audit_bindings, openings=args.audit_openings)
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False, bindings=False):
+          stages=False, receipts=False, bindings=False, openings=False):
+    bindings = bindings or openings
+    snapshots, owners = {}, {}
+    misses = defaultdict(dict)
     receipts = receipts or bindings
     stages = stages or receipts
     timeline = timeline or stages
@@ -294,6 +298,22 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         (start >= 0 and finish < start)):
                     raise ValueError(f"invalid finish {line}")
                 times[key] = Timeline(start, finish, {}, late)
+            if openings:
+                if len(events) < 6:
+                    raise ValueError(f"short opening trace {line}")
+                domain, accepted = map(int, events[:2])
+                timer, returned = (None if v == "-" else int(v) for v in events[2:4])
+                opened, checked = map(int, events[4:6])
+                events = events[6:]
+                sample = dict(window=index, domain=domain, begin_us=begin, accepted_us=accepted,
+                              timer_us=timer, returned_us=returned, opened_us=opened, checked_us=checked)
+                if (domain <= 0 or not -2**63 <= accepted <= opened <= checked < 2**63 or opened < 0 or
+                        (timer is None) != (returned is None) or
+                        (timer is not None and not (accepted <= timer <= 0 and timer <= returned <= opened)) or
+                        (start >= 0 and start-begin < checked) or (finish >= 0 and finish-begin < checked) or
+                        snapshots.setdefault((index, domain), sample) != sample):
+                    raise ValueError(f"invalid opening trace {line}")
+                owners[key] = domain
             if bindings:
                 if not events:
                     raise ValueError(f"missing local binding count {line}")
@@ -330,6 +350,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         ("missed_slot" in events and (start >= 0 or missing == "1" or len(events) != 1)) or
                         (start < 0 and finish >= 0 and "missed_slot" not in events)):
                     raise ValueError(f"invalid timing receipt {line}")
+            if openings and planned == begin and "missed_slot" in events:
+                misses[index, domain][key] = "worker_miss" if finish >= 0 else "dispatcher_miss"
             ids[key] = (planned, ports)
             outcomes[key] = Outcome(index, index > 0 and planned == begin, done == "1",
                                     "missed_slot" in events, missing == "1", absent)
@@ -338,6 +360,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
+    if openings:
+        contract = {k: (*v, owners[k]) for k, v in contract.items()}
     if windows != set(range(count)) or (expected and contract != expected):
         raise ValueError("changed task set, schedule, remote bindings or incomplete window sequence")
     if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
@@ -369,6 +393,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["receipt_queue"] = queue
     if bindings:
         result["missing_bindings"] = chains
+    if openings:
+        result["openings"] = [dict(row, misses=misses[k]) for k, row in sorted(snapshots.items())]
     return result
 
 
@@ -387,6 +413,9 @@ def summarize(root, data):
     stages = data.get("audit_publication", False)
     receipts = data.get("audit_receipts", False)
     bindings = data.get("audit_bindings", False)
+    openings = data.get("audit_openings", False)
+    if openings and not bindings:
+        raise ValueError("opening audit requires bindings")
     if bindings and not receipts:
         raise ValueError("binding audit requires receipt queue")
     if receipts and not stages:
@@ -411,7 +440,9 @@ def summarize(root, data):
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings)
+                            bindings=bindings, openings=openings)
+            if run.get("openings") != checked.get("openings"):
+                raise ValueError("changed opening trace")
             if bindings:
                 if run.get("missing_bindings") != checked["missing_bindings"]:
                     raise ValueError("changed missing bindings")
@@ -490,10 +521,13 @@ def main():
                    help="include publication stages and trace receipt enqueue, signal and collection")
     p.add_argument("--audit-bindings", action="store_true",
                    help="include receipt queue, local bindings and first missing port at freeze")
+    p.add_argument("--audit-openings", action="store_true",
+                   help="include bindings and dispatcher opening times per process and window")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_bindings = args.audit_bindings or args.audit_openings
     args.audit_receipts = args.audit_receipts or args.audit_bindings
     args.audit_publication = args.audit_publication or args.audit_receipts
     args.audit_timeline = args.audit_timeline or args.audit_publication
@@ -545,6 +579,8 @@ def main():
         data["audit_receipts"] = True
     if args.audit_bindings:
         data["audit_bindings"] = True
+    if args.audit_openings:
+        data["audit_openings"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

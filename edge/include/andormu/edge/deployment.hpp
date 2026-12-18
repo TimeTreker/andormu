@@ -55,6 +55,7 @@ struct DeploymentReport {
     std::map<std::string,Time> end_to_end_origins{}; // audited task -> oldest bound sample
     Time begin_us = 0, end_us = 0; // absolute logical interval [begin,end)
     std::vector<LocalInput> local_inputs{};
+    std::map<std::uint64_t,OpeningTrace> openings{}; // per domain, after drain only
 };
 
 struct DispatchPhase {
@@ -172,6 +173,7 @@ struct StreamHooks {
     bool audit_publications = false; // include input audit and producer stage times
     bool audit_receipts = false; // include publication audit and queue trace
     bool audit_bindings = false; // include input audit, local plan and first missing port
+    bool audit_openings = false; // dispatcher activation, timer return and first supervision check
 };
 struct StreamReport {
     Time windows = 0;

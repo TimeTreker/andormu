@@ -420,6 +420,53 @@ else:
 chain = (b"0 a/0 0 0 -1 0 0 0 0 0 3 0 missed_slot\n"
          b"0 b/0 0 1 -1 1 1 0 0 10 -1 0 sensor sensor a/0 9" + b" -1"*10 +
          b"\n1 c/0 0 1 -1 0 0 0 20 20 -1 1 pose b/0 pose\n")
+# The last timer return includes reacquiring the mutex. A late
+# activation without a timer has a distinct, explicit representation.
+def opening_rows(rows, samples):
+    traced = []
+    assert len(rows.splitlines()) == len(samples)
+    for row, sample in zip(rows.splitlines(), samples):
+        fields = row.split()
+        traced.append(b" ".join(fields[:11] + [sample] + fields[11:]))
+    return b"\n".join(traced)
+
+
+samples = [b"1 -15 -5 -2 0 3", b"2 1 - - 2 3", b"2 -1 0 1 2 3"]
+traced = opening_rows(chain, samples)
+reference = {}
+info = pressure.parse(traced, False, 2, reference, 3, 0, openings=True)
+assert info["openings"][0]["misses"] == {"a/0": "worker_miss"}
+assert info["openings"][1]["timer_us"] is None and info["openings"][2]["window"] == 1
+assert pressure.parse(traced.replace(b"0 0 3 1 -15", b"0 0 -1 1 -15"), False, 2, reference, 3, 0,
+                      openings=True)["openings"][0]["misses"] == {"a/0": "dispatcher_miss"}
+for bad in (b"1 -15 -5 - 0 3", b"1 -15 -5 -6 0 3", b"1 -15 1 2 2 3", b"1 -15 - - 0 4",
+            b"1 -15 0 1 0 3", b"1 -15 - - 3 2", b"1 -15 -16 -2 0 3", b"0 -15 - - 0 3",
+            b"2 -15 - - 0 3", b"3 -15 - - 0 3", b""):
+    try:
+        pressure.parse(traced.replace(samples[0], bad), False, 2, reference.copy(), 3, 0, openings=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid opening trace accepted")
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=2, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True, audit_receipts=True, audit_bindings=True, audit_openings=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(traced)
+            data["runs"].append(dict(load=load, deployment=label, **info))
+    assert len(pressure.summarize(root, data)) == 6
+    data["runs"][-1]["openings"] = []
+    for flags in ({}, {"audit_bindings": False}, {"audit_openings": False}):
+        try:
+            pressure.summarize(root, {**data, **flags})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("changed opening audit accepted")
+
 contract = {}
 linked = pressure.parse(chain, False, 2, contract, 3, 0, bindings=True)
 links = linked["missing_bindings"]

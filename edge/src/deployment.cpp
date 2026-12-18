@@ -67,22 +67,23 @@ struct Slice {
     std::map<std::string,std::size_t> trace_index{};
 };
 
-// Each child writes its own slice after Stop. The parent only reads after
-// waitpid, so tracing adds neither per-dispatch I/O nor concurrent reads.
+// Each child writes only its own slice. The parent reads after waitpid
+// or the authenticated stream drain and before the next window command.
+template<class Sample>
 class PhaseBuffer {
-    DispatchPhase* cells = nullptr;
+    Sample* cells = nullptr;
     std::size_t bytes;
 public:
-    explicit PhaseBuffer(std::size_t count) : bytes(count*sizeof(DispatchPhase)) {
+    explicit PhaseBuffer(std::size_t count) : bytes(count*sizeof(Sample)) {
         if (!count) return;
         void* data = mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);
         if (data==MAP_FAILED) throw std::runtime_error("trace mapping unavailable");
-        cells = new (data) DispatchPhase[count]{};
+        cells = new (data) Sample[count]{};
     }
     PhaseBuffer(const PhaseBuffer&) = delete;
     PhaseBuffer& operator=(const PhaseBuffer&) = delete;
     ~PhaseBuffer() { if (cells) munmap(cells,bytes); }
-    DispatchPhase* data() { return cells; }
+    Sample* data() { return cells; }
 };
 
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
@@ -593,7 +594,7 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
 int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& initial,
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
-                  const std::optional<detail::StreamCut>& cut) {
+                  const std::optional<detail::StreamCut>& cut,OpeningTrace* opening) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -605,6 +606,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.control_check = exchange.control_check();
         rotation.audit_bindings = plan.bindings;
         rotation.polling.receipt_trace = exchange.receipt_trace();
+        rotation.polling.opening = opening;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
@@ -781,7 +783,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                 ids.push_back(slot.task.id);
             }
         }
-        PhaseBuffer phases(ids.size());
+        PhaseBuffer<DispatchPhase> phases(ids.size());
         Children children(slices.size());
         std::vector<CpuDomain> domains;
         for (auto& slice : slices) {
@@ -872,6 +874,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         StreamReport total;
         total.pool_slots = plan.banks.size();
         DeploymentReport frame;
+        struct alignas(64) OpeningCell { OpeningTrace sample; };
+        PhaseBuffer<OpeningCell> openings(hooks.audit_openings ? slices.size() : 0);
         Children children(slices.size());
         std::vector<ipc::Channel> links;
         for (auto& slice : slices) {
@@ -890,7 +894,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 plan.local_inputs.clear();
                 plan.origins.clear();
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
-                                          dag,layout,plan,exchange,cut)); }
+                                          dag,layout,plan,exchange,cut,
+                                          openings.data() ? &openings.data()[owner.domain-1].sample : nullptr)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -1083,6 +1088,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 const auto& d = item.second;
                 if (!d.drained || !d.stopped)
                     return Diagnostic{Error::Invariant,{},"stream drain not confirmed"};
+                if (openings.data()) frame.openings[item.first] = openings.data()[item.first-1].sample;
                 total.tasks += d.records.size();
                 for (const auto& p : d.records) {
                     const bool missing = plan.bindings && p.second.issue==Error::MissingInput;

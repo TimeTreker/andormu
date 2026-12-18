@@ -70,6 +70,13 @@ struct ReceiptTrace {
     bool first = false; // transition from an empty queue
 };
 
+// One dispatcher per supervised window. Absolute steady-clock microseconds.
+// A zero timer/returned pair means no timed wait reported a timeout.
+// The return includes reacquiring the scheduler mutex.
+struct OpeningTrace {
+    Time accepted = 0, timer = 0, returned = 0, opened = 0, checked = 0;
+};
+
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
 struct CpuRecord {
     std::string task;

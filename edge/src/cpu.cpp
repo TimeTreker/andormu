@@ -182,6 +182,7 @@ struct LocalScheduler::Impl {
     };
     std::unique_ptr<ReceiptSample[]> samples;
     ReceiptTrace* receipt_trace = nullptr;
+    OpeningTrace* opening = nullptr;
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
@@ -236,15 +237,25 @@ struct LocalScheduler::Impl {
             wait.observe(std::chrono::duration_cast<Micros>(Steady::now()-wake).count());
     }
 
-    void wait_release(Lock& lock,Time at,Steady::time_point check_at,detail::WaitWindow& wait) {
+    static Time timestamp(Steady::time_point at=Steady::now()) {
+        return std::chrono::duration_cast<Micros>(at.time_since_epoch()).count();
+    }
+
+    void wait_release(Lock& lock,Time at,Steady::time_point check_at,detail::WaitWindow& wait,
+                      OpeningTrace* trace=nullptr) {
         const auto wall = Steady::now();
         const auto due = release_time(at,wall);
         const auto target = due-Micros(lead_for(wait,at));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
-            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target && timer_enabled(at))
-                sample(wait,wake);
+            if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target) {
+                if (trace) {
+                    trace->timer = timestamp(wake);
+                    trace->returned = timestamp();
+                }
+                if (timer_enabled(at)) sample(wait,wake);
+            }
             return;
         }
         const auto until = std::min(due,check_at);
@@ -343,6 +354,7 @@ struct LocalScheduler::Impl {
         discarded.reserve(ordered.size());
         notifications.reserve(lanes.size()+1);
         receipts.reserve(lanes.size());
+        if (rotation && observers.remote) opening = rotation->opening;
         if (rotation && rotation->receipt_trace && observers.remote) {
             receipt_trace = rotation->receipt_trace;
             samples = std::make_unique<ReceiptSample[]>(ordered.size());
@@ -852,6 +864,10 @@ struct LocalScheduler::Impl {
                 lock.unlock();
                 const auto deadline = hooks.supervise();
                 lock.lock();
+                if (opening) {
+                    opening->checked = timestamp();
+                    opening = nullptr;
+                }
                 if (!deadline || *deadline<=Steady::now()) stopping = report.supervision_stopped = true;
                 else {
                     permit_until = *deadline;
@@ -1034,6 +1050,10 @@ struct LocalScheduler::Impl {
                         issue = Diagnostic{Error::InvalidProgram,{},"activation refused"};
                     else {
                         epoch = *activation;
+                        if (opening) {
+                            *opening = {};
+                            opening->accepted = timestamp();
+                        }
                         if (hooks.supervise && hooks.terminal && early() && !commands.empty() &&
                             commands.front().slot->start==plan.boundary().at) {
                             // Activate has fixed the epoch. Only wake timers are
@@ -1041,12 +1061,18 @@ struct LocalScheduler::Impl {
                             arm_mailboxes();
                             armed = true;
                             while (!stopping && Steady::now()<epoch)
-                                wait_release(lock,plan.boundary().at,epoch,dispatch_wait);
+                                wait_release(lock,plan.boundary().at,epoch,dispatch_wait,opening);
+                        } else if (opening && opening->accepted<timestamp(epoch)) {
+                            if (!changed.wait_until(lock,epoch,[&]{ return stopping; })) {
+                                opening->timer = timestamp(epoch);
+                                opening->returned = timestamp();
+                            }
                         } else changed.wait_until(lock,epoch,[&]{ return stopping; });
                     }
                 } else epoch = Steady::now();
                 if (!issue) {
                     if (!armed) arm_mailboxes();
+                    if (opening) opening->opened = timestamp();
                     issue = schedule(lock,hooks);
                 }
             }

@@ -19,6 +19,7 @@ struct Rotation {
     std::map<std::string,PollAccount> lanes;
     std::size_t ticket = 0;
     bool earliest_start_limit = false;
+    OpeningTrace* opening = nullptr; // dispatcher only, shared after drain
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
 };
 class WindowTeam {
