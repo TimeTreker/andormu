@@ -102,8 +102,11 @@ struct Link {
     Time expires = 0, max_lease = 0;
 
     Link(const Channel& c,pid_t pid,Slice s) : channel(c), peer(pid), slice(s), inbox(s) {}
-    Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {},Time until = 0) {
-        auto status = channel.send({slice,kind,seq+1,now(),activation,std::move(p),
+    Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {},Time until = 0,
+                bool recovery = false) {
+        const auto sent = now();
+        if (recovery && sent>=activation) return Status::Timeout;
+        auto status = channel.send({slice,kind,seq+1,sent,activation,std::move(p),
                                     kind<=Kind::Activate || kind==Kind::Renew ? volume : 0,until});
         if (status == Status::Ok) ++seq;
         return status;
@@ -205,7 +208,7 @@ struct Peer {
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
-                 const std::function<bool(Time)>& before_activate) {
+                 const ActivationGuard& before_activate) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -335,9 +338,12 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                     return fault(Status::Timeout,SupervisionFault::ProgressTimeout);
                 if (manifest && !manifest->save(detail::deployment(result)))
                     return fault(Status::Lost,SupervisionFault::Storage);
+                bool recovery = false;
                 if (before_activate) {
-                    if (!before_activate(result.activation))
+                    const auto decision = before_activate(result.activation);
+                    if (decision!=ActivationDecision::Continue && decision!=ActivationDecision::Recover)
                         return fault(Status::Lost,SupervisionFault::Supervisor);
+                    recovery = decision==ActivationDecision::Recover;
                     for (auto& peer : peers) peer.receipts.import_history();
                     for (const auto& peer : peers)
                         if (now()>=peer.deadline)
@@ -348,7 +354,9 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 if (!target && now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
                 if (gate) result.startup = StartupStage::Admitted;
                 for (auto& target : peers) {
-                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires);
+                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires,recovery);
+                    if (recovery && status==Status::Timeout)
+                        return fault(status,SupervisionFault::ActivationElapsed,target.report.slice.local.domain);
                     if (status!=Status::Ok)
                         return fault(status,SupervisionFault::Worker,target.report.slice.local.domain);
                 }
@@ -368,7 +376,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
 RuntimeReport RuntimeMaster::run(std::vector<CpuDomain> domains,milliseconds timeout,
                                  milliseconds lead,const std::string& activation_directory,
                                  TimingObserver timing,Time rolling_origin,
-                                 const std::function<bool(Time)>& before_activate) {
+                                 const ActivationGuard& before_activate) {
     RuntimeReport result;
     if (gate_) result.startup = StartupStage::Policy;
     if (used_ || !permit_ || permit_->owner_!=getpid()) return result;

@@ -700,18 +700,19 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 domains.push_back({owner,frame.children.at(i+1),links[i].duplicate(),
                                    std::move(slice.graph),std::move(slice.plan),&exchange});
             }
-            if (cut && start && !total.windows &&
+            const bool recovering = cut && start && !total.windows;
+            if (recovering &&
                 origin+start<=duration_cast<microseconds>(
                     steady_clock::now().time_since_epoch()).count())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
-            if (cut && !promoting && !cut->begin(run))
+            if (cut && !recovering && !cut->begin(run))
                 return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
             std::optional<Diagnostic> refused;
-            std::function<bool(Time)> arm;
-            if (promoting || hooks.offer) arm = [&](Time at) {
+            ActivationGuard arm;
+            if (recovering || hooks.offer) arm = [&](Time at) {
                 auto reject = [&](Error code,const char* detail) {
                     refused = Diagnostic{code,{},detail};
-                    return false;
+                    return ActivationDecision::Deny;
                 };
                 auto now = [] {
                     return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
@@ -734,17 +735,25 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         return reject(Error::WorkerUnavailable,"standby intent not durable");
                     if (trace) trace->durable = now();
                     if (more) ahead.request(origin,frame.begin_us);
+                } else if (recovering) {
+                    // Cold preparation may itself exhaust the original window.
+                    // Keep the committed image intact until the Ready barrier.
+                    if (now()>=at) return reject(Error::InvalidBoundary,"recovery boundary elapsed");
+                    if (!cut->begin(run))
+                        return reject(Error::WorkerUnavailable,"recovery intent not durable");
                 }
                 if (hooks.offer) {
                     auto packet = cut->preview(run,at-frame.begin_us,boundary,expires);
                     if (packet.empty()) return reject(Error::Capacity,"standby preview too large");
                     hooks.offer(run,packet);
                 }
-                if (promoting && now()>=at) return reject(Error::InvalidBoundary,"standby activation elapsed");
-                return true;
+                return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
             if (refused) return *refused;
+            if (frame.runtime.fault==SupervisionFault::ActivationElapsed)
+                return Diagnostic{Error::InvalidBoundary,std::to_string(frame.runtime.failed_domain),
+                                  "recovery activation elapsed"};
             if (frame.runtime.status!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,std::to_string(frame.runtime.failed_domain),
                                   "stream supervision failed at window "+std::to_string(base+total.windows)};

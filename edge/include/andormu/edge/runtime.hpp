@@ -24,7 +24,11 @@ struct DomainReport {
     std::map<std::string,std::vector<TimingEvent>> timing{};
     bool degraded = false;
 };
-enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop };
+enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
+// Recovery requires a future grant for every domain. An ordinary rolling
+// window can still report missed slots against its original epoch.
+enum class ActivationDecision { Deny, Continue, Recover };
+using ActivationGuard = std::function<ActivationDecision(Time)>;
 using TimingObserver = std::function<void(const ipc::Slice&, const TimingEvent&)>;
 struct RuntimeReport {
     ipc::Status status = ipc::Status::Invalid;
@@ -55,7 +59,7 @@ public:
                       std::chrono::milliseconds lead = std::chrono::milliseconds(20),
                       const std::string& activation_directory = {}, TimingObserver timing = {},
                       Time rolling_origin = 0,
-                      const std::function<bool(Time)>& before_activate = {});
+                      const ActivationGuard& before_activate = {});
 private:
     RunId run_;
     std::shared_ptr<RunPermit> permit_{new RunPermit(run_)};

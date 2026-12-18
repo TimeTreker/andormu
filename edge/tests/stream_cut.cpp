@@ -295,6 +295,28 @@ void follow(bool replay) {
     }
 }
 
+void late_grant() {
+    Directory dir;
+    CHECK(std::get<StreamReport>(launch(dir,first,1,Mode::Normal)).timing_pass());
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==first);
+    StreamHooks hooks;
+    bool reached = false;
+    hooks.offer = [&](RunId run,const ipc::Packet& preview) {
+        // Stall after Ready and the durable intent, before Activate.
+        CHECK(run==next && !preview.empty());
+        reached = true;
+        using namespace std::chrono;
+        std::this_thread::sleep_until(steady_clock::time_point(
+            microseconds(point->origin_us+point->next_begin_us)));
+    };
+    const auto result = launch(dir,next,1,Mode::Normal,hooks);
+    CHECK(reached && failed(result,Error::InvalidBoundary));
+    CHECK(std::get<Diagnostic>(result).detail=="recovery activation elapsed");
+    CHECK(ticks(dir)=="0\n1\n" && !inspect_stream_checkpoint(dir.path));
+    CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
+}
+
 void uncertain() {
     Directory dir;
     CHECK(failed(launch(dir,first,2,Mode::Lost),Error::WorkerUnavailable));
@@ -367,6 +389,7 @@ int main() {
     follow(false);
     follow(true);
     advanced_boundary();
+    late_grant();
     uncertain();
     reconcile();
 }
