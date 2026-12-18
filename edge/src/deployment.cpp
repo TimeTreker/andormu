@@ -303,6 +303,15 @@ struct StreamIntent {
     }
 };
 
+// Own only metadata from an observed, drained frame. No operator, grant,
+// channel, lease or shared generation needs this storage to stay alive.
+struct RetiredFrame {
+    RuntimeReport report;
+    std::vector<RemoteInput> inputs;
+    std::map<std::string,Time> origins;
+    std::unique_ptr<detail::StreamMaster> master;
+};
+
 // The planner owns the nominal boundary from request() until take().
 // It builds a private successor index and optionally validates the next
 // Master window. take() runs at a drain barrier, before the next request.
@@ -322,6 +331,7 @@ class Lookahead {
     bool requested = false, closing = false, needed = false;
     std::function<bool()> stage;
     Check check;
+    std::unique_ptr<RetiredFrame> discard;
     bool staged = false;
     std::optional<StreamIntent> intent;
     bool published = false;
@@ -355,6 +365,7 @@ class Lookahead {
                     if (closing) return;
                 }
                 lock.unlock();
+                discard.reset();
                 detail::Routes routes;
                 auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
                 if (std::holds_alternative<std::vector<Slice>>(next))
@@ -403,10 +414,12 @@ public:
         changed.wait(lock,[&]{return !intent || fault;});
         return !fault && published;
     }
-    void request(Time origin,Time begin,std::function<bool()> storage = {},Check inspect = {}) {
+    void request(Time origin,Time begin,std::function<bool()> storage = {},Check inspect = {},
+                 std::unique_ptr<RetiredFrame> retired = {}) {
         std::lock_guard lock(mutex);
         stage = std::move(storage);
         check = std::move(inspect);
+        discard = std::move(retired);
         earliest = {};
         needed = false;
         if (origin && delay) {
@@ -844,6 +857,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             return {};
         };
         std::unique_ptr<detail::StreamMaster> successor;
+        std::unique_ptr<RetiredFrame> previous;
         Lookahead ahead(dag,layout,plan,exchange);
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
@@ -891,11 +905,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         if (!successor->prepare(next,std::move(domains)))
                             return Diagnostic{Error::PlanMismatch,{},"invalid successor domains"};
                         return {};
-                    });
+                    },std::move(previous));
             };
-            std::vector<CpuDomain> domains;
             if (!master) {
+                std::vector<CpuDomain> domains;
                 if (auto d = make_domains(slices,domains)) return *d;
+                master = std::make_unique<detail::StreamMaster>();
+                if (!master->prepare(run,std::move(domains)))
+                    return Diagnostic{Error::PlanMismatch,{},"invalid first domains"};
             }
             if (more && !cut) plan_next();
             const bool recovering = cut && start && !total.windows;
@@ -958,8 +975,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
-            frame.runtime = master ? master->start(run,frame.begin_us,origin,timeout,lead,arm)
-                                   : RuntimeMaster(run).run(std::move(domains),timeout,lead,{},{},origin,arm);
+            frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm);
             if (refused) return *refused;
             if (frame.runtime.fault==SupervisionFault::ActivationElapsed)
                 return Diagnostic{Error::InvalidBoundary,std::to_string(frame.runtime.failed_domain),
@@ -1026,6 +1042,13 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
+            if (more) {
+                previous = std::make_unique<RetiredFrame>();
+                previous->report = std::move(frame.runtime);
+                previous->inputs = std::move(frame.remote_inputs);
+                previous->origins = std::move(frame.end_to_end_origins);
+                previous->master = std::move(master);
+            }
         }
         for (auto& link : links)
             if (link.send_packet({0})!=ipc::Status::Ok)

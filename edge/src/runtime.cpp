@@ -423,10 +423,12 @@ StreamMaster::StreamMaster() = default;
 StreamMaster::~StreamMaster() = default;
 
 bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
-    if (pending || !run.valid() || domains.empty() || domains.front().plan.boundary().at<=0) return false;
+    if (pending || drained || !run.valid() || domains.empty()) return false;
+    const auto at = domains.front().plan.boundary().at;
+    if (at<0) return false;
     auto next = std::make_unique<MasterWindow>(run,std::move(domains));
     next->prepared = true;
-    if (!next->inspect(true,false,true)) return false;
+    if (!next->inspect(at>0,true,true)) return false;
     pending = std::move(next);
     return true;
 }
@@ -435,8 +437,15 @@ RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,millisecon
                                   milliseconds lead,const ActivationGuard& guard) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
-        origin<=0 || window->owner!=getpid()) return {};
-    return RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
+        origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
+    auto result = RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
+    if (result.status==Status::Ok) {
+        // Only retain inert plan/ledger storage. Do not extend any channel
+        // lifetime past supervision or keep a grant alive during reclamation.
+        for (auto& d : window->domains) d.channel.close();
+        drained = std::move(window);
+    }
+    return result;
 }
 }  // namespace detail
 
@@ -473,7 +482,8 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
         target = rolling_origin+boundary;
     }
     if (window.prepared) {
-        if (!target || !(window.run==run_) || window.owner!=getpid()) return std::move(result);
+        if (bool(target)!=bool(domains.front().plan.boundary().at) ||
+            !(window.run==run_) || window.owner!=getpid()) return std::move(result);
         if (!before_activate) for (auto& p : peers) p.receipts.import_history();
     } else if (!window.inspect(bool(target),bool(before_activate),!gate && activation_directory.empty()))
         return std::move(result);

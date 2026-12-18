@@ -80,6 +80,30 @@ void prepared_window() {
     CHECK(pending.prepare(run,input()));
     CHECK(pending.start(run,10,INT64_MAX,200ms,10ms,{}).status==Status::Invalid);
     CHECK(!pool.reads && b.receive_packet(getpid(),packet,0ms)==Status::Timeout);
+
+    // The first frame also uses the stream wrapper. Holding its spent
+    // receipt storage must not hold the connection open until destruction.
+    auto first = example("first");
+    auto first_plan = std::get<Plan>(compile(first));
+    auto [sender,receiver] = Channel::pair();
+    const auto parent = getpid();
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        sender.close();
+        auto result = serve_cpu(receiver.duplicate(),parent,run,owner,first,first_plan,program(first),2s);
+        CHECK(result.status==Status::Ok);
+        CHECK(receiver.receive_packet(parent,packet,1s)==Status::Lost);
+        _exit(0);
+    }
+    receiver.close();
+    std::vector<CpuDomain> domains;
+    domains.push_back({owner,pid,std::move(sender),first,first_plan,&pool});
+    CHECK(pending.prepare(run,std::move(domains)));
+    const auto result = pending.start(run,0,0,2s,20ms,{});
+    CHECK(result.status==Status::Ok && result.domains.at(owner.domain).records.size()==2);
+    CHECK(!pending.prepare(run,input()));
+    join(pid);
 }
 
 void normal(int count) {

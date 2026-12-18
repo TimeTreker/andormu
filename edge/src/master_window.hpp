@@ -3,11 +3,12 @@
 #include "andormu/edge/runtime.hpp"
 
 namespace andormu::edge::detail {
-// Single-use successor for a rolling stream. The planner owns the plans,
+// Single-use window for a rolling stream. The planner owns successor plans,
 // descriptors and empty receipt ledgers. No IPC, deadline, permit or shared
 // generation is consumed until the dispatcher takes the whole window.
 class StreamMaster {
     std::unique_ptr<MasterWindow> pending;
+    std::unique_ptr<MasterWindow> drained;
 public:
     StreamMaster();
     ~StreamMaster();
