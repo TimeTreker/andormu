@@ -9,6 +9,20 @@ namespace andormu::edge::detail {
 ipc::Status receive_checkpoint(const ipc::Channel&,pid_t,ipc::Packet&,
                                std::chrono::steady_clock::time_point deadline,Time at,Time budget);
 
+// Owned by the standby Master. Only the immutable run identity is known
+// before promotion. The leased image supplies the entire state exactly once.
+class RestoreFrame {
+    RunId run;
+    ipc::wire::Writer frame;
+    bool ready = false;
+public:
+    explicit RestoreFrame(RunId);
+    bool fill(ipc::wire::Blob,const std::set<std::string>&);
+    const ipc::Packet* packet(RunId id) const {
+        return ready && id==run ? &frame.bytes : nullptr;
+    }
+};
+
 // Only the owner can advance the durable cut. Children inherit the lease
 // and the validated initial state until the entire process group exits.
 class StreamCut {
@@ -32,7 +46,8 @@ class StreamCut {
     Time expected_boundary = 0;
     std::vector<Carry> expected;
     std::map<std::string,std::set<std::string>> nodes_by_process;
-    std::map<std::string,ipc::Packet> states;
+    std::map<std::string,ipc::Packet> states; // cold recovery before fork
+    std::map<std::string,RestoreFrame> frames; // hot recovery after fork
     bool recover(const StreamCheckpoint&,const Dag&,const ProcessLayout&,RunId,const Rings&,
                  BoundaryState&,std::map<std::string,Time>&,Exchange&,const StreamStandby*,
                  TakeoverTrace* = nullptr);

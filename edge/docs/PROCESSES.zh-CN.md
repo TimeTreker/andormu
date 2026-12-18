@@ -105,6 +105,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页预留与恢复轮询实验](../applications/autodrive/processes-page-restore.yaml)在 [4,096 字节预留](../applications/autodrive/processes-page.yaml)基础上增加备组恢复轮询 700 微秒，保留原检查点轮询 700 微秒。两组使用相同配置，单独建立检查点，不更改默认部署。
 
+热备在工作进程创建后、进入就绪前，为每个进程预留一个上限 16 KiB 的恢复包并写入本次运行身份。接管取得独占锁并核验持久化记录后才填入算子状态，整包长度超限、名称顺序不符或重复填充都会失败。完成所有校验和所需对账后才按同一运行身份发送。工作进程校验对端、运行身份及长度后直接读取包内状态。
+
 [单页延时预写实验](../applications/autodrive/processes-page-stage.yaml)在同一 4,096 字节预留基础上设置 `checkpoint_stage_us: 62500`，不加备组轮询。预写作用于匿名文件，当前实例的算子状态仍在窗口排空后收集并持久化。
 
 [窗内派发示例](../applications/autodrive/processes-interior.yaml)在 4 KiB 预留档加 `interior_poll_us: 100`。该值是窗内派发线程提前唤醒的下限，和自适应提前量取较大值。仅对受监督滚动执行中计划时刻严格晚于窗首的任务有效，不提前放行任务。默认 0，最大 1,000 微秒且须小于最短窗口。轮询遇到回执或监督检查时刻会返回，可能增加 CPU 争用。非零值参与检查点配置签名。

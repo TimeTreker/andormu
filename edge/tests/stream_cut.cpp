@@ -158,6 +158,22 @@ void snapshot_encoding() {
         CHECK(cut.reply(writer,first,nodes));
         CHECK(reader.receive_packet(getpid(),bytes,std::chrono::milliseconds(10))==ipc::Status::Ok);
         CHECK(bytes.size()==overhead+n && bytes==expected());
+
+        ipc::wire::Reader r{bytes};
+        CHECK(detail::get_run(r)==first);
+        const auto body = r.blob_view(ipc::max_packet);
+        CHECK(r.done());
+        detail::RestoreFrame frame(first);
+        CHECK(!frame.packet(first) && frame.fill(body,{"a","b"}));
+        CHECK(!frame.packet(next) && *frame.packet(first)==bytes);
+        CHECK(!frame.fill(body,{"a","b"}) && *frame.packet(first)==bytes);
+        detail::RestoreFrame truncated(first),wrong(first),extra(first),oversized(first);
+        CHECK(!truncated.fill({body.data,body.size-1},{"a","b"}) && !truncated.packet(first));
+        CHECK(!wrong.fill(body,{"a","z"}) && !wrong.packet(first));
+        CHECK(!extra.fill(body,{"a"}) && !extra.packet(first));
+        ipc::Packet too_large(ipc::max_packet,1);
+        CHECK(!oversized.fill({too_large.data(),too_large.size()},{"a","b"}));
+        CHECK(!oversized.packet(first));
     }
     ++b.n;
     CHECK(!cut.reply(writer,first,nodes));

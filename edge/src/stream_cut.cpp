@@ -98,8 +98,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     return h.value;
 }
 
-bool valid_state(const ipc::Packet& packet,const std::set<std::string>& names) {
-    Reader r{packet};
+bool valid_state(Reader r,const std::set<std::string>& names) {
     for (const auto& name : names) {
         if (r.string()!=name) return false;
         r.blob_view(ipc::max_packet);
@@ -107,6 +106,24 @@ bool valid_state(const ipc::Packet& packet,const std::set<std::string>& names) {
     return r.done();
 }
 }  // namespace
+
+RestoreFrame::RestoreFrame(RunId id) : run(id) {
+    frame.bytes.reserve(ipc::max_packet);
+    put_run(frame,run);
+}
+
+bool RestoreFrame::fill(ipc::wire::Blob state,const std::set<std::string>& names) {
+    if (ready || !run.valid() || !state.size || names.empty() || !frame.valid) return false;
+    frame.blob(state.data,state.size);
+    if (!frame.valid) return false;
+    Reader reader{frame.bytes};
+    if (!(get_run(reader)==run) || reader.get()!=state.size || !valid_state(reader,names)) {
+        frame.valid = false;
+        return false;
+    }
+    ready = true;
+    return true;
+}
 
 ipc::Packet StreamCut::preview(RunId run,Time start,const BoundaryState& b,
                                const std::map<std::string,Time>& expires) const {
@@ -240,9 +257,15 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     if (!hot) for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
     for (const auto& [key,names] : nodes_by_process) {
         if (r.string()!=key) return false;
-        auto packet = r.blob(ipc::max_packet);
-        if (!valid_state(packet,names)) return false;
-        states.emplace(key,std::move(packet));
+        if (hot) {
+            const auto state = r.blob_view(ipc::max_packet);
+            auto it = frames.find(key);
+            if (!r.valid || it==frames.end() || !it->second.fill(state,names)) return false;
+        } else {
+            auto packet = r.blob(ipc::max_packet);
+            if (!valid_state(Reader{packet},names)) return false;
+            states.emplace(key,std::move(packet));
+        }
     }
     auto count = r.get();
     if (count>layout.slots || (hot && count!=expected.size())) return false;
@@ -293,9 +316,8 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     }
 }
 
-static bool initialize(const OperatorRegistry::Nodes& nodes,const ipc::Packet& state,
+static bool initialize(const OperatorRegistry::Nodes& nodes,Reader r,
                        bool restore,bool prebind) {
-    Reader r{state};
     for (const auto& [name,op] : nodes) {
         auto* node = dynamic_cast<Checkpointable*>(op);
         if (!node || (prebind && !node->can_prebind())) return false;
@@ -309,9 +331,9 @@ static bool initialize(const OperatorRegistry::Nodes& nodes,const ipc::Packet& s
 }
 
 bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes& nodes) const {
-    if (!origin || standby) return initialize(nodes,{},false,standby);
+    if (!origin || standby) return initialize(nodes,Reader{ipc::Packet{}},false,standby);
     const auto it = states.find(process);
-    return it!=states.end() && initialize(nodes,it->second,true,false);
+    return it!=states.end() && initialize(nodes,Reader{it->second},true,false);
 }
 
 // A private, credential-checked subprotocol between Ready and Activate.
@@ -328,23 +350,24 @@ bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
     if (status!=ipc::Status::Ok) return false;
     Reader r{packet};
     if (!(get_run(r)==run)) return false;
-    auto state = r.blob(ipc::max_packet);
-    return r.done() && initialize(nodes,state,true,true) && link.send_packet({5})==ipc::Status::Ok;
+    const auto size = r.get();
+    if (!r.valid || !size || size!=packet.size()-r.pos) return false;
+    // The outer datagram is already bounded by max_packet. Restore from
+    // its checked suffix without duplicating the complete process state.
+    return initialize(nodes,r,true,true) && link.send_packet({5})==ipc::Status::Ok;
 }
 
 bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
                            RunId run,std::chrono::milliseconds timeout) const {
     using namespace std::chrono;
-    if (standby || !file->owned() || states.size()!=links.size()) return false;
+    if (standby || !file->owned() || frames.size()!=links.size()) return false;
     const auto deadline = steady_clock::now()+timeout;
     for (std::size_t i=0; i<links.size(); ++i) {
-        Writer w;
-        put_run(w,run);
-        w.blob(states.at(frame.names.at(i+1)));
-        if (!w.valid || links[i].send_packet(w.bytes)!=ipc::Status::Ok) return false;
+        const auto* packet = frames.at(frame.names.at(i+1)).packet(run);
+        if (!packet || links[i].send_packet(*packet)!=ipc::Status::Ok) return false;
     }
+    ipc::Packet ack;
     for (std::size_t i=0; i<links.size(); ++i) {
-        ipc::Packet ack;
         const auto left = ceil<milliseconds>(deadline-steady_clock::now());
         if (left.count()<=0) return false;
         const auto peer = frame.children.at(i+1);
@@ -354,7 +377,7 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
             receive_checkpoint(links[i],peer,ack,deadline,origin+expected_boundary-restore_poll_us,
                                restore_poll_us) :
             links[i].receive_packet(peer,ack,left);
-        if (status!=ipc::Status::Ok || ack!=ipc::Packet{5}) return false;
+        if (status!=ipc::Status::Ok || ack.size()!=1 || ack.front()!=5) return false;
     }
     return true;
 }
@@ -391,6 +414,7 @@ static ipc::wire::Writer intent(RunId run) {
 
 bool StreamCut::stage_intent(RunId run) {
     if (!standby || !file->prewrite(intent(run))) return false;
+    for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
     load_buffer.resize(std::min(body_bytes,DurableFile::window_bytes)+DurableFile::envelope_bytes);
