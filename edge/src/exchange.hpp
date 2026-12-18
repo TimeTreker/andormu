@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <numeric>
 
-namespace andormu::edge::ipc::wire { struct Writer; }
+namespace andormu::edge::ipc::wire { struct Writer; struct Blob; }
 
 namespace andormu::edge::detail {
 struct Route {
@@ -67,7 +67,7 @@ public:
     // Copy at a drain barrier. Seed before fork or during standby restore,
     // while every worker is blocked before activation.
     bool append_checkpoint(ipc::wire::Writer&,const std::string&,Time boundary) const;
-    bool seed(const std::string&,Time,const ipc::Packet&);
+    bool seed(const std::string&,Time,ipc::wire::Blob);
     void seal_restore();
     // Enabled before fork. Each dispatcher updates only its private copy.
     void audit_publications() { check.emplace(); }

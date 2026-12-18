@@ -135,7 +135,25 @@ void permissions() {
     ipc::wire::Writer w;
     const ipc::Packet payload{0,9,255};
     CHECK(!restore.append_checkpoint(w,r.task,101) && w.bytes.empty());
-    CHECK(restore.seed(r.task,101,payload));
+    ipc::wire::Writer encoded;
+    encoded.blob({});
+    encoded.blob(payload);
+    auto truncated = encoded.bytes;
+    truncated.pop_back();
+    ipc::wire::Reader short_body{truncated};
+    CHECK(!short_body.blob_view(0).size && short_body.valid);
+    CHECK(!short_body.blob_view(payload.size()).data && !short_body.valid);
+    ipc::wire::Reader limited{encoded.bytes};
+    CHECK(!restore.seed(r.task,101,limited.blob_view(0)));
+    CHECK(!limited.blob_view(payload.size()-1).data && !limited.valid);
+    ipc::wire::Reader input{encoded.bytes};
+    CHECK(input.blob(0).empty() && input.valid);
+    const auto borrowed = input.blob_view(payload.size());
+    CHECK(input.done() && borrowed.data==encoded.bytes.data()+16 && borrowed.size==payload.size());
+    CHECK(!restore.seed(r.task,101,{nullptr,1}));
+    CHECK(!restore.seed(r.task,101,{borrowed.data,layout.slot_bytes+1}));
+    CHECK(restore.seed(r.task,101,borrowed) && !restore.seed(r.task,101,borrowed));
+    encoded.bytes.back() = 0; // Recovery holds its own copy.
     CHECK(!restore.trace(r.task));
     CHECK(!restore.queued(r.task));
     CHECK(!restore.append_checkpoint(w,r.task,100) && w.bytes.empty());

@@ -31,6 +31,11 @@ struct Writer {
         put(at);
     }
 };
+// Borrowed from an immutable packet. Do not keep past packet mutation or destruction.
+struct Blob {
+    const std::uint8_t* data = nullptr;
+    std::size_t size = 0;
+};
 struct Reader {
     const Packet& bytes;
     std::size_t pos = 0;
@@ -48,12 +53,17 @@ struct Reader {
         pos += n;
         return value;
     }
-    Packet blob(std::size_t limit) {
+    Blob blob_view(std::size_t limit) {
         const auto n = get();
-        if (n > limit || n > bytes.size()-pos) { valid = false; return {}; }
-        Packet data(bytes.begin()+pos,bytes.begin()+pos+n);
+        if (!valid || n > limit || n > bytes.size()-pos) { valid = false; return {}; }
+        const auto* data = bytes.data()+pos;
         pos += n;
-        return data;
+        return {data,static_cast<std::size_t>(n)};
+    }
+    Packet blob(std::size_t limit) {
+        const auto view = blob_view(limit);
+        if (!view.size) return {};
+        return Packet(view.data,view.data+view.size);
     }
     bool done() const { return valid && pos==bytes.size(); }
     Time time() {

@@ -176,12 +176,13 @@ bool Exchange::append_checkpoint(ipc::wire::Writer& w,const std::string& id,Time
     return w.valid;
 }
 
-bool Exchange::seed(const std::string& id,Time at,const ipc::Packet& bytes) {
+bool Exchange::seed(const std::string& id,Time at,ipc::wire::Blob bytes) {
     const auto& slot = slots.at(id);
     auto* cell = slot.write;
-    if (!cell || cell->committed.load() || bytes.empty() || bytes.size()>capacity || at<0) return false;
-    std::memcpy(static_cast<void*>(cell+1),bytes.data(),bytes.size());
-    cell->length = bytes.size();
+    if (!cell || cell->committed.load() || !bytes.data || !bytes.size || bytes.size>capacity || at<0)
+        return false;
+    std::memcpy(static_cast<void*>(cell+1),bytes.data,bytes.size);
+    cell->length = bytes.size;
     cell->at = at;
     cell->committed.store(slot.generation,std::memory_order_release);
     return true;

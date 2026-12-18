@@ -1,6 +1,7 @@
 #include "stream_cut.hpp"
 #include "hash.hpp"
 #include <algorithm>
+#include <cstring>
 
 namespace andormu::edge::detail {
 namespace {
@@ -85,7 +86,7 @@ bool valid_state(const ipc::Packet& packet,const std::set<std::string>& names) {
     Reader r{packet};
     for (const auto& name : names) {
         if (r.string()!=name) return false;
-        r.blob(ipc::max_packet);
+        r.blob_view(ipc::max_packet);
     }
     return r.done();
 }
@@ -226,7 +227,9 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     }
     auto count = r.get();
     if (count>layout.slots || (hot && count!=expected.size())) return false;
-    std::map<std::string,std::pair<Time,ipc::Packet>> retained;
+    // Both paths copy payloads directly from the verified image to the
+    // private pool. No view outlives bytes or escapes into a worker.
+    std::map<std::string,std::pair<Time,ipc::wire::Blob>> retained;
     if (hot) {
         // Only this private pool is seeded. Workers cannot see a partial
         // restore: any mismatch terminates preparation without Activate.
@@ -235,7 +238,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                 !std::equal(entry.prefix.begin(),entry.prefix.end(),bytes.begin()+r.pos)) return false;
             r.pos += entry.prefix.size();
             const auto at = r.time();
-            auto data = r.blob(layout.slot_bytes);
+            const auto data = r.blob_view(layout.slot_bytes);
             if (!r.valid || at>b.at || !pool.seed(entry.id,at,data)) return false;
         }
         count = 0;
@@ -244,15 +247,20 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
         const auto id = r.string();
         PriorOutput output{r.string(),r.time(),{r.time(),r.get(),r.get()}};
         const auto until = r.time(), at = r.time();
-        auto data = r.blob(layout.slot_bytes);
-        if (!r.valid || data.empty() || at>b.at || until<=b.at || output.finish>b.at ||
+        const auto data = r.blob_view(layout.slot_bytes);
+        if (!r.valid || !data.size || at>b.at || until<=b.at || output.finish>b.at ||
             !b.outputs.emplace(id,std::move(output)).second) return false;
         expires.emplace(id,until);
-        retained.emplace(id,std::make_pair(at,std::move(data)));
+        retained.emplace(id,std::make_pair(at,data));
     }
     if (padded) {
-        if (!r.valid || !std::all_of(bytes.begin()+r.pos,bytes.end(),[](auto c) { return !c; }))
-            return false;
+        if (!r.valid) return false;
+        static constexpr std::uint8_t zeros[256]{};
+        while (r.pos<bytes.size()) {
+            const auto n = std::min(sizeof(zeros),bytes.size()-r.pos);
+            if (std::memcmp(bytes.data()+r.pos,zeros,n)) return false;
+            r.pos += n;
+        }
     } else if (!r.done()) return false;
     if (!hot) pool.rotate(rings,b.outputs);
     for (const auto& [id,data] : retained)

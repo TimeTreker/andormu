@@ -293,6 +293,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **预留区零填充（T140）。** [持久化测试](../tests/durable.cpp)覆盖隐式补零 1 到 1,048,576 字节、正文末尾已有零、非法长度、重复保存和尾部写失败。沿用完整读取和显式零块校验逐字节复核。
 
+**恢复载荷视图（T141）。** [交换池](../tests/exchange.cpp)核对截断、上限、空载荷、重复写、复制后修改来源和保存读回。[恢复](../tests/stream_cut.cpp)拒绝校验值正确但距末端 1、256 或 257 字节处被篡改的零尾。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

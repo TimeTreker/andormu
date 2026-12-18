@@ -286,12 +286,15 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false) {
         CHECK(failed(run_window(next,groups),Error::InvalidBoundary));
         image = detail::DurableFile::open(dir.path,false);
         CHECK(image);
-        auto invalid = valid;
-        invalid.bytes.back() = 7;
-        CHECK(image->save(invalid));
-        image.reset();
-        CHECK(failed(run_window(next,groups),Error::InvalidBoundary));
-        image = detail::DurableFile::open(dir.path,false);
+        for (auto offset : {1u,256u,257u}) {
+            auto invalid = valid;
+            CHECK(invalid.bytes.at(expected-offset)==0);
+            invalid.bytes.at(expected-offset) = 7;
+            CHECK(image && image->save(invalid));
+            image.reset();
+            CHECK(failed(run_window(next,groups),Error::InvalidBoundary));
+            image = detail::DurableFile::open(dir.path,false);
+        }
         CHECK(image && image->save(valid));
     }
     image.reset();
