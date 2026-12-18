@@ -119,14 +119,15 @@ struct StreamPlan {
             readers[name].insert(layout.processes.at(t.lane));
         }
         for (auto& [key,ring] : rings) {
-            // Include the longest possible final window, even on recovery.
-            const auto current = 1+(dag.window_us+layout.handoff_advance_us-1)/ring.period;
+            const auto& producer = *paths.at(key);
+            const auto current = detail::window_releases(dag.window_us,layout.handoff_advance_us,
+                                                         ring.period,producer.phase);
             const auto previous = (ring.retention-1)/ring.period+1;
             if (current>100000 || previous>100000 ||
                 static_cast<std::size_t>(current+previous)>layout.slots-banks.size())
                 return Diagnostic{Error::Capacity,key,"stream pool smaller than live version bound"};
             ring.count = static_cast<std::size_t>(current+previous);
-            ring.writer = layout.processes.at(paths.at(key)->lane);
+            ring.writer = layout.processes.at(producer.lane);
             for (std::size_t i=0; i<ring.count; ++i)
                 banks.emplace(key+"/"+std::to_string(i),detail::Route{ring.writer,readers.at(key),{}});
         }

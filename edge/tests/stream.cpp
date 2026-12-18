@@ -1,5 +1,6 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
+#include "../src/exchange.hpp"
 #include "../src/rolling_team.hpp"
 #include "check.hpp"
 
@@ -84,12 +85,30 @@ void handoff(bool priority) {
     else CHECK(rows[0].dispatched<rows[1].dispatched);
 }
 
+void capacity() {
+    // Independently count ticks in half-open intervals over all relative
+    // phases of the period and the window, including shifted restarts.
+    for (Time w=1; w<=20; ++w) for (Time p=1; p<=w; ++p)
+        for (Time a=0; a<w; ++a) for (Time phase=0; phase<p; ++phase) {
+            auto before = [&](Time end) { return (end+p-1-phase)/p; };
+            Time peak = 0;
+            for (Time k=2; k<=p+1; ++k) {
+                const auto begin = (k-1)*w;
+                const auto end = k*w;
+                peak = std::max({peak,before(end)-before(begin),
+                    before(end-a)-before(begin),before(end-a)-before(begin-a),
+                    before(end)-before(begin-a)});
+            }
+            CHECK(peak==detail::window_releases(w,a,p,phase));
+        }
+    CHECK(detail::window_releases(INT64_MAX-2,2,1,0)==INT64_MAX);
+}
+
 void exercise(Fault f) {
     auto processes = layout;
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;
         processes.handoff_advance_us = 10000;
-        ++processes.slots;
     }
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
@@ -149,6 +168,7 @@ void exercise(Fault f) {
 }  // namespace
 
 int main() {
+    capacity();
     handoff(false);
     handoff(true);
     RemoteInput input{"read/2","in","sample/0",42};
@@ -172,9 +192,15 @@ int main() {
     small.slots = 5;
     CHECK(failed(deploy_stream(dag,registry(Fault::None),small,{1,2,1,1},2,mock_codec()),Error::Capacity));
     auto advanced = layout;
-    advanced.handoff_advance_us = 10000;
-    CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),Error::Capacity));
+    auto longer = dag;
+    longer.window_us = 4*step;
+    advanced.handoff_advance_us = step;
+    advanced.slots = 7; // Five final releases plus three retained generations.
+    CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),Error::Capacity));
     ++advanced.slots;
+    const auto final = std::get<StreamReport>(
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()));
+    CHECK(final.pool_slots==8 && final.tasks==14 && final.completed==14);
     advanced.handoff_advance_us = 20001; // Last reservation ends at 160000.
     CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidBoundary));

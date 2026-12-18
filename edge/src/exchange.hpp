@@ -2,6 +2,9 @@
 #include "andormu/edge/deployment.hpp"
 #include "freeze.hpp"
 
+#include <algorithm>
+#include <numeric>
+
 namespace andormu::edge::detail {
 struct Route {
     std::string writer;
@@ -15,6 +18,17 @@ struct Ring {
     std::size_t count = 0;
 };
 using Rings = std::map<std::string,Ring>;
+
+// Bound releases per drain interval. An ordinary window has length W.
+// Only the last one can be longer, and it always ends at kW (exclusive).
+// The closest release to kW-1 has distance at least (g-1)-(phase mod g)
+// since kW and every period are multiples of g. A first_tick can only
+// remove releases. W+A is checked at admission.
+inline Time window_releases(Time window,Time advance,Time period,Time phase) {
+    const auto g = std::gcd(window,period);
+    const auto gap = (g-1)-phase%g;
+    return 1+std::max((window-1)/period,(window+advance-1-gap)/period);
+}
 
 class Exchange final : public CpuExchange {
     struct Mapping;

@@ -44,6 +44,7 @@ for count in (1, 4):
     assert p.returncode in (0, 3), p.stderr
     *frames, totals = map(json.loads, p.stdout.splitlines())
     assert len(frames) == count and totals["tasks"] == 80*count-8
+    assert totals["pool_slots"] == 95
     assert totals["remote_required"] == 79*count-8
     edges = [0, *(100000*i-5000 for i in range(1, count)), 100000*count]
     for i, row in enumerate(frames):
