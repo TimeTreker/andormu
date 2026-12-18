@@ -288,6 +288,19 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
     return slices;
 }
 
+struct StreamIntent {
+    detail::StreamCut& cut;
+    RunId run;
+    CommitTrace* trace;
+
+    bool publish() const {
+        if (trace) trace->intent_started = now_us();
+        if (!cut.begin(run)) return false;
+        if (trace) trace->intent_durable = now_us();
+        return true;
+    }
+};
+
 // The planner owns the nominal boundary from request() until take().
 // It builds a private successor index without touching live slots or calling
 // a user operator. take() runs at a drain barrier, before the next request.
@@ -306,6 +319,8 @@ class Lookahead {
     bool requested = false, closing = false, needed = false;
     std::function<bool()> stage;
     bool staged = false;
+    std::optional<StreamIntent> intent;
+    bool published = false;
     steady_clock::time_point earliest{};
     std::thread thread;
 
@@ -313,8 +328,21 @@ class Lookahead {
         try {
             std::unique_lock lock(mutex);
             for (;;) {
-                changed.wait(lock,[&]{return requested || closing;});
+                changed.wait(lock,[&]{return requested || intent || closing;});
                 if (closing) return;
+                if (intent) {
+                    // Between take() and the next request() the planner is
+                    // idle. Only this thread touches the durable file until
+                    // the Master observes completion under the same mutex.
+                    const auto job = *intent;
+                    lock.unlock();
+                    const bool ok = job.publish();
+                    lock.lock();
+                    published = ok;
+                    intent.reset();
+                    changed.notify_one();
+                    continue;
+                }
                 requested = false;
                 // Keep optional planning work away from a simultaneous release.
                 // A drained window can ask for its successor immediately.
@@ -353,6 +381,19 @@ public:
         }
         changed.notify_one();
         thread.join();
+    }
+    void publish_intent(StreamIntent job) {
+        std::lock_guard lock(mutex);
+        if (pending || fault || requested || intent)
+            throw std::logic_error("planner unavailable for intent");
+        published = false;
+        intent.emplace(job);
+        changed.notify_one();
+    }
+    bool await_intent() {
+        std::unique_lock lock(mutex);
+        changed.wait(lock,[&]{return !intent || fault;});
+        return !fault && published;
     }
     void request(Time origin,Time begin,std::function<bool()> storage = {}) {
         std::lock_guard lock(mutex);
@@ -786,13 +827,16 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
             auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
+            // Only an incumbent with an activation guard can overlap these
+            // steps. Recovery must verify the old cut and restore first.
+            const bool overlap = total.windows && (hooks.offer || hooks.coverage);
             if (cut && !recovering) {
-                if (handoff) handoff->intent_started = now_us();
-                if (!cut->begin(run))
+                StreamIntent job{*cut,run,handoff};
+                if (overlap) ahead.publish_intent(job);
+                else if (!job.publish())
                     return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
-                if (handoff) handoff->intent_durable = now_us();
+                if (more && !overlap) plan_next();
             }
-            if (cut && more && !recovering) plan_next();
             std::optional<Diagnostic> refused;
             ipc::Packet preview;
             ActivationGuard arm;
@@ -802,6 +846,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     return ActivationDecision::Deny;
                 };
                 if (handoff) handoff->ready = now_us();
+                if (overlap && !ahead.await_intent())
+                    return reject(Error::WorkerUnavailable,"stream intent not durable");
                 if (promoting) {
                     if (!hot->await_release())
                         return reject(Error::InvalidBoundary,"standby release denied");
@@ -833,7 +879,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     else if (hooks.coverage->slots[total.windows%2].channel.send_packet(preview)!=ipc::Status::Ok)
                         return reject(Error::WorkerUnavailable,"standby preview delivery failed");
                 }
-                if (recovering && more) plan_next();
+                if ((recovering || overlap) && more) plan_next();
                 if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };

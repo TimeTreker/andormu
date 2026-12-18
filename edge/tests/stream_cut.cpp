@@ -366,6 +366,32 @@ void uncertain() {
     CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 
+// An intent failure after the preceding cut must deny the second preview
+// and every activation, even if the group has already reported Ready.
+void intent_failure() {
+    Directory dir;
+    int offers = 0;
+    StreamHooks hooks;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    hooks.offer = [&](RunId run,const ipc::Packet&) {
+        CHECK(run==first);
+        ++offers;
+    };
+    hooks.retired = [&](Time index,const DeploymentReport&) {
+        CHECK(!index && trace.durable);
+        // Block both anonymous linkat and the ordinary O_EXCL path.
+        return std::filesystem::create_directory(dir.path+"/pending");
+    };
+    const auto result = launch(dir,first,3,Mode::Normal,hooks);
+    CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
+    CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);
+    CHECK(!trace.collecting && !trace.durable && ticks(dir)=="0\n1\n");
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==first);
+    CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
+}
+
 // Record ordering across two independent standby Masters. A deliberate
 // primary stop must drain both groups without executing a fourth window.
 void coverage_rotation() {
@@ -515,6 +541,7 @@ void reconcile() {
 int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
+        intent_failure();
         coverage_rotation();
         for (auto fault : {Ack::Missing,Ack::WrongPeer,Ack::Altered,Ack::Duplicate,Ack::Lost})
             coverage_failure(fault);
