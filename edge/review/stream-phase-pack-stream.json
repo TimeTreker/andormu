@@ -1,0 +1,378 @@
+[
+  {
+    "run": "pack-stream.jsonl",
+    "log_sha256": "ae2bdb8c29c8850acca2c6433b227be95577de50d428afd31046290c9898027e",
+    "summary": {
+      "kind": "stream_summary",
+      "mock": true,
+      "windows": 30,
+      "tasks": 2392,
+      "completed": 2384,
+      "timing_events": 2,
+      "pool_slots": 93,
+      "requested_stop": false,
+      "timing_pass": false
+    },
+    "audit": {
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missing_inputs": 6,
+      "missed_slots": 2,
+      "over_budget": 0
+    },
+    "exceptions": [
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "17070638160664853091",
+        "index": 23,
+        "activation_us": 305156922830,
+        "begin_us": 2300000,
+        "end_us": 2400000,
+        "tasks": 80,
+        "completed": 76,
+        "missing_inputs": 3,
+        "timing_events": 1,
+        "started": 76,
+        "remote_required": 79,
+        "remote_absent": 3,
+        "remote_late": 0,
+        "missed_slots": 1,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 9,
+        "end_to_end_us": 170331,
+        "start_delay_us": 411,
+        "workers": {
+          "capture": 1193390,
+          "driving": 1193391,
+          "perception": 1193392
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "17070638160664853091",
+        "index": 27,
+        "activation_us": 305157322830,
+        "begin_us": 2700000,
+        "end_us": 2800000,
+        "tasks": 80,
+        "completed": 76,
+        "missing_inputs": 3,
+        "timing_events": 1,
+        "started": 76,
+        "remote_required": 79,
+        "remote_absent": 3,
+        "remote_late": 0,
+        "missed_slots": 1,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 9,
+        "end_to_end_us": 170324,
+        "start_delay_us": 451,
+        "workers": {
+          "capture": 1193390,
+          "driving": 1193391,
+          "perception": 1193392
+        }
+      }
+    ]
+  },
+  {
+    "run": "pack-stream-1.jsonl",
+    "log_sha256": "80a30728772593270d93445a428a91a36173f729ecba300c6eec15506cba807d",
+    "summary": {
+      "kind": "stream_summary",
+      "mock": true,
+      "windows": 30,
+      "tasks": 2392,
+      "completed": 2296,
+      "timing_events": 7,
+      "pool_slots": 93,
+      "requested_stop": false,
+      "timing_pass": false
+    },
+    "audit": {
+      "remote_absent": 54,
+      "remote_late": 0,
+      "missing_inputs": 89,
+      "missed_slots": 7,
+      "over_budget": 0
+    },
+    "exceptions": [
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "9152433701382962789",
+        "index": 10,
+        "activation_us": 305186203160,
+        "begin_us": 1000000,
+        "end_us": 1100000,
+        "tasks": 80,
+        "completed": 45,
+        "missing_inputs": 34,
+        "timing_events": 1,
+        "started": 45,
+        "remote_required": 79,
+        "remote_absent": 24,
+        "remote_late": 0,
+        "missed_slots": 1,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 1,
+        "end_to_end_us": 100186,
+        "start_delay_us": 621,
+        "workers": {
+          "capture": 1194845,
+          "driving": 1194846,
+          "perception": 1194847
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "9152433701382962789",
+        "index": 11,
+        "activation_us": 305186303160,
+        "begin_us": 1100000,
+        "end_us": 1200000,
+        "tasks": 80,
+        "completed": 72,
+        "missing_inputs": 8,
+        "timing_events": 0,
+        "started": 72,
+        "remote_required": 79,
+        "remote_absent": 0,
+        "remote_late": 0,
+        "missed_slots": 0,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 2,
+        "end_to_end_us": 90115,
+        "start_delay_us": 392,
+        "workers": {
+          "capture": 1194845,
+          "driving": 1194846,
+          "perception": 1194847
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "9152433701382962789",
+        "index": 16,
+        "activation_us": 305186803160,
+        "begin_us": 1600000,
+        "end_us": 1700000,
+        "tasks": 80,
+        "completed": 35,
+        "missing_inputs": 39,
+        "timing_events": 6,
+        "started": 35,
+        "remote_required": 79,
+        "remote_absent": 30,
+        "remote_late": 0,
+        "missed_slots": 6,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 0,
+        "end_to_end_us": null,
+        "start_delay_us": 303,
+        "workers": {
+          "capture": 1194845,
+          "driving": 1194846,
+          "perception": 1194847
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "9152433701382962789",
+        "index": 17,
+        "activation_us": 305186903160,
+        "begin_us": 1700000,
+        "end_us": 1800000,
+        "tasks": 80,
+        "completed": 72,
+        "missing_inputs": 8,
+        "timing_events": 0,
+        "started": 72,
+        "remote_required": 79,
+        "remote_absent": 0,
+        "remote_late": 0,
+        "missed_slots": 0,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 2,
+        "end_to_end_us": 90238,
+        "start_delay_us": 293,
+        "workers": {
+          "capture": 1194845,
+          "driving": 1194846,
+          "perception": 1194847
+        }
+      }
+    ]
+  },
+  {
+    "run": "pack-stream-2.jsonl",
+    "log_sha256": "a74338f5593d58b44d469416941ef8c7490423e412d3f65856b993703f636541",
+    "summary": {
+      "kind": "stream_summary",
+      "mock": true,
+      "windows": 30,
+      "tasks": 2392,
+      "completed": 2371,
+      "timing_events": 2,
+      "pool_slots": 93,
+      "requested_stop": false,
+      "timing_pass": false
+    },
+    "audit": {
+      "remote_absent": 8,
+      "remote_late": 0,
+      "missing_inputs": 19,
+      "missed_slots": 2,
+      "over_budget": 0
+    },
+    "exceptions": [
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "16243818582359950274",
+        "index": 9,
+        "activation_us": 305189185582,
+        "begin_us": 900000,
+        "end_us": 1000000,
+        "tasks": 80,
+        "completed": 71,
+        "missing_inputs": 8,
+        "timing_events": 1,
+        "started": 71,
+        "remote_required": 79,
+        "remote_absent": 5,
+        "remote_late": 0,
+        "missed_slots": 1,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 7,
+        "end_to_end_us": 170116,
+        "start_delay_us": 480,
+        "workers": {
+          "capture": 1195292,
+          "driving": 1195293,
+          "perception": 1195295
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "16243818582359950274",
+        "index": 10,
+        "activation_us": 305189285582,
+        "begin_us": 1000000,
+        "end_us": 1100000,
+        "tasks": 80,
+        "completed": 72,
+        "missing_inputs": 8,
+        "timing_events": 0,
+        "started": 72,
+        "remote_required": 79,
+        "remote_absent": 0,
+        "remote_late": 0,
+        "missed_slots": 0,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 2,
+        "end_to_end_us": 90172,
+        "start_delay_us": 343,
+        "workers": {
+          "capture": 1195292,
+          "driving": 1195293,
+          "perception": 1195295
+        }
+      },
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "16243818582359950274",
+        "index": 12,
+        "activation_us": 305189485582,
+        "begin_us": 1200000,
+        "end_us": 1300000,
+        "tasks": 80,
+        "completed": 76,
+        "missing_inputs": 3,
+        "timing_events": 1,
+        "started": 76,
+        "remote_required": 79,
+        "remote_absent": 3,
+        "remote_late": 0,
+        "missed_slots": 1,
+        "over_budget": 0,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 9,
+        "end_to_end_us": 170110,
+        "start_delay_us": 334,
+        "workers": {
+          "capture": 1195292,
+          "driving": 1195293,
+          "perception": 1195295
+        }
+      }
+    ]
+  },
+  {
+    "run": "pack-stream-3.jsonl",
+    "log_sha256": "479cebab321f6b0fd233f4b225d7f8ee9d39dda4d559dfe4c8dae735c779bcd5",
+    "summary": {
+      "kind": "stream_summary",
+      "mock": true,
+      "windows": 30,
+      "tasks": 2392,
+      "completed": 2392,
+      "timing_events": 1,
+      "pool_slots": 93,
+      "requested_stop": false,
+      "timing_pass": false
+    },
+    "audit": {
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missing_inputs": 0,
+      "missed_slots": 0,
+      "over_budget": 1
+    },
+    "exceptions": [
+      {
+        "kind": "stream_window",
+        "mock": true,
+        "session": "297244347318338857",
+        "index": 24,
+        "activation_us": 305193771158,
+        "begin_us": 2400000,
+        "end_us": 2500000,
+        "tasks": 80,
+        "completed": 80,
+        "missing_inputs": 0,
+        "timing_events": 1,
+        "started": 80,
+        "remote_required": 79,
+        "remote_absent": 0,
+        "remote_late": 0,
+        "missed_slots": 0,
+        "over_budget": 1,
+        "end_to_end_tasks": 10,
+        "end_to_end_started": 10,
+        "end_to_end_us": 170358,
+        "start_delay_us": 493,
+        "workers": {
+          "capture": 1195585,
+          "driving": 1195586,
+          "perception": 1195587
+        }
+      }
+    ]
+  }
+]
