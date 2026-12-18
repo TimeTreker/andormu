@@ -354,6 +354,43 @@ void uncertain() {
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 
+enum class Ack { Missing, WrongPeer, Altered, Duplicate, Lost };
+void coverage_failure(Ack fault) {
+    using namespace std::chrono_literals;
+    Directory dir;
+    auto [a,b] = ipc::Channel::pair();
+    auto [c,d] = ipc::Channel::pair();
+    const auto parent = getpid();
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        a.close();
+        c.close();
+        d.close();
+        ipc::Packet packet;
+        CHECK(b.receive_packet(parent,packet,3s)==ipc::Status::Ok && !packet.empty());
+        if (fault==Ack::Altered) packet.back() ^= 1;
+        if (fault!=Ack::Missing) CHECK(b.send_packet(packet)==ipc::Status::Ok);
+        if (fault==Ack::Duplicate) CHECK(b.send_packet(packet)==ipc::Status::Ok);
+        if (fault!=Ack::Lost) CHECK(b.receive_packet(parent,packet,3s)==ipc::Status::Lost);
+        _exit(0);
+    }
+    b.close();
+    const auto other = getppid();
+    StreamCoverage coverage{{{fault==Ack::WrongPeer ? other : pid,std::move(a)},
+                             {fault==Ack::WrongPeer ? pid : other,std::move(c)}}};
+    StreamHooks hooks;
+    hooks.coverage = &coverage;
+    hooks.retired = [](Time,const DeploymentReport&) { CHECK(false); return false; };
+    const auto result = launch(dir,first,1,Mode::Normal,hooks);
+    coverage.slots[0].channel.close();
+    joined(pid);
+    CHECK(failed(result,Error::CallbackFailed));
+    CHECK(std::get<Diagnostic>(result).detail=="standby coverage lost before cut");
+    CHECK(ticks(dir)=="0\n1\n" && !inspect_stream_checkpoint(dir.path));
+    CHECK(failed(launch(dir,next,1,Mode::Normal),Error::InvalidBoundary));
+}
+
 void reconcile() {
     Directory dir;
     int calls = 0;
@@ -407,8 +444,14 @@ void reconcile() {
 }
 }  // namespace
 
-int main() {
+int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
+    if (argc==2 && std::string_view(argv[1])=="--coverage") {
+        for (auto fault : {Ack::Missing,Ack::WrongPeer,Ack::Altered,Ack::Duplicate,Ack::Lost})
+            coverage_failure(fault);
+        return 0;
+    }
+    CHECK(argc==1);
     takeover();
     hot_standby();
     follow(false);

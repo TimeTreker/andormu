@@ -89,6 +89,12 @@ struct CommitTrace {
     Time collecting = 0, saving = 0, durable = 0;
     Time file_sync_us = 0, directory_sync_us = 0; // included in save time
 };
+// Borrowed by the primary for one launch. Slot zero follows the first
+// version, slot one the second. Use two independent standby processes.
+struct StreamCoverage {
+    struct Peer { pid_t pid; ipc::Channel channel; };
+    Peer slots[2];
+};
 struct StreamHooks {
     // Only after all domains have acknowledged drain and stopped this window.
     std::function<bool(Time,const DeploymentReport&)> retired{};
@@ -100,6 +106,7 @@ struct StreamHooks {
     std::optional<StreamStandby> standby{};
     TakeoverTrace* takeover_trace = nullptr; // optional, last attempt, supervisor only
     CommitTrace* commit_trace = nullptr; // optional, current window, supervisor only
+    StreamCoverage* coverage = nullptr; // require matching Ready before each cut
 };
 struct StreamReport {
     Time windows = 0;
@@ -120,6 +127,8 @@ struct StreamFollower {
     RunId first;
     std::function<bool(RunId)> confirm_loss; // verify exit cause and reap the old group
     std::function<void(RunId)> ready{}; // optional nonblocking observer
+    bool alternating = false; // paired mode, acknowledge Ready and advance by two
+    std::function<void(RunId)> retired{}; // superseded only, before reaping
 };
 Result<StreamReport> follow_stream(const Dag&,const OperatorRegistry&,const ProcessLayout&,
                                   StreamFollower,Time windows,const PayloadCodec&,StreamHooks,

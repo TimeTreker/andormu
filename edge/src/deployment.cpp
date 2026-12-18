@@ -25,6 +25,34 @@ using namespace std::chrono;
 using namespace yaml_detail;
 constexpr auto lead = 50ms;
 
+ipc::Packet withdraw(RunId prior) {
+    ipc::wire::Writer w;
+    w.string("cpu-withdraw-1");
+    detail::put_run(w,prior);
+    return std::move(w.bytes);
+}
+
+bool valid_pair(const StreamCoverage& pair) {
+    for (const auto& p : pair.slots)
+        if (p.pid<=0 || p.pid==getpid() || p.channel.fd()<0) return false;
+    return pair.slots[0].pid!=pair.slots[1].pid &&
+           pair.slots[0].channel.fd()!=pair.slots[1].channel.fd();
+}
+
+// After Ready the opposite lane is still armed. Withdrawal is queued on
+// its sequenced connection before the new cut can become recoverable.
+bool covered(const StreamCoverage& pair,Time index,RunId run,const ipc::Packet& preview) {
+    const auto& current = pair.slots[index%2];
+    ipc::Packet ack;
+    if (current.channel.receive_packet(current.pid,ack,0ms)!=ipc::Status::Ok ||
+        ack!=preview) return false;
+    pollfd fd{current.channel.fd(),POLLIN,0};
+    if (poll(&fd,1,0)!=0) return false; // duplicate acknowledgement or peer loss
+    if (!index) return true;
+    --run.version;
+    return pair.slots[1-index%2].channel.send_packet(withdraw(run))==ipc::Status::Ok;
+}
+
 struct Slice {
     std::string name;
     std::set<std::string> lanes;
@@ -634,7 +662,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     if (auto d = placement(dag,layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
     StreamPlan plan;
-    if ((hooks.standby || hooks.offer) && !hooks.checkpoint)
+    if (hooks.coverage && (hooks.standby || hooks.offer || !valid_pair(*hooks.coverage) ||
+        dag.window_us>=duration_cast<microseconds>(timeout-lead).count()/2))
+        return Diagnostic{Error::InvalidProgram,{},"invalid standby pair"};
+    if ((hooks.standby || hooks.offer || hooks.coverage) && !hooks.checkpoint)
         return Diagnostic{Error::InvalidProgram,{},"standby requires a durable stream"};
     if (auto d = plan.configure(dag,layout)) return *d;
     if (!plan.banks.empty() && (!codec.encode || !codec.decode))
@@ -674,6 +705,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             if (!pid) {
                 a.close();
                 links.clear();
+                if (hooks.coverage)
+                    for (auto& peer : hooks.coverage->slots) peer.channel.close();
                 plan.audit = false;
                 plan.retain_for_cut = false;
                 plan.inputs.clear();
@@ -754,8 +787,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
             if (cut && more && !recovering) plan_next();
             std::optional<Diagnostic> refused;
+            ipc::Packet preview;
             ActivationGuard arm;
-            if (recovering || hooks.offer) arm = [&](Time at) {
+            if (recovering || hooks.offer || hooks.coverage) arm = [&](Time at) {
                 auto reject = [&](Error code,const char* detail) {
                     refused = Diagnostic{code,{},detail};
                     return ActivationDecision::Deny;
@@ -787,10 +821,12 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"recovery intent not durable");
                 }
-                if (hooks.offer) {
-                    auto packet = cut->preview(run,at-frame.begin_us,boundary,expires);
-                    if (packet.empty()) return reject(Error::Capacity,"standby preview too large");
-                    hooks.offer(run,packet);
+                if (hooks.offer || hooks.coverage) {
+                    preview = cut->preview(run,at-frame.begin_us,boundary,expires);
+                    if (preview.empty()) return reject(Error::Capacity,"standby preview too large");
+                    if (hooks.offer) hooks.offer(run,preview);
+                    else if (hooks.coverage->slots[total.windows%2].channel.send_packet(preview)!=ipc::Status::Ok)
+                        return reject(Error::WorkerUnavailable,"standby preview delivery failed");
                 }
                 if (recovering && more) plan_next();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
@@ -824,6 +860,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             for (auto& input : frame.remote_inputs)
                 input.published = exchange.published(input.producer);
             ++total.windows;
+            if (hooks.coverage && total.timing_pass() &&
+                !covered(*hooks.coverage,total.windows-1,run,preview))
+                return Diagnostic{Error::CallbackFailed,{},"standby coverage lost before cut"};
             if (cut && (!total.timing_pass() || (more && !ahead.storage_ready()) ||
                 !cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,hooks.commit_trace)))
                 return Diagnostic{Error::CallbackFailed,{},"stream cut incomplete, recovery blocked"};
@@ -846,8 +885,9 @@ Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& regist
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
     if (!source.first.valid() || source.first.epoch==UINT64_MAX || source.primary<=0 ||
         source.primary==getpid() || source.offers.fd()<0 || !source.confirm_loss ||
-        !hooks.checkpoint || !hooks.checkpoint->resume || hooks.standby || windows<0 ||
-        timeout<=lead || timeout.count()>INT_MAX)
+        !hooks.checkpoint || !hooks.checkpoint->resume || hooks.standby || hooks.coverage || windows<0 ||
+        timeout<=lead || timeout.count()>INT_MAX ||
+        (source.alternating && dag.window_us>=duration_cast<microseconds>(timeout-lead).count()/2))
         return Diagnostic{Error::InvalidProgram,{},"invalid standby source"};
     auto prior = source.first;
     ipc::Packet packet;
@@ -864,8 +904,12 @@ Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& regist
         bool superseded = false;
         hooks.standby = StreamStandby{prior,std::move(packet),[&] {
             if (source.ready) source.ready(prior);
+            if (source.alternating &&
+                source.offers.send_packet(hooks.standby->preview)!=ipc::Status::Ok) return false;
             const auto status = receive();
             if (status==ipc::Status::Ok) {
+                if (source.alternating && packet!=withdraw(prior)) return false;
+                if (source.retired) source.retired(prior);
                 superseded = true;
                 return false;
             }
@@ -876,9 +920,12 @@ Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& regist
         // The previous preparation was cancelled at Ready, before lease
         // acquisition. All its threads and children have now been reaped.
         auto* d = std::get_if<Diagnostic>(&result);
-        if (!d || d->code!=Error::InvalidBoundary || prior.version==UINT64_MAX)
+        const auto step = source.alternating ? 2u : 1u;
+        if (!d || d->code!=Error::InvalidBoundary || prior.version>UINT64_MAX-step)
             return Diagnostic{Error::InvalidBoundary,{},"standby rollover failed"};
-        ++prior.version;
+        prior.version += step;
+        if (source.alternating && receive()!=ipc::Status::Ok)
+            return Diagnostic{Error::WorkerUnavailable,{},"next paired preview unavailable"};
     }
 }
 }  // namespace andormu::edge

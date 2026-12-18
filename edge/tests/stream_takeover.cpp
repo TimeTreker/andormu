@@ -50,6 +50,7 @@ public:
 struct ExitTrace {
     CommitTrace commit;
     Time exiting = 0;
+    Time ready[4]{}, retired[4]{}, collecting[4]{};
 };
 
 void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,Time end) {
@@ -64,17 +65,20 @@ void verify(const DeploymentReport& frame,std::set<std::string>& ids,Time begin,
 
 int main(int argc,char** argv) {
     const bool expire = argc==6 && std::string_view(argv[5])=="--expire";
-    const bool follow = argc==6 && std::string_view(argv[5])=="--follow";
+    const bool even = argc==6 && std::string_view(argv[5])=="--paired-even";
+    const bool paired = even || (argc==6 && std::string_view(argv[5])=="--paired");
+    const bool follow = paired || (argc==6 && std::string_view(argv[5])=="--follow");
     const bool hot = follow || (argc==6 && std::string_view(argv[5])=="--hot");
     if (argc!=5 && !expire && !hot) {
-        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES [--expire|--hot|--follow]\n";
+        std::cerr << "usage: test_stream_takeover DAG DEPLOYMENT MOCK PROCESSES "
+                     "[--expire|--hot|--follow|--paired|--paired-even]\n";
         return 2;
     }
     std::ifstream top(argv[1]),dep(argv[2]),profile(argv[3]),groups(argv[4]);
     auto config = load_dag(top,dep);
     CHECK(std::holds_alternative<Dag>(config));
     const auto& dag = std::get<Dag>(config);
-    const Time primary_windows = follow ? 3 : 1;
+    const Time primary_windows = even ? 4 : follow ? 3 : 1;
     CHECK(dag.window_us>0 && dag.window_us<=INT64_MAX/(primary_windows+1));
     auto loaded = load_mocks(dag,profile);
     auto processes = load_processes(dag,groups);
@@ -121,26 +125,42 @@ int main(int argc,char** argv) {
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
         [](const StreamRecoveryPoint&) { return false; }};
     auto [sender,receiver] = ipc::Channel::pair();
-    // The primary alone writes the optional sample. Read after waitpid so
-    // no diagnostic I/O is added to the critical path before Master loss.
+    auto [other,spare] = ipc::Channel::pair();
+    int setup[2];
+    if (paired) CHECK(!pipe(setup));
+    else { other.close(); spare.close(); }
+    // Each process writes distinct fields. Read after waitpid so no
+    // diagnostic I/O is added to the critical path before Master loss.
     std::shared_ptr<ExitTrace> sample;
-    if (std::getenv("EDGE_TAKEOVER_TRACE")) {
+    if (paired || std::getenv("EDGE_TAKEOVER_TRACE")) {
         void* p = mmap(nullptr,sizeof(ExitTrace),PROT_READ|PROT_WRITE,
                        MAP_ANONYMOUS|MAP_SHARED,-1,0);
         CHECK(p!=MAP_FAILED);
         sample.reset(new (p) ExitTrace{},[](ExitTrace* t) { munmap(t,sizeof(*t)); });
     }
+    const auto parent = getpid();
     const auto pid = fork();
     CHECK(pid>=0);
     if (!pid) {
         CHECK(!setpgid(0,0));
         receiver.close();
+        spare.close();
         if (sample) hooks.commit_trace = &sample->commit;
-        if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
+        std::optional<StreamCoverage> coverage;
+        if (paired) {
+            close(setup[1]);
+            pid_t alternate = 0;
+            CHECK(read(setup[0],&alternate,sizeof(alternate))==sizeof(alternate));
+            close(setup[0]);
+            coverage.emplace(StreamCoverage{{{even ? alternate : parent,std::move(even ? other : sender)},
+                                              {even ? parent : alternate,std::move(even ? sender : other)}}});
+            hooks.coverage = &*coverage;
+        } else if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
             CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
         };
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index>=0 && index<primary_windows);
+            if (paired) sample->collecting[index] = sample->commit.collecting;
             verify(frame,ids.at(index),index ? index*dag.window_us-layout.handoff_advance_us : 0,
                    (index+1)*dag.window_us-layout.handoff_advance_us);
             if (index+1<primary_windows) return true;
@@ -155,6 +175,35 @@ int main(int argc,char** argv) {
         _exit(1);
     }
     sender.close();
+    other.close();
+    pid_t alternate = 0;
+    auto retired = [&](RunId r) {
+        CHECK(paired && r.version>=1 && r.version<=previous.version);
+        sample->retired[r.version-1] = now();
+    };
+    if (paired) {
+        close(setup[0]);
+        alternate = fork();
+        CHECK(alternate>=0);
+        if (!alternate) {
+            close(setup[1]);
+            receiver.close();
+            auto prior = first;
+            if (!even) ++prior.version;
+            hooks.checkpoint->resume = true;
+            // This lane cannot win the deliberately selected final cut.
+            auto result = follow_stream(dag,registry,layout,
+                {std::move(spare),pid,prior,[](RunId) { return false; },[&](RunId r) {
+                    CHECK(r.version>=1 && r.version<previous.version);
+                    sample->ready[r.version-1] = now();
+                },true,retired},1,mock_codec(),hooks);
+            CHECK(std::holds_alternative<Diagnostic>(result));
+            _exit(0);
+        }
+        spare.close();
+        CHECK(write(setup[1],&alternate,sizeof(alternate))==sizeof(alternate));
+        close(setup[1]);
+    }
     Time ready = 0, master = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
     auto reap = [&] {
@@ -213,21 +262,38 @@ int main(int argc,char** argv) {
         return true;
     };
     Time prepared = 0;
+    auto initial = first;
+    if (even) ++initial.version;
     const auto result = follow ? follow_stream(dag,registry,layout,
-        {std::move(receiver),pid,first,
+        {std::move(receiver),pid,initial,
          [&](RunId prior) {
              const auto lost = reap();
              return lost && prior==previous;
          },
          [&](RunId prior) {
-             CHECK(prior.version==static_cast<std::uint64_t>(++prepared));
+             CHECK(prior.version==initial.version+prepared*(paired ? 2u : 1u));
+             ++prepared;
              ready = now();
-         }},1,mock_codec(),hooks) : deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
+             if (paired) {
+                 CHECK(prior.version<=previous.version);
+                 sample->ready[prior.version-1] = ready;
+             }
+         },paired,paired ? std::function<void(RunId)>(retired) : std::function<void(RunId)>{}},
+        1,mock_codec(),hooks) : deploy_stream(dag,registry,layout,next,1,mock_codec(),hooks);
     const auto returned = now();
     if (hot) {
         if (!released) reap();
+        if (paired) joined(alternate);
         if (!committed) { std::cout << "no_cut\n"; return 3; }
         if (!at) inspect();
+    }
+    if (paired) {
+        for (Time i=0; i<primary_windows; ++i) {
+            CHECK(sample->ready[i] && sample->ready[i]<=sample->collecting[i]);
+            if (i) CHECK(sample->retired[i-1]>=sample->ready[i]);
+            std::cerr << "coverage_us " << i+1 << ' ' << sample->collecting[i]-sample->ready[i]
+                      << ' ' << (i ? sample->retired[i-1]-sample->ready[i] : 0) << '\n';
+        }
     }
     if (sample) {
         const auto& c = sample->commit;
@@ -267,7 +333,7 @@ int main(int argc,char** argv) {
     const auto final = inspect_stream_checkpoint(dir.path);
     CHECK(final && final->origin_us+start==at && final->next_begin_us==end);
     if (follow) {
-        CHECK(prepared==primary_windows && final->previous.epoch==next.epoch &&
+        CHECK(prepared==(paired ? 2 : primary_windows) && final->previous.epoch==next.epoch &&
               final->previous.session!=first.session && final->previous.master_boot!=first.master_boot);
     } else CHECK(final->previous==next);
     std::cout << "resumed " << slack << ' ' << delay << '\n';
