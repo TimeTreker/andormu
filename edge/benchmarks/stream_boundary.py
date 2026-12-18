@@ -38,6 +38,60 @@ def boundary(row, limit):
     return "resumed" if row["first_start_us"] <= limit else "start_late"
 
 
+def primary_boundary(row, mode):
+    """Locate the original activation time in the failed primary window's trace."""
+    version = row.get("failed_version")
+    limit = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    history = row.get("handoffs")
+    if ((version is not None and not 1 <= version <= limit) or
+            (history is not None and [h["version"] for h in history] != list(range(2, (version or 1)+1)))):
+        raise ValueError("wrong failed window or predecessor sequence")
+    # Older captures have neither the failed-window diagnostic nor grant timings.
+    if version is None or "grant_slack_us" not in row:
+        if history:
+            raise ValueError("missing primary grant")
+        return "unobserved"
+    grant = row["grant_slack_us"]
+    if version == 1:
+        return "initial_early" if grant > 0 else "initial_late"
+    if not history:
+        return "unobserved"
+    h = history[-1]
+    slack = h["prior_durable_slack_us"]
+    start, duration, ready, guard = (h[k + "_us"] for k in ("intent_begin", "intent", "ready", "guard"))
+    end = start + duration
+    if (min(start, duration, ready) < 0 or guard < max(end, ready) or
+            slack - guard != grant or grant != h["grant_slack_us"] or
+            slack != row["prior_durable_slack_us"] or guard != row["durable_to_guard_us"] or
+            row["prior_version"] != version - 1 or h["intent_after_ready_us"] != max(0, end - ready)):
+        raise ValueError("inconsistent primary grant")
+    keys = ("prior_collecting_slack_us", "prior_collect_us", "prior_save_us",
+            "prior_file_sync_us", "prior_directory_sync_us")
+    available, collect, save, file, directory = (row[k] for k in keys)
+    if (min(collect, save, file, directory) < 0 or file + directory > save or
+            available - collect - save != slack or
+            (any(k in h for k in keys) and any(h.get(k) != row[k] for k in keys))):
+        raise ValueError("inconsistent preceding primary checkpoint")
+    if grant > 0:
+        return "grant_early"
+    if available <= 0:
+        return "collecting"
+    if available <= collect:
+        return "collect"
+    if slack <= 0:
+        return "save"
+    if slack <= start:
+        return "before_intent"
+    # Ready and the new intent overlap. Never add their wall times.
+    if slack <= min(end, ready):
+        return "intent_and_ready"
+    if slack <= end:
+        return "intent"
+    if slack <= ready:
+        return "ready"
+    return "guard"
+
+
 def summarize(lines):
     """Read an unmodified capture or concatenated batches with series names."""
     records = map(json.loads, lines)
@@ -48,7 +102,7 @@ def summarize(lines):
         mode = header["mode"]
         if count < 1 or limit < 0 or (alternate and not compare) or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
-        groups, results = {}, Counter()
+        groups, primary, results = {}, {}, Counter()
         passed = 0
         for i in range(count):
             row = next(records, {})
@@ -73,12 +127,15 @@ def summarize(lines):
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
             groups.setdefault(key, Counter())[stage] += 1
+            if result == "no_cut":
+                at = primary_boundary(row, tags.get("cut_mode", mode))
+                primary.setdefault(key, Counter())[at] += 1
             results[result] += 1
             passed += int(row["passed"])
         if next(records, None) != dict(counts=dict(results), passed=passed, checks_pass=passed == count):
             raise ValueError("missing or inconsistent totals")
         yield dict(series=header.get("series"), mode=header["mode"], rounds=count,
-                   passed=passed, stages=groups)
+                   passed=passed, stages=groups, failed_primary=primary)
 
 
 def main():

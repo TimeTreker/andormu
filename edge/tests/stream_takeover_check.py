@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import boundary, summarize
+from stream_boundary import boundary, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -114,6 +114,7 @@ class Takeover(unittest.TestCase):
         reports = read(*data, *data)
         self.assertEqual(len(reports), 2)
         self.assertEqual(reports[0]["stages"]["single"], {"resumed": 1, "no_cut_1": 1})
+        self.assertEqual(reports[0]["failed_primary"], {"single": {"unobserved": 1}})
         self.assertEqual(boundary(first, 79), "start_late")
         # Equality exhausts the budget. An unfinished step has no duration.
         for slack, stage in [(0, "collecting"), (300, "collect"), (500, "save"),
@@ -130,6 +131,37 @@ class Takeover(unittest.TestCase):
                     dict(first, file_sync_us=141)):
             with self.assertRaises(ValueError):
                 read(header, bad, last, totals)
+
+    def test_failed_primary_clock(self):
+        def failed(slack, ready=140, total=200):
+            grant = slack - total
+            attempt = parse("no_cut", 3, 80)
+            prior = f"1 {slack+300} 100 200 70 80"
+            evidence = (f"cut_failure 2 timing {grant} 1 1 1 0\n"
+                        f"prior_cut_us {prior} {slack}\n"
+                        f"primary_cut_us {prior} 5\n"
+                        f"handoff_us 2 {slack} 40 150 {ready} {total} {grant}")
+            validate_trace(attempt, evidence, "paired")
+            validate_handoffs(attempt, evidence, "paired")
+            return attempt
+
+        for slack, stage in ((-300, "collecting"), (-200, "collect"), (0, "save"),
+                             (40, "before_intent"), (140, "intent_and_ready"),
+                             (150, "intent"), (200, "guard"), (201, "grant_early")):
+            self.assertEqual(primary_boundary(failed(slack), "paired"), stage)
+        self.assertEqual(primary_boundary(failed(151, 180), "paired"), "ready")
+        self.assertEqual(primary_boundary({}, "hot"), "unobserved")
+        for grant, stage in ((0, "initial_late"), (1, "initial_early")):
+            self.assertEqual(primary_boundary(dict(failed_version=1, grant_slack_us=grant),
+                                              "hot"), stage)
+        attempt = failed(80)
+        for bad in (dict(attempt, handoffs=[]), dict(attempt, prior_save_us=160),
+                    dict(attempt, grant_slack_us=0), dict(attempt, failed_version=4)):
+            with self.assertRaises(ValueError):
+                primary_boundary(bad, "paired")
+        attempt["handoffs"][0]["intent_us"] = 170
+        with self.assertRaises(ValueError):
+            primary_boundary(attempt, "paired")
 
     def test_paired_coverage(self):
         evidence = ("coverage_us 1 90000 0\ncoverage_us 2 75000 75055\n"
