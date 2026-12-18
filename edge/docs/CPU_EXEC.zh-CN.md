@@ -101,6 +101,8 @@ sequenceDiagram
 
 [仅换窗预唤醒](../applications/autodrive/deployment-window.yaml)启用 `window_release_only: true`，与 `initial_release_only: true` 互斥。监督执行时，只有计划时刻恰好等于当前计划边界的任务才参与轮询分配，包含非零滚动边界。若首个任务晚于边界，则本窗不轮询。仍须收到激活许可并等待原计划时刻。普通执行禁用此范围。一次性展开多个窗口的 `qualify` 只有一个计划起点，滚动对照应使用 `stream`。启用会改变指纹，调用方应随库重新编译。默认配置保持不变。
 
+[仅派发线程换窗预唤醒](../applications/autodrive/deployment-window-dispatch.yaml)保持相同的时间范围和 20 至 500 微秒提前量，将 `max_polling_workers` 设为 0，工作线程等待实际交接。此对照配置不改变任务时限、时钟或输入要求。
+
 `qualify --supervised` 的自适应等待报告携带 `activation_polling: true`，允许逻辑时刻 0 参与轮询分配。`initial_release_only: true` 将压力样本和轮询分配都限制到首批，非监督模式下两者均关闭。任务错槽总数仍覆盖完整计划。离线工具对旧记录按原有规则复算。
 
 ## 时间与停止
