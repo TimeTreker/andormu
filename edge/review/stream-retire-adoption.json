@@ -1,0 +1,102 @@
+[
+  {
+    "run": "pack-service",
+    "head_sha256": "b72b4e2fd16433906c67e7611c3f501473d477d785e053550c8726dd8e98a94e",
+    "master_sha256": "b4d0abded5933dff08dcd7771ae8a5e44a7342f69593d018b67619b6e4ee71f5",
+    "checks": [
+      {
+        "case": "terminal",
+        "exit": 1,
+        "blocked": "no interrupted running attempt",
+        "unchanged": true
+      },
+      {
+        "case": "altered_log",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      },
+      {
+        "case": "altered_record",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      }
+    ]
+  },
+  {
+    "run": "pack-repeat-1",
+    "head_sha256": "8889dd69a112e2805b9927e7b1b733a0e67ca9f40271f8f0a2c258c15e4325e2",
+    "master_sha256": "336df012ec58fef3254a504f498bf63aad96e6dfc4537ad5d80670506f9092d6",
+    "checks": [
+      {
+        "case": "terminal",
+        "exit": 1,
+        "blocked": "no interrupted running attempt",
+        "unchanged": true
+      },
+      {
+        "case": "altered_log",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      },
+      {
+        "case": "altered_record",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      }
+    ]
+  },
+  {
+    "run": "pack-repeat-2",
+    "head_sha256": "6a6c334d8da3248b681ac1c3ddc27c566cd3079cabb4ab23de8ba7bcb49b7b1a",
+    "master_sha256": "c52c0cf3a7825cf4afe472f7e3c0a747adea683281f6d86f819efc46555893e6",
+    "checks": [
+      {
+        "case": "terminal",
+        "exit": 1,
+        "blocked": "no interrupted running attempt",
+        "unchanged": true
+      },
+      {
+        "case": "altered_log",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      },
+      {
+        "case": "altered_record",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      }
+    ]
+  },
+  {
+    "run": "pack-repeat-3",
+    "head_sha256": "3f5d12f7626f0fac69056e7116c8aa63cbafece53a9df72cbef286771d7c5799",
+    "master_sha256": "66cde72f97ab7d6b52c295ecb66f2b9f2ac3d95b254a9f05997ea411fc90ae27",
+    "checks": [
+      {
+        "case": "terminal",
+        "exit": 1,
+        "blocked": "no interrupted running attempt",
+        "unchanged": true
+      },
+      {
+        "case": "altered_log",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      },
+      {
+        "case": "altered_record",
+        "exit": 1,
+        "blocked": "journal changed",
+        "unchanged": true
+      }
+    ]
+  }
+]

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -150,8 +151,8 @@ with TemporaryDirectory() as tmp:
     # A one-microsecond execution budget forces a miss on these Mock sources.
     files[0].write_text(files[0].read_text().replace("budget: 40000", "budget: 1"))
     state = root / "timing"
-    run = subprocess.run([sys.executable, tool, binary, *files, "--state", state, "--windows", "3"],
-                         capture_output=True, text=True, timeout=6)
+    command = [sys.executable, tool, binary, *files, "--windows", "3"]
+    run = subprocess.run([*command, "--state", state], capture_output=True, text=True, timeout=6)
     assert run.returncode == 3, run
     event = json.loads(run.stdout)
     summary = json.loads((state / "master-0.jsonl").read_text().splitlines()[-1])
@@ -160,3 +161,17 @@ with TemporaryDirectory() as tmp:
     assert sample == summary["timing_sample"] and sample["observed_us"] >= sample["limit_us"]
     assert sample["task"].startswith(("a/", "b/")) and sample["constraint"] in ("budget", "missed_slot")
     assert len(list(state.glob("*-running.json"))) == 1
+
+    # A recorded timing failure is final, even with a spare restart.
+    # Use independent copies so a failed check cannot affect the next case.
+    for target in (None, "master-0.jsonl", "003-reaped.json"):
+        copy = shutil.copytree(state, root / f"timing-{target}")
+        if target:
+            with (copy / target).open("ab") as stream:
+                stream.write(b" ")  # still valid JSON, but a different digest
+        before = {p.name: p.read_bytes() for p in copy.iterdir()}
+        blocked = subprocess.run([*command, "--state", copy, "--resume"], text=True,
+                                 capture_output=True, timeout=6)
+        reason = "journal changed" if target else "no interrupted running attempt"
+        assert blocked.returncode == 1 and not blocked.stdout and reason in blocked.stderr, blocked
+        assert {p.name: p.read_bytes() for p in copy.iterdir()} == before
