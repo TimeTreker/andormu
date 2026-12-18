@@ -1,0 +1,7298 @@
+{
+  "log_sha256": "bd46367b2d8b578ee40c322b16759bb649a251dd6f0495b3302c7bdaf39eb68f",
+  "summary": {
+    "kind": "stream_summary",
+    "mock": true,
+    "windows": 1300,
+    "tasks": 103992,
+    "completed": 103189,
+    "timing_events": 163,
+    "pool_slots": 95,
+    "requested_stop": false,
+    "timing_pass": false,
+    "missing_inputs": 680,
+    "remote_required": 102692,
+    "remote_absent": 385,
+    "remote_late": 3,
+    "missed_slots": 122,
+    "over_budget": 40,
+    "end_to_end_tasks": 12992,
+    "end_to_end_started": 12631,
+    "started": 103189,
+    "start_delay_us": 993,
+    "end_to_end_us": 170870,
+    "samples": 1299,
+    "peak": {
+      "VmRSS": 22188,
+      "Threads": 21,
+      "fd": 40
+    },
+    "limits": {
+      "VmRSS": 32768,
+      "Threads": 24,
+      "fd": 48
+    },
+    "latency_limits": {
+      "start_delay_us": 1000,
+      "end_to_end_us": 172000
+    },
+    "exceeded": [],
+    "incomplete": [
+      "start_delay_us",
+      "end_to_end_us"
+    ],
+    "checks_pass": false
+  },
+  "exceptions": [
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 0,
+      "activation_us": 301579892809,
+      "begin_us": 0,
+      "end_us": 95000,
+      "tasks": 70,
+      "completed": 70,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 70,
+      "remote_required": 68,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 2,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90050,
+      "start_delay_us": 474,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 6724,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4604,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 4752,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4656,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 65,
+      "activation_us": 301586387809,
+      "begin_us": 6495000,
+      "end_us": 6595000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170245,
+      "start_delay_us": 442,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7088,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 66,
+      "activation_us": 301586487809,
+      "begin_us": 6595000,
+      "end_us": 6695000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170248,
+      "start_delay_us": 452,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7088,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 82,
+      "activation_us": 301588087809,
+      "begin_us": 8195000,
+      "end_us": 8295000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170278,
+      "start_delay_us": 493,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 89,
+      "activation_us": 301588787809,
+      "begin_us": 8895000,
+      "end_us": 8995000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 1,
+      "timing_events": 2,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170275,
+      "start_delay_us": 390,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 90,
+      "activation_us": 301588887809,
+      "begin_us": 8995000,
+      "end_us": 9095000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170087,
+      "start_delay_us": 373,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 91,
+      "activation_us": 301588987809,
+      "begin_us": 9095000,
+      "end_us": 9195000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170183,
+      "start_delay_us": 407,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 92,
+      "activation_us": 301589087809,
+      "begin_us": 9195000,
+      "end_us": 9295000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90281,
+      "start_delay_us": 395,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 93,
+      "activation_us": 301589187809,
+      "begin_us": 9295000,
+      "end_us": 9395000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170252,
+      "start_delay_us": 555,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 94,
+      "activation_us": 301589287809,
+      "begin_us": 9395000,
+      "end_us": 9495000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90227,
+      "start_delay_us": 385,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 95,
+      "activation_us": 301589387809,
+      "begin_us": 9495000,
+      "end_us": 9595000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170280,
+      "start_delay_us": 503,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 97,
+      "activation_us": 301589587809,
+      "begin_us": 9695000,
+      "end_us": 9795000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170385,
+      "start_delay_us": 410,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 98,
+      "activation_us": 301589687809,
+      "begin_us": 9795000,
+      "end_us": 9895000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170235,
+      "start_delay_us": 477,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 99,
+      "activation_us": 301589787809,
+      "begin_us": 9895000,
+      "end_us": 9995000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170095,
+      "start_delay_us": 455,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4892,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 101,
+      "activation_us": 301589987809,
+      "begin_us": 10095000,
+      "end_us": 10195000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170179,
+      "start_delay_us": 599,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 108,
+      "activation_us": 301590687809,
+      "begin_us": 10795000,
+      "end_us": 10895000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 2,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 2,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170130,
+      "start_delay_us": 580,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7104,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 117,
+      "activation_us": 301591587809,
+      "begin_us": 11695000,
+      "end_us": 11795000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 2,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170241,
+      "start_delay_us": 419,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 118,
+      "activation_us": 301591687809,
+      "begin_us": 11795000,
+      "end_us": 11895000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90108,
+      "start_delay_us": 323,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4896,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 124,
+      "activation_us": 301592287809,
+      "begin_us": 12395000,
+      "end_us": 12495000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 5,
+      "timing_events": 1,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170148,
+      "start_delay_us": 492,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 133,
+      "activation_us": 301593187809,
+      "begin_us": 13295000,
+      "end_us": 13395000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170231,
+      "start_delay_us": 626,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 137,
+      "activation_us": 301593587809,
+      "begin_us": 13695000,
+      "end_us": 13795000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170652,
+      "start_delay_us": 993,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 138,
+      "activation_us": 301593687809,
+      "begin_us": 13795000,
+      "end_us": 13895000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 2,
+      "timing_events": 2,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170180,
+      "start_delay_us": 739,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 140,
+      "activation_us": 301593887809,
+      "begin_us": 13995000,
+      "end_us": 14095000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170119,
+      "start_delay_us": 420,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 154,
+      "activation_us": 301595287809,
+      "begin_us": 15395000,
+      "end_us": 15495000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170870,
+      "start_delay_us": 769,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 221,
+      "activation_us": 301601987809,
+      "begin_us": 22095000,
+      "end_us": 22195000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170059,
+      "start_delay_us": 499,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 282,
+      "activation_us": 301608087809,
+      "begin_us": 28195000,
+      "end_us": 28295000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170056,
+      "start_delay_us": 464,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 283,
+      "activation_us": 301608187809,
+      "begin_us": 28295000,
+      "end_us": 28395000,
+      "tasks": 80,
+      "completed": 46,
+      "missing_inputs": 33,
+      "timing_events": 1,
+      "started": 46,
+      "remote_required": 79,
+      "remote_absent": 23,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 1,
+      "end_to_end_us": 100368,
+      "start_delay_us": 600,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 284,
+      "activation_us": 301608287809,
+      "begin_us": 28395000,
+      "end_us": 28495000,
+      "tasks": 80,
+      "completed": 67,
+      "missing_inputs": 12,
+      "timing_events": 1,
+      "started": 67,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 1,
+      "end_to_end_us": 90141,
+      "start_delay_us": 504,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4900,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 295,
+      "activation_us": 301609387809,
+      "begin_us": 29495000,
+      "end_us": 29595000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170185,
+      "start_delay_us": 493,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 299,
+      "activation_us": 301609787809,
+      "begin_us": 29895000,
+      "end_us": 29995000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 4,
+      "timing_events": 1,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 8,
+      "end_to_end_us": 170237,
+      "start_delay_us": 380,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 300,
+      "activation_us": 301609887809,
+      "begin_us": 29995000,
+      "end_us": 30095000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90394,
+      "start_delay_us": 354,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7168,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 314,
+      "activation_us": 301611287809,
+      "begin_us": 31395000,
+      "end_us": 31495000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 5,
+      "timing_events": 1,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170299,
+      "start_delay_us": 482,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 315,
+      "activation_us": 301611387809,
+      "begin_us": 31495000,
+      "end_us": 31595000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170137,
+      "start_delay_us": 356,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 320,
+      "activation_us": 301611887809,
+      "begin_us": 31995000,
+      "end_us": 32095000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170185,
+      "start_delay_us": 537,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 343,
+      "activation_us": 301614187809,
+      "begin_us": 34295000,
+      "end_us": 34395000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170421,
+      "start_delay_us": 438,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 344,
+      "activation_us": 301614287809,
+      "begin_us": 34395000,
+      "end_us": 34495000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170358,
+      "start_delay_us": 497,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 352,
+      "activation_us": 301615087809,
+      "begin_us": 35195000,
+      "end_us": 35295000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170260,
+      "start_delay_us": 442,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 353,
+      "activation_us": 301615187809,
+      "begin_us": 35295000,
+      "end_us": 35395000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90161,
+      "start_delay_us": 366,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 354,
+      "activation_us": 301615287809,
+      "begin_us": 35395000,
+      "end_us": 35495000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170162,
+      "start_delay_us": 458,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 355,
+      "activation_us": 301615387809,
+      "begin_us": 35495000,
+      "end_us": 35595000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90227,
+      "start_delay_us": 418,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 367,
+      "activation_us": 301616587809,
+      "begin_us": 36695000,
+      "end_us": 36795000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 3,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 2,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170106,
+      "start_delay_us": 495,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4904,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 405,
+      "activation_us": 301620387809,
+      "begin_us": 40495000,
+      "end_us": 40595000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 2,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170292,
+      "start_delay_us": 485,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 411,
+      "activation_us": 301620987809,
+      "begin_us": 41095000,
+      "end_us": 41195000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170303,
+      "start_delay_us": 432,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 412,
+      "activation_us": 301621087809,
+      "begin_us": 41195000,
+      "end_us": 41295000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170280,
+      "start_delay_us": 311,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5168,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 413,
+      "activation_us": 301621187809,
+      "begin_us": 41295000,
+      "end_us": 41395000,
+      "tasks": 80,
+      "completed": 70,
+      "missing_inputs": 8,
+      "timing_events": 3,
+      "started": 70,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170119,
+      "start_delay_us": 972,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 414,
+      "activation_us": 301621287809,
+      "begin_us": 41395000,
+      "end_us": 41495000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90057,
+      "start_delay_us": 306,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 419,
+      "activation_us": 301621787809,
+      "begin_us": 41895000,
+      "end_us": 41995000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 2,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170347,
+      "start_delay_us": 565,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5176,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 420,
+      "activation_us": 301621887809,
+      "begin_us": 41995000,
+      "end_us": 42095000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170665,
+      "start_delay_us": 542,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5176,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 421,
+      "activation_us": 301621987809,
+      "begin_us": 42095000,
+      "end_us": 42195000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170281,
+      "start_delay_us": 289,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5176,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4900,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 476,
+      "activation_us": 301627487809,
+      "begin_us": 47595000,
+      "end_us": 47695000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170232,
+      "start_delay_us": 266,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 558,
+      "activation_us": 301635687809,
+      "begin_us": 55795000,
+      "end_us": 55895000,
+      "tasks": 80,
+      "completed": 70,
+      "missing_inputs": 8,
+      "timing_events": 2,
+      "started": 70,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170095,
+      "start_delay_us": 440,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 559,
+      "activation_us": 301635787809,
+      "begin_us": 55895000,
+      "end_us": 55995000,
+      "tasks": 80,
+      "completed": 45,
+      "missing_inputs": 34,
+      "timing_events": 1,
+      "started": 45,
+      "remote_required": 79,
+      "remote_absent": 23,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 0,
+      "end_to_end_us": null,
+      "start_delay_us": 522,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 560,
+      "activation_us": 301635887809,
+      "begin_us": 55995000,
+      "end_us": 56095000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 9,
+      "timing_events": 0,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90126,
+      "start_delay_us": 325,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 579,
+      "activation_us": 301637787809,
+      "begin_us": 57895000,
+      "end_us": 57995000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170105,
+      "start_delay_us": 488,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 586,
+      "activation_us": 301638487809,
+      "begin_us": 58595000,
+      "end_us": 58695000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170158,
+      "start_delay_us": 531,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 588,
+      "activation_us": 301638687809,
+      "begin_us": 58795000,
+      "end_us": 58895000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170142,
+      "start_delay_us": 465,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 589,
+      "activation_us": 301638787809,
+      "begin_us": 58895000,
+      "end_us": 58995000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90133,
+      "start_delay_us": 461,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 613,
+      "activation_us": 301641187809,
+      "begin_us": 61295000,
+      "end_us": 61395000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 1,
+      "timing_events": 2,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170156,
+      "start_delay_us": 423,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 614,
+      "activation_us": 301641287809,
+      "begin_us": 61395000,
+      "end_us": 61495000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170078,
+      "start_delay_us": 327,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 626,
+      "activation_us": 301642487809,
+      "begin_us": 62595000,
+      "end_us": 62695000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170132,
+      "start_delay_us": 498,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 632,
+      "activation_us": 301643087809,
+      "begin_us": 63195000,
+      "end_us": 63295000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170143,
+      "start_delay_us": 480,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 633,
+      "activation_us": 301643187809,
+      "begin_us": 63295000,
+      "end_us": 63395000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90231,
+      "start_delay_us": 428,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 655,
+      "activation_us": 301645387809,
+      "begin_us": 65495000,
+      "end_us": 65595000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170099,
+      "start_delay_us": 576,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 662,
+      "activation_us": 301646087809,
+      "begin_us": 66195000,
+      "end_us": 66295000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170175,
+      "start_delay_us": 511,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 663,
+      "activation_us": 301646187809,
+      "begin_us": 66295000,
+      "end_us": 66395000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90107,
+      "start_delay_us": 581,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 666,
+      "activation_us": 301646487809,
+      "begin_us": 66595000,
+      "end_us": 66695000,
+      "tasks": 80,
+      "completed": 43,
+      "missing_inputs": 33,
+      "timing_events": 4,
+      "started": 43,
+      "remote_required": 79,
+      "remote_absent": 28,
+      "remote_late": 0,
+      "missed_slots": 4,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 1,
+      "end_to_end_us": 100317,
+      "start_delay_us": 957,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 667,
+      "activation_us": 301646587809,
+      "begin_us": 66695000,
+      "end_us": 66795000,
+      "tasks": 80,
+      "completed": 63,
+      "missing_inputs": 14,
+      "timing_events": 4,
+      "started": 63,
+      "remote_required": 79,
+      "remote_absent": 8,
+      "remote_late": 0,
+      "missed_slots": 3,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90222,
+      "start_delay_us": 602,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 670,
+      "activation_us": 301646887809,
+      "begin_us": 66995000,
+      "end_us": 67095000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170606,
+      "start_delay_us": 484,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 677,
+      "activation_us": 301647587809,
+      "begin_us": 67695000,
+      "end_us": 67795000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170215,
+      "start_delay_us": 556,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 678,
+      "activation_us": 301647687809,
+      "begin_us": 67795000,
+      "end_us": 67895000,
+      "tasks": 80,
+      "completed": 43,
+      "missing_inputs": 35,
+      "timing_events": 2,
+      "started": 43,
+      "remote_required": 79,
+      "remote_absent": 28,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 0,
+      "end_to_end_us": null,
+      "start_delay_us": 562,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 679,
+      "activation_us": 301647787809,
+      "begin_us": 67895000,
+      "end_us": 67995000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 9,
+      "timing_events": 0,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90333,
+      "start_delay_us": 417,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 692,
+      "activation_us": 301649087809,
+      "begin_us": 69195000,
+      "end_us": 69295000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170190,
+      "start_delay_us": 456,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 694,
+      "activation_us": 301649287809,
+      "begin_us": 69395000,
+      "end_us": 69495000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 2,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170124,
+      "start_delay_us": 480,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 695,
+      "activation_us": 301649387809,
+      "begin_us": 69495000,
+      "end_us": 69595000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170088,
+      "start_delay_us": 493,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 696,
+      "activation_us": 301649487809,
+      "begin_us": 69595000,
+      "end_us": 69695000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170123,
+      "start_delay_us": 567,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4904,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 700,
+      "activation_us": 301649887809,
+      "begin_us": 69995000,
+      "end_us": 70095000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 1,
+      "timing_events": 2,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170149,
+      "start_delay_us": 495,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 701,
+      "activation_us": 301649987809,
+      "begin_us": 70095000,
+      "end_us": 70195000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170086,
+      "start_delay_us": 408,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 751,
+      "activation_us": 301654987809,
+      "begin_us": 75095000,
+      "end_us": 75195000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170081,
+      "start_delay_us": 415,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 785,
+      "activation_us": 301658387809,
+      "begin_us": 78495000,
+      "end_us": 78595000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 1,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170275,
+      "start_delay_us": 358,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 832,
+      "activation_us": 301663087809,
+      "begin_us": 83195000,
+      "end_us": 83295000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170165,
+      "start_delay_us": 415,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 833,
+      "activation_us": 301663187809,
+      "begin_us": 83295000,
+      "end_us": 83395000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90253,
+      "start_delay_us": 295,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 853,
+      "activation_us": 301665187809,
+      "begin_us": 85295000,
+      "end_us": 85395000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170305,
+      "start_delay_us": 523,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5184,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 863,
+      "activation_us": 301666187809,
+      "begin_us": 86295000,
+      "end_us": 86395000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170150,
+      "start_delay_us": 490,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 864,
+      "activation_us": 301666287809,
+      "begin_us": 86395000,
+      "end_us": 86495000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 4,
+      "timing_events": 2,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170142,
+      "start_delay_us": 463,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 868,
+      "activation_us": 301666687809,
+      "begin_us": 86795000,
+      "end_us": 86895000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 5,
+      "timing_events": 3,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 3,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 8,
+      "end_to_end_us": 160443,
+      "start_delay_us": 472,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 869,
+      "activation_us": 301666787809,
+      "begin_us": 86895000,
+      "end_us": 86995000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170421,
+      "start_delay_us": 448,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 870,
+      "activation_us": 301666887809,
+      "begin_us": 86995000,
+      "end_us": 87095000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170325,
+      "start_delay_us": 534,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 871,
+      "activation_us": 301666987809,
+      "begin_us": 87095000,
+      "end_us": 87195000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90109,
+      "start_delay_us": 460,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 872,
+      "activation_us": 301667087809,
+      "begin_us": 87195000,
+      "end_us": 87295000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170119,
+      "start_delay_us": 481,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 874,
+      "activation_us": 301667287809,
+      "begin_us": 87395000,
+      "end_us": 87495000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170306,
+      "start_delay_us": 618,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 875,
+      "activation_us": 301667387809,
+      "begin_us": 87495000,
+      "end_us": 87595000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90159,
+      "start_delay_us": 479,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 879,
+      "activation_us": 301667787809,
+      "begin_us": 87895000,
+      "end_us": 87995000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170083,
+      "start_delay_us": 489,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 880,
+      "activation_us": 301667887809,
+      "begin_us": 87995000,
+      "end_us": 88095000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170093,
+      "start_delay_us": 485,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 887,
+      "activation_us": 301668587809,
+      "begin_us": 88695000,
+      "end_us": 88795000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170051,
+      "start_delay_us": 479,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5188,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 900,
+      "activation_us": 301669887809,
+      "begin_us": 89995000,
+      "end_us": 90095000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170128,
+      "start_delay_us": 332,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 907,
+      "activation_us": 301670587809,
+      "begin_us": 90695000,
+      "end_us": 90795000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170158,
+      "start_delay_us": 395,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 909,
+      "activation_us": 301670787809,
+      "begin_us": 90895000,
+      "end_us": 90995000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170150,
+      "start_delay_us": 416,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 913,
+      "activation_us": 301671187809,
+      "begin_us": 91295000,
+      "end_us": 91395000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170170,
+      "start_delay_us": 494,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 914,
+      "activation_us": 301671287809,
+      "begin_us": 91395000,
+      "end_us": 91495000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170279,
+      "start_delay_us": 484,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 916,
+      "activation_us": 301671487809,
+      "begin_us": 91595000,
+      "end_us": 91695000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 2,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170273,
+      "start_delay_us": 493,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 917,
+      "activation_us": 301671587809,
+      "begin_us": 91695000,
+      "end_us": 91795000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170050,
+      "start_delay_us": 339,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 918,
+      "activation_us": 301671687809,
+      "begin_us": 91795000,
+      "end_us": 91895000,
+      "tasks": 80,
+      "completed": 68,
+      "missing_inputs": 10,
+      "timing_events": 2,
+      "started": 68,
+      "remote_required": 79,
+      "remote_absent": 8,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170374,
+      "start_delay_us": 457,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 919,
+      "activation_us": 301671787809,
+      "begin_us": 91895000,
+      "end_us": 91995000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90159,
+      "start_delay_us": 562,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 921,
+      "activation_us": 301671987809,
+      "begin_us": 92095000,
+      "end_us": 92195000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 6,
+      "timing_events": 2,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170121,
+      "start_delay_us": 517,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 922,
+      "activation_us": 301672087809,
+      "begin_us": 92195000,
+      "end_us": 92295000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90089,
+      "start_delay_us": 331,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 933,
+      "activation_us": 301673187809,
+      "begin_us": 93295000,
+      "end_us": 93395000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170278,
+      "start_delay_us": 369,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 934,
+      "activation_us": 301673287809,
+      "begin_us": 93395000,
+      "end_us": 93495000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90156,
+      "start_delay_us": 343,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 936,
+      "activation_us": 301673487809,
+      "begin_us": 93595000,
+      "end_us": 93695000,
+      "tasks": 80,
+      "completed": 70,
+      "missing_inputs": 8,
+      "timing_events": 2,
+      "started": 70,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170409,
+      "start_delay_us": 808,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 937,
+      "activation_us": 301673587809,
+      "begin_us": 93695000,
+      "end_us": 93795000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90407,
+      "start_delay_us": 394,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 941,
+      "activation_us": 301673987809,
+      "begin_us": 94095000,
+      "end_us": 94195000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170185,
+      "start_delay_us": 472,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 980,
+      "activation_us": 301677887809,
+      "begin_us": 97995000,
+      "end_us": 98095000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 4,
+      "timing_events": 2,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 8,
+      "end_to_end_us": 150144,
+      "start_delay_us": 637,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 981,
+      "activation_us": 301677987809,
+      "begin_us": 98095000,
+      "end_us": 98195000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170228,
+      "start_delay_us": 394,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 982,
+      "activation_us": 301678087809,
+      "begin_us": 98195000,
+      "end_us": 98295000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 5,
+      "timing_events": 2,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170322,
+      "start_delay_us": 325,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 984,
+      "activation_us": 301678287809,
+      "begin_us": 98395000,
+      "end_us": 98495000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 5,
+      "timing_events": 1,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170396,
+      "start_delay_us": 584,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 985,
+      "activation_us": 301678387809,
+      "begin_us": 98495000,
+      "end_us": 98595000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 6,
+      "timing_events": 2,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 8,
+      "end_to_end_us": 170130,
+      "start_delay_us": 467,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 990,
+      "activation_us": 301678887809,
+      "begin_us": 98995000,
+      "end_us": 99095000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170280,
+      "start_delay_us": 554,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 994,
+      "activation_us": 301679287809,
+      "begin_us": 99395000,
+      "end_us": 99495000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170097,
+      "start_delay_us": 400,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1001,
+      "activation_us": 301679987809,
+      "begin_us": 100095000,
+      "end_us": 100195000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170078,
+      "start_delay_us": 425,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1002,
+      "activation_us": 301680087809,
+      "begin_us": 100195000,
+      "end_us": 100295000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 2,
+      "timing_events": 0,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 2,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170095,
+      "start_delay_us": 477,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1003,
+      "activation_us": 301680187809,
+      "begin_us": 100295000,
+      "end_us": 100395000,
+      "tasks": 80,
+      "completed": 68,
+      "missing_inputs": 9,
+      "timing_events": 3,
+      "started": 68,
+      "remote_required": 79,
+      "remote_absent": 8,
+      "remote_late": 0,
+      "missed_slots": 3,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 6,
+      "end_to_end_us": 170088,
+      "start_delay_us": 599,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1004,
+      "activation_us": 301680287809,
+      "begin_us": 100395000,
+      "end_us": 100495000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90218,
+      "start_delay_us": 271,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1013,
+      "activation_us": 301681187809,
+      "begin_us": 101295000,
+      "end_us": 101395000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170083,
+      "start_delay_us": 340,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1028,
+      "activation_us": 301682687809,
+      "begin_us": 102795000,
+      "end_us": 102895000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170084,
+      "start_delay_us": 313,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5196,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1076,
+      "activation_us": 301687487809,
+      "begin_us": 107595000,
+      "end_us": 107695000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170237,
+      "start_delay_us": 495,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1108,
+      "activation_us": 301690687809,
+      "begin_us": 110795000,
+      "end_us": 110895000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170135,
+      "start_delay_us": 370,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4908,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1172,
+      "activation_us": 301697087809,
+      "begin_us": 117195000,
+      "end_us": 117295000,
+      "tasks": 80,
+      "completed": 76,
+      "missing_inputs": 3,
+      "timing_events": 1,
+      "started": 76,
+      "remote_required": 79,
+      "remote_absent": 3,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170128,
+      "start_delay_us": 317,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1193,
+      "activation_us": 301699187809,
+      "begin_us": 119295000,
+      "end_us": 119395000,
+      "tasks": 80,
+      "completed": 73,
+      "missing_inputs": 6,
+      "timing_events": 1,
+      "started": 73,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170299,
+      "start_delay_us": 429,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1194,
+      "activation_us": 301699287809,
+      "begin_us": 119395000,
+      "end_us": 119495000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90104,
+      "start_delay_us": 355,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1198,
+      "activation_us": 301699687809,
+      "begin_us": 119795000,
+      "end_us": 119895000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 6,
+      "timing_events": 2,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 6,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 8,
+      "end_to_end_us": 170276,
+      "start_delay_us": 602,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1214,
+      "activation_us": 301701287809,
+      "begin_us": 121395000,
+      "end_us": 121495000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170139,
+      "start_delay_us": 409,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1215,
+      "activation_us": 301701387809,
+      "begin_us": 121495000,
+      "end_us": 121595000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170442,
+      "start_delay_us": 743,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1219,
+      "activation_us": 301701787809,
+      "begin_us": 121895000,
+      "end_us": 121995000,
+      "tasks": 80,
+      "completed": 77,
+      "missing_inputs": 2,
+      "timing_events": 1,
+      "started": 77,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170155,
+      "start_delay_us": 402,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1229,
+      "activation_us": 301702787809,
+      "begin_us": 122895000,
+      "end_us": 122995000,
+      "tasks": 80,
+      "completed": 79,
+      "missing_inputs": 0,
+      "timing_events": 2,
+      "started": 79,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170298,
+      "start_delay_us": 743,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1239,
+      "activation_us": 301703787809,
+      "begin_us": 123895000,
+      "end_us": 123995000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 2,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 2,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170142,
+      "start_delay_us": 496,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1250,
+      "activation_us": 301704887809,
+      "begin_us": 124995000,
+      "end_us": 125095000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170092,
+      "start_delay_us": 499,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5180,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1257,
+      "activation_us": 301705587809,
+      "begin_us": 125695000,
+      "end_us": 125795000,
+      "tasks": 80,
+      "completed": 74,
+      "missing_inputs": 5,
+      "timing_events": 1,
+      "started": 74,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170274,
+      "start_delay_us": 457,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1260,
+      "activation_us": 301705887809,
+      "begin_us": 125995000,
+      "end_us": 126095000,
+      "tasks": 80,
+      "completed": 80,
+      "missing_inputs": 0,
+      "timing_events": 1,
+      "started": 80,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170095,
+      "start_delay_us": 499,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1269,
+      "activation_us": 301706787809,
+      "begin_us": 126895000,
+      "end_us": 126995000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 4,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 2,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170507,
+      "start_delay_us": 598,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1273,
+      "activation_us": 301707187809,
+      "begin_us": 127295000,
+      "end_us": 127395000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170120,
+      "start_delay_us": 422,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1277,
+      "activation_us": 301707587809,
+      "begin_us": 127695000,
+      "end_us": 127795000,
+      "tasks": 80,
+      "completed": 71,
+      "missing_inputs": 8,
+      "timing_events": 1,
+      "started": 71,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170290,
+      "start_delay_us": 504,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1278,
+      "activation_us": 301707687809,
+      "begin_us": 127795000,
+      "end_us": 127895000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90134,
+      "start_delay_us": 523,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4908,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1291,
+      "activation_us": 301708987809,
+      "begin_us": 129095000,
+      "end_us": 129195000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 6,
+      "timing_events": 3,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 5,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 1,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 7,
+      "end_to_end_us": 170319,
+      "start_delay_us": 952,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4912,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1292,
+      "activation_us": 301709087809,
+      "begin_us": 129195000,
+      "end_us": 129295000,
+      "tasks": 80,
+      "completed": 72,
+      "missing_inputs": 8,
+      "timing_events": 0,
+      "started": 72,
+      "remote_required": 79,
+      "remote_absent": 0,
+      "remote_late": 0,
+      "missed_slots": 0,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 2,
+      "end_to_end_us": 90292,
+      "start_delay_us": 375,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4912,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1297,
+      "activation_us": 301709587809,
+      "begin_us": 129695000,
+      "end_us": 129795000,
+      "tasks": 80,
+      "completed": 75,
+      "missing_inputs": 3,
+      "timing_events": 2,
+      "started": 75,
+      "remote_required": 79,
+      "remote_absent": 4,
+      "remote_late": 0,
+      "missed_slots": 2,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 9,
+      "end_to_end_us": 170105,
+      "start_delay_us": 372,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4912,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    },
+    {
+      "kind": "stream_window",
+      "mock": true,
+      "session": "5600210713425110486",
+      "index": 1298,
+      "activation_us": 301709687809,
+      "begin_us": 129795000,
+      "end_us": 129895000,
+      "tasks": 80,
+      "completed": 78,
+      "missing_inputs": 1,
+      "timing_events": 1,
+      "started": 78,
+      "remote_required": 79,
+      "remote_absent": 1,
+      "remote_late": 0,
+      "missed_slots": 1,
+      "over_budget": 0,
+      "end_to_end_tasks": 10,
+      "end_to_end_started": 10,
+      "end_to_end_us": 170253,
+      "start_delay_us": 436,
+      "workers": {
+        "capture": 905353,
+        "driving": 905354,
+        "perception": 905355
+      },
+      "master_resources": {
+        "VmRSS": 7176,
+        "Threads": 2,
+        "fd": 13
+      },
+      "worker_resources": {
+        "capture": {
+          "VmRSS": 4912,
+          "Threads": 7,
+          "fd": 9
+        },
+        "driving": {
+          "VmRSS": 5172,
+          "Threads": 6,
+          "fd": 9
+        },
+        "perception": {
+          "VmRSS": 4912,
+          "Threads": 6,
+          "fd": 9
+        }
+      }
+    }
+  ]
+}
