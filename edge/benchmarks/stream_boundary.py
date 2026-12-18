@@ -268,6 +268,26 @@ def slack_stats(paths):
             for k, v in values.items()}
 
 
+def elapsed_stats(paths):
+    """Charge each measured microsecond once, up to the last observed stage."""
+    values = defaultdict(list)
+    for path in paths:
+        previous = path["collecting"]
+        for stage, remaining in path.items():
+            if stage == "collecting":
+                continue
+            if remaining > previous:
+                raise ValueError("increasing takeover margin")
+            # Verification includes lock, identity, directory sync and load.
+            # Differencing leaves only the time outside those four intervals.
+            name = "verify_remainder" if stage == "verify" else stage
+            values[name].append(previous - remaining)
+            previous = remaining
+    return {k: dict(observed=len(v), min_us=min(v), median_us=median(v),
+                    p95_us=sorted(v)[(95 * len(v) - 1) // 100], max_us=max(v))
+            for k, v in values.items()}
+
+
 def exit_sample(row):
     """Attribute the first exhausted margin to observed waits, never to death order."""
     if row["result"] == "no_cut":
@@ -438,7 +458,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 reached = [path for path, _ in rows if path]
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok in rows),
-                                            stages=slack_stats(reached)))
+                                            stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
         if exits:
             report["exits"] = [dict(side=side, layout=layout, version=version, **exit_stats(rows))
                                for (side, layout, version), rows in sorted(exit_rows.items())]
@@ -453,7 +473,7 @@ def main():
     parser.add_argument("--sync-threshold-us", type=int,
                         help="report sync tails and matching prewrite timings for each committed window")
     parser.add_argument("--slack", action="store_true",
-                        help="report remaining time at observed takeover milestones by layout and target")
+                        help="report remaining time and non-overlapping elapsed intervals by layout and target")
     parser.add_argument("--exits", action="store_true",
                         help="separate Master, first worker, remaining workers and group-empty observations")
     args = parser.parse_args()

@@ -108,6 +108,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页预留与恢复轮询实验](../applications/autodrive/processes-page-restore.yaml)在 [4,096 字节预留](../applications/autodrive/processes-page.yaml)基础上增加备组恢复轮询 700 微秒，保留原检查点轮询 700 微秒。两组使用相同配置，单独建立检查点，不更改默认部署。
 
+对磁盘接管记录运行 `python3 -B benchmarks/stream_boundary.py CAPTURE --slack`。各组 `stages` 保留到达时余量，`elapsed` 统计两次采样之间的耗时，单位为微秒。P95 取从小到大第 ⌈0.95 × 样本数⌉ 项。`verify_remainder` 从整段验证中扣除锁、身份、同步、加载。未观测到的完成时刻无耗时样本，后续阶段样本数可能更少。点位差包含观测开销。
+
 热备在工作进程创建后、进入就绪前，为每个进程预留一个上限 16 KiB 的恢复包并写入本次运行身份。接管取得独占锁并核验持久化记录后才填入算子状态，整包长度超限、名称顺序不符或重复填充都会失败。完成所有校验和所需对账后才按同一运行身份发送。工作进程校验对端、运行身份及长度后直接读取包内状态。
 
 [单页延时预写实验](../applications/autodrive/processes-page-stage.yaml)在同一 4,096 字节预留基础上设置 `checkpoint_stage_us: 62500`，不加备组轮询。预写作用于匿名文件，当前实例的算子状态仍在窗口排空后收集并持久化。

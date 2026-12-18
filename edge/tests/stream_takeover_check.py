@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import check_coverage, boundary, crossed_barrier, primary_boundary, summarize
+from stream_boundary import elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -486,10 +486,14 @@ class Takeover(unittest.TestCase):
                           target["committed"], target["passed"]), ("single", "a", 1, 1, 1, 1))
         self.assertEqual([s["median_us"] for s in target["stages"].values()],
                          [3000, 2700, 2500, 2410, 1310, 1000, 995, 985, 965, 825, 800, 795, 445, 335])
+        self.assertEqual(sum(s["median_us"] for s in target["elapsed"].values()), 3000-335)
+        self.assertEqual(target["elapsed"]["verify_remainder"]["median_us"], 5)
+        self.assertEqual(target["elapsed"]["promotion_sync"]["median_us"], 140)
         self.assertNotIn("verify", report({k: v for k, v in first.items() if k != "promotion"})["stages"])
         empty = report(dict(parse("no_cut", 3, 80), index=0, exit=3),
                        dict(counts=dict(no_cut=1), passed=0, checks_pass=False))
         self.assertEqual((empty["attempts"], empty["committed"], empty["stages"]), (1, 0, {}))
+        self.assertEqual(empty["elapsed"], {})
         partial = parse("cut 2175 300 200 120 60 1500 hot 80000 -1 -1 -1 rejected 175 0 -30", 3, 80)
         validate_trace(partial, trace.replace("140 25", "140 -1"), "hot")
         observed = report(dict(partial, index=0, exit=3),
@@ -501,6 +505,9 @@ class Takeover(unittest.TestCase):
         late = dict(partial, index=0, exit=3, collecting_slack_us=2174, release_slack_us=174)
         stats = report(late, dict(counts=dict(rejected=1), passed=0, checks_pass=False))
         self.assertEqual(stats["stages"]["promotion_sync"]["median_us"], -1)
+        self.assertEqual(stats["elapsed"]["promotion_sync"]["median_us"], 140)
+        self.assertNotIn("promotion_load", stats["elapsed"])
+        self.assertNotIn("verify_remainder", stats["elapsed"])
         first["promotion"]["load_us"] = -1
         with self.assertRaises(ValueError):
             list(summarize(map(json.dumps, [header, first, totals])))
@@ -515,6 +522,17 @@ class Takeover(unittest.TestCase):
             self.assertEqual(boundary(row, 80), phase)
             with self.assertRaises(ValueError):
                 validate_trace(row, evidence.replace("950", "1101"), "follow")
+
+    def test_elapsed_intervals(self):
+        paths = [dict(collecting=10, collect=10-n, save=-n) for n in range(20)]
+        paths.append(dict(collecting=10, collect=10))
+        stats = elapsed_stats(paths)
+        self.assertEqual(stats["collect"], dict(observed=21, min_us=0, median_us=9,
+                                                p95_us=18, max_us=19))
+        self.assertEqual(stats["save"], dict(observed=20, min_us=10, median_us=10,
+                                             p95_us=10, max_us=10))
+        with self.assertRaises(ValueError):
+            elapsed_stats([dict(collecting=1, collect=2)])
 
     def test_failed_primary_clock(self):
         def failed(slack, ready=140, total=200):
