@@ -3,6 +3,7 @@
 #include "dag_yaml.hpp"
 #include "exchange.hpp"
 #include "master_window.hpp"
+#include "validated_stamps.hpp"
 #include "worker_window.hpp"
 #include "rolling_team.hpp"
 #include "stream_cut.hpp"
@@ -231,20 +232,26 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
     auto full = compile(std::get<Graph>(all));
     if (auto* d = std::get_if<Diagnostic>(&full)) return *d;
     const auto& original = std::get<Plan>(full);
-    if (auto d = validate(std::get<Graph>(all),original)) return *d;
+    // The independent chronological validation already checks every
+    // nominal arrival. Reuse its origins by original slot position, never
+    // as evidence that a runtime publication actually arrived.
+    std::vector<Stamp> stamps;
+    if (auto d = detail::validate_stamps(std::get<Graph>(all),original,stamps)) return *d;
     std::map<std::string,Graph> parts;
-    std::map<std::string,const Slot*> slots;
-    auto nominal = original.boundary().outputs;
-    for (const auto& slot : original.slots()) {
+    std::map<std::string_view,std::size_t> slots;
+    detail::Outputs nominal;
+    if (stream) nominal = original.boundary().outputs;
+    for (std::size_t i=0; i<original.slots().size(); ++i) {
+        const auto& slot = original.slots()[i];
         const auto& t = slot.task;
         if (stream && slot.finish>begin+horizon)
             return Diagnostic{Error::InvalidBoundary,t.id,"reservation crosses stream window"};
-        slots.emplace(t.id,&slot);
-        auto snapshot = detail::freeze(slot,nominal);
-        if (auto* d = std::get_if<Diagnostic>(&snapshot)) return *d;
-        nominal.emplace(t.id,PriorOutput{t.output_type,slot.finish,std::get<Snapshot>(snapshot).origin});
-        if (stream && stream->audit && t.end_to_end_us)
-            stream->origins.emplace(t.id,std::get<Snapshot>(snapshot).origin.sampled);
+        slots.emplace(t.id,i);
+        if (stream) {
+            nominal.emplace(t.id,PriorOutput{t.output_type,slot.finish,stamps[i]});
+            if (stream->audit && t.end_to_end_us)
+                stream->origins.emplace(t.id,stamps[i].sampled);
+        }
         const auto& process = layout.processes.at(t.lane);
         // Compute the complete global order and nominal input history everywhere.
         // Only the Master needs to materialize every worker's executable slice.
@@ -269,12 +276,14 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
                 }
             }
             if (original.boundary().outputs.count(input.producer)) {
-                part.boundary.outputs.emplace(input.producer,nominal.at(input.producer));
+                part.boundary.outputs.emplace(input.producer,original.boundary().outputs.at(input.producer));
                 continue;
             }
-            const auto& writer = layout.processes.at(slots.at(input.producer)->task.lane);
+            const auto position = slots.at(input.producer);
+            const auto& source = original.slots()[position];
+            const auto& writer = layout.processes.at(source.task.lane);
             if (writer==process) continue;
-            const auto& expected = nominal.at(input.producer);
+            const PriorOutput expected{source.task.output_type,source.finish,stamps[position]};
             part.boundary.revision = part.revision;
             part.boundary.remote.emplace(input.producer,expected);
             // The stream has already reserved the complete bounded ring set.
@@ -303,7 +312,7 @@ Result<std::vector<Slice>> partition(const Dag& dag,const ProcessLayout& layout,
         auto& plan = std::get<Plan>(compiled);
         if (auto d = validate(graph,plan)) return *d;
         for (const auto& s : plan.slots()) {
-            const auto& target = *slots.at(s.task.id);
+            const auto& target = original.slots()[slots.at(s.task.id)];
             if (s.start!=target.start || s.finish!=target.finish || s.sequence!=target.sequence ||
                 s.end_to_end_deadline!=target.end_to_end_deadline)
                 return Diagnostic{Error::PlanMismatch,s.task.id,"slice differs from global reservation"};

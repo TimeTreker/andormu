@@ -329,17 +329,22 @@ int main() {
     auto advanced = layout;
     auto longer = dag;
     longer.window_us = 4*step;
+    longer.graph.tasks.at(1).end_to_end_us = 3*step;
     advanced.handoff_advance_us = step;
     advanced.slots = 7; // Five final releases plus three retained generations.
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),Error::Capacity));
     ++advanced.slots;
     StreamHooks extended;
     extended.audit_dispatch = true;
+    extended.audit_inputs = true;
     advanced.interior_poll_us = 1000;
     bool waited = false;
     extended.retired = [&](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
         CHECK(frame.handoffs.size()==(index ? 10u : 4u));
+        CHECK(frame.end_to_end_origins.size()==(index ? 5u : 1u));
+        for (const auto& link : frame.remote_inputs)
+            CHECK(frame.end_to_end_origins.at(link.consumer)==link.latest-2*step);
         for (const auto& [domain,d] : frame.runtime.domains) {
             for (const auto& [name,r] : d.records) {
                 const auto& sample = frame.handoffs.at(name);
