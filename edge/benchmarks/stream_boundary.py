@@ -222,7 +222,53 @@ def check_coverage(row, mode):
         raise ValueError("incomplete or inconsistent extended coverage")
 
 
-def summarize(lines, *, timing=False, sync_threshold_us=None):
+def slack_path(row):
+    """Measured signed slack. Stop at the first unobserved completion."""
+    if row["result"] == "no_cut":
+        return {}
+    fields = ("collecting_slack", "collect", "save", "observer", "master_exit", "worker_reap",
+              "reap", "release_slack", "verify", "restore", "intent")
+    if any(type(row[field + "_us"]) is not int for field in fields):
+        raise ValueError("invalid handoff sample")
+    remaining = row["collecting_slack_us"]
+    path = dict(collecting=remaining)
+    for stage in ("collect", "save", "observer", "master_exit", "worker_reap"):
+        remaining -= row[stage + "_us"]
+        path[stage] = remaining
+    if "promotion" not in row:
+        return path  # Older traces do not give the gap before verification.
+    p = row["promotion"]
+    remaining -= p["release_gap_us"]
+    path["release_gap"] = remaining
+    # Loss notification is inside master_exit. Lock through load are inside
+    # verification. Do not subtract any nested interval twice.
+    inside = remaining
+    for stage in ("lock", "identity", "sync", "load"):
+        cost = p[stage + "_us"]
+        if cost == -1:
+            return path
+        inside -= cost
+        path["promotion_" + stage] = inside
+    for stage in ("verify", "restore", "intent"):
+        cost = row[stage + "_us"]
+        if cost == -1:
+            return path
+        remaining -= cost
+        path[stage] = remaining
+    return path
+
+
+def slack_stats(paths):
+    values = defaultdict(list)
+    for path in paths:
+        for stage, sample in path.items():
+            values[stage].append(sample)
+    return {k: dict(observed=len(v), positive=sum(n > 0 for n in v),
+                    min_us=min(v), median_us=median(v), max_us=max(v))
+            for k, v in values.items()}
+
+
+def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False):
     """Read an unmodified capture or concatenated batches with series names."""
     if sync_threshold_us is not None and sync_threshold_us <= 0:
         raise ValueError("expected positive sync threshold")
@@ -241,6 +287,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
+        paths = defaultdict(list)
         crossings = defaultdict(Counter)
         passed = 0
         for i in range(count):
@@ -264,6 +311,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                 if reap != row["reap_us"] or slack != row["release_slack_us"]:
                     raise ValueError("inconsistent boundary")
             stage = boundary(row, limit)
+            if trace_slack:
+                group = (row.get("side", "single"), row.get("layout", "a"),
+                         WINDOWS[tags.get("cut_mode", mode)])
+                paths[group].append((slack_path(row), stage == "resumed"))
             if sync_threshold_us is not None:
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
@@ -319,6 +370,13 @@ def summarize(lines, *, timing=False, sync_threshold_us=None):
                 if detail := activity_stats(activities[side, layout, version, target], sync_threshold_us):
                     stats["activity"] = detail
                 report["checkpoint_sync"].append(stats)
+        if trace_slack:
+            report["slack"] = []
+            for (side, layout, version), rows in sorted(paths.items()):
+                reached = [path for path, _ in rows if path]
+                report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
+                                            committed=len(reached), passed=sum(ok for _, ok in rows),
+                                            stages=slack_stats(reached)))
         yield report
 
 
@@ -329,9 +387,12 @@ def main():
                         help="count traced primary events by failed version, release offset, limit and task")
     parser.add_argument("--sync-threshold-us", type=int,
                         help="report sync tails and matching prewrite timings for each committed window")
+    parser.add_argument("--slack", action="store_true",
+                        help="report remaining time at observed takeover milestones by layout and target")
     args = parser.parse_args()
     with args.capture.open() as stream:
-        batches = list(summarize(stream, timing=args.timing, sync_threshold_us=args.sync_threshold_us))
+        batches = list(summarize(stream, timing=args.timing, trace_slack=args.slack,
+                                 sync_threshold_us=args.sync_threshold_us))
     if not batches:
         raise ValueError("empty capture")
     for batch in batches:

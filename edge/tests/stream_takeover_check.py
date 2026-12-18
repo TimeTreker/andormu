@@ -384,6 +384,31 @@ class Takeover(unittest.TestCase):
             validate_trace(parse("no_cut", 3, 80), trace.splitlines()[1], "hot")
         header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
         totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        def report(item, counts=totals):
+            return next(summarize(map(json.dumps, (header, item, counts)), trace_slack=True))["slack"][0]
+
+        with self.assertRaises(ValueError):
+            report(dict(first, collect_us=300.0))
+        target = report(first)
+        self.assertEqual((target["side"], target["layout"], target["version"], target["attempts"],
+                          target["committed"], target["passed"]), ("single", "a", 1, 1, 1, 1))
+        self.assertEqual([s["median_us"] for s in target["stages"].values()],
+                         [3000, 2700, 2500, 2410, 1310, 1000, 995, 985, 965, 825, 800, 795, 445, 335])
+        self.assertNotIn("verify", report({k: v for k, v in first.items() if k != "promotion"})["stages"])
+        empty = report(dict(parse("no_cut", 3, 80), index=0, exit=3),
+                       dict(counts=dict(no_cut=1), passed=0, checks_pass=False))
+        self.assertEqual((empty["attempts"], empty["committed"], empty["stages"]), (1, 0, {}))
+        partial = parse("cut 2175 300 200 120 60 1500 hot 80000 -1 -1 -1 rejected 175 0 -30", 3, 80)
+        validate_trace(partial, trace.replace("140 25", "140 -1"), "hot")
+        observed = report(dict(partial, index=0, exit=3),
+                          dict(counts=dict(rejected=1), passed=0, checks_pass=False))["stages"]
+        self.assertEqual(observed["promotion_sync"], dict(observed=1, positive=0, min_us=0,
+                                                          median_us=0, max_us=0))
+        self.assertNotIn("promotion_load", observed)
+        self.assertNotIn("verify", observed)
+        late = dict(partial, index=0, exit=3, collecting_slack_us=2174, release_slack_us=174)
+        stats = report(late, dict(counts=dict(rejected=1), passed=0, checks_pass=False))
+        self.assertEqual(stats["stages"]["promotion_sync"]["median_us"], -1)
         first["promotion"]["load_us"] = -1
         with self.assertRaises(ValueError):
             list(summarize(map(json.dumps, [header, first, totals])))
