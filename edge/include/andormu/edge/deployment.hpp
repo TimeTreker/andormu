@@ -101,6 +101,10 @@ struct CommitTrace {
     // Rejected drains only. One task may violate several timing limits.
     std::uint64_t missing_inputs = 0;
     std::array<std::uint64_t,timing_names.size()> by_limit{};
+    // Continuing primary. prepare_sent covers all worker commands. Only
+    // asynchronous markers have a queue timestamp. Sync costs are durations.
+    Time preparing = 0, prepare_sent = 0, intent_queued = 0;
+    Time intent_file_sync_us = 0, intent_directory_sync_us = 0;
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

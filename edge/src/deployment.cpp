@@ -296,9 +296,13 @@ struct StreamIntent {
     CommitTrace* trace;
 
     bool publish() const {
-        if (trace) trace->intent_started = now_us();
-        if (!cut.begin(run)) return false;
-        if (trace) trace->intent_durable = now_us();
+        if (!trace) return cut.begin(run);
+        trace->intent_started = now_us();
+        detail::SyncTimes times;
+        if (!cut.begin(run,&times)) return false;
+        trace->intent_durable = now_us();
+        trace->intent_file_sync_us = duration_cast<microseconds>(times.file).count();
+        trace->intent_directory_sync_us = duration_cast<microseconds>(times.directory).count();
         return true;
     }
 };
@@ -451,6 +455,7 @@ public:
                 if (requested || intent) throw std::logic_error("planner unavailable for intent");
                 published = false;
                 intent.emplace(*publish);
+                if (intent->trace) intent->trace->intent_queued = now_us();
                 changed.notify_one();
             }
         }
@@ -873,12 +878,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             // A one-byte control command starts preparation only. Every
             // handoff still needs a new, credential-checked Activate frame.
             const bool more = !windows || total.windows+1<windows;
+            auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
+            if (handoff) handoff->preparing = now_us();
             for (auto& link : links)
                 if (link.send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
                     return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
+            if (handoff) handoff->prepare_sent = now_us();
             // Only an incumbent with an activation guard can overlap these
             // steps. Recovery must verify the old cut and restore first.
-            auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
             const bool overlap = cut && total.windows && (hooks.offer || hooks.coverage);
             if (total.windows) {
                 ++run.version;

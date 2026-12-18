@@ -160,6 +160,22 @@ class Takeover(unittest.TestCase):
         validate_handoffs(item, cuts + first + second, "paired")
         self.assertEqual([r["prior_save_us"] for r in item["handoffs"]], [1200, 80])
         self.assertEqual([r["observer_to_intent_us"] for r in item["handoffs"]], [0, 2])
+        self.assertNotIn("prepare_us", item["handoffs"][0])
+        work = "intent_work_us 2 30 30 30 0 350\nintent_work_us 3 78 79 79 200 300\n"
+        validate_handoffs(item, work + cuts + first + second, "paired")
+        self.assertEqual([r["prepare_us"] for r in item["handoffs"]], [0, 1])
+        self.assertEqual([r["queue_to_intent_us"] for r in item["handoffs"]], [0, 1])
+        self.assertEqual([r["intent_directory_sync_us"] for r in item["handoffs"]], [350, 300])
+        for bad in (work.split("\n", 1)[1], work + work, work.replace("us 3", "us 2"),
+                    work.replace("78", "77"), work.replace("78", "80"), work.replace("79 79", "79 78"),
+                    work.replace("79 79", "80 81"), work.replace("350", "351"),
+                    work.replace("200", "-1"), work.replace("200 300", "200")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad + cuts + first + second, "paired")
+        with self.assertRaises(ValueError):
+            validate_handoffs(item, work + first + second, "paired")
+        with self.assertRaises(ValueError):
+            validate_handoffs(item, work + cuts + first + second.replace("710 560", "710 78"), "paired")
         for bad in (cuts.split("\n", 1)[1], cuts + cuts, cuts.replace("us 2", "us 1"),
                     cuts.replace("950", "951"), cuts.replace("900", "990"),
                     cuts.replace("78", "-1"), cuts.replace("78", "81"), cuts.replace("40 78", "40")):

@@ -371,6 +371,9 @@ void uncertain() {
     CHECK(counted==trace.events && trace.missing_inputs+trace.missed_slots<=trace.incomplete);
     CHECK(trace.grant_slack_us && !trace.collecting && !trace.saving && !trace.durable);
     CHECK(trace.intent_started && trace.intent_durable>=trace.intent_started && trace.ready);
+    CHECK(trace.preparing && trace.preparing<=trace.prepare_sent && trace.prepare_sent<=trace.intent_queued);
+    CHECK(trace.intent_queued<=trace.intent_started && trace.intent_queued<=trace.ready);
+    CHECK(trace.intent_file_sync_us+trace.intent_directory_sync_us<=trace.intent_durable-trace.intent_started);
     CHECK(!inspect_stream_checkpoint(slow.path));
     CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }
@@ -395,6 +398,8 @@ void intent_failure() {
     const auto result = launch(dir,first,3,Mode::Normal,hooks);
     CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
     CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);
+    CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
+    CHECK(!trace.intent_file_sync_us && !trace.intent_directory_sync_us);
     CHECK(!trace.collecting && !trace.durable && ticks(dir)=="0\n1\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first);

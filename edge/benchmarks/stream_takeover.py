@@ -120,6 +120,7 @@ def validate_handoffs(result, stderr, mode):
     """Check every rolling primary grant against its preceding durable cut."""
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
     cuts = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["primary_cut_us"]]
+    work = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_work_us"]]
     last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
     if result["result"] == "no_cut":
         # A failure before drain might not have any completed observations.
@@ -128,6 +129,8 @@ def validate_handoffs(result, stderr, mode):
         raise ValueError("incomplete primary handoff trace")
     if cuts and len(cuts) != len(rows):
         raise ValueError("incomplete primary checkpoint trace")
+    if work and len(work) != len(cuts):
+        raise ValueError("incomplete intent work trace")
     timings = []
     for i, row in enumerate(rows, 2):
         version, slack, start, durable, ready, guard, grant = map(int, row)
@@ -152,6 +155,14 @@ def validate_handoffs(result, stderr, mode):
                     result[key] != value for key, value in stages.items()):
                 raise ValueError("checkpoint and failure records disagree")
             timings[-1].update(stages, prior_observer_us=observer, observer_to_intent_us=start-observer)
+            if work:
+                current, preparing, sent, queued, marker_file, marker_dir = map(int, work[i-2])
+                if (current != i or not observer <= preparing <= sent <= queued <= min(start, ready)
+                        or min(marker_file, marker_dir) < 0 or marker_file + marker_dir > durable-start):
+                    raise ValueError("inconsistent intent work")
+                timings[-1].update(observer_to_prepare_us=preparing-observer, prepare_us=sent-preparing,
+                                   sent_to_queue_us=queued-sent, queue_to_intent_us=start-queued,
+                                   intent_file_sync_us=marker_file, intent_directory_sync_us=marker_dir)
     result["handoffs"] = timings
 
 

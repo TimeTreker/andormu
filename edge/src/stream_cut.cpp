@@ -314,10 +314,10 @@ bool StreamCut::stage_window(RunId run) {
     return file->stage_window(intent(run));
 }
 
-bool StreamCut::begin(RunId run) {
+bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
-    return file->save(intent(run));
+    return file->save(intent(run),times);
 }
 
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,

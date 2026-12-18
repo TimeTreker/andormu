@@ -40,7 +40,7 @@ public:
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool stage_intent(RunId);
     bool stage_window(RunId);
-    bool begin(RunId);
+    bool begin(RunId,SyncTimes* = nullptr);
     bool commit(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,Time,
                 const BoundaryState&,const std::map<std::string,Time>& expires,
                 const Exchange&,std::chrono::milliseconds timeout,CommitTrace*);

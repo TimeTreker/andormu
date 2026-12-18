@@ -158,3 +158,5 @@ python3 benchmarks/stream_takeover.py build/test_stream_takeover \
 `handoff_us` 覆盖连续主组从第二窗起的每次正常交接和最后一次排空失败的交接。第一列是目标版本，第二列为前窗持久化后的余量。以此次持久化为零点，随后四列依次为写在途标记的开始、完成、主组看到全部 Ready、激活回调结束的时间。末列为激活回调结束时的余量。均用微秒。JSON 中 `handoffs[].intent_us` 为标记写入耗时，`intent_after_ready_us` 为主组看到全部 Ready 后仍需等待标记落盘的时间。最外层的 `intent_us` 只表示接管后新主的标记耗时。
 
 `primary_cut_us` 为每次交接补充前一窗版本、收集前余量、收集耗时、保存耗时、文件同步、目录同步和从持久化完成到观察回调即将返回的耗时。时间单位为微秒。探针最多保留三次交接，回收旧主后输出。JSON `handoffs[]` 内的 `prior_observer_us` 含探针逐项核对任务与输入的时间。`observer_to_intent_us` 从该观察点算到下一标记开始，包含换窗、发送准备命令和线程调度。该段不能单独归因于调度。旧记录可整组缺省，若有记录，必须逐次齐全，且最后的失败前序与 `prior_cut_us` 一致。
+
+`intent_work_us` 依次记录目标窗版本、主组开始发送准备命令、发完所有准备命令、异步标记入队三个相对前窗持久化完成的时刻，以及本次标记发布中的文件和目录同步耗时。单位均为微秒。预写时已同步文件的路径，发布时文件同步耗时为零。JSON `handoffs[]` 按顺序拆成 `observer_to_prepare_us`、`prepare_us`、`sent_to_queue_us`、`queue_to_intent_us`，四者之和等于 `observer_to_intent_us`。排队时间包括线程调度和取锁。`intent_file_sync_us` 和 `intent_directory_sync_us` 已计入 `intent_us`。新字段只随整组记录提供，必须与前窗检查点、标记发布和 Ready 相符。新增字段后须重新编译所有使用 `CommitTrace` 的 C++ 调用方。

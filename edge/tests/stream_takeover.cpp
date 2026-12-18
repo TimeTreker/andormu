@@ -58,6 +58,7 @@ struct ExitTrace {
     struct Handoff {
         Time slack, start, durable, ready, guard, grant;
         Time available, collect, save, file, directory, observer;
+        Time preparing, sent, queued, intent_file, intent_directory;
     };
     Handoff handoffs[3]{};
     void record(Time version) {
@@ -67,14 +68,17 @@ struct ExitTrace {
         const auto base = prior.durable;
         CHECK(prior.collecting && prior.collecting<=prior.saving && prior.saving<=base &&
               prior.file_sync_us+prior.directory_sync_us<=base-prior.saving);
-        CHECK(base<=observed && c.grant_slack_us && c.intent_started>=observed &&
-              c.intent_durable>=c.intent_started && c.ready>=observed);
+        CHECK(base<=observed && c.grant_slack_us && observed<=c.preparing &&
+              c.preparing<=c.prepare_sent && c.prepare_sent<=c.intent_queued &&
+              c.intent_started>=c.intent_queued && c.ready>=c.intent_queued &&
+              c.intent_file_sync_us+c.intent_directory_sync_us<=c.intent_durable-c.intent_started);
         const auto slack = prior_boundary-base;
         handoffs[version-2] = {slack,c.intent_started-base,c.intent_durable-base,c.ready-base,
                                slack-*c.grant_slack_us,*c.grant_slack_us,
                                prior_boundary-prior.collecting,prior.saving-prior.collecting,
                                base-prior.saving,prior.file_sync_us,prior.directory_sync_us,
-                               observed-base};
+                               observed-base,c.preparing-base,c.prepare_sent-base,c.intent_queued-base,
+                               c.intent_file_sync_us,c.intent_directory_sync_us};
     }
     void report(Time last) const {
         for (Time v=2; v<=last; ++v) {
@@ -84,6 +88,8 @@ struct ExitTrace {
                       << h.save << ' ' << h.file << ' ' << h.directory << ' ' << h.observer << '\n';
             std::cerr << "handoff_us " << v << ' ' << h.slack << ' ' << h.start << ' '
                       << h.durable << ' ' << h.ready << ' ' << h.guard << ' ' << h.grant << '\n';
+            std::cerr << "intent_work_us " << v << ' ' << h.preparing << ' ' << h.sent << ' '
+                      << h.queued << ' ' << h.intent_file << ' ' << h.intent_directory << '\n';
         }
     }
 };
