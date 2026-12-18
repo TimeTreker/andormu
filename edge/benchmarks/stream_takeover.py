@@ -1,0 +1,82 @@
+"""Exercise a pre-armed CPU stream on a specified filesystem. Host Mock only."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def parse(line, code, limit):
+    """Check the old and new Master clocks against the same boundary."""
+    row = line.split()
+    if row == ["no_cut"] and code == 3:
+        return dict(result="no_cut", passed=False)
+    if (len(row) not in (15, 16) or row[0] != "cut" or row[7] != "hot" or
+            (row[12], code, len(row)) not in (("rejected", 3, 16), ("resumed", 0, 15))):
+        raise ValueError(f"unexpected takeover result ({code}) {line!r}")
+    available, collect, save, file, directory, reap = map(int, row[1:7])
+    ready, verify, restore, intent = map(int, row[8:12])
+    slack = int(row[13])
+    if (min(collect, save, file, directory, reap) < 0 or file + directory > save or
+            available - collect - save - reap != slack or min(verify, restore, intent) < -1 or
+            (verify < 0 and restore >= 0) or (restore < 0 and intent >= 0)):
+        raise ValueError(f"inconsistent checkpoint or takeover stages {line!r}")
+    result = dict(result=row[12], collecting_slack_us=available, collect_us=collect, save_us=save,
+                  file_sync_us=file, directory_sync_us=directory, reap_us=reap, ready_slack_us=ready,
+                  release_slack_us=slack, verify_us=verify, restore_us=restore, intent_us=intent)
+    if code == 3:
+        calls, remaining = map(int, row[14:])
+        if calls not in (0, 1) or (verify >= 0 and not calls):
+            raise ValueError(f"invalid reconciliation count {line!r}")
+        return dict(result, passed=False, reconciliations=calls, remaining_us=remaining)
+    delay = int(row[14])
+    if (min(delay, verify, restore, intent) < 0 or ready < slack or
+            slack <= verify + restore + intent):
+        raise ValueError(f"invalid successful takeover {line!r}")
+    return dict(result, passed=delay <= limit, first_start_us=delay)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    inputs = ("binary", "dag", "deployment", "mock", "processes")
+    for name in inputs:
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
+    parser.add_argument("--mode", choices=("hot", "follow"), default="follow")
+    parser.add_argument("--rounds", required=True, type=int)
+    parser.add_argument("--max-first-start-us", required=True, type=int)
+    args = parser.parse_args()
+    if args.rounds < 1 or args.max_first_start_us < 0 or not args.directory.is_dir():
+        parser.error("expected positive rounds, nonnegative first start limit and existing directory")
+    paths = {key: getattr(args, key).resolve(strict=True) for key in inputs}
+
+    def identity():
+        return dict(sha256={key: hashlib.sha256(path.read_bytes()).hexdigest()
+                            for key, path in paths.items()}, device=args.directory.stat().st_dev)
+
+    original = identity()
+    env = dict(os.environ, EDGE_TAKEOVER_TRACE="1", EDGE_TAKEOVER_TMPDIR=str(args.directory.resolve()))
+    counts = Counter()
+    passed = 0
+    print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds,
+                          max_first_start_us=args.max_first_start_us)), flush=True)
+    for index in range(args.rounds):
+        probe = subprocess.run([*paths.values(), "--" + args.mode], capture_output=True,
+                               text=True, timeout=12, env=env)
+        if probe.stderr:
+            print(probe.stderr, end="", file=sys.stderr)
+        result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
+        counts[result["result"]] += 1
+        passed += result["passed"]
+        print(json.dumps(dict(result, index=index, exit=probe.returncode)), flush=True)
+    if identity() != original:
+        raise ValueError("takeover inputs or checkpoint device changed during measurement")
+    print(json.dumps(dict(counts=counts, passed=passed, checks_pass=passed == args.rounds)))
+    return 0 if passed == args.rounds else 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

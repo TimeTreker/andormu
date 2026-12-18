@@ -112,4 +112,17 @@ done
 
 设置 `EDGE_TAKEOVER_TRACE=1`，探针在有提交点时额外输出 `cut` 和六列微秒值。依次是旧主开始收集状态时的边界余量、收集与编码耗时、保存镜像总耗时、其中的文件同步、其中的目录同步、保存成功至旧进程组回收耗时。最后一项包含探针核对旧窗实例的时间。两项同步耗时已计入保存总耗时。应用可在 `StreamHooks::commit_trace` 提供 `CommitTrace`，在本窗 `retired` 中读取。每窗重新计时，未提交时 `durable` 为 0。
 
+可用[接管验收脚本](../benchmarks/stream_takeover.py)重复测试，`--directory` 指向待测文件系统上已有的目录。以下 1,000 微秒只用于演示，约束接管窗第一个实际启动距原定边界的延迟。节点时限仍由 DAG 定义。
+
+```sh
+python3 -B tests/stream_takeover_check.py
+app=applications/autodrive
+python3 benchmarks/stream_takeover.py build/test_stream_takeover \
+  "$app/dag.yaml" "$app/deployment-timer.yaml" "$app/mock.yaml" \
+  "$app/processes-spaced.yaml" --directory build --mode follow \
+  --rounds 10 --max-first-start-us 1000
+```
+
+输出 JSON Lines，首行为输入摘要、设备号和参数，其后每轮一行，末行汇总。只有所有轮次接管成功、首启动达标、前后输入摘要和设备号一致才返回 0。任一轮没有提交点、未完成接续或超限则返回 3。参数、探针执行、记录校验错误或缺少末行都不能作为完整试验。设备号仅用来检查试验对象，不能证明掉电持久性。
+
 加 `--follow` 让原主运行三窗后退出，要求备组依次完成三次预备，接管后执行第四窗。设置 `EDGE_TAKEOVER_TMPDIR` 指向已存在的受信目录可更换试验存储，默认在 /tmp 下创建一次性私有子目录。

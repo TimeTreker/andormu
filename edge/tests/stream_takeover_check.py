@@ -1,0 +1,35 @@
+"""Offline validation of the optional host takeover measurement."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+from stream_takeover import parse
+
+
+class Takeover(unittest.TestCase):
+    sample = "cut 3000 300 200 120 60 1500 hot 80000 200 350 110 resumed 1000 80"
+
+    def test_inclusive_limit(self):
+        self.assertTrue(parse(self.sample, 0, 80)["passed"])
+        self.assertFalse(parse(self.sample, 0, 79)["passed"])
+
+    def test_failed_rounds(self):
+        self.assertFalse(parse("no_cut", 3, 1000)["passed"])
+        for stages, calls in (("-1 -1 -1", 0), ("210 -1 -1", 1), ("210 801 -1", 1)):
+            row = f"cut 3000 300 200 120 60 1500 hot 80000 {stages} rejected 1000 {calls} -50"
+            self.assertFalse(parse(row, 3, 1000)["passed"])
+
+    def test_invalid_evidence(self):
+        for row, code in ((self.sample, 3), ("no_cut", 0), ("", 0), (self.sample + " extra", 0),
+                          (self.sample.replace("120", "180"), 0),
+                          (self.sample.replace("3000", "3001"), 0),
+                          (self.sample.replace("350", "-1"), 0),
+                          (self.sample.replace("350", "690"), 0),
+                          (self.sample.replace("80000", "999"), 0)):
+            with self.subTest(row=row, code=code), self.assertRaises(ValueError):
+                parse(row, code, 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
