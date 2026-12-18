@@ -2,6 +2,7 @@
 #include "../src/durable.hpp"
 #include "recovery_fixture.hpp"
 #include <cerrno>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 
@@ -58,6 +59,48 @@ constexpr Ruling first{{15,81,anchor,next,16,20},Verdict::Commit};
 constexpr Ruling second{{16,82,next,later,30,35},Verdict::Abort};
 Time clock_at() { return 5; }
 
+int pins(const struct stat& image) {
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+        const int fd = std::stoi(entry.path().filename().string());
+        struct stat st{};
+        if (fstat(fd,&st) || st.st_dev!=image.st_dev || st.st_ino!=image.st_ino) continue;
+        // Once unpinned, an inode number may be recycled for an anonymous
+        // staging file. Only O_PATH references count toward this bound.
+        const int flags = fcntl(fd,F_GETFL);
+        CHECK(flags>=0);
+        if (!(flags&O_PATH)) continue;
+        CHECK(fcntl(fd,F_GETFD)==FD_CLOEXEC);
+        ++count;
+    }
+    return count;
+}
+
+void deferred_marker() {
+    using detail::DurableFile;
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    ipc::wire::Writer active,next,body;
+    active.put(11);
+    next.put(12);
+    body.put(13);
+    CHECK(owner && owner->save(active));
+    struct stat first{},second{};
+    CHECK(!stat((dir.path+"/image").c_str(),&first));
+    CHECK(owner->stage_window(next,true));
+    const int expected = owner->reserved() ? 1 : 0;
+    CHECK(pins(first)==expected && owner->load()==active.bytes);
+    CHECK(owner->save_window(body) && owner->load()==body.bytes);
+    CHECK(pins(first)==expected && !owner->save(active));
+    CHECK(owner->save(next) && owner->load()==next.bytes);
+    CHECK(!stat((dir.path+"/image").c_str(),&second));
+    CHECK(owner->stage_window(active,true));
+    CHECK(!pins(first) && pins(second)==expected);
+    owner.reset();
+    auto view = DurableFile::inspect(dir.path);
+    CHECK(!pins(second) && view && view->load()==next.bytes);
+}
+
 // Each attempt uses a different process. _exit deliberately skips destructors.
 void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool drop=false,
              bool fail_write=false,Fault inject=Fault::None) {
@@ -94,6 +137,7 @@ void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool 
 }  // namespace
 
 int main() {
+    deferred_marker();
     Directory inspect;
     using detail::DurableFile;
     CHECK(!DurableFile::inspect(inspect.path));
@@ -160,10 +204,10 @@ int main() {
         CHECK(DurableFile::inspect(stream.path)->load()==replacement.bytes);
     }
 #ifdef EDGE_TEST_IO_ERRORS
-    for (auto injection : {Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+    for (bool defer : {false,true}) for (auto injection : {Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);
-        CHECK(owner && owner->save(data) && owner->stage_window(replacement));
+        CHECK(owner && owner->save(data) && owner->stage_window(replacement,defer));
         ipc::wire::Writer body;
         body.bytes.resize(DurableFile::window_bytes,42);
         writes = 0;

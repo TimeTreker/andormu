@@ -72,6 +72,9 @@ struct StreamCheckpoint {
     // only on resume, under the lease before restore and activation. It must
     // be read-only and time bounded. Standby processes already exist then.
     std::function<bool(const StreamRecoveryPoint&)> reconcile{};
+    // Keep one O_PATH reference to the current in-flight marker during
+    // staged replacement. The next planning pass releases the old inode.
+    bool defer_marker_reclaim = false;
 };
 struct StreamStandby {
     RunId previous; // exact active window, supplied by the supervisor

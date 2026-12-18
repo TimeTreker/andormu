@@ -195,6 +195,7 @@ int main(int argc,char** argv) {
     hooks.audit_inputs = true;
     hooks.checkpoint = StreamCheckpoint{dir.path,"mock-takeover-v1",false,
         [](const StreamRecoveryPoint&) { return false; }};
+    hooks.checkpoint->defer_marker_reclaim = true;
     auto [sender,receiver] = ipc::Channel::pair();
     auto [other,spare] = ipc::Channel::pair();
     int setup[2];

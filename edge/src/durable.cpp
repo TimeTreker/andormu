@@ -85,14 +85,32 @@ bool DurableFile::stage(const ipc::wire::Writer& record) {
     return !failed_;
 }
 
-bool DurableFile::stage_window(const ipc::wire::Writer& next) {
-    if (read_only_ || !owned() || staging_ || !stage(next)) return false;
+bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim) {
+    if (read_only_ || !owned() || staging_ || !prepared_record_.empty()) return false;
+    // The previous name no longer carries recovery authority. Let the
+    // planner pay for the last reference to its unlinked inode.
+    if (retired_>=0) {
+        const int fd = retired_;
+        retired_ = -1;
+        if (::close(fd)) { failed_ = true; return false; }
+    }
+    if (!stage(next)) return false;
     staging_ = true;
     if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.
     window_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
     ipc::Packet space(window_bytes+overhead);
     if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,nullptr) ||
-        lseek(window_,0,SEEK_SET)!=0) failed_ = true;
+        lseek(window_,0,SEEK_SET)!=0) {
+        failed_ = true;
+        return false;
+    }
+    if (!defer_marker_reclaim) return true;
+    // Pin only the active marker until the next planning pass. O_PATH
+    // cannot read, rewrite or sync it. The replacement and both durability
+    // barriers are unchanged, even on the final checkpoint before a crash.
+    retired_ = openat(dir_,"image",O_PATH|O_NOFOLLOW|O_CLOEXEC);
+    struct stat st{};
+    if (retired_<0 || !regular(retired_,st)) failed_ = true;
     return !failed_;
 }
 
@@ -152,6 +170,7 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
 }
 
 DurableFile::~DurableFile() {
+    if (retired_>=0) ::close(retired_);
     if (window_>=0) ::close(window_);
     if (prepared_>=0) ::close(prepared_);
     if (lock_>=0) ::close(lock_);

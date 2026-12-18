@@ -11,6 +11,7 @@ class StreamCut {
     std::string identity;
     std::uint64_t signature = 0;
     bool guarded = false;
+    bool defer_marker_reclaim = false;
     bool standby = false;
     // An exact wire prefix per carried generation. Build once while the
     // primary runs, then compare against the leased image in canonical order.

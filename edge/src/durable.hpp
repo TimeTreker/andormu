@@ -37,7 +37,7 @@ public:
     // Under the stream lease, stage anonymous storage for the next cut
     // and the exact intent that must follow it. Publish in that order.
     static constexpr std::size_t window_bytes = 16384;
-    bool stage_window(const ipc::wire::Writer& next_intent);
+    bool stage_window(const ipc::wire::Writer& next_intent,bool defer_marker_reclaim=false);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     bool promote();
@@ -66,6 +66,7 @@ private:
     std::string standby_path_;
     int prepared_ = -1;
     int window_ = -1;
+    int retired_ = -1;
     bool staging_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;

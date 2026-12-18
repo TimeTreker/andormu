@@ -104,6 +104,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
                      std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
     identity = options.identity;
     guarded = bool(options.reconcile);
+    defer_marker_reclaim = options.defer_marker_reclaim;
     if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
     signature = configuration(dag,layout);
     if (options.resume) for (const auto& t : dag.graph.tasks)
@@ -311,7 +312,7 @@ bool StreamCut::stage_intent(RunId run) {
 bool StreamCut::stage_window(RunId run) {
     if (run.version==UINT64_MAX) return true;
     ++run.version;
-    return file->stage_window(intent(run));
+    return file->stage_window(intent(run),defer_marker_reclaim);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {
