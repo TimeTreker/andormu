@@ -67,11 +67,11 @@ bool valid_header(const Message& m) {
            (m.kind == Kind::Activate ? m.activate_at > 0 : m.activate_at == 0) &&
            (m.kind == Kind::Progress) == m.progress.has_value();
 }
-}  // namespace
 
-Packet encode(const Message& m) {
-    if (!valid_header(m)) return {};
-    Writer w;
+bool encode_into(const Message& m,Writer& w) {
+    w.bytes.clear();
+    w.valid = true;
+    if (!valid_header(m)) return false;
     // Fit control frames and typical progress records in one allocation.
     w.bytes.reserve(m.progress || m.timing ? 256 : 104);
     const auto& s = m.slice;
@@ -87,30 +87,36 @@ Packet encode(const Message& m) {
         const auto& e = *m.timing;
         w.string(e.task); w.string(e.lane);
         if (!put_code(w,limits,e.constraint) || !put_code(w,actions,e.action) ||
-            !put_code(w,outputs,e.output)) return {};
+            !put_code(w,outputs,e.output)) return false;
         w.put((e.in_flight ? 1 : 0) | (!e.port.empty() ? 2 : 0),1);
         if (!e.port.empty()) w.string(e.port);
         w.time(e.limit); w.time(e.observed);
     }
     if (m.progress) {
         const auto& p = *m.progress;
-        if (!p.slot || p.inputs.size() > max_inputs) return {};
+        if (!p.slot || p.inputs.size() > max_inputs) return false;
         w.string(p.task); w.string(p.lane); w.put(p.slot); w.time(p.planned);
         w.put((p.started ? 1 : 0) | (p.finished ? 2 : 0) | (p.issue ? 4 : 0),1);
         if (p.started) w.time(*p.started);
         if (p.finished) w.time(*p.finished);
         if (p.issue) {
             auto it = std::find(std::begin(failures),std::end(failures),*p.issue);
-            if (it == std::end(failures)) return {};
+            if (it == std::end(failures)) return false;
             w.put(static_cast<std::size_t>(it-failures),1);
         }
         std::size_t code = 0;
         while (code < std::size(outcomes) && outcomes[code] != p.outcome) ++code;
-        if (code == std::size(outcomes)) return {};
+        if (code == std::size(outcomes)) return false;
         w.put(code,1); w.put(p.inputs.size(),2);
         for (const auto& [port,id] : p.inputs) { w.string(port); w.string(id); }
     }
-    if (!w.valid) return {};
+    return w.valid;
+}
+}  // namespace
+
+Packet encode(const Message& m) {
+    Writer w;
+    if (!encode_into(m,w)) return {};
     return std::move(w.bytes);
 }
 
@@ -202,7 +208,12 @@ void Channel::close() {
     if (fd_ >= 0) ::close(std::exchange(fd_,-1));
 }
 Status Channel::send(const Message& m) const {
-    return send_packet(encode(m));
+    // send_packet synchronously copies the whole datagram or fails. Keep
+    // one frame per sending thread, never shared with journals or replay.
+    thread_local Writer frame;
+    frame.bytes.reserve(max_packet);
+    if (!encode_into(m,frame)) return Status::Invalid;
+    return send_packet(frame.bytes);
 }
 Status Channel::send_packet(const Packet& bytes) const {
     if (bytes.empty() || bytes.size()>max_packet) return Status::Invalid;

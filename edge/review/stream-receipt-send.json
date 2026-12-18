@@ -1,0 +1,212 @@
+{
+  "source": "#include \"andormu/edge/ipc.hpp\"\n#include \"count_allocations.hpp\"\n#include <chrono>\n#include <iostream>\n#include <unistd.h>\nusing namespace andormu::edge;\nusing namespace andormu::edge::ipc;\nusing namespace std::chrono;\nint main() {\n    const Slice id{{11,12,13,14},{15,16},17};\n    auto [tx,rx] = Channel::pair();\n    for (unsigned n : {0,1,8,256}) {\n        Message m{id,Kind::Ready,1,456};\n        if (n) {\n            m.kind = Kind::Progress;\n            m.progress = Progress{\"sensor_fusion/2048\",\"fusion\",1,80,80,81,CpuOutcome::Completed,{}};\n            m.progress->inputs.assign(n,{\"source\",\"imu/12345\"});\n        }\n        const auto ref = encode(m);\n        Packet packet;\n        allocations = 0;\n        for (int i=-500; i<10000; ++i) {\n            counting = i>=0;\n            const auto t = steady_clock::now();\n            const auto s = tx.send(m);\n            const auto ns = duration_cast<nanoseconds>(steady_clock::now()-t).count();\n            counting = false;\n            if (s!=Status::Ok || rx.receive_packet(getpid(),packet,0ms)!=Status::Ok || ref!=packet) return 1;\n            if (i>=0) std::cout << n << ' ' << ns << ' ' << allocations << '\\n';\n        }\n    }\n}\n",
+  "compile": "/usr/bin/c++ -O3 -DNDEBUG -Iinclude -Itests send.cpp libandormu_edge.a -o send",
+  "archive_sha256": {
+    "before": "fabcae76d9f90a0ce80f79ca56d484d0a46bae7e2b75ae654acbcb656a5e59f1",
+    "after": "1a05adc9141adce9c49d60cf60c3a891b0d8e37bddd1700ce3b8fb9a6072617e"
+  },
+  "batches": [
+    {
+      "side": "before",
+      "sha256": "2c224ce65582de14707a0d9f7f025348a30e5118045a20ec849f7bbfabb83eb3",
+      "samples": {
+        "0": {
+          "sends": 10000,
+          "allocations": 10000,
+          "ns_p50": 2152.0,
+          "ns_p99": 2420,
+          "ns_p999": 11855,
+          "ns_max": 14615
+        },
+        "1": {
+          "sends": 10000,
+          "allocations": 10000,
+          "ns_p50": 2213.0,
+          "ns_p99": 2534,
+          "ns_p999": 18271,
+          "ns_max": 30856
+        },
+        "8": {
+          "sends": 10000,
+          "allocations": 20000,
+          "ns_p50": 2518.0,
+          "ns_p99": 2702,
+          "ns_p999": 21029,
+          "ns_max": 75017
+        },
+        "256": {
+          "sends": 10000,
+          "allocations": 60000,
+          "ns_p50": 12994.0,
+          "ns_p99": 29574,
+          "ns_p999": 33488,
+          "ns_max": 90553
+        }
+      }
+    },
+    {
+      "side": "after",
+      "sha256": "e59a0de3bc682a5cebe8b9e58c0b713cf5652135b04817f1b6ee070978800f33",
+      "samples": {
+        "0": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2506.0,
+          "ns_p99": 2750,
+          "ns_p999": 14385,
+          "ns_max": 192806
+        },
+        "1": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2668.0,
+          "ns_p99": 3005,
+          "ns_p999": 19645,
+          "ns_max": 73784
+        },
+        "8": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2963.0,
+          "ns_p99": 3307,
+          "ns_p999": 23203,
+          "ns_max": 116239
+        },
+        "256": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 12291.0,
+          "ns_p99": 30449,
+          "ns_p999": 47626,
+          "ns_max": 240740
+        }
+      }
+    },
+    {
+      "side": "after",
+      "sha256": "cd77e2d97c09d2487bbdaa7b3d95019ec1f80246d67f4179bb2f3e4b2d06353d",
+      "samples": {
+        "0": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2187.0,
+          "ns_p99": 2549,
+          "ns_p999": 18990,
+          "ns_max": 162519
+        },
+        "1": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2671.0,
+          "ns_p99": 3010,
+          "ns_p999": 19222,
+          "ns_max": 52792
+        },
+        "8": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 2986.0,
+          "ns_p99": 3464,
+          "ns_p999": 19696,
+          "ns_max": 38310
+        },
+        "256": {
+          "sends": 10000,
+          "allocations": 0,
+          "ns_p50": 11713.0,
+          "ns_p99": 25960,
+          "ns_p999": 30768,
+          "ns_max": 81129
+        }
+      }
+    },
+    {
+      "side": "before",
+      "sha256": "b7f4ecaf4d93af20208037aa4dee925d2457b854b331b592e48a91d9ca41c510",
+      "samples": {
+        "0": {
+          "sends": 10000,
+          "allocations": 10000,
+          "ns_p50": 2154.0,
+          "ns_p99": 2382,
+          "ns_p999": 12833,
+          "ns_max": 15583
+        },
+        "1": {
+          "sends": 10000,
+          "allocations": 10000,
+          "ns_p50": 2182.0,
+          "ns_p99": 3483,
+          "ns_p999": 22139,
+          "ns_max": 246203
+        },
+        "8": {
+          "sends": 10000,
+          "allocations": 20000,
+          "ns_p50": 2883.0,
+          "ns_p99": 3130,
+          "ns_p999": 14797,
+          "ns_max": 19538
+        },
+        "256": {
+          "sends": 10000,
+          "allocations": 60000,
+          "ns_p50": 14631.0,
+          "ns_p99": 26105,
+          "ns_p999": 37513,
+          "ns_max": 296276
+        }
+      }
+    }
+  ],
+  "pooled": {
+    "after-0": {
+      "ns_p50": 2380.0,
+      "ns_p99": 2745,
+      "ns_p999": 17995,
+      "ns_max": 192806
+    },
+    "after-1": {
+      "ns_p50": 2670.0,
+      "ns_p99": 3006,
+      "ns_p999": 19379,
+      "ns_max": 73784
+    },
+    "after-8": {
+      "ns_p50": 2974.0,
+      "ns_p99": 3375,
+      "ns_p999": 22096,
+      "ns_max": 116239
+    },
+    "after-256": {
+      "ns_p50": 12151.0,
+      "ns_p99": 27474,
+      "ns_p999": 46167,
+      "ns_max": 240740
+    },
+    "before-0": {
+      "ns_p50": 2153.0,
+      "ns_p99": 2407,
+      "ns_p999": 12546,
+      "ns_max": 15583
+    },
+    "before-1": {
+      "ns_p50": 2194.0,
+      "ns_p99": 3230,
+      "ns_p999": 20383,
+      "ns_max": 246203
+    },
+    "before-8": {
+      "ns_p50": 2800.0,
+      "ns_p99": 3107,
+      "ns_p999": 18899,
+      "ns_max": 75017
+    },
+    "before-256": {
+      "ns_p50": 14472.5,
+      "ns_p99": 26900,
+      "ns_p999": 34367,
+      "ns_max": 296276
+    }
+  }
+}

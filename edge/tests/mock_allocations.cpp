@@ -1,31 +1,12 @@
 #include "andormu/edge/mock.hpp"
 #include "check.hpp"
+#include "count_allocations.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <fstream>
-#include <new>
 #include <stdexcept>
 
 using namespace andormu::edge;
-
-namespace {
-// Single-threaded callback probe. Count ordinary allocations, including
-// long field names and any's storage, separately from input construction.
-std::size_t allocations = 0;
-bool counting = false;
-}
-
-void* operator new(std::size_t n) {
-    if (counting) ++allocations;
-    if (auto* p = std::malloc(n ? n : 1)) return p;
-    throw std::bad_alloc();
-}
-void* operator new[](std::size_t n) { return ::operator new(n); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p,std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p,std::size_t) noexcept { std::free(p); }
 
 int main(int argc,char** argv) {
     CHECK(argc==4);

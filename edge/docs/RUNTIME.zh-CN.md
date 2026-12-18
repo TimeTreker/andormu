@@ -35,6 +35,8 @@
 
 每方向一个写入者，非阻塞发送，内核队列满显式返回 Full。[Inbox](../src/ipc.cpp) 从 1 起只接受连续序号，保留最近 64 包核对重复和内容冲突。旧包、缺口和错误代次不能推进水位。补齐缺口时须从下一期望序号重新提交。[进程重启后的对账](RECOVERY.zh-CN.md)支持持久化原包、连续水位和有界乱序缓存。
 
+`Channel::send` 每个发送线程首次使用时预留一帧 16 KiB 的编码区，后续发送复用。每次编码前清除长度和失败标志，非法帧不发送。返回时没有异步引用，队列已满仍返回 Full。`encode`、日志和重放窗口各自持有字节。预热发送测试只覆盖已经构造好的消息，不包含组装输入、持久化、接收和验证。
+
 ## Runtime Master 与 CPU 域
 
 部署要求固定存储卷时，serve_cpu 的 required_volume 取自独立见证记录，禁止为零，必须同时提供回执目录。工作进程在 Register、Ready、处理 Activate 和续期时用已加锁的目录描述符核对[卷配置与身份](PLATFORM.zh-CN.md)。Register、Load、Ready 使用 AND v2，在发送时刻后新增 64 位大端卷标识。受控 Activate 和 Renew 使用 AND v3，在卷标识后增加独占截止时刻 valid_until，Activate 另带绝对激活时刻。两端须一起升级，受控工作进程拒绝没有期限的激活。Progress、Drained、Stop、Stopped 和历史回执仍是 v1。未配置的普通 CPU 模式保持原有协议。

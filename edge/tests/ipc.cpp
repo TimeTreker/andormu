@@ -2,6 +2,7 @@
 #include "../src/receipts.hpp"
 #include "check.hpp"
 #include "fixtures.hpp"
+#include "count_allocations.hpp"
 #include <algorithm>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -174,6 +175,27 @@ int main() {
     CHECK(receiver.receive_packet(getpid(),received,100ms)==Status::Ok && received==frame);
     CHECK(received.data()==storage);
     Message actual{};
+    CHECK(receiver.receive(getpid(),actual,0ms)==Status::Timeout);
+    Packet sent;
+    const Message ready{id,Kind::Ready,1,456};
+    const auto control = encode(ready);
+    const auto progress = encode(many);
+    alert.volume = 0;
+    const auto timing = encode(alert);
+    CHECK(sender.send(ready)==Status::Ok);
+    CHECK(receiver.receive_packet(getpid(),sent,0ms)==Status::Ok && sent==control);
+    for (int i=0; i<32; ++i) {
+        counting = true;
+        CHECK(sender.send(many)==Status::Ok);
+        CHECK(sender.send(large)==Status::Invalid); // partial frame invalidates writer
+        CHECK(sender.send(alert)==Status::Ok);
+        CHECK(sender.send(ready)==Status::Ok);
+        counting = false;
+        CHECK(receiver.receive_packet(getpid(),sent,0ms)==Status::Ok && sent==progress);
+        CHECK(receiver.receive_packet(getpid(),sent,0ms)==Status::Ok && sent==timing);
+        CHECK(receiver.receive_packet(getpid(),sent,0ms)==Status::Ok && sent==control);
+    }
+    CHECK(allocations==0);
     CHECK(receiver.receive(getpid(),actual,0ms)==Status::Timeout);
     CHECK(sender.send(m)==Status::Ok);
     CHECK(receiver.receive(getpid()+1,actual,100ms)==Status::Stale);
