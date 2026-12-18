@@ -73,6 +73,8 @@ if(ANDORMU_EDGE_YAML)
     set(autodrive_dir ${CMAKE_CURRENT_SOURCE_DIR}/applications/autodrive)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     if(TARGET test_deployment)
+      add_test(NAME deployment_launch_report COMMAND ${Python3_EXECUTABLE}
+        -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/deployment_launch_report.py)
       add_test(NAME stream_takeover_check COMMAND ${Python3_EXECUTABLE}
         -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_takeover_check.py)
       add_test(NAME dag_deploy COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_deploy.py

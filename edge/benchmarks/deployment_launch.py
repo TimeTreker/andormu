@@ -28,16 +28,24 @@ def check(root, expected):
 def validate(row, windows, traced, sessions):
     workers, summary = row["workers"], row["summary"]
     session = row["attempt"]["session"]
-    require(row["attempt"]["kind"] == "attempt" and int(session) > 0 and session not in sessions,
+    require(all(type(row[k]) is int and row[k] >= 0 for k in
+                ("before_us", "spawn_to_activation_us", "finished_us", "windows", "code")),
+            "invalid launch timing")
+    require(row["attempt"]["kind"] == "attempt" and isinstance(session, str) and session.isdecimal()
+            and str(int(session)) == session and int(session) > 0 and session not in sessions,
             "missing or reused session")
+    require(all(type(w[k]) is int and w[k] > 0 for w in workers
+                for k in ("domain", "pid", "tasks", "activation_us")), "invalid worker counters")
     require(len(workers) == 3 and {w["name"] for w in workers} == {"capture", "driving", "perception"}
             and len({w["pid"] for w in workers}) == len({w["domain"] for w in workers}) == 3,
             "wrong process group")
     at = row["before_us"] + row["spawn_to_activation_us"]
     require(row["before_us"] < at < row["finished_us"] and
-            all(w["kind"] == "process" and w["session"] == session and w["stopped"] and
+            all(w["kind"] == "process" and w["session"] == session and w["stopped"] is True and
                 w["activation_us"] == at for w in workers), "inconsistent activation")
-    require(row["windows"] == windows and summary["kind"] == "deployment" and summary["mock"] and
+    require(all(type(summary[k]) is int for k in ("tasks", "completed", "timing_events")),
+            "invalid counter type")
+    require(row["windows"] == windows and summary["kind"] == "deployment" and summary["mock"] is True and
             sum(w["tasks"] for w in workers) == summary["tasks"] == 80 * windows - 8,
             "unexpected autodrive task count")
     require(0 <= summary["completed"] <= summary["tasks"] and summary["timing_events"] >= 0,

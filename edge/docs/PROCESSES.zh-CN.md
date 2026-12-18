@@ -26,11 +26,13 @@ spec:
 
 上述值为绝对微秒。工作进程可能在创建其他进程时就开始初始化。最后一段包括 Master 检查和就绪握手，不代表所有子进程的 CPU 时间。有限部署采用原有 50,000 微秒提前量，`ready` 取共同激活时刻减该值。C++ 报告里未达到的采样点为 0，调用方需重新编译。滚动部署不填这些字段。
 
-使用 [启动测量脚本](../benchmarks/deployment_launch.py) 复测本机已试装且可信的自动驾驶 CPU Mock 目录。摘要取自构建结果，脚本在前后两次按规范归档核对文件内容。第一条命令轮换 1、5、15、30 窗，每档四次。第二条命令使用原服务输出，固定 30 窗，按旧新新旧、新旧旧新执行。两种模式均按行输出 JSON，全部计时通过时返回 0，任一计时失败返回 3。脚本不会切换当前版本。
+使用 [启动测量脚本](../benchmarks/deployment_launch.py) 复测本机已试装且可信的自动驾驶 CPU Mock 目录。摘要取自构建结果，脚本在前后两次按规范归档核对文件内容。第一条命令轮换 1、5、15、30 窗，每档四次。第二条命令使用原服务输出，固定 30 窗，按旧新新旧、新旧旧新执行。两种模式均按行输出 JSON，全部计时通过时返回 0，任一计时失败返回 3。脚本不会切换当前版本。 将两份输出分别存为 `startup.jsonl` 和 `compare.jsonl`。[离线复算](../benchmarks/deployment_launch_report.py)按采样顺序核对两批观测及 24 个独立会话。`BINARY_SHA256` 取自当前候选构建的可执行文件摘要。输出按阶段结束点命名，表示相邻采样点的耗时中位数。日志摘要用于复核记录完整性，不能单独证明来源。
 
 ```bash
 python3 -B benchmarks/deployment_launch.py "$CURRENT" "$SHA256"
 python3 -B benchmarks/deployment_launch.py "$CURRENT" "$SHA256" --previous "$PREVIOUS" "$PREVIOUS_SHA256"
+python3 -B benchmarks/deployment_launch_report.py launch.json --create startup.jsonl compare.jsonl "$SHA256" "$PREVIOUS_SHA256" "$BINARY_SHA256"
+python3 -B benchmarks/deployment_launch_report.py launch.json
 ```
 
 省略窗数时只运行一窗。进程级摘要包含 PID、会话和激活时刻。退出码 0 要求所有进程正常排空退出、任务全部完成、没有计时事件。3 表示任务或计时条件未满足，1 表示部署、监督或清理失败，2 表示参数错误。默认进展超时为 3 秒，必须覆盖启动、空闲和最长执行间隔。到期后停止授权并在清理宽限期后终止本次启动的未退出子进程。父进程消失时由 Linux 通知本次工作进程退出。
