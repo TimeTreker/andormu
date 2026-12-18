@@ -124,17 +124,24 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
     return pin_image(retired_);
 }
 
-bool DurableFile::promote() {
+bool DurableFile::promote(PromotionTimes* times) {
+    using namespace std::chrono;
+    auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
+    if (times) *times = {};
     if (standby_path_.empty() || failed_ || owner_!=getpid() ||
         flock(lock_,LOCK_EX|LOCK_NB)) return false;
     failed_ = true;
+    if (times) times->locked = now();
     // An old descriptor must not fence a new directory or a replaced lock.
     struct stat dir{},path{},held{},named{};
     if (fstat(dir_,&dir) || lstat(standby_path_.c_str(),&path) ||
         dir.st_dev!=path.st_dev || dir.st_ino!=path.st_ino ||
         !regular(lock_,held) || fstatat(dir_,"lock",&named,AT_SYMLINK_NOFOLLOW) ||
         held.st_dev!=named.st_dev || held.st_ino!=named.st_ino ||
-        (unlinkat(dir_,"pending",0) && errno!=ENOENT) || fsync(dir_)) return false;
+        (unlinkat(dir_,"pending",0) && errno!=ENOENT)) return false;
+    if (times) times->syncing = now();
+    if (fsync(dir_)) return false;
+    if (times) times->synced = now();
     standby_path_.clear();
     failed_ = false;
     return true;

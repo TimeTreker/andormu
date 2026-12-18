@@ -11,6 +11,7 @@ import sys
 
 # Same order as timing_names in graph.hpp. Separate from terminal outcomes.
 LIMITS = ("missed_slot", "budget", "deadline", "cutoff", "visibility", "age", "skew", "end_to_end")
+PROMOTION = ("loss_notice_us", "release_gap_us", "lock_us", "identity_us", "sync_us", "load_us")
 
 
 def parse(line, code, limit):
@@ -107,12 +108,34 @@ def check_events(result):
         raise ValueError("failed-window event totals disagree")
 
 
+def check_promotion(result, mode):
+    """The loss notification is inside master exit, the release gap precedes verification."""
+    if "promotion" not in result:
+        return  # Earlier probes and failures before the standby reached the guard.
+    p = result["promotion"]
+    if (result["result"] == "no_cut" or not isinstance(p, dict) or
+            set(p) != set(PROMOTION) or any(type(v) is not int or v < -1 for v in p.values())):
+        raise ValueError("invalid promotion trace")
+    notice, gap, *parts = (p[k] for k in PROMOTION)
+    if ((mode == "hot") != (notice == -1) or notice > result["master_exit_us"] or gap < 0 or
+            any(a == -1 and b != -1 for a, b in zip(parts, parts[1:])) or
+            (parts[0] >= 0 and gap >= result["release_slack_us"])):
+        raise ValueError("invalid promotion sequence")
+    verify = result["verify_us"]
+    if verify >= 0 and (min(parts) < 0 or sum(parts) > verify):
+        raise ValueError("inconsistent promotion duration")
+    if result["result"] == "resumed" and (
+            result["release_slack_us"] <= gap + verify + result["restore_us"] + result["intent_us"]):
+        raise ValueError("activation expired during promotion")
+
+
 def validate_trace(result, stderr, mode):
     """Tie the primary's last collection and exit stages to the Ready trace."""
     exits = []
     windows = []
     failures = []
     predecessors = []
+    promotions = []
     headers, events_by_task = [], []
     for line in stderr.splitlines():
         fields = line.split()
@@ -122,6 +145,8 @@ def validate_trace(result, stderr, mode):
             events_by_task.append(fields[1:])
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "promotion_us":
+            promotions.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "coverage_us":
             windows.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "cut_failure":
@@ -129,7 +154,7 @@ def validate_trace(result, stderr, mode):
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
     if result["result"] == "no_cut":
-        if exits or windows or len(failures) > 1 or len(predecessors) > len(failures):
+        if exits or windows or promotions or len(failures) > 1 or len(predecessors) > len(failures):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
             version, reason, grant, incomplete, events, missed, first, *detail = failures[0]
@@ -173,6 +198,11 @@ def validate_trace(result, stderr, mode):
             sum(exits[0]) != result["reap_us"]):
         raise ValueError("missing or inconsistent exit stages")
     result["observer_us"], result["master_exit_us"], result["worker_reap_us"] = exits[0]
+    if promotions:
+        if len(promotions) != 1 or len(promotions[0]) != len(PROMOTION):
+            raise ValueError("invalid promotion fields")
+        result["promotion"] = dict(zip(PROMOTION, promotions[0]))
+        check_promotion(result, mode)
     expected = {"paired": 3, "paired-even": 4}.get(mode, 0)
     if len(windows) != expected:
         raise ValueError("incomplete standby coverage")

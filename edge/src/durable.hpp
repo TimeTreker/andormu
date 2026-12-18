@@ -22,6 +22,10 @@ struct StageTimes {
     std::chrono::nanoseconds intent{},window{};
 };
 
+struct PromotionTimes {
+    Time locked = 0, syncing = 0, synced = 0; // absolute steady-clock microseconds
+};
+
 // A trusted, private directory per log, provisioned exactly once. Linux only.
 class DurableFile {
 public:
@@ -46,7 +50,7 @@ public:
                       std::size_t body_bytes=window_bytes,StageTimes* times=nullptr);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
-    bool promote();
+    bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
     bool owned() const;

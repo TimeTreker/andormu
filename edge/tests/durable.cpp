@@ -152,7 +152,9 @@ int main() {
     detail::SyncTimes times{-1ns,-1ns};
     CHECK(log->save(data,&times) && times.file>=0ns && times.directory>=0ns);
     auto standby = DurableFile::standby(inspect.path);
-    CHECK(standby && !standby->owned() && !standby->promote());
+    detail::PromotionTimes promotion{1,2,3};
+    CHECK(standby && !standby->owned() && !standby->promote(&promotion));
+    CHECK(!promotion.locked && !promotion.syncing && !promotion.synced);
     ipc::wire::Writer replacement;
     replacement.put(100);
     CHECK(standby->prewrite(replacement) && log->load()==data.bytes);
@@ -179,7 +181,8 @@ int main() {
         _exit(0);
     }
     close(release[0]);
-    CHECK(standby->promote() && standby->owned() && !standby->promote());
+    CHECK(standby->promote(&promotion) && standby->owned() && !standby->promote());
+    CHECK(promotion.locked && promotion.syncing>=promotion.locked && promotion.synced>=promotion.syncing);
     CHECK(standby->load()==data.bytes && !std::filesystem::exists(inspect.path+"/pending"));
     CHECK(!standby->save(data));
     CHECK(standby->save(replacement,nullptr,true) && standby->load()==replacement.bytes);
@@ -193,7 +196,8 @@ int main() {
     auto stale = DurableFile::standby(inspect.path);
     CHECK(stale && std::filesystem::remove(inspect.path+"/lock"));
     std::ofstream(inspect.path+"/lock") << "different";
-    CHECK(!stale->promote() && !stale->owned());
+    CHECK(!stale->promote(&promotion) && !stale->owned());
+    CHECK(promotion.locked && !promotion.syncing && !promotion.synced);
     for (auto reserve : {8134u,16384u}) for (auto size : {8u,8134u,16384u,32000u}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);
@@ -229,6 +233,20 @@ int main() {
         CHECK(view && view->load()==(injection==Fault::DirSync ? body.bytes : data.bytes));
     }
     writes = 0;
+    {
+        Directory disk;
+        auto owner = DurableFile::open(disk.path,true);
+        CHECK(owner && owner->save(data));
+        auto candidate = DurableFile::standby(disk.path);
+        owner.reset();
+        armed = Fault::DirSync;
+        CHECK(candidate && !candidate->promote(&promotion) && !candidate->owned());
+        CHECK(armed==Fault::None && promotion.locked && promotion.syncing>=promotion.locked &&
+              !promotion.synced && candidate->load().empty() && !candidate->promote());
+        candidate.reset();
+        auto reopened = DurableFile::open(disk.path,false);
+        CHECK(reopened && reopened->load()==data.bytes);
+    }
     for (bool defer : {false,true}) for (auto injection : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory disk;
         auto prior = DurableFile::open(disk.path,true);

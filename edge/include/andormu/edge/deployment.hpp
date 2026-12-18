@@ -91,6 +91,8 @@ struct StreamStandby {
 struct TakeoverTrace {
     // Steady-clock microseconds. A zero means that stage did not complete.
     Time released = 0, verified = 0, restored = 0, durable = 0;
+    // Inside verification. A checked envelope is not yet a validated cut.
+    Time locked = 0, syncing = 0, synced = 0, loaded = 0;
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

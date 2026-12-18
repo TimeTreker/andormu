@@ -323,6 +323,7 @@ void hot_standby() {
     // A false release signal cannot displace the live group.
     CHECK(failed(try_resume(),Error::InvalidBoundary) && !calls);
     CHECK(trace.released && !trace.verified && !trace.restored && !trace.durable);
+    CHECK(!trace.locked && !trace.syncing && !trace.synced && !trace.loaded);
     hooks.standby->previous.version++;
     CHECK(failed(try_resume(),Error::InvalidBoundary));
     hooks.standby->previous = first;
@@ -336,6 +337,8 @@ void hot_standby() {
         return true;
     };
     CHECK(failed(try_resume(),Error::InvalidBoundary) && calls==1);
+    CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&
+          trace.synced>=trace.syncing && trace.loaded>=trace.synced && !trace.verified);
     hooks.standby->await_release = []{return true;};
     approve = true;
     hooks.standby->preview.back() ^= 1; // Valid encoding, unequal retention limit.
@@ -355,6 +358,8 @@ void hot_standby() {
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
+    CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&
+          trace.synced>=trace.syncing && trace.loaded>=trace.synced && trace.verified>=trace.loaded);
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);

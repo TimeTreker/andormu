@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .stream_takeover import block_size, check_events, check_storage, trial
+    from .stream_takeover import block_size, check_events, check_promotion, check_storage, trial
 else:
-    from stream_takeover import block_size, check_events, check_storage, trial
+    from stream_takeover import block_size, check_events, check_promotion, check_storage, trial
 
 
 def boundary(row, limit):
@@ -28,6 +28,21 @@ def boundary(row, limit):
     for stage in ("collect", "save", "observer", "master_exit", "worker_reap",
                   "verify", "restore", "intent"):
         cost = row[stage + "_us"]
+        if stage == "verify" and "promotion" in row:
+            # No overlap with reaping. The lock through load stages are
+            # contained in verify, even when it never reported completion.
+            p = row["promotion"]
+            remaining -= p["release_gap_us"]
+            if remaining <= 0:
+                return "release_gap"
+            elapsed = 0
+            for phase in ("lock", "identity", "sync", "load"):
+                duration = p[phase + "_us"]
+                if duration == -1:
+                    return "incomplete_" + phase
+                elapsed += duration
+                if remaining <= elapsed:
+                    return "promotion_" + phase
         if cost == -1:
             return "incomplete_" + stage
         remaining -= cost
@@ -114,6 +129,7 @@ def summarize(lines, *, timing=False):
             result = row["result"]
             check_events(row)
             check_storage(row, tags.get("cut_mode", mode))
+            check_promotion(row, tags.get("cut_mode", mode))
             if (result not in ("no_cut", "rejected", "resumed") or
                     row["exit"] != (0 if result == "resumed" else 3)):
                 raise ValueError("inconsistent outcome")

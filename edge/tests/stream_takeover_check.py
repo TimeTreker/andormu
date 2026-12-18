@@ -184,6 +184,37 @@ class Takeover(unittest.TestCase):
             dict(version=1, offset_us=0, constraint="missed_slot", task="source/0", count=2),
             dict(version=2, offset_us=5000, constraint="missed_slot", task="source/0", count=1)])
 
+    def test_promotion(self):
+        trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        first = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(first, trace, "hot")
+        self.assertEqual(boundary(first, 80), "resumed")
+        self.assertEqual(first["promotion"]["sync_us"], 140)
+        for bad in (trace + "promotion_us -1 5 10 20 140 25", trace.replace("-1", "1"),
+                    trace.replace("5 10", "-1 10"), trace.replace("140", "-1"),
+                    trace.replace("140", "146"), trace.replace("140 25", "140"),
+                    trace.replace("5 10", "340 10")):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), bad, "hot")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), trace.splitlines()[1], "hot")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        first["promotion"]["load_us"] = -1
+        with self.assertRaises(ValueError):
+            list(summarize(map(json.dumps, [header, first, totals])))
+        for slack, phase in ((5, "release_gap"), (15, "promotion_lock"), (35, "promotion_identity"),
+                             (175, "promotion_sync"), (200, "promotion_load"), (201, "incomplete_verify")):
+            row = parse(f"cut {2000+slack} 300 200 120 60 1500 hot 80000 -1 -1 -1 rejected {slack} 0 -50",
+                        3, 80)
+            evidence = trace.replace("-1 5", "950 5")
+            if slack == 5:
+                evidence = evidence.replace("10 20 140 25", "-1 -1 -1 -1")
+            validate_trace(row, evidence, "follow")
+            self.assertEqual(boundary(row, 80), phase)
+            with self.assertRaises(ValueError):
+                validate_trace(row, evidence.replace("950", "1101"), "follow")
+
     def test_failed_primary_clock(self):
         def failed(slack, ready=140, total=200):
             grant = slack - total

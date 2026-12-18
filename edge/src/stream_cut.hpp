@@ -26,7 +26,8 @@ class StreamCut {
     std::map<std::string,std::set<std::string>> nodes_by_process;
     std::map<std::string,ipc::Packet> states;
     bool recover(const StreamCheckpoint&,const Dag&,const ProcessLayout&,RunId,const Rings&,
-                 BoundaryState&,std::map<std::string,Time>&,Exchange&,const StreamStandby*);
+                 BoundaryState&,std::map<std::string,Time>&,Exchange&,const StreamStandby*,
+                 TakeoverTrace* = nullptr);
 
 public:
     Time origin = 0;

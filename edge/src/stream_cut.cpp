@@ -168,10 +168,19 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
 
 bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLayout& layout,
                         RunId run,const Rings& rings,Exchange& pool) {
-    if (!standby || !file->promote()) return false;
+    if (!standby) return false;
+    PromotionTimes times;
+    auto* trace = hooks.takeover_trace;
+    const bool acquired = file->promote(trace ? &times : nullptr);
+    if (trace) {
+        trace->locked = times.locked;
+        trace->syncing = times.syncing;
+        trace->synced = times.synced;
+    }
+    if (!acquired) return false;
     BoundaryState actual;
     std::map<std::string,Time> expires;
-    if (!recover(*hooks.checkpoint,dag,layout,run,rings,actual,expires,pool,&*hooks.standby))
+    if (!recover(*hooks.checkpoint,dag,layout,run,rings,actual,expires,pool,&*hooks.standby,trace))
         return false;
     pool.seal_restore();
     standby = false;
@@ -180,8 +189,13 @@ bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLay
 
 bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const ProcessLayout& layout,
                         RunId run,const Rings& rings,BoundaryState& b,
-                        std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
+                        std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
+                        TakeoverTrace* trace) {
     const auto bytes = file->load();
+    if (trace && !bytes.empty()) {
+        using namespace std::chrono;
+        trace->loaded = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    }
     Reader r{bytes};
     std::uint64_t stored = 0;
     bool padded = false;

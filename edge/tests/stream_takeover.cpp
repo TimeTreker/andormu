@@ -330,7 +330,7 @@ int main(int argc,char** argv) {
         CHECK(write(setup[1],&alternate,sizeof(alternate))==sizeof(alternate));
         close(setup[1]);
     }
-    Time ready = 0, master = 0, reaped = 0, released = 0, at = 0;
+    Time ready = 0, noticed = 0, master = 0, reaped = 0, released = 0, at = 0;
     bool committed = false;
     auto reap = [&] {
         int status;
@@ -393,6 +393,7 @@ int main(int argc,char** argv) {
     const auto result = follow ? follow_stream(dag,registry,layout,
         {std::move(receiver),pid,initial,
          [&](RunId prior) {
+             noticed = now();
              const auto lost = reap();
              return lost && prior==previous;
          },
@@ -445,6 +446,16 @@ int main(int argc,char** argv) {
     }
     if (hot) {
         auto elapsed = [](Time a,Time b) { return b ? b-a : -1; };
+        if (sample && trace.released) {
+            CHECK(reaped<=trace.released);
+            CHECK(!noticed || (sample->exiting<=noticed && noticed<=master));
+            // Keep partial promotion traces, including a completed directory
+            // sync that left no time to accept the loaded checkpoint.
+            std::cerr << "promotion_us " << elapsed(sample->exiting,noticed) << ' '
+                      << trace.released-reaped << ' ' << elapsed(trace.released,trace.locked) << ' '
+                      << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
+                      << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
+        }
         std::cout << "hot " << (ready ? at-ready : 0) << ' '
                   << elapsed(trace.released,trace.verified) << ' '
                   << elapsed(trace.verified,trace.restored) << ' '
