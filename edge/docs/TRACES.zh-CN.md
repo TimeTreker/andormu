@@ -285,6 +285,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **预写结束与文件同步（T136）。** [离线试验](../tests/stream_takeover_check.py)覆盖先前窗和退出窗、临界值、缺少观测、乱序与漏行。对 drain、marker、activation、promotion、barrier 逐条重算 74 批 12,803 次保存，其中 7,651 次有预写记录。
 
+**独立存储节拍（T137）。** [基准](../benchmarks/checkpoint_cadence.cpp)使用真实 DurableFile 路径。三构建均拒绝错误轮数并完整读回。核对每次目录及文件同步、版本、绝对节拍和保存时间，保留 [Release 明细](../review/stream-depth-cadence.txt)。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
