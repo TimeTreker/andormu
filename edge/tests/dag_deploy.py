@@ -1,4 +1,5 @@
 """Exercise Linux process ownership using the CLI."""
+import copy
 import json
 from pathlib import Path
 import subprocess
@@ -62,3 +63,38 @@ with TemporaryDirectory() as tmp:
             assert json.loads(p.stdout.splitlines()[-1])["completed"] == 6
         else:
             assert not p.stdout and p.stderr
+
+
+# Exercise both launch probe modes against the full one-window DAG.
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "benchmarks"))
+import deployment_launch as launch
+
+with TemporaryDirectory() as tmp:
+    fixture = Path(tmp)
+    (fixture / "bin").mkdir()
+    (fixture / "bin/edge_dag").symlink_to(Path(sys.argv[1]).resolve())
+    (fixture / "applications").symlink_to(root / "applications")
+    sessions = set()
+    for traced in (False, True):
+        row = launch.run(fixture, 1, traced)
+        launch.validate(row, 1, traced, sessions)
+        for change in ("session", "worker", "count", "code", "mode", "lead", "order"):
+            if not traced and change in ("lead", "order"):
+                continue
+            bad = copy.deepcopy(row)
+            if change == "worker":
+                bad["workers"][-1]["activation_us"] += 1
+            elif change == "count":
+                bad["summary"]["tasks"] -= 1
+            elif change == "code":
+                bad["code"] = 3 - row["code"]
+            elif change == "lead":
+                bad["summary"]["launch_us"]["ready"] += 1
+            elif change == "order":
+                bad["summary"]["launch_us"]["expanded"] = bad["before_us"] - 1
+            try:
+                launch.validate(bad, 1, traced ^ (change == "mode"), sessions if change == "session" else set())
+            except ValueError:
+                continue
+            raise AssertionError(f"accepted inconsistent launch record: {change}")

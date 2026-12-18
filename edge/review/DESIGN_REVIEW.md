@@ -193,6 +193,7 @@ This is a verification plan. No target measurements are recorded here. The trace
 | T184 | Resolve compiler links once for scheduling and slack | Stable map entries, smallest ready ID, duplicate ports to one producer, lane edges, imported age and reversed declaration order. |
 | T185 | Order periodic tasks by compact positions and resolve producers per template | Exercise unequal rates, same-lane ties, multi-digit ticks, two bindings and reversed templates. |
 | T186 | Separate finite launch phases and release parsed files before fork | Check the fixed lead, failed startup, unchanged v1 service fields and live worker descriptors. |
+| T187 | Compare verified finite launches without changing the service protocol | Exercise both modes with real processes and reject reused sessions, wrong worker activations, counts, codes, mode, lead and inverted milestones. |
 | G1–G2 | Pause after acceptance, race cancel with submit, fork a predecessor, crash during a driver call, extend occupancy across expiry | A grant starts twice, a revoked command reaches the device, or the successor can start without a matching release |
 | PATCH1 | Lose a commit or abort at each participant, restart the decision owner and replay an old plan | Timeout reopens conflicting work, two decisions exist for one key, or the old plan overlaps the new reservation |
 | PATCH2 | Change a read-set version during planning and move arrival across the cutoff with a fixed visibility time | A stale patch activates, a dirty region disappears, or timing propagation misses the violation |
