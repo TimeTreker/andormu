@@ -67,6 +67,28 @@ class Takeover(unittest.TestCase):
                 self.assertEqual([r["side"] for r in rows], list("abba"))
                 self.assertEqual({r["layout"] for r in rows}, {"a"})
 
+                mixed = ("--mode", "paired-mixed")
+                for n, opts in ((1, ()), (4, second), (8, second + other)):
+                    with self.assertRaises(SystemExit):
+                        run(n, *mixed, *opts)
+                child.reset_mock()
+                child.side_effect = [fail]*32
+                code, (h, *mixed_rows, totals) = run(32, *mixed, *second, *other)
+                self.assertEqual(code, 3)
+                for i, (call, item) in enumerate(zip(child.call_args_list, mixed_rows)):
+                    cut = "paired-even" if i % 4 in (1, 2) else "paired"
+                    self.assertEqual(call.args[0][-1], "--" + cut)
+                    self.assertEqual(item["cut_mode"], cut)
+                    self.assertEqual(item["side"], "abba"[i // 2 % 4])
+                    self.assertEqual(item["layout"], "abba"[i // 8])
+                report, = summarize(map(json.dumps, [h, *mixed_rows, totals]))
+                self.assertEqual(report["stages"], {
+                    side + "/" + mode: {"no_cut_unknown": 8}
+                    for side in "ab" for mode in ("paired", "paired-even")})
+                mixed_rows[0]["cut_mode"] = "paired-even"
+                with self.assertRaises(ValueError):
+                    list(summarize(map(json.dumps, [h, *mixed_rows, totals])))
+
                 def changed(*args, **kwargs):
                     (base / "y").write_text("changed")
                     return good

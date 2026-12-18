@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .stream_takeover import trial
+    from .stream_takeover import block_size, trial
 else:
-    from stream_takeover import trial
+    from stream_takeover import block_size, trial
 
 
 def boundary(row, limit):
@@ -45,15 +45,16 @@ def summarize(lines):
         count, limit = header["rounds"], header["max_first_start_us"]
         compare = "binary_b" in header["sha256"]
         alternate = "alternate_processes" in header["sha256"]
-        if count < 1 or limit < 0 or (alternate and not compare) or (
-                compare and count % (8 if alternate else 4)):
+        mode = header["mode"]
+        if count < 1 or limit < 0 or (alternate and not compare) or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, results = {}, Counter()
         passed = 0
         for i in range(count):
             row = next(records, {})
-            _, _, tags = trial(i, compare, alternate)
-            if row.get("index") != i or any(row.get(k) != tags.get(k) for k in ("side", "layout", "group")):
+            _, _, tags = trial(i, compare, alternate, mode)
+            keys = ("side", "layout", "group", "cut_mode")
+            if row.get("index") != i or any(row.get(k) != tags.get(k) for k in keys):
                 raise ValueError("missing attempt or changed trial order")
             result = row["result"]
             if (result not in ("no_cut", "rejected", "resumed") or
@@ -68,7 +69,10 @@ def summarize(lines):
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")
-            groups.setdefault(row.get("side", "single"), Counter())[stage] += 1
+            key = row.get("side", "single")
+            if "cut_mode" in tags:
+                key += "/" + tags["cut_mode"]
+            groups.setdefault(key, Counter())[stage] += 1
             results[result] += 1
             passed += int(row["passed"])
         if next(records, None) != dict(counts=dict(results), passed=passed, checks_pass=passed == count):

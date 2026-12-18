@@ -166,8 +166,20 @@ def validate_handoffs(result, stderr, mode):
     result["handoffs"] = timings
 
 
-def trial(index, compare, alternate):
+def block_size(compare, alternate, mode):
+    size = 8 if alternate else 4 if compare else 1
+    return size * (2 if mode == "paired-mixed" else 1)
+
+
+def trial(index, compare, alternate, mode=None):
     """Interleave whole blocks without changing the number of attempts."""
+    if mode == "paired-mixed":
+        # Each binary/layout sees both cuts back-to-back. Reverse which
+        # follower wins first on every pair, including within an ABBA block.
+        pair, offset = divmod(index, 2)
+        binary, layout, tags = trial(pair, compare, alternate)
+        tags["cut_mode"] = "paired-even" if (pair + offset) % 2 else "paired"
+        return binary, layout, tags
     if not compare:
         return "binary", "processes", {}
     group, offset = divmod(index, 8 if alternate else 4)
@@ -187,7 +199,8 @@ def main():
     parser.add_argument("--binary-b", type=Path, help="compare binaries in A B B A order")
     parser.add_argument("--alternate-processes", type=Path, help="repeat A B B A for a second layout")
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
-    parser.add_argument("--mode", choices=("hot", "follow", "paired", "paired-even"), default="follow")
+    parser.add_argument("--mode", choices=("hot", "follow", "paired", "paired-even", "paired-mixed"),
+                        default="follow")
     parser.add_argument("--rounds", required=True, type=int)
     parser.add_argument("--max-first-start-us", required=True, type=int)
     args = parser.parse_args()
@@ -195,8 +208,8 @@ def main():
         parser.error("expected positive rounds, nonnegative first start limit and existing directory")
     if args.alternate_processes and not args.binary_b:
         parser.error("--alternate-processes requires --binary-b")
-    size = 8 if args.alternate_processes else 4
-    if args.binary_b and args.rounds % size:
+    size = block_size(args.binary_b, args.alternate_processes, args.mode)
+    if args.rounds % size:
         parser.error(f"--rounds must be a multiple of {size} for this comparison")
     paths = {key: getattr(args, key).resolve(strict=True)
              for key in (*inputs, "binary_b", "alternate_processes") if getattr(args, key)}
@@ -212,15 +225,16 @@ def main():
     print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
-        binary, processes, tags = trial(index, args.binary_b, args.alternate_processes)
+        binary, processes, tags = trial(index, args.binary_b, args.alternate_processes, args.mode)
+        mode = tags.get("cut_mode", args.mode)
         command = [paths[binary], paths["dag"], paths["deployment"], paths["mock"], paths[processes]]
-        probe = subprocess.run([*command, "--" + args.mode], capture_output=True,
+        probe = subprocess.run([*command, "--" + mode], capture_output=True,
                                text=True, timeout=12, env=env)
         if probe.stderr:
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
-        validate_trace(result, probe.stderr, args.mode)
-        validate_handoffs(result, probe.stderr, args.mode)
+        validate_trace(result, probe.stderr, mode)
+        validate_handoffs(result, probe.stderr, mode)
         counts[result["result"]] += 1
         passed += result["passed"]
         print(json.dumps(dict(result, index=index, exit=probe.returncode, **tags)), flush=True)
