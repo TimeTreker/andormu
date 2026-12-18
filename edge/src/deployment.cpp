@@ -401,14 +401,6 @@ public:
         changed.notify_one();
         thread.join();
     }
-    void publish_intent(StreamIntent job) {
-        std::lock_guard lock(mutex);
-        if (pending || fault || requested || intent)
-            throw std::logic_error("planner unavailable for intent");
-        published = false;
-        intent.emplace(job);
-        changed.notify_one();
-    }
     bool await_intent() {
         std::unique_lock lock(mutex);
         changed.wait(lock,[&]{return !intent || fault;});
@@ -433,14 +425,16 @@ public:
     }
     bool storage_ready() {
         std::unique_lock lock(mutex);
-        needed = true;
-        changed.notify_one();
+        if (delay && !pending) {
+            needed = true;
+            changed.notify_one();
+        }
         changed.wait(lock,[&]{return pending || fault;});
         return !fault && staged;
     }
-    Frame take() {
+    Frame take(std::optional<StreamIntent> publish = {}) {
         std::unique_lock lock(mutex);
-        if (delay) {
+        if (delay && !pending) {
             needed = true;
             changed.notify_one();
         }
@@ -448,7 +442,18 @@ public:
         if (fault) std::rethrow_exception(fault);
         auto next = std::move(*pending);
         pending.reset();
-        if (std::holds_alternative<std::vector<Slice>>(next)) exchange.activate_next();
+        if (std::holds_alternative<std::vector<Slice>>(next)) {
+            exchange.activate_next();
+            // The previous observer and stop check have returned and all
+            // prepare commands succeeded. Start the marker before copying
+            // the checkpoint boundary. The guard still joins it before use.
+            if (publish) {
+                if (requested || intent) throw std::logic_error("planner unavailable for intent");
+                published = false;
+                intent.emplace(*publish);
+                changed.notify_one();
+            }
+        }
         return next;
     }
 };
@@ -871,9 +876,15 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             for (auto& link : links)
                 if (link.send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
                     return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
+            // Only an incumbent with an activation guard can overlap these
+            // steps. Recovery must verify the old cut and restore first.
+            auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
+            const bool overlap = cut && total.windows && (hooks.offer || hooks.coverage);
             if (total.windows) {
                 ++run.version;
-                auto next = ahead.take();
+                std::optional<StreamIntent> publish;
+                if (overlap) publish.emplace(StreamIntent{*cut,run,handoff});
+                auto next = ahead.take(publish);
                 if (auto* d = std::get_if<Diagnostic>(&next)) return *d;
             }
             auto master = std::move(successor);
@@ -918,16 +929,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             const bool recovering = cut && start && !total.windows;
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
-            auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
-            // Only an incumbent with an activation guard can overlap these
-            // steps. Recovery must verify the old cut and restore first.
-            const bool overlap = total.windows && (hooks.offer || hooks.coverage);
-            if (cut && !recovering) {
-                StreamIntent job{*cut,run,handoff};
-                if (overlap) ahead.publish_intent(job);
-                else if (!job.publish())
+            if (cut && !recovering && !overlap) {
+                if (!StreamIntent{*cut,run,handoff}.publish())
                     return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
-                if (more && !overlap) plan_next();
+                if (more) plan_next();
             }
             std::optional<Diagnostic> refused;
             ipc::Packet preview;

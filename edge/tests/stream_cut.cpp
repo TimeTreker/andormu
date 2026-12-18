@@ -144,7 +144,11 @@ void advanced_boundary() {
     ++groups.slots;
     const auto boundary = dag.window_us-groups.handoff_advance_us;
     StreamHooks stop;
-    int retired = 0;
+    int retired = 0, offers = 0;
+    stop.offer = [&](RunId run,const ipc::Packet& packet) {
+        CHECK(run==first && !packet.empty() && !retired);
+        ++offers;
+    };
     stop.stop = [&] { return retired==1; };
     stop.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(!index && frame.begin_us==0 && frame.end_us==boundary);
@@ -152,9 +156,10 @@ void advanced_boundary() {
         return true;
     };
     auto initial = launch(dir,first,0,Mode::Normal,stop,"counter-v1",groups);
-    CHECK(std::get<StreamReport>(initial).requested_stop);
+    CHECK(std::get<StreamReport>(initial).requested_stop && offers==1);
+    // A prepared successor is not a request to supersede the current cut.
     const auto point = inspect_stream_checkpoint(dir.path);
-    CHECK(point && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
+    CHECK(point && point->previous==first && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
     // A checksummed but malformed padded cut is not an activation grant.
     auto image = detail::DurableFile::open(dir.path,false);
     CHECK(image);
