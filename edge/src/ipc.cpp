@@ -210,7 +210,9 @@ Status Channel::send_packet(const Packet& bytes) const {
     return n == static_cast<ssize_t>(bytes.size()) ? Status::Ok : Status::Lost;
 }
 Status Channel::receive(pid_t peer,Message& m,std::chrono::milliseconds timeout) const {
-    Packet bytes;
+    // Decoding copies the fields into an owning message. No views into
+    // this bounded thread-local buffer escape the call.
+    thread_local Packet bytes;
     auto status = receive_packet(peer,bytes,timeout);
     if (status != Status::Ok) return status;
     auto decoded = decode(bytes);
@@ -232,7 +234,9 @@ Status Channel::receive_packet(pid_t peer,Packet& packet,std::chrono::millisecon
         if (errno != EINTR) return Status::Lost;
         if (steady_clock::now() >= deadline) return Status::Timeout;
     }
-    Packet bytes(max_packet);
+    // Keep one full receive buffer per receiving thread, independent of
+    // channel count. Never expose bytes before length and credentials pass.
+    thread_local Packet bytes(max_packet);
     iovec data{bytes.data(),bytes.size()};
     alignas(cmsghdr) unsigned char control[CMSG_SPACE(sizeof(ucred))]{};
     msghdr msg{};
@@ -247,8 +251,8 @@ Status Channel::receive_packet(pid_t peer,Packet& packet,std::chrono::millisecon
     ucred cred{};
     std::memcpy(&cred,CMSG_DATA(header),sizeof(cred));
     if (cred.pid != peer || cred.uid != ::getuid()) return Status::Stale;
-    bytes.resize(static_cast<std::size_t>(n));
-    packet = std::move(bytes);
+    packet.resize(static_cast<std::size_t>(n));
+    std::memcpy(packet.data(),bytes.data(),packet.size());
     return Status::Ok;
 }
 }  // namespace andormu::edge::ipc

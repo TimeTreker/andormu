@@ -154,6 +154,19 @@ int main() {
     CHECK(inbox.accept(m)==Status::Stale && inbox.confirmed()==67);
 
     auto [sender,receiver] = Channel::pair();
+    Packet frame(max_packet,42), received;
+    received.reserve(max_packet);
+    CHECK(sender.send_packet(frame)==Status::Ok);
+    CHECK(receiver.receive_packet(getpid(),received,100ms)==Status::Ok && received==frame);
+    const auto* storage = received.data();
+    CHECK(sender.send_packet({1})==Status::Ok);
+    CHECK(receiver.receive_packet(getpid(),received,100ms)==Status::Ok && received==Packet{1});
+    CHECK(received.data()==storage);
+    CHECK(sender.send_packet(frame)==Status::Ok);
+    CHECK(receiver.receive_packet(getpid()+1,received,100ms)==Status::Stale && received==Packet{1});
+    CHECK(sender.send_packet(frame)==Status::Ok);
+    CHECK(receiver.receive_packet(getpid(),received,100ms)==Status::Ok && received==frame);
+    CHECK(received.data()==storage);
     Message actual{};
     CHECK(receiver.receive(getpid(),actual,0ms)==Status::Timeout);
     CHECK(sender.send(m)==Status::Ok);
@@ -161,6 +174,7 @@ int main() {
     bad.resize(max_packet+1);
     CHECK(::send(sender.fd(),bad.data(),bad.size(),0)>0);
     CHECK(receiver.receive(getpid(),actual,100ms)==Status::Invalid);
+    CHECK(received==frame); // Owning result survives reuse and truncated input.
     int count = 0;
     while (sender.send(m)==Status::Ok) ++count;
     CHECK(count > 0 && sender.send(m)==Status::Full);
