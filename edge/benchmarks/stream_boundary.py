@@ -1,8 +1,9 @@
 """Locate the first observed boundary overrun in stream_takeover JSON Lines."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
+from statistics import median
 
 if __package__:
     from .stream_takeover import block_size, check_events, check_promotion, check_storage, trial
@@ -107,8 +108,38 @@ def primary_boundary(row, mode):
     return "guard"
 
 
-def summarize(lines, *, timing=False):
+def checkpoint_sync(row, mode):
+    """Emit every observed save once, including predecessors of a failed window."""
+    last = {"hot": 1, "follow": 3, "paired": 3, "paired-even": 4}[mode]
+    committed = row["result"] != "no_cut"
+    version = last if committed else row.get("failed_version")
+    history = row.get("handoffs", [])
+    if (type(version) is not int or not 1 <= version <= last or
+            not isinstance(history, list) or len(history) != version - 1):
+        raise ValueError("incomplete checkpoint history")
+    for i, h in enumerate(history, 1):
+        fields = ("version", "prior_collecting_slack_us", "prior_collect_us", "prior_save_us",
+                  "prior_file_sync_us", "prior_directory_sync_us", "prior_durable_slack_us",
+                  "guard_us", "grant_slack_us")
+        if not isinstance(h, dict) or any(type(h.get(k)) is not int for k in fields):
+            raise ValueError("missing checkpoint timing")
+        grant_version, available, collect, save, file, directory, slack, guard, grant = (
+            h[k] for k in fields)
+        if (grant_version != i + 1 or min(collect, save, file, directory, guard) < 0 or
+                file + directory > save or available - collect - save != slack or slack - guard != grant):
+            raise ValueError("inconsistent checkpoint timing")
+        yield i, False, file, directory
+    if committed:
+        # boundary() has already checked the target against its save time.
+        if any(type(row[k]) is not int for k in ("file_sync_us", "directory_sync_us")):
+            raise ValueError("invalid target sync timing")
+        yield version, True, row["file_sync_us"], row["directory_sync_us"]
+
+
+def summarize(lines, *, timing=False, sync_threshold_us=None):
     """Read an unmodified capture or concatenated batches with series names."""
+    if sync_threshold_us is not None and sync_threshold_us <= 0:
+        raise ValueError("expected positive sync threshold")
     records = map(json.loads, lines)
     for header in records:
         count, limit = header["rounds"], header["max_first_start_us"]
@@ -119,6 +150,7 @@ def summarize(lines, *, timing=False):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
         observed, events = 0, Counter()
+        syncs = defaultdict(list)
         passed = 0
         for i in range(count):
             row = next(records, {})
@@ -139,6 +171,10 @@ def summarize(lines, *, timing=False):
                 if reap != row["reap_us"] or slack != row["release_slack_us"]:
                     raise ValueError("inconsistent boundary")
             stage = boundary(row, limit)
+            if sync_threshold_us is not None:
+                for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
+                    group = (row.get("side", "single"), row.get("layout", "a"), version, target)
+                    syncs[group].append((file, directory))
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")
@@ -166,6 +202,15 @@ def summarize(lines, *, timing=False):
             report["timing"] = [
                 dict(version=v, offset_us=offset, constraint=limit_name, task=task, count=count)
                 for (v, offset, limit_name, task), count in sorted(events.items())]
+        if sync_threshold_us is not None:
+            report["sync_threshold_us"] = sync_threshold_us
+            report["checkpoint_sync"] = []
+            for (side, layout, version, target), samples in sorted(syncs.items()):
+                stats = dict(side=side, layout=layout, version=version, target=target, saves=len(samples))
+                for name, values in zip(("file", "directory"), zip(*samples)):
+                    stats[name] = dict(median_us=median(values), max_us=max(values),
+                                       at_least=sum(v >= sync_threshold_us for v in values))
+                report["checkpoint_sync"].append(stats)
         yield report
 
 
@@ -174,9 +219,11 @@ def main():
     parser.add_argument("capture", type=Path)
     parser.add_argument("--timing", action="store_true",
                         help="count traced primary events by failed version, release offset, limit and task")
+    parser.add_argument("--sync-threshold-us", type=int,
+                        help="report file and directory sync tails for every committed window")
     args = parser.parse_args()
     with args.capture.open() as stream:
-        batches = list(summarize(stream, timing=args.timing))
+        batches = list(summarize(stream, timing=args.timing, sync_threshold_us=args.sync_threshold_us))
     if not batches:
         raise ValueError("empty capture")
     for batch in batches:

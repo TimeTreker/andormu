@@ -161,6 +161,44 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(first, changed)
 
+    def test_checkpoint_sync(self):
+        header = dict(rounds=2, max_first_start_us=80, mode="follow", sha256={})
+        first = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(first, "reap_us 90 1100 310", "follow")
+        evidence = ("primary_cut_us 1 2200 100 1200 220 900 30\n"
+                    "handoff_us 2 900 30 380 400 430 470\n")
+        validate_handoffs(first, evidence + "primary_cut_us 2 950 20 80 30 40 78\n"
+                          "handoff_us 3 850 80 710 560 810 40", "follow")
+        last = dict(parse("no_cut", 3, 80), index=1, exit=3)
+        validate_trace(last, "cut_failure 2 timing 470 1 1 1 0\n"
+                       "prior_cut_us 1 2200 100 1200 120 900 900", "follow")
+        validate_handoffs(last, evidence.replace("220 900", "120 900"), "follow")
+        totals = dict(counts=dict(no_cut=1, resumed=1), passed=1, checks_pass=False)
+
+        def read(a, b, threshold=120):
+            rows = map(json.dumps, (header, a, b, totals))
+            return next(summarize(rows, sync_threshold_us=threshold))
+
+        self.assertNotIn("checkpoint_sync", read(first, last, None))
+        report = read(first, last)
+        a, b, c = report["checkpoint_sync"]
+        self.assertEqual([(r["version"], r["target"], r["saves"]) for r in (a, b, c)],
+                         [(1, False, 2), (2, False, 1), (3, True, 1)])
+        self.assertEqual(a["file"], dict(median_us=170, max_us=220, at_least=2))
+        self.assertEqual(b["directory"]["at_least"], 0)
+        self.assertEqual(c["file"]["at_least"], 1)
+        with self.assertRaises(ValueError):
+            read(first, last, 0)
+        prior, second = first["handoffs"]
+        for change in (dict(version=3), dict(prior_save_us=1199), dict(prior_directory_sync_us=981),
+                       dict(prior_file_sync_us=True), dict(grant_slack_us=0)):
+            with self.assertRaises(ValueError):
+                read(dict(first, handoffs=[dict(prior, **change), second]), last)
+        with self.assertRaises(ValueError):
+            read(dict(first, handoffs=[second]), last)
+        with self.assertRaises(ValueError):
+            read(first, dict(result="no_cut", index=1, exit=3, passed=False))
+
     def test_timing_offsets(self):
         header = dict(rounds=4, max_first_start_us=80, mode="paired", sha256={})
         rows = []

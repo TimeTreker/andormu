@@ -1,0 +1,18 @@
+{
+  "base": "57d40c5",
+  "source": "src/durable.cpp",
+  "sha256": "72c3a3f56327871c98f0ebe9a3815367ea4402692555966b9bb8fb57c539e453",
+  "compile": "/usr/bin/c++ -O3 -DNDEBUG -Iinclude -Isrc -Itests {probe}.cpp build/CMakeFiles/test_stream_takeover.dir/tests/stream_takeover.cpp.o -o {probe} {flags} -Wl,-rpath,/home/chromie/miniconda3/lib build/libandormu_edge_dag.a build/libandormu_edge.a /home/chromie/miniconda3/lib/libyaml-cpp.so.0.8.0",
+  "fullsync": {
+    "binary": "08dcd82a7e19c8a3cb6fcd73b5d922f8d16f9f9dd20c518b8f652767062e701f",
+    "source_sha256": "a4ef9536825014d6d9a7aa1f400c9f7f28c9bffb5d691d49974363cbb1b24a34",
+    "flags": "-Wl,--wrap=fdatasync",
+    "source": "#include <unistd.h>\nextern \"C\" int __wrap_fdatasync(int fd) { return fsync(fd); }\n"
+  },
+  "allocate": {
+    "binary": "f8bfe9ebad09d6dc2fd16e021e6beca404583e17df9f1ea09fd96f4cdd1b0407",
+    "source_sha256": "57884a79c18d19264d1cb18baff3973f08096ddacef8892bc573aa6dcc86c2c3",
+    "flags": "",
+    "diff": "--- src/durable.cpp\n+++ allocate.cpp\n@@ -124,8 +124,8 @@\n     if (prepared_<0) return true; // No O_TMPFILE. Both saves stay synchronous.\n     window_ = openat(dir_,\".\",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);\n     reserved_bytes_ = body_bytes;\n-    ipc::Packet space(reserved_bytes_+overhead);\n-    if (window_<0 || !transfer(window_,space,true) || !sync_file(window_,times ? &times->window : nullptr) ||\n+    const auto space = static_cast<off_t>(reserved_bytes_+overhead);\n+    if (window_<0 || posix_fallocate(window_,0,space) || !sync_file(window_,times ? &times->window : nullptr) ||\n         lseek(window_,0,SEEK_SET)!=0) {\n         failed_ = true;\n         return false;\n@@ -241,7 +241,7 @@\n             if (bytes.empty() || !transfer(staged,bytes,true) ||\n                 (record.bytes.size()<reserved_bytes_ && ftruncate(staged,static_cast<off_t>(bytes.size()))) ||\n                 !sync_file(staged,times ? &times->file : nullptr,\n-                           record.bytes.size()==reserved_bytes_)) return false;\n+                           false)) return false;\n         }\n         // Unnamed data has no recovery authority until fully synced.\n         const auto path = \"/proc/self/fd/\"+std::to_string(staged);\n"
+  }
+}
