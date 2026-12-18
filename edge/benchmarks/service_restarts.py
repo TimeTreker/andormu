@@ -102,14 +102,24 @@ def trial(root, directory, roles, restarts):
                     all(not Path(f"/proc/{pid}").exists() for pid in victims) and
                     sent <= report["observed_us"] <= report["at_us"] <= records[5+4*i]["at_us"],
                     "unverified retirement")
-            reaped.append(dict(role=roles[i], code=report["code"],
-                               signal_to_observation_us=report["observed_us"]-sent,
-                               signal_to_record_us=report["at_us"]-sent))
+            # Journal timestamps precede publication. Each interval includes
+            # persistence of its starting record, not of its ending record.
+            lost = records[4+4*i]["at_us"]
+            loss = dict(role=roles[i], code=report["code"],
+                        signal_to_observation_us=report["observed_us"]-sent,
+                        signal_to_record_us=report["at_us"]-sent,
+                        record_to_lost_us=lost-report["at_us"])
+            if i < restarts:
+                intent, running = records[5+4*i]["at_us"], records[6+4*i]["at_us"]
+                require(lost <= intent <= running, "reversed restart events")
+                loss.update(lost_to_intent_us=intent-lost, intent_to_running_us=running-intent)
+            reaped.append(loss)
     sequence.append((event["state"], restarts))
     require([(r["state"], r["attempt"]) for r in records] == sequence and records[-1] == event and
             len(set(sessions)) == attempts, "inconsistent retry history")
     result = dict(restarts=restarts, losses=reaped, sessions=sessions, terminal=event,
-                  journal_sha256=sha(head), binary_sha256=sha(binary))
+                  journal_sha256=sha(head), binary_sha256=sha(binary),
+                  supervisor_sha256=sha(root / "tools/service.py"))
     if not exhausted:
         rows = (directory / f"master-{restarts}.jsonl").read_bytes().splitlines()
         *workers, summary = map(json.loads, rows)
@@ -121,7 +131,14 @@ def trial(root, directory, roles, restarts):
                                           and w["activation_us"] == event["activation_us"] for w in workers)
                 and sum(w["tasks"] for w in workers) == summary["tasks"] == 2392 and
                 summary["timing_pass"] == (process.returncode == 0), "invalid fresh activation")
-        result.update(first_signal_to_activation_us=elapsed, last_signal_to_activation_us=last,
+        # Signed residual. A suspended supervisor can stamp 'running'
+        # after its independent child has already begun execution.
+        activation = event["activation_us"] - records[2+4*restarts]["at_us"]
+        require(last == sum(reaped[-1][k] for k in ("signal_to_record_us", "record_to_lost_us",
+                                                      "lost_to_intent_us", "intent_to_running_us")) + activation,
+                "inconsistent final restart intervals")
+        result.update(running_to_activation_us=activation,
+                      first_signal_to_activation_us=elapsed, last_signal_to_activation_us=last,
                       summary=summary)
     return result
 

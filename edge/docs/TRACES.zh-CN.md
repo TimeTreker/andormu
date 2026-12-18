@@ -371,6 +371,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **监督程序退出等待（T179）。** [服务](SERVICE.zh-CN.md)保留独立进程组、等待身份和关闭顺序。覆盖活进程到时、退出状态保留、pidfd 不可用、并发接管和监督程序丢失。三构建 service、release 各 2/2。
 
+**连续故障区间（T180）。** [试验](RELEASE.zh-CN.md)在同一 CPU Mock 二进制上按 ABBA 切换监督程序，覆盖四种连续故障与预算耗尽。核对回收、日志清单、会话和重新激活的分段时刻。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
