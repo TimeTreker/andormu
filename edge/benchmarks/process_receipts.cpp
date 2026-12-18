@@ -17,10 +17,11 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool audit = argc==7 && std::string_view(argv[6])=="--stream-inputs";
+    const bool schedule = argc==7 && std::string_view(argv[6])=="--stream-schedule";
+    const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule]\n";
         return 2;
     }
     Time windows = 0;
@@ -42,14 +43,20 @@ int main(int argc,char** argv) {
     if (stream) {
         StreamHooks hooks;
         hooks.audit_inputs = audit;
-        hooks.retired = [audit](Time index,const DeploymentReport& frame) {
-            struct Inputs { std::size_t total = 0, absent = 0, late = 0; };
+        Time origin = 0;
+        hooks.retired = [audit,schedule,&origin](Time index,const DeploymentReport& frame) {
+            if (!index) origin = frame.runtime.activation;
+            struct Inputs {
+                std::size_t total = 0, absent = 0, late = 0;
+                std::vector<const RemoteInput*> links;
+            };
             std::map<std::string,Inputs> inputs;
             for (const auto& link : frame.remote_inputs) {
                 auto& stats = inputs[link.consumer];
                 ++stats.total;
                 stats.absent += !link.published;
                 stats.late += link.late();
+                if (schedule) stats.links.push_back(&link);
             }
             for (const auto& item : frame.runtime.domains) {
                 const auto& domain = item.second;
@@ -60,6 +67,11 @@ int main(int argc,char** argv) {
                     if (audit) {
                         const auto& stats = inputs[name];
                         std::cout << ' ' << stats.total << ' ' << stats.absent << ' ' << stats.late;
+                        if (schedule) {
+                            std::cout << ' ' << frame.runtime.activation-origin << ' ' << p.planned;
+                            for (const auto* link : stats.links)
+                                std::cout << ' ' << link->port << ' ' << link->producer << ' ' << link->latest;
+                        }
                     }
                     const auto events = domain.timing.find(name);
                     if (events!=domain.timing.end()) for (const auto& e : events->second)

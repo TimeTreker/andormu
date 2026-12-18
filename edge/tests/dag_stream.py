@@ -102,6 +102,19 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(sampler.parent))
 import stream_pressure as pressure
 
+expected = {}
+schedule = b"0 a/0 1 0 5 0 0 0 0 0\n1 b/0 1 0 6 1 0 0 100 100 in a/0 99\n"
+pressure.parse(schedule, False, 2, expected, 0, 0, schedule=True)
+pressure.parse(schedule.replace(b"100 100", b"80 100"), False, 2, expected, 0, 0, schedule=True)
+for old, new in ((b"100 100", b"100 101"), (b"in a/0", b"in a/1"), (b" 99", b" 98"),
+                 (b"100 100", b"101 100"), (b"100 100", b"0 100"), (b"in a/0 99", b"")):
+    try:
+        pressure.parse(schedule.replace(old, new), False, 2, expected, 0, 0, schedule=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("changed or invalid schedule accepted")
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     data = dict(cpus=[0, 1], windows=1, runs=[])

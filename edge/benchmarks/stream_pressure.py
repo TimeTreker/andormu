@@ -26,26 +26,30 @@ def metrics(rows):
 
 
 def measure(args, binary, deployment, processes, count, output, expected):
+    mode = "--stream-inputs" if args.audit_inputs else "--stream"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
-           processes, str(count), "--stream-inputs" if args.audit_inputs else "--stream"]
+           processes, str(count), "--stream-schedule" if args.audit_schedule else mode]
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
     raw = output.read_bytes()
     if p.returncode not in (0, 3):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
-    return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3))
+    return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
+                 schedule=args.audit_schedule)
 
 
-def parse(raw, audit, count, expected, code, elapsed, pooled=None):
+def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False):
     by_node = defaultdict(list)
     ids = {}
     windows = set()
+    starts = {}
+    last = {}
     remote = Counter(required=0, absent=0, late=0)
     for line in raw.decode().splitlines():
         index, key, done, missing, delay, *events = line.split()
         required = None
-        if audit:
+        if audit or schedule:
             required, absent, late = map(int, events[:3])
             events = events[3:]
             if min(absent, late) < 0 or absent + late > required or (int(delay) >= 0 and absent + late):
@@ -53,14 +57,33 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None):
             remote.update(required=required, absent=absent, late=late)
         if key in ids or done not in ("0", "1") or missing not in ("0", "1") or int(delay) < -1:
             raise ValueError(f"invalid receipt {line}")
-        ids[key] = required
-        windows.add(int(index))
+        index = int(index)
+        if schedule:
+            begin, planned = map(int, events[:2])
+            events = events[2:]
+            if (begin < 0 or planned < begin or starts.setdefault(index, begin) != begin or
+                    len(events) < 3*required):
+                raise ValueError(f"invalid reservation {line}")
+            last[index] = max(planned, last.get(index, 0))
+            ports = {}
+            for i in range(0, 3*required, 3):
+                port, producer, latest = events[i:i+3]
+                if port in ports or int(latest) > planned:
+                    raise ValueError(f"invalid binding {line}")
+                ports[port] = (producer, int(latest))
+            events = events[3*required:]
+            ids[key] = (planned, ports)
+        else:
+            ids[key] = required
+        windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
     if windows != set(range(count)) or (expected and ids != expected):
-        raise ValueError("changed task set, remote binding count or incomplete window sequence")
+        raise ValueError("changed task set, schedule, remote bindings or incomplete window sequence")
+    if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
+        raise ValueError("overlapping or shifted window sequence")
     expected.update(ids)
     total = metrics([r for rows in by_node.values() for r in rows])
-    if audit:
+    if audit or schedule:
         total["remote"] = dict(remote)
     passed = total["tasks"] == total["completed"] and not total["events"]
     if code not in (0, 3) or (code == 0) != passed:
@@ -91,7 +114,8 @@ def summarize(root, data):
             raw = (root / f"{i:02d}-{load}-{label}.txt").read_bytes()
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
-            checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes)
+            checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
+                            schedule=data.get("audit_schedule", False))
             if audit:
                 remote.update(checked["total"]["remote"])
             for key, value in run["total"].items():
@@ -123,6 +147,8 @@ def main():
     p.add_argument("--windows", type=int, default=20)
     p.add_argument("--windows-b", type=int, help="compare another horizon over the same task instances")
     p.add_argument("--audit-inputs", action="store_true", help="audit exact cross-process bindings after drain")
+    p.add_argument("--audit-schedule", action="store_true",
+                   help="also require equal planned starts, remote versions and publication limits")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
@@ -165,6 +191,7 @@ def main():
     if any(hashes[k] != sha(path.read_bytes()) for k, path in paths.items()):
         raise ValueError("benchmark input changed")
     data = dict(cpus=cpus, windows=args.windows, windows_b=counts["b"], inputs=hashes, runs=runs)
+    data["audit_schedule"] = args.audit_schedule
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
