@@ -37,6 +37,7 @@ struct RemoteInput {
     Time latest;
     std::optional<Time> published{};
     std::optional<PublicationTrace> trace{}; // live publications only, never restored
+    std::optional<ReceiptTrace> receipt{}; // opt-in dispatcher activity at enqueue
     bool late() const { return published && *published>latest; }
 };
 
@@ -156,6 +157,7 @@ struct StreamHooks {
     // checkpoint window rejected for timing transfers its report here.
     std::optional<RuntimeReport>* rejected_timing = nullptr;
     bool audit_publications = false; // include input audit and producer stage times
+    bool audit_receipts = false; // include publication audit and queue trace
 };
 struct StreamReport {
     Time windows = 0;

@@ -597,6 +597,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         detail::CpuRotation rotation;
         rotation.control_check = exchange.control_check();
+        rotation.polling.receipt_trace = exchange.receipt_trace();
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
@@ -828,11 +829,18 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     if ((hooks.standby || hooks.offer || hooks.coverage) && !hooks.checkpoint)
         return Diagnostic{Error::InvalidProgram,{},"standby requires a durable stream"};
     if (auto d = plan.configure(dag,layout)) return *d;
+    if (hooks.audit_receipts) {
+        // One extra cache line after each payload. Include alignment in
+        // the existing conservative 64 MiB pool bound.
+        if (layout.slots*(layout.slot_bytes+192)>64*1024*1024)
+            return Diagnostic{Error::Capacity,{},"receipt audit exceeds pool bound"};
+        hooks.audit_publications = true;
+    }
     if (!plan.banks.empty() && (!codec.encode || !codec.decode))
         return Diagnostic{Error::InvalidProgram,{},"missing stream codec"};
     const auto parent = getpid();
     try {
-        detail::Exchange exchange(plan.banks,layout,codec,run);
+        detail::Exchange exchange(plan.banks,layout,codec,run,hooks.audit_receipts);
         if (hooks.audit_publications) exchange.audit_publications();
         std::optional<detail::StreamCut> cut;
         const auto* hot = hooks.standby ? &*hooks.standby : nullptr;
@@ -1076,6 +1084,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             for (auto& input : frame.remote_inputs) {
                 input.published = exchange.published(input.producer);
                 if (hooks.audit_publications) input.trace = exchange.trace(input.producer);
+                if (hooks.audit_receipts) input.receipt = exchange.queued(input.producer);
             }
             ++total.windows;
             if (cut) {

@@ -61,6 +61,15 @@ struct CpuProgram {
 enum class CpuClock { Steady, Manual };
 enum class CpuOutcome { Completed, Failed, Expired, Cancelled, Rejected };
 
+// Optional stream diagnostics sampled under the scheduler mutex. Activity
+// describes the unlocked dispatcher path, not the kernel's thread state.
+enum class DispatcherActivity { Handoff, Timer, Drain, Poll, Control, Observer };
+struct ReceiptTrace {
+    Time queued = -1, notifying = -1, acquired = -1;
+    DispatcherActivity activity = DispatcherActivity::Handoff;
+    bool first = false; // transition from an empty queue
+};
+
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
 struct CpuRecord {
     std::string task;

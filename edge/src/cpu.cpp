@@ -174,6 +174,16 @@ struct LocalScheduler::Impl {
     std::vector<CpuValue> discarded;
     std::vector<Command*> notifications;
     std::vector<Lane*> receipts;
+    struct ReceiptSample {
+        ReceiptTrace trace;
+        // The dispatcher may take the receipt before the worker notifies.
+        // Keep the stamp per immutable command until the team has drained.
+        std::atomic<Time> notifying{-1};
+    };
+    std::unique_ptr<ReceiptSample[]> samples;
+    ReceiptTrace* receipt_trace = nullptr;
+    DispatcherActivity activity = DispatcherActivity::Handoff;
+    ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
     std::atomic<std::size_t> in_flight{0};
     std::bitset<1024> busy_cpus;
@@ -230,6 +240,7 @@ struct LocalScheduler::Impl {
         const auto target = due-Micros(lead_for(wait,at));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
+            if (samples) activity = DispatcherActivity::Timer;
             if (changed.wait_until(lock,wake)==std::cv_status::timeout && wake==target && timer_enabled(at))
                 sample(wait,wake);
             return;
@@ -239,6 +250,7 @@ struct LocalScheduler::Impl {
         // Every interrupt is published under mutex. No work is authorized
         // here. Recheck receipts, timing and supervision on reacquisition.
         interrupt_poll.store(false,std::memory_order_relaxed);
+        if (samples) activity = DispatcherActivity::Poll;
         lock.unlock();
         while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
             pause_worker();
@@ -328,6 +340,10 @@ struct LocalScheduler::Impl {
         discarded.reserve(ordered.size());
         notifications.reserve(lanes.size()+1);
         receipts.reserve(lanes.size());
+        if (rotation && rotation->receipt_trace && observers.remote) {
+            receipt_trace = rotation->receipt_trace;
+            samples = std::make_unique<ReceiptSample[]>(ordered.size());
+        }
         // Keep the report and its storage cells in canonical order. Only
         // change the handoff order of independent, simultaneous reservations.
         std::vector<std::size_t> order;
@@ -646,10 +662,19 @@ struct LocalScheduler::Impl {
                     ++report.receipts.scheduler_syncs;
                     wake = receipts.empty();
                     receipts.push_back(&lane);
+                    if (samples) {
+                        auto& trace = sample_for(*cmd).trace;
+                        trace.first = wake;
+                        trace.activity = activity;
+                        trace.queued = now();
+                    }
                 }
                 if (wake && early()) interrupt_poll.store(true,std::memory_order_relaxed);
             }
-            if (wake) changed.notify_one();
+            if (wake) {
+                if (samples) sample_for(*cmd).notifying.store(now(),std::memory_order_relaxed);
+                changed.notify_one();
+            }
             // Once the last immutable assignment has posted its receipt,
             // this mailbox cannot receive another handoff. Return to the
             // persistent team now, without a second wakeup at global drain.
@@ -818,7 +843,9 @@ struct LocalScheduler::Impl {
             if (dispatch_issue) return dispatch_issue;
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
+            const auto acquired = samples && !receipts.empty() ? now() : -1;
             if (!stopping && hooks.supervise) {
+                if (samples) activity = DispatcherActivity::Control;
                 lock.unlock();
                 const auto deadline = hooks.supervise();
                 lock.lock();
@@ -830,9 +857,15 @@ struct LocalScheduler::Impl {
             }
             // Queued receipts are drained before any further decisions.
             // A lane cannot be reused before a matching receipt is committed.
-            for (auto* lane : receipts)
+            const auto after_check = samples && !receipts.empty() ? now() : -1;
+            for (auto* lane : receipts) {
+                if (samples && lane->receipt) {
+                    auto& trace = sample_for(*lane->receipt->command).trace;
+                    trace.acquired = trace.activity==DispatcherActivity::Control ? after_check : acquired;
+                }
                 if (!lane->receipt || !collect(*lane))
                     return Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};
+            }
             receipts.clear();
             if (observe) {
                 const Time at = now();
@@ -859,13 +892,20 @@ struct LocalScheduler::Impl {
             }
             if (!notifications.empty() || !events.empty()) {
                 if (hooks.terminal || !events.empty()) {
+                    if (samples) activity = DispatcherActivity::Observer;
                     lock.unlock();
                     bool ok = true;
                     if (hooks.timing)
                         for (const auto& e : events) hooks.timing(e);
                     if (hooks.terminal)
-                        for (const auto* cmd : notifications)
+                        for (const auto* cmd : notifications) {
+                            if (samples) {
+                                const auto& s = sample_for(*cmd);
+                                *receipt_trace = s.trace;
+                                receipt_trace->notifying = s.notifying.load(std::memory_order_relaxed);
+                            }
                             if (!hooks.terminal(*cmd->record)) ok = false;
+                        }
                     lock.lock();
                     if (!ok) stopping = true;
                     events.clear();
@@ -883,6 +923,7 @@ struct LocalScheduler::Impl {
                     draining = true;
                 }
                 if (in_flight) {
+                    if (samples) activity = DispatcherActivity::Drain;
                     if (check_at==Steady::time_point::max()) changed.wait(lock);
                     else changed.wait_until(lock,check_at);
                 }
@@ -914,6 +955,7 @@ struct LocalScheduler::Impl {
             }
             dispatch_due(permit_until);
             // Give receipt, stop and cancellation callers a turn between batches.
+            if (samples) activity = DispatcherActivity::Handoff;
             lock.unlock();
             lock.lock();
         }

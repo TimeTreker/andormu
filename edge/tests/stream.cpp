@@ -133,7 +133,7 @@ void exercise(Fault f) {
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
-    hooks.audit_publications = true;
+    hooks.audit_receipts = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -150,8 +150,15 @@ void exercise(Fault f) {
             CHECK(link.port=="in" && link.consumer=="read/"+std::to_string(tick));
             CHECK(link.producer=="sample/"+std::to_string(tick-2));
             CHECK(bool(link.trace)==bool(link.published));
+            CHECK(bool(link.receipt)==bool(link.published));
             if (link.trace) {
                 const auto& trace = *link.trace;
+                const auto& q = *link.receipt;
+                CHECK(q.queued>=0 && q.queued<=q.acquired && q.acquired<=trace.retired);
+                CHECK(q.notifying==-1 || (q.first && q.queued<=q.notifying &&
+                                           q.notifying<=trace.encoding));
+                if (q.activity==DispatcherActivity::Control) CHECK(q.acquired>=trace.checked);
+                else CHECK(q.acquired<=trace.checking);
                 CHECK(trace.checking>=0 && trace.checking<=trace.checked &&
                       trace.checked<=trace.retired && trace.retired<=trace.encoding &&
                       trace.encoding<=*link.published);
@@ -250,6 +257,13 @@ int main() {
     };
     CHECK(std::get<StreamReport>(deploy_stream(dag,registry(Fault::Local),local,
         {8,2,1,1},2,mock_codec(),audit)).timing_pass());
+    auto bounded = layout;
+    bounded.slots = 65536;
+    bounded.slot_bytes = 896; // Exactly 64 MiB including the original pool allowance.
+    StreamHooks detailed;
+    detailed.audit_receipts = true;
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),bounded,{1,2,1,1},2,mock_codec(),detailed),
+                 Error::Capacity));
     auto small = layout;
     small.slots = 5;
     CHECK(failed(deploy_stream(dag,registry(Fault::None),small,{1,2,1,1},2,mock_codec()),Error::Capacity));

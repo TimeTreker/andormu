@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -52,12 +53,18 @@ struct Exchange::Mapping {
     }
 };
 
-Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const PayloadCodec& c,RunId run)
+Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const PayloadCodec& c,RunId run,
+                   bool audit_receipts)
     : codec(c),capacity(layout.slot_bytes),session(run.session) {
     static_assert(sizeof(Cell)==64);
     std::map<std::string,std::size_t> counts;
     for (const auto& item : routes) ++counts[item.second.writer];
-    const auto stride = sizeof(Cell)+((capacity+63)/64)*64;
+    static_assert(sizeof(ReceiptTrace)<=64 && std::is_trivially_copyable_v<ReceiptTrace>);
+    if (audit_receipts) {
+        receipt.emplace();
+        audit_publications();
+    }
+    const auto stride = sizeof(Cell)+payload_span()+(receipt ? 64 : 0);
     for (auto& [key,n] : counts) {
         pools[key] = std::make_unique<Mapping>(stride*n);
         n = 0;
@@ -152,6 +159,15 @@ CpuValue Exchange::view(const std::string& id) const {
     return published(id) ? slots.at(id).view : CpuValue{};
 }
 
+std::optional<ReceiptTrace> Exchange::queued(const std::string& id) const {
+    if (!receipt) return {};
+    const auto* cell = committed(id);
+    if (!cell || cell->trace.retired<0) return {};
+    ReceiptTrace trace;
+    std::memcpy(&trace,reinterpret_cast<const char*>(cell+1)+payload_span(),sizeof(trace));
+    return trace;
+}
+
 bool Exchange::append_checkpoint(ipc::wire::Writer& w,const std::string& id,Time boundary) const {
     const auto* cell = committed(id);
     if (!cell || cell->at>boundary) return false;
@@ -194,6 +210,8 @@ bool Exchange::publish(const CpuRecord& r,Time activation) {
         duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()-activation};
     cell->length = codec.encode(expected.type,*r.output,cell+1,capacity);
     if (!cell->length || cell->length>capacity) return false;
+    if (receipt)
+        std::memcpy(reinterpret_cast<char*>(cell+1)+payload_span(),&*receipt,sizeof(ReceiptTrace));
     cell->at = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count()-activation;
     if (cell->at<*r.finished) return false;
     cell->committed.store(slot.generation,std::memory_order_release);

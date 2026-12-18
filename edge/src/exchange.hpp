@@ -52,9 +52,11 @@ class Exchange final : public CpuExchange {
     std::map<std::string,Entry> staged;
     bool ready = false;
     std::optional<std::pair<Time,Time>> check;
+    std::optional<ReceiptTrace> receipt;
+    std::size_t payload_span() const { return ((capacity+63)/64)*64; }
     const Cell* committed(const std::string&) const;
 public:
-    Exchange(const Routes&,const ProcessLayout&,const PayloadCodec&,RunId);
+    Exchange(const Routes&,const ProcessLayout&,const PayloadCodec&,RunId,bool audit_receipts=false);
     ~Exchange();
     void restrict_to(const std::string& writer); // empty for Master
     void rotate(const Rings&,const Outputs&);
@@ -71,6 +73,8 @@ public:
     void audit_publications() { check.emplace(); }
     std::pair<Time,Time>* control_check() { return check ? &*check : nullptr; }
     std::optional<PublicationTrace> trace(const std::string&) const;
+    ReceiptTrace* receipt_trace() { return receipt ? &*receipt : nullptr; }
+    std::optional<ReceiptTrace> queued(const std::string&) const;
     std::optional<Time> published(const std::string&) const override;
     CpuValue view(const std::string&) const override;
     bool publish(const CpuRecord&,Time) override;

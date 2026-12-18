@@ -315,3 +315,54 @@ with TemporaryDirectory() as tmp:
         assert "changed receipts" in str(e)
     else:
         raise AssertionError("tampered ABBA evidence accepted")
+
+queued = stages.replace(b"40 50", b"40 50 11 12 18 1 1")
+qresult = pressure.parse(queued, False, 2, {}, 3, 0, receipts=True)
+assert qresult["receipt_queue"]["a"] == dict(
+    published=7, late=6, late_before_queue=2, late_after_dispatch=4, queued_us=4, dispatch_us=28)
+for activity, sample, condition in (("timer", b"10 10 18 1 1", "after_signal"),
+                                    ("poll", b"10 11 19 3 1", "before_signal"),
+                                    ("control", b"21 -1 30 4 0", "coalesced"),
+                                    ("observer", b"10 -1 20 5 1", "unobserved")):
+    raw = queued.replace(b"11 12 18 1 1", sample)
+    if activity == "control":
+        raw = raw.replace(b"a/0 20 60", b"a/0 21 60")
+    counts = pressure.parse(raw, False, 2, {}, 3, 0, receipts=True)["receipt_queue"]["a"]
+    assert counts["late_" + activity] == counts["late_" + condition] == 1
+for bad in (b"9 12 18 1 1", b"11 10 18 1 1", b"11 12 10 1 1", b"11 12 21 1 1",
+            b"11 12 18 4 1", b"11 12 18 1 0", b"11 12 18 6 1", b"11 12 18 1 2",
+            b"11 51 18 1 1", b"11 12 41 4 1", b"11 12 18 1"):
+    try:
+        pressure.parse(queued.replace(b"11 12 18 1 1", bad), False, 2, {}, 3, 0, receipts=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid receipt sample accepted")
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=2, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True, audit_receipts=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(queued)
+            data["runs"].append(dict(load=load, deployment=label, **qresult))
+    for group in pressure.summarize(root, data):
+        assert group["receipt_queue"]["a"]["late_after_dispatch"] == 8
+    data["runs"][1]["receipt_queue"] = {}
+    try:
+        pressure.summarize(root, data)
+    except ValueError as e:
+        assert "changed receipt queue" in str(e)
+    else:
+        raise AssertionError("tampered receipt queue accepted")
+
+empty_queue = absent.rstrip() + b" -1 -1 -1 -1 -1\n"
+assert not pressure.parse(empty_queue, False, 2, {}, 3, 0, receipts=True)["receipt_queue"]
+for raw, reason in ((empty_queue.rstrip()[:-2] + b"0\n", "queue on absent publication"),
+                    (queued.replace(b"11 12 18", b"11 12 17", 1), "conflicting receipt queue")):
+    try:
+        pressure.parse(raw, False, 2, {}, 3, 0, receipts=True)
+    except ValueError as e:
+        assert reason in str(e)
+    else:
+        raise AssertionError("conflicting receipt sample accepted")

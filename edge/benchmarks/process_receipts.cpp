@@ -17,13 +17,14 @@ int reject(const Diagnostic& issue) {
 
 int main(int argc,char** argv) {
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
-    const bool publication = argc==7 && std::string_view(argv[6])=="--stream-publication";
+    const bool receipts = argc==7 && std::string_view(argv[6])=="--stream-receipts";
+    const bool publication = receipts || (argc==7 && std::string_view(argv[6])=="--stream-publication");
     const bool timeline = publication || (argc==7 && std::string_view(argv[6])=="--stream-timeline");
     const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
     if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication]\n";
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts]\n";
         return 2;
     }
     Time windows = 0;
@@ -46,8 +47,9 @@ int main(int argc,char** argv) {
         StreamHooks hooks;
         hooks.audit_inputs = audit;
         hooks.audit_publications = publication;
+        hooks.audit_receipts = receipts;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
@@ -81,6 +83,13 @@ int main(int argc,char** argv) {
                                         std::cout << ' ' << t->checking << ' ' << t->checked
                                                   << ' ' << t->retired << ' ' << t->encoding;
                                     else std::cout << " -1 -1 -1 -1";
+                                }
+                                if (receipts) {
+                                    if (auto q = link->receipt)
+                                        std::cout << ' ' << q->queued << ' ' << q->notifying
+                                                  << ' ' << q->acquired << ' ' << int(q->activity)
+                                                  << ' ' << q->first;
+                                    else std::cout << " -1 -1 -1 -1 -1";
                                 }
                             }
                         }

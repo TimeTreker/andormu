@@ -134,6 +134,54 @@ def publication_stages(ids, times, traces):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
+def receipt_queue(ids, times, traces, queues):
+    """Classify late ports by dispatcher activity at the producer's enqueue."""
+    activity = ("handoff", "timer", "drain", "poll", "control", "observer")
+    seen = {}
+    counts = defaultdict(Counter)
+    for consumer, (_, ports) in ids.items():
+        for port, (producer, latest) in ports.items():
+            row = queues[consumer, port]
+            if row != seen.setdefault(producer, row):
+                raise ValueError(f"conflicting receipt queue for {producer}")
+            published = times[consumer].publications[port]
+            if published < 0:
+                if row != (-1,)*5:
+                    raise ValueError(f"queue on absent publication for {producer}")
+                continue
+            checking, checked, retired, encoding = traces[consumer, port]
+            queued, notifying, acquired, state, first = row
+            finish = times[producer].finish
+            if not (finish <= queued <= acquired <= retired and
+                    0 <= state < len(activity) and first in (0, 1) and
+                    (acquired >= checked if activity[state] == "control" else acquired <= checking) and
+                    (notifying == -1 or (first and queued <= notifying <= encoding))):
+                raise ValueError(f"invalid receipt queue for {producer}")
+            stats = counts[producer.rsplit("/", 1)[0]]
+            stats["published"] += 1
+            if published <= latest:
+                continue
+            stats["late"] += 1
+            if queued > latest:
+                stats["late_before_queue"] += 1
+                continue
+            stats["queued_us"] += queued - finish
+            stats["dispatch_us"] += acquired - queued
+            if acquired <= latest:
+                stats["late_after_dispatch"] += 1
+                continue
+            stats["late_" + activity[state]] += 1
+            if not first:
+                stats["late_coalesced"] += 1
+            elif notifying < 0:
+                stats["late_unobserved"] += 1
+            elif notifying > latest:
+                stats["late_before_signal"] += 1
+            else:
+                stats["late_after_signal"] += 1
+    return {k: dict(v) for k, v in sorted(counts.items())}
+
+
 def metrics(rows):
     jitter = sorted(d for _, _, d, _ in rows if d >= 0)
     events = Counter(e for _, _, _, ev in rows for e in ev)
@@ -149,7 +197,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if args.audit_schedule:
         mode = "--stream-timeline" if args.audit_timeline else "--stream-schedule"
     if args.audit_publication:
-        mode = "--stream-publication"
+        mode = "--stream-receipts" if args.audit_receipts else "--stream-publication"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -160,14 +208,16 @@ def measure(args, binary, deployment, processes, count, output, expected):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
-                 stages=args.audit_publication)
+                 stages=args.audit_publication, receipts=args.audit_receipts)
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False):
+          stages=False, receipts=False):
+    stages = stages or receipts
     timeline = timeline or stages
     schedule = schedule or timeline
     traces = {}
+    queues = {}
     times = {}
     by_node = defaultdict(list)
     ids = {}
@@ -192,7 +242,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         if schedule:
             begin, planned = map(int, events[:2])
             events = events[2:]
-            width = 8 if stages else 4 if timeline else 3
+            width = 13 if receipts else 8 if stages else 4 if timeline else 3
             if (begin < 0 or not begin <= planned < 2**63 or starts.setdefault(index, begin) != begin or
                     len(events) < width*required + int(timeline)):
                 raise ValueError(f"invalid reservation {line}")
@@ -217,6 +267,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     times[key].publications[port] = publication
                     if stages:
                         traces[key, port] = tuple(map(int, events[i+4:i+8]))
+                    if receipts:
+                        queues[key, port] = tuple(map(int, events[i+8:i+13]))
             events = events[width*required:]
             if timeline:
                 if (not LIMITS.issuperset(events) or len(events) != len(set(events)) or
@@ -256,6 +308,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["producer_timing"] = timing
     if stages:
         result["publication_stages"] = phases
+    if receipts:
+        result["receipt_queue"] = receipt_queue(ids, times, traces, queues)
     return result
 
 
@@ -272,6 +326,9 @@ def summarize(root, data):
     schedule = data.get("audit_schedule", False)
     timeline = data.get("audit_timeline", False)
     stages = data.get("audit_publication", False)
+    receipts = data.get("audit_receipts", False)
+    if receipts and not stages:
+        raise ValueError("receipt queue requires publication stages")
     if stages and not timeline:
         raise ValueError("publication stages require a timeline")
     if timeline and not (schedule and audit):
@@ -282,6 +339,7 @@ def summarize(root, data):
         fanout = defaultdict(Counter)
         timing = defaultdict(Counter)
         phases = defaultdict(Counter)
+        queues = defaultdict(Counter)
         for i, run in enumerate(data["runs"]):
             if order[i] != (load, label):
                 continue
@@ -289,7 +347,12 @@ def summarize(root, data):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
-                            schedule=schedule, timeline=timeline, stages=stages)
+                            schedule=schedule, timeline=timeline, stages=stages, receipts=receipts)
+            if receipts:
+                if run.get("receipt_queue") != checked["receipt_queue"]:
+                    raise ValueError("changed receipt queue")
+                for key, stats in checked["receipt_queue"].items():
+                    queues[key].update(stats)
             if stages:
                 if run.get("publication_stages") != checked["publication_stages"]:
                     raise ValueError("changed publication stages")
@@ -321,6 +384,8 @@ def summarize(root, data):
             group["producer_timing"] = {k: dict(v) for k, v in sorted(timing.items())}
         if stages:
             group["publication_stages"] = {k: dict(v) for k, v in sorted(phases.items())}
+        if receipts:
+            group["receipt_queue"] = {k: dict(v) for k, v in sorted(queues.items())}
         groups.append(group)
     return groups
 
@@ -349,10 +414,13 @@ def main():
                    help="include schedule checks and resolve absent and late ports by producer stage")
     p.add_argument("--audit-publication", action="store_true",
                    help="include timeline checks and split late publications at control and receipt stages")
+    p.add_argument("--audit-receipts", action="store_true",
+                   help="include publication stages and trace receipt enqueue, signal and collection")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_publication = args.audit_publication or args.audit_receipts
     args.audit_timeline = args.audit_timeline or args.audit_publication
     args.audit_schedule = args.audit_schedule or args.audit_timeline
     counts = dict(a=args.windows, b=args.windows if args.windows_b is None else args.windows_b)
@@ -398,6 +466,8 @@ def main():
         data["audit_timeline"] = True
     if args.audit_publication:
         data["audit_publication"] = True
+    if args.audit_receipts:
+        data["audit_receipts"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
