@@ -195,6 +195,8 @@ T83 · [双组交替](OPERATORS.zh-CN.md#双组交替)提供按提交点覆盖�
 
 T84 · [验收脚本](../benchmarks/stream_takeover.py)支持两种交替接管方向。候选包回归清单新增 stream_coverage 和 stream_takeover_check。启用分段核验后重测双节点图，另 12 次中通过 11 次，ASan + UBSan 一次未形成目标提交点，保留失败。
 
+T85 · [双组正常停机](../tests/stream_cut.cpp)验证主组运行三窗时两次换组均先就绪再撤销，停机后没有重放。增强后的 stream_coverage 在 Release、ASan + UBSan 和 CUDA 构建均通过。
+
 ## 剩余工作
 
 1. [压力复核](../review/STREAM_STANDBY.zh-CN.md#ipc-收包与压力)仍有跨域输入未提交、错槽和超预算。复测轻载回退，减少满载控制缺拍和尾延迟，验证约定负载下全部任务完成且无计时事件。

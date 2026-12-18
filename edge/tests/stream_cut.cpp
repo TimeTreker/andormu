@@ -354,6 +354,58 @@ void uncertain() {
     CHECK(failed(launch(large,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 
+// Record ordering across two independent standby Masters. A deliberate
+// primary stop must drain both groups without executing a fourth window.
+void coverage_rotation() {
+    Directory dir;
+    auto one = ipc::Channel::pair();
+    auto two = ipc::Channel::pair();
+    const auto parent = getpid();
+    int events[2];
+    CHECK(!pipe(events));
+    auto spawn = [&](bool second) {
+        const auto pid = fork();
+        CHECK(pid>=0);
+        if (pid) return pid;
+        close(events[0]);
+        one.first.close();
+        two.first.close();
+        (second ? one : two).second.close();
+        auto prior = first;
+        if (second) ++prior.version;
+        StreamHooks hooks;
+        hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true};
+        auto mark = [&](char c) { CHECK(write(events[1],&c,1)==1); };
+        const auto result = follow_stream(dag,registry(Mode::Normal,dir),layout,
+            {std::move((second ? two : one).second),parent,prior,
+             [&](RunId r) { CHECK(!second && r.version==3); return false; },
+             [&](RunId r) { mark(static_cast<char>('0'+r.version)); },true,
+             [&](RunId r) { mark(static_cast<char>('a'+r.version-1)); }},
+            1,mock_codec(),hooks);
+        CHECK(failed(result,second ? Error::WorkerUnavailable : Error::InvalidBoundary));
+        CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
+        _exit(0);
+    };
+    const auto a = spawn(false);
+    const auto b = spawn(true);
+    one.second.close();
+    two.second.close();
+    close(events[1]);
+    StreamCoverage coverage{{{a,std::move(one.first)},{b,std::move(two.first)}}};
+    StreamHooks hooks;
+    hooks.coverage = &coverage;
+    const auto result = launch(dir,first,3,Mode::Normal,hooks);
+    for (auto& peer : coverage.slots) peer.channel.close();
+    joined(a);
+    joined(b);
+    CHECK(std::get<StreamReport>(result).timing_pass());
+    char order[6]{};
+    CHECK(read(events[0],order,sizeof(order))==5 && std::string(order)=="12a3b");
+    close(events[0]);
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous.version==3 && ticks(dir)=="0\n1\n2\n3\n4\n5\n");
+}
+
 enum class Ack { Missing, WrongPeer, Altered, Duplicate, Lost };
 void coverage_failure(Ack fault) {
     using namespace std::chrono_literals;
@@ -447,6 +499,7 @@ void reconcile() {
 int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
+        coverage_rotation();
         for (auto fault : {Ack::Missing,Ack::WrongPeer,Ack::Altered,Ack::Duplicate,Ack::Lost})
             coverage_failure(fault);
         return 0;
