@@ -69,6 +69,13 @@ void launch(Fault fault) {
 }  // namespace
 
 int main() {
+    auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
+    CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
+    for (const auto* invalid : {"-1","4999","95000","100000","x"}) {
+        auto layout = parse(std::string("{x: [io,cpu]}\n  planner_delay_us: 5000\n")+
+                            "  handoff_advance_us: 5000\n  checkpoint_stage_us: "+invalid);
+        CHECK(std::holds_alternative<Diagnostic>(layout));
+    }
     for (auto bad : {"{x: [io]}","{x: [io], y: [io,cpu]}","{x: [io,cpu,bad]}",
                      "{x: [io], x: [cpu]}","{x: [io,cpu], y: []}"})
         CHECK(std::holds_alternative<Diagnostic>(parse(bad)));

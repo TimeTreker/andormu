@@ -231,6 +231,9 @@ void advanced_boundary() {
     auto changed = groups;
     changed.handoff_advance_us = 0;
     CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_stage_us = 50000;
+    CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
     StreamHooks resume;
     resume.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(index==1 && frame.begin_us==boundary && frame.end_us==2*dag.window_us);
@@ -471,6 +474,8 @@ void intent_failure() {
 // primary stop must drain both groups without executing a fourth window.
 void coverage_rotation() {
     Directory dir;
+    auto groups = layout;
+    groups.checkpoint_stage_us = dag.window_us-1;
     auto one = ipc::Channel::pair();
     auto two = ipc::Channel::pair();
     const auto parent = getpid();
@@ -489,7 +494,7 @@ void coverage_rotation() {
         StreamHooks hooks;
         hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true};
         auto mark = [&](char c) { CHECK(write(events[1],&c,1)==1); };
-        const auto result = follow_stream(dag,registry(Mode::Normal,dir),layout,
+        const auto result = follow_stream(dag,registry(Mode::Normal,dir),groups,
             {std::move((second ? two : one).second),parent,prior,
              [&](RunId r) { CHECK(!second && r.version==3); return false; },
              [&](RunId r) { mark(static_cast<char>('0'+r.version)); },true,
@@ -507,7 +512,15 @@ void coverage_rotation() {
     StreamCoverage coverage{{{a,std::move(one.first)},{b,std::move(two.first)}}};
     StreamHooks hooks;
     hooks.coverage = &coverage;
-    const auto result = launch(dir,first,3,Mode::Normal,hooks);
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        // The final task releases at half a window. An early drain must
+        // interrupt the planner even when planner_delay_us is zero.
+        if (index==1) CHECK(trace.durable && trace.durable<frame.runtime.activation+groups.checkpoint_stage_us);
+        return true;
+    };
+    const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
     for (auto& peer : coverage.slots) peer.channel.close();
     joined(a);
     joined(b);

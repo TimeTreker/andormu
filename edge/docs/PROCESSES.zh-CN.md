@@ -71,6 +71,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [错开规划示例](../applications/autodrive/processes-spaced.yaml)另设 `planner_spacing_us: 10000`，默认 0。Master 的序号为 0，工作进程按进程名升序从 1 编号。规划时间相对当前窗的偏移为 `planner_delay_us + 序号 × planner_spacing_us`。每个偏移必须在窗内，间隔不能为负。示例的四个偏移为 2,500、12,500、22,500 和 32,500 微秒。前一窗已排空时可以提前规划。该配置随检查点一起校验。
 
+[检查点预留示例](../applications/autodrive/processes-staged.yaml)将 `checkpoint_stage_us` 设为 72500。默认 0，非零时应不小于 `planner_delay_us` 且小于 `window_us` 减 `handoff_advance_us`。只有开启检查点且已建立原时间轴的 Master，在切片与池索引准备完毕后才等待此相对本窗激活时刻的偏移，然后预写匿名文件并检查后继主组。提前排空或关闭会打断等待。首次未建立时钟时不等待。工作进程规划时刻不变。该选项计入恢复签名。宿主与调用方需要一起重新编译。
+
 Master 始终生成和校验全部执行计划。各工作进程独立计算整个图的预约和跨窗输入历史，只为自己生成后继窗的可执行计划，逐项比对起止时间、序号和端到端期限。进程与通道归属有变时停止执行。共享池仍在启动时按完整保留期预留。
 
 ### 提前换窗

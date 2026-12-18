@@ -12,6 +12,7 @@ struct ProcessLayout {
     Time planner_spacing_us = 0; // offset between Master and each successive worker
     bool earliest_start_limit = false; // stream only, for simultaneous releases
     Time handoff_advance_us = 0; // advance internal drain boundaries, keep finite end
+    Time checkpoint_stage_us = 0; // optional offset from activation for anonymous file preparation
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -45,6 +45,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.planner_spacing_us);
     }
     if (layout.earliest_start_limit) h.add("stream-order-start-limit");
+    if (layout.checkpoint_stage_us) {
+        h.add("checkpoint-stage-us");
+        h.add(layout.checkpoint_stage_us);
+    }
     if (layout.handoff_advance_us) {
         h.add("handoff-advance-us");
         h.add(layout.handoff_advance_us);

@@ -94,6 +94,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
+                                      layout.checkpoint_stage_us>=shortest))
+        return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
     if (layout.slots>100000 || layout.slot_bytes>1048576 || bool(layout.slots)!=bool(layout.slot_bytes) ||
         layout.slots*(layout.slot_bytes+128)>64*1024*1024)
         return Diagnostic{Error::Capacity,{},"invalid pool or over 64 MiB"};
@@ -339,8 +342,16 @@ class Lookahead {
     bool staged = false;
     std::optional<StreamIntent> intent;
     bool published = false;
-    steady_clock::time_point earliest{};
+    steady_clock::time_point earliest{}, storage_at{};
     std::thread thread;
+
+    void await_frame(std::unique_lock<std::mutex>& lock) {
+        if (!pending && (delay || storage_at!=steady_clock::time_point{})) {
+            needed = true;
+            changed.notify_one();
+        }
+        changed.wait(lock,[&]{return pending || fault;});
+    }
 
     void work() {
         try {
@@ -374,6 +385,14 @@ class Lookahead {
                 auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
                 if (std::holds_alternative<std::vector<Slice>>(next))
                     exchange.prepare_next(plan.rings,plan.required);
+                // Keep ordinary planning and workers on their own schedule.
+                // An early drain or shutdown interrupts the storage wait.
+                if (storage_at!=steady_clock::time_point{}) {
+                    lock.lock();
+                    changed.wait_until(lock,storage_at,[&]{return closing || needed;});
+                    if (closing) return;
+                    lock.unlock();
+                }
                 // Only writes anonymous files. The Master waits for this
                 // generation before publishing anything under the lease.
                 const bool ok = !stage || stage();
@@ -417,32 +436,27 @@ public:
         check = std::move(inspect);
         discard = std::move(retired);
         earliest = {};
+        storage_at = {};
         needed = false;
-        if (origin && delay) {
+        const auto offset = stage ? layout.checkpoint_stage_us : 0;
+        if (origin && (delay || offset)) {
             const auto limit = duration_cast<microseconds>(steady_clock::duration::max()).count();
-            if (begin>limit-origin || delay>limit-origin-begin)
+            if (begin>limit-origin || std::max(delay,offset)>limit-origin-begin)
                 throw std::overflow_error("planner horizon");
-            earliest = steady_clock::time_point(microseconds(origin+begin+delay));
+            if (delay) earliest = steady_clock::time_point(microseconds(origin+begin+delay));
+            if (offset) storage_at = steady_clock::time_point(microseconds(origin+begin+offset));
         }
         requested = true;
         changed.notify_one();
     }
     bool storage_ready() {
         std::unique_lock lock(mutex);
-        if (delay && !pending) {
-            needed = true;
-            changed.notify_one();
-        }
-        changed.wait(lock,[&]{return pending || fault;});
+        await_frame(lock);
         return !fault && staged;
     }
     Frame take(std::optional<StreamIntent> publish = {}) {
         std::unique_lock lock(mutex);
-        if (delay && !pending) {
-            needed = true;
-            changed.notify_one();
-        }
-        changed.wait(lock,[&]{return pending || fault;});
+        await_frame(lock);
         if (fault) std::rethrow_exception(fault);
         auto next = std::move(*pending);
         pending.reset();
@@ -678,7 +692,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "handoff_advance_us"});
+                            "handoff_advance_us","checkpoint_stage_us"});
+        if (doc["spec"]["checkpoint_stage_us"])
+            layout.checkpoint_stage_us = number(doc["spec"],"checkpoint_stage_us");
         if (doc["spec"]["handoff_advance_us"])
             layout.handoff_advance_us = number(doc["spec"],"handoff_advance_us");
         if (auto order = doc["spec"]["stream_order"]) {
@@ -922,7 +938,9 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             frame.end_us = plan.boundary.at;
             const bool promoting = hot && !total.windows;
             auto plan_next = [&] {
-                ahead.request(origin,frame.begin_us,[&cut,run] { return !cut || cut->stage_window(run); },
+                std::function<bool()> storage;
+                if (cut) storage = [&cut,run] { return cut->stage_window(run); };
+                ahead.request(origin,frame.begin_us,std::move(storage),
                     [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
                         if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
                         auto next = run;
