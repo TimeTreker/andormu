@@ -976,7 +976,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             frame.begin_us = total.windows ? frame.end_us : start;
             frame.end_us = plan.boundary.at;
             const bool promoting = hot && !total.windows;
-            auto plan_next = [&] {
+            auto plan_next = [&](Time timeline) {
                 std::function<bool()> storage;
                 if (cut && hooks.commit_trace) storage = [&cut,run,&preparation] {
                     preparation = {};
@@ -986,7 +986,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     return ok;
                 };
                 else if (cut) storage = [&cut,run] { return cut->stage_window(run); };
-                ahead.request(origin,frame.begin_us,std::move(storage),
+                ahead.request(timeline,frame.begin_us,std::move(storage),
                     [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
                         if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
                         auto next = run;
@@ -1006,19 +1006,23 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 if (!master->prepare(run,std::move(domains)))
                     return Diagnostic{Error::PlanMismatch,{},"invalid first domains"};
             }
-            if (more && !cut) plan_next();
+            if (more && !cut) plan_next(origin);
+            // A fresh primary does not yet know the first activation. For
+            // an explicit staging offset, use the guard's fixed timeline
+            // instead of silently issuing both writes before registration.
+            const bool timed_first = cut && more && !origin && layout.checkpoint_stage_us;
             const bool recovering = cut && start && !total.windows;
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
             if (cut && !recovering && !overlap) {
                 if (!StreamIntent{*cut,run,handoff}.publish())
                     return Diagnostic{Error::WorkerUnavailable,{},"stream intent not durable"};
-                if (more) plan_next();
+                if (more && !timed_first) plan_next(origin);
             }
             std::optional<Diagnostic> refused;
             ipc::Packet preview;
             ActivationGuard arm;
-            if (recovering || hooks.offer || hooks.coverage) arm = [&](Time at) {
+            if (recovering || timed_first || hooks.offer || hooks.coverage) arm = [&](Time at) {
                 auto reject = [&](Error code,const char* detail) {
                     refused = Diagnostic{code,{},detail};
                     return ActivationDecision::Deny;
@@ -1061,7 +1065,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                     else if (hooks.coverage->slots[total.windows%2].channel.send_packet(preview)!=ipc::Status::Ok)
                         return reject(Error::WorkerUnavailable,"standby preview delivery failed");
                 }
-                if ((recovering || overlap) && more) plan_next();
+                if (timed_first) plan_next(at);
+                else if ((recovering || overlap) && more) plan_next(origin);
                 if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };

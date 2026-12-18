@@ -71,7 +71,7 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [错开规划示例](../applications/autodrive/processes-spaced.yaml)另设 `planner_spacing_us: 10000`，默认 0。Master 的序号为 0，工作进程按进程名升序从 1 编号。规划时间相对当前窗的偏移为 `planner_delay_us + 序号 × planner_spacing_us`。每个偏移必须在窗内，间隔不能为负。示例的四个偏移为 2,500、12,500、22,500 和 32,500 微秒。前一窗已排空时可以提前规划。该配置随检查点一起校验。
 
-[检查点预留示例](../applications/autodrive/processes-staged.yaml)将 `checkpoint_stage_us` 设为 72500。默认 0，非零时应不小于 `planner_delay_us` 且小于 `window_us` 减 `handoff_advance_us`。只有开启检查点且已建立原时间轴的 Master，在切片与池索引准备完毕后才等待此相对本窗激活时刻的偏移，然后预写匿名文件并检查后继主组。提前排空或关闭会打断等待。首次未建立时钟时不等待。工作进程规划时刻不变。该选项计入恢复签名。宿主与调用方需要一起重新编译。
+[检查点预留示例](../applications/autodrive/processes-staged.yaml)将 `checkpoint_stage_us` 设为 72500。默认 0，非零时应不小于 `planner_delay_us` 且小于 `window_us` 减 `handoff_advance_us`。只有开启检查点的 Master，在切片与池索引准备完毕后才等待此相对本窗激活时刻的偏移，然后预写匿名文件并检查后继主组。提前排空或关闭会打断等待。显式指定偏移后，首窗也等到激活回调确定原点才提交主组规划请求，在原激活时刻基础上计算规划和预写偏移。首窗在途标记仍在激活之前提交。默认偏移 0 保持原行为。[较晚预写对照](../applications/autodrive/processes-late-stage.yaml)改为 83500 微秒，仍要检查提前排空和长尾。工作进程规划时刻不变。该选项计入恢复签名。宿主与调用方需要一起重新编译。
 
 [紧凑预留示例](../applications/autodrive/processes-compact.yaml)设置 `checkpoint_reserve_bytes: 8192`。这是包含 58 字节封装的预留文件总长度。省略或 0 保留旧行为，预留 16,384 字节正文。非零范围 59 至 8,388,666，计入部署签名。支持匿名文件且正文短于预留时，默认长度仍用 v2，其他长度用 v3，普通与需对账的检查点分别编码。恢复前校验长度与零填充。无匿名文件、没有预留或记录达到或超过预留时按 v1 写实际长度，正文上限仍为 8 MiB。检查点和后续在途标记的持久化顺序不变。旧版不识别 v3，切换配置或二进制前应排空，保留可匹配的配置和程序。两个预留选项均为试验参数。
 

@@ -156,7 +156,20 @@ void snapshot_lifetime() {
         CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
         StreamHooks hooks;
         hooks.checkpoint = StreamCheckpoint{dir.path,"probe-v1"};
+        groups.checkpoint_stage_us = 40000;
+        CommitTrace trace;
+        hooks.commit_trace = &trace;
+        bool checked = false;
+        hooks.retired = [&](Time index,const DeploymentReport& frame) {
+            if (!index) {
+                CHECK(trace.stage_started>=frame.runtime.activation+groups.checkpoint_stage_us);
+                CHECK(trace.stage_started<=trace.stage_finished && trace.stage_finished<=trace.collecting);
+                checked = true;
+            } else CHECK(!trace.stage_started);
+            return true;
+        };
         auto result = deploy_stream(graph,ops,groups,first,2,mock_codec(),hooks);
+        CHECK(checked);
         CHECK(std::get<StreamReport>(result).timing_pass());
         const auto point = inspect_stream_checkpoint(dir.path);
         CHECK(point && point->previous.version==2 && point->next_begin_us==400000);
@@ -644,12 +657,13 @@ void coverage_rotation() {
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
-            CHECK(trace.stage_started && trace.stage_started<=trace.stage_finished);
+            CHECK(trace.stage_started>=frame.runtime.activation+step);
+            CHECK(trace.stage_started<=trace.stage_finished);
             CHECK(trace.stage_requested && trace.stage_requested<=trace.collecting);
             CHECK(trace.stage_finished<=trace.collecting);
             CHECK(trace.stage_intent_sync_us+trace.stage_window_sync_us<=trace.stage_finished-trace.stage_started);
         } else CHECK(!trace.stage_started && !trace.stage_requested);
-        if (index==1) CHECK(trace.durable && trace.durable<frame.runtime.activation+groups.checkpoint_stage_us);
+        if (index<2) CHECK(trace.durable && trace.durable<frame.runtime.activation+groups.checkpoint_stage_us);
         return true;
     };
     const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
