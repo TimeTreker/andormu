@@ -1,0 +1,2143 @@
+[
+  {
+    "batch": "signal-pressure",
+    "sha256": "568b6935c6e90c0649ccdb220b2a3f856251b5d76e974eba4456ad5b0a0ad177",
+    "consumer": "control",
+    "limits": {
+      "500": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 11
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "accepted": 2
+          },
+          "consumers": {
+            "accepted": 32
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "accepted": 2,
+            "checked": 1
+          },
+          "consumers": {
+            "accepted": 0,
+            "checked": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "accepted": 2,
+            "previous_checked": 1
+          },
+          "consumers": {
+            "accepted": 2,
+            "previous_checked": 11
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 16
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "worker_miss": 1,
+            "started": 117,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "claim": 1,
+            "checked": 1,
+            "returned": 1
+          },
+          "consumers": {
+            "claim": 10,
+            "checked": 11,
+            "returned": 1
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "dispatcher_miss": 6,
+            "started": 114
+          },
+          "crossings": {
+            "previous_notified": 4,
+            "checked": 2
+          },
+          "consumers": {
+            "previous_notified": 56,
+            "checked": 31
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "dispatcher_miss": 7,
+            "started": 113
+          },
+          "crossings": {
+            "previous_notified": 5,
+            "previous_checked": 2
+          },
+          "consumers": {
+            "previous_notified": 0,
+            "previous_checked": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "dispatcher_miss": 10,
+            "started": 110
+          },
+          "crossings": {
+            "previous_notified": 7,
+            "previous_checked": 2,
+            "checked": 1
+          },
+          "consumers": {
+            "previous_notified": 16,
+            "previous_checked": 2,
+            "checked": 1
+          }
+        }
+      ],
+      "1000": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 117,
+            "unclaimed": 1
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 115,
+            "unclaimed": 3
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 10
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "accepted": 2
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "dispatcher_miss": 2,
+            "unclaimed": 4,
+            "started": 112
+          },
+          "crossings": {
+            "accepted": 2
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "accepted": 2
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 3,
+            "started": 115
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 106,
+            "unclaimed": 12
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 29,
+            "started": 88,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "opened": 1
+          },
+          "consumers": {
+            "opened": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "dispatcher_miss": 7,
+            "started": 113
+          },
+          "crossings": {
+            "previous_notified": 5,
+            "previous_checked": 2
+          },
+          "consumers": {
+            "previous_notified": 0,
+            "previous_checked": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "batch": "signal-reverse",
+    "sha256": "6c668cbf87f381b08e44edce03c51570b4a8b6ff31872b64dd99712184cfa6c4",
+    "consumer": "control",
+    "limits": {
+      "500": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "worker_miss": 3
+          },
+          "crossings": {
+            "claim": 3
+          },
+          "consumers": {
+            "claim": 50
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "worker_miss": 2
+          },
+          "crossings": {
+            "claim": 2
+          },
+          "consumers": {
+            "claim": 12
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 9
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 112,
+            "dispatcher_miss": 7,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "checked": 4,
+            "claim": 1,
+            "opened": 1,
+            "previous_notified": 2
+          },
+          "consumers": {
+            "checked": 61,
+            "claim": 17,
+            "opened": 16,
+            "previous_notified": 32
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 111,
+            "dispatcher_miss": 9
+          },
+          "crossings": {
+            "previous_checked": 4,
+            "previous_notified": 3,
+            "checked": 1,
+            "opened": 1
+          },
+          "consumers": {
+            "previous_checked": 0,
+            "previous_notified": 0,
+            "checked": 0,
+            "opened": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 107,
+            "dispatcher_miss": 13
+          },
+          "crossings": {
+            "checked": 3,
+            "previous_checked": 5,
+            "previous_notified": 4,
+            "opened": 1
+          },
+          "consumers": {
+            "checked": 22,
+            "previous_checked": 5,
+            "previous_notified": 14,
+            "opened": 1
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "previous_notified": 2
+          },
+          "consumers": {
+            "previous_notified": 32
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "previous_notified": 2,
+            "checked": 1
+          },
+          "consumers": {
+            "previous_notified": 0,
+            "checked": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "previous_notified": 2,
+            "previous_checked": 1
+          },
+          "consumers": {
+            "previous_notified": 2,
+            "previous_checked": 10
+          }
+        }
+      ],
+      "1000": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 118
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 116,
+            "unclaimed": 2
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 111,
+            "unclaimed": 6,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 116,
+            "unclaimed": 2
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "opened": 1
+          },
+          "consumers": {
+            "opened": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 24,
+            "started": 87,
+            "dispatcher_miss": 7
+          },
+          "crossings": {
+            "opened": 7
+          },
+          "consumers": {
+            "opened": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 111,
+            "dispatcher_miss": 9
+          },
+          "crossings": {
+            "previous_checked": 5,
+            "previous_notified": 3,
+            "opened": 1
+          },
+          "consumers": {
+            "previous_checked": 0,
+            "previous_notified": 0,
+            "opened": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 110,
+            "unclaimed": 8
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "previous_notified": 2,
+            "previous_checked": 1
+          },
+          "consumers": {
+            "previous_notified": 0,
+            "previous_checked": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "batch": "rank-pressure",
+    "sha256": "01ebfc11020fba06dacf14e255abd3f3d04ebc825c80ef1e0bdf47e66115a3d4",
+    "consumer": "control",
+    "limits": {
+      "500": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 16
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "worker_miss": 1,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "claim": 1,
+            "accepted": 1
+          },
+          "consumers": {
+            "claim": 11,
+            "accepted": 1
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 1,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "accepted": 1,
+            "claim": 1
+          },
+          "consumers": {
+            "accepted": 16,
+            "claim": 16
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 1,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "accepted": 1,
+            "claim": 1
+          },
+          "consumers": {
+            "accepted": 1,
+            "claim": 1
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "accepted": 46,
+            "returned": 15
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "accepted": 0,
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "worker_miss": 1,
+            "started": 115,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "claim": 1,
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "claim": 10,
+            "accepted": 2,
+            "returned": 1
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "worker_miss": 1,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "claim": 1,
+            "returned": 1,
+            "accepted": 1
+          },
+          "consumers": {
+            "claim": 17,
+            "returned": 15,
+            "accepted": 16
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "returned": 1,
+            "accepted": 1
+          },
+          "consumers": {
+            "returned": 0,
+            "accepted": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "returned": 1,
+            "accepted": 1
+          },
+          "consumers": {
+            "returned": 1,
+            "accepted": 1
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 8
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "checked": 1
+          },
+          "consumers": {
+            "checked": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "checked": 1,
+            "previous_checked": 1
+          },
+          "consumers": {
+            "checked": 10,
+            "previous_checked": 11
+          }
+        }
+      ],
+      "1000": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 113,
+            "unclaimed": 4,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "worker_miss": 1
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 115,
+            "dispatcher_miss": 1,
+            "unclaimed": 2
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "accepted": 0,
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 9,
+            "started": 105,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "accepted": 0,
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "accepted": 3,
+            "returned": 1
+          },
+          "consumers": {
+            "accepted": 0,
+            "returned": 0
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 114,
+            "unclaimed": 4
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 102,
+            "unclaimed": 16
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "returned": 1
+          },
+          "consumers": {
+            "returned": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "previous_checked": 1
+          },
+          "consumers": {
+            "previous_checked": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 22,
+            "started": 95,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "previous_checked": 1
+          },
+          "consumers": {
+            "previous_checked": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "batch": "rank-reverse",
+    "sha256": "c9e0567670173c3dd3553e76126013b3397ee224c5a00ce25e7f71e5c9aa3eb8",
+    "consumer": "control",
+    "limits": {
+      "500": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 16
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 1
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "worker_miss": 1,
+            "started": 119
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 10
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 118,
+            "dispatcher_miss": 2
+          },
+          "crossings": {
+            "previous_notified": 1,
+            "checked": 1
+          },
+          "consumers": {
+            "previous_notified": 1,
+            "checked": 11
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "worker_miss": 1,
+            "started": 119
+          },
+          "crossings": {
+            "claim": 1
+          },
+          "consumers": {
+            "claim": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "gnss",
+          "counts": {
+            "samples": 120,
+            "started": 117,
+            "dispatcher_miss": 3
+          },
+          "crossings": {
+            "checked": 1,
+            "previous_notified": 2
+          },
+          "consumers": {
+            "checked": 16,
+            "previous_notified": 31
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "imu",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "previous_checked": 1,
+            "previous_notified": 2,
+            "checked": 1
+          },
+          "consumers": {
+            "previous_checked": 0,
+            "previous_notified": 0,
+            "checked": 0
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "vehicle_status",
+          "counts": {
+            "samples": 120,
+            "started": 115,
+            "dispatcher_miss": 5
+          },
+          "crossings": {
+            "previous_checked": 2,
+            "previous_notified": 3
+          },
+          "consumers": {
+            "previous_checked": 4,
+            "previous_notified": 13
+          }
+        }
+      ],
+      "1000": [
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 115,
+            "dispatcher_miss": 1,
+            "unclaimed": 2
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 119,
+            "dispatcher_miss": 1
+          },
+          "crossings": {
+            "accepted": 1
+          },
+          "consumers": {
+            "accepted": 0
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 116,
+            "unclaimed": 2
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 0,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 2,
+            "started": 116
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 111,
+            "unclaimed": 7
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 4,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "unclaimed": 12,
+            "started": 106
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "a",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "camera",
+          "counts": {
+            "samples": 120,
+            "started": 120
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "control",
+          "counts": {
+            "samples": 118,
+            "started": 101,
+            "unclaimed": 17
+          },
+          "crossings": {},
+          "consumers": {}
+        },
+        {
+          "load": 8,
+          "deployment": "b",
+          "node": "lidar",
+          "counts": {
+            "samples": 120,
+            "started": 116,
+            "dispatcher_miss": 4
+          },
+          "crossings": {
+            "previous_checked": 2,
+            "previous_notified": 2
+          },
+          "consumers": {
+            "previous_checked": 0,
+            "previous_notified": 0
+          }
+        }
+      ]
+    }
+  }
+]
