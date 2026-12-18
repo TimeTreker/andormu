@@ -198,8 +198,12 @@ struct Peer {
         if (m.sent_at>received) return Status::Invalid;
         if (!report.ready) {
             if (m.volume!=link.volume) return Status::Stale;
-            if (m.kind==Kind::Register && link.seq==0) return link.send(Kind::Load);
+            if (m.kind==Kind::Register && link.seq==0) {
+                report.registered_us = m.sent_at;
+                return link.send(Kind::Load);
+            }
             if (m.kind!=Kind::Ready || link.seq!=1) return Status::Invalid;
+            report.ready_sent_us = m.sent_at;
             report.ready = true;
             return Status::Ok;
         }
@@ -522,6 +526,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
         if (!before_activate) for (auto& p : peers) p.receipts.import_history();
     } else if (!window.inspect(bool(target),bool(before_activate),!gate && activation_directory.empty()))
         return std::move(result);
+    if (!window.prepared) result.inspected_us = now();
     if (gate) {
         const auto& policy = gate->policy;
         if (activation_directory.empty() || gate->trial_directory.empty() ||

@@ -9,7 +9,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.release import CONFIG, FILES, pack, sha
 
-MILESTONES = ("entered", "expanding", "expanded", "planned", "partitioned", "spawning", "spawned", "ready")
+MILESTONES = ("entered", "expanding", "expanded", "planned", "partitioned", "spawning", "spawned", "inspected", "ready")
+LEGACY_MILESTONES = tuple(k for k in MILESTONES if k != "inspected")
 WINDOWS = (1, 5, 30, 15, 5, 15, 1, 30, 15, 30, 5, 1, 30, 1, 15, 5)
 SIDES = "abbabaab"
 
@@ -25,7 +26,7 @@ def check(root, expected):
     return [files[k] for k in CONFIG]
 
 
-def validate(row, windows, traced, sessions):
+def validate(row, windows, traced, sessions, *, legacy=False):
     workers, summary = row["workers"], row["summary"]
     session = row["attempt"]["session"]
     require(all(type(row[k]) is int and row[k] >= 0 for k in
@@ -55,9 +56,21 @@ def validate(row, windows, traced, sessions):
             "inconsistent timing result")
     require(("launch_us" in summary) == traced, "unexpected startup format")
     if traced:
-        times = [summary["launch_us"][key] for key in MILESTONES]
+        marks = LEGACY_MILESTONES if legacy else MILESTONES
+        require(set(summary["launch_us"]) == set(marks), "wrong launch milestones")
+        times = [summary["launch_us"][key] for key in marks]
         require(all(type(t) is int for t in times) and times == sorted(times) and
                 row["before_us"] <= times[0] and times[-1] + 50000 == at, "invalid launch timeline")
+    for worker in workers:
+        fields = ("registered_us", "ready_sent_us")
+        if traced and not legacy:
+            timeline = summary["launch_us"]
+            require(all(type(worker.get(k)) is int for k in fields) and
+                    timeline["spawning"] <= worker["registered_us"] <= worker["ready_sent_us"] and
+                    timeline["inspected"] <= worker["ready_sent_us"] <= timeline["ready"],
+                    "invalid worker handshake")
+        else:
+            require(not any(k in worker for k in fields), "unexpected worker handshake")
     sessions.add(session)
 
 

@@ -155,7 +155,10 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
         std::cout << "{\"kind\":\"process\",\"name\":\"" << r.names.at(id)
                   << "\",\"pid\":" << r.children.at(id) << ",\"domain\":" << id
                   << ",\"tasks\":" << d.records.size() << ",\"activation_us\":" << r.runtime.activation
-                  << ",\"session\":\"" << run.session << "\",\"stopped\":" << std::boolalpha << d.stopped << "}\n";
+                  << ",\"session\":\"" << run.session << "\",\"stopped\":" << std::boolalpha << d.stopped;
+        if (startup)
+            std::cout << ",\"registered_us\":" << d.registered_us << ",\"ready_sent_us\":" << d.ready_sent_us;
+        std::cout << "}\n";
     }
     const bool passed = count && completed==count && !events;
     std::cout << "{\"kind\":\"deployment\",\"mock\":true,\"tasks\":" << count
@@ -166,7 +169,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
         std::cout << ",\"launch_us\":{\"entered\":" << l.entered << ",\"expanding\":" << l.expanding
                   << ",\"expanded\":" << l.expanded << ",\"planned\":" << l.planned
                   << ",\"partitioned\":" << l.partitioned << ",\"spawning\":" << l.spawning
-                  << ",\"spawned\":" << l.spawned << ",\"ready\":" << l.ready << "}";
+                  << ",\"spawned\":" << l.spawned << ",\"inspected\":" << r.runtime.inspected_us
+                  << ",\"ready\":" << l.ready << "}";
     }
     if (events_enabled && sample) {
         std::cout << ",\"timing_sample\":{\"task\":\"" << sample->task

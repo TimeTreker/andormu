@@ -23,6 +23,8 @@ struct DomainReport {
     // Live diagnostics only. One event per violated constraint per occurrence.
     std::map<std::string,std::vector<TimingEvent>> timing{};
     bool degraded = false;
+    // Live peer send times on the local monotonic clock. Zero when absent.
+    Time registered_us = 0, ready_sent_us = 0;
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling
@@ -39,6 +41,7 @@ struct RuntimeReport {
     std::optional<StorageStatus> storage{};
     SupervisionFault fault = SupervisionFault::None;
     std::uint64_t failed_domain = 0, renewals = 0;
+    Time inspected_us = 0; // live, unprepared Master only
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

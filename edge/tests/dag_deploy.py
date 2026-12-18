@@ -41,9 +41,12 @@ with TemporaryDirectory() as tmp:
         assert json.loads(p.stderr)["session"] == a["session"] == b["session"]
         assert ("launch_us" in total) == (mode == "--startup")
         if mode == "--startup":
-            fields = ("entered", "expanding", "expanded", "planned", "partitioned", "spawning", "spawned", "ready")
+            fields = ("entered", "expanding", "expanded", "planned", "partitioned", "spawning", "spawned", "inspected", "ready")
             marks = [total["launch_us"][k] for k in fields]
             assert 0 < marks[0] and marks == sorted(marks)
+            for worker in (a, b):
+                assert marks[5] <= worker["registered_us"] <= worker["ready_sent_us"]
+                assert marks[7] <= worker["ready_sent_us"] <= marks[-1]
             assert marks[-1] + 50000 == a["activation_us"] == b["activation_us"]
     for bad in ("{foo: [first]}", "{foo: [first, second], bar: [first]}"):
         save("Processes", "  processes: " + bad)
