@@ -238,7 +238,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
     if args.audit_bindings:
         mode = "--stream-openings" if args.audit_openings else "--stream-bindings"
     if args.audit_handoffs:
-        mode = "--stream-handoffs"
+        mode = "--stream-activity" if args.audit_activity else "--stream-handoffs"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -250,11 +250,24 @@ def measure(args, binary, deployment, processes, count, output, expected):
     return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3),
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
                  stages=args.audit_publication, receipts=args.audit_receipts,
-                 bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs)
+                 bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
+                 activity=args.audit_activity)
+
+
+def thread_activity(values, begin, end):
+    if values == [-1, -1, -1]:
+        return None
+    cpu, voluntary, involuntary = values
+    # The two endpoints are independently truncated to microseconds.
+    if (not 0 <= begin <= end or min(values) < 0 or max(values) >= 2**63 or
+            cpu >= (end - begin + 1) * 1000):
+        raise ValueError("invalid dispatcher thread activity")
+    return dict(cpu_ns=cpu, voluntary=voluntary, involuntary=involuntary)
 
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
-          stages=False, receipts=False, bindings=False, openings=False, handoffs=False):
+          stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False):
+    handoffs = handoffs or activity
     openings = openings or handoffs
     commands, bursts = {}, defaultdict(list)
     bindings = bindings or openings
@@ -332,10 +345,22 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             (claim >= 0 and (control < 0 or not decision <= sent <= claim or
                                              not sent <= signal <= returned < 2**63))):
                         raise ValueError(f"invalid handoff trace {line}")
-                    bursts[index, domain].append((rank, control, decision, returned))
+                    checking = control
                     commands[key] = dict(window=index, domain=domain, rank=rank, checked_us=control, decision_us=decision,
                                          dispatched_us=sent, notifying_us=signal, notified_us=returned,
                                          claimed_us=claim)
+                    if activity:
+                        if len(events) < 7:
+                            raise ValueError("short dispatcher activity")
+                        reading = list(map(int, events[:7]))
+                        events = events[7:]
+                        checking = reading[0]
+                        if (control == -1 and checking != -1) or (control >= 0 and not opened <= checking <= control):
+                            raise ValueError("invalid supervision interval")
+                        commands[key].update(checking_us=checking,
+                                             supervision=thread_activity(reading[1:4], checking, control),
+                                             notification=thread_activity(reading[4:7], signal, returned))
+                    bursts[index, domain].append((rank, checking, decision, returned))
             if bindings:
                 if not events:
                     raise ValueError(f"missing local binding count {line}")
@@ -383,8 +408,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
     for burst in bursts.values():
         previous = 0
-        for i, (rank, control, decision, returned) in enumerate(sorted(burst)):
-            if rank != i or decision < previous or (control != -1 and control < previous):
+        for i, (rank, checking, decision, returned) in enumerate(sorted(burst)):
+            if rank != i or decision < previous or (checking != -1 and checking < previous):
                 raise ValueError("inconsistent opening handoff order")
             previous = max(decision, returned)
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
@@ -445,6 +470,9 @@ def summarize(root, data):
     bindings = data.get("audit_bindings", False)
     openings = data.get("audit_openings", False)
     handoffs = data.get("audit_handoffs", False)
+    activity = data.get("audit_activity", False)
+    if activity and not handoffs:
+        raise ValueError("dispatcher activity requires handoffs")
     if handoffs and not openings:
         raise ValueError("handoff audit requires openings")
     if openings and not bindings:
@@ -473,7 +501,7 @@ def summarize(root, data):
                 raise ValueError("changed receipts")
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings, openings=openings, handoffs=handoffs)
+                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity)
             if run.get("handoffs") != checked.get("handoffs"):
                 raise ValueError("changed handoff trace")
             if run.get("openings") != checked.get("openings"):
@@ -560,10 +588,13 @@ def main():
                    help="include bindings and dispatcher opening times per process and window")
     p.add_argument("--audit-handoffs", action="store_true",
                    help="include opening times, dispatch order, mailbox handoff and signal return")
+    p.add_argument("--audit-activity", action="store_true",
+                   help="include handoffs with dispatcher thread CPU and context switch deltas")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_handoffs = args.audit_handoffs or args.audit_activity
     args.audit_openings = args.audit_openings or args.audit_handoffs
     args.audit_bindings = args.audit_bindings or args.audit_openings
     args.audit_receipts = args.audit_receipts or args.audit_bindings
@@ -621,6 +652,8 @@ def main():
         data["audit_openings"] = True
     if args.audit_handoffs:
         data["audit_handoffs"] = True
+    if args.audit_activity:
+        data["audit_activity"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

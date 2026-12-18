@@ -587,6 +587,64 @@ with TemporaryDirectory() as tmp:
         else:
             raise AssertionError("bad handoff audit accepted")
 
+# Dispatcher CPU spans are bounded by independently rounded timestamps.
+counters = b"6 1999 0 1 1001 1 0"
+observed = burst.replace(b"10 11 0", b"10 11 " + counters + b" 0").replace(
+    b"4 6 0", b"4 6 0 23 0 0 -1 -1 -1 0")
+activity_run = pressure.parse(observed, False, 1, {}, 0, 0, activity=True)
+assert activity_run["handoffs"]["a/0"]["supervision"] == dict(cpu_ns=1999, voluntary=0, involuntary=1)
+assert activity_run["handoffs"]["z/0"]["notification"] is None
+for bad in (b"5 23 0 1 1001 1 0", b"8 23 0 1 1001 1 0", b"6 2000 0 1 1001 1 0",
+            b"6 23 -1 0 1001 1 0", b"6 23 0 1 -1 -1 0", b"6 23 0 1 2000 0 0", b""):
+    try:
+        pressure.parse(observed.replace(counters, bad), False, 1, {}, 0, 0, activity=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid thread reading accepted")
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=1, runs=[], audit_schedule=True, audit_timeline=True,
+                audit_publication=True, audit_receipts=True, audit_bindings=True, audit_openings=True,
+                audit_handoffs=True, audit_activity=True)
+    for load in (0, 1, 2):
+        for label in "abba":
+            (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(observed)
+            data["runs"].append(dict(load=load, deployment=label, **activity_run))
+    assert len(pressure.summarize(root, data)) == 6
+    import stream_activity
+    data.update(groups=pressure.summarize(root, data), inputs={})
+    stats = stream_activity.verify(root, data, 11)["groups"]
+    assert len(stats) == 12
+    for row in stats:
+        if row["phase"] == "notification":
+            assert row["total"]["intervals"] == 4 and row["total"]["measured"] == 2
+            assert row["crossing"] == dict(intervals=2, measured=2, median_us=1, max_us=1,
+                                          median_cpu_ns=1001, voluntary=2, involuntary=0, either=2)
+        else:
+            assert row["total"]["involuntary"] == 2 and not row["crossing"]["intervals"]
+    # At the exact start of the notification the threshold has already
+    # been reached. A missing reading must not be counted as zero CPU.
+    assert not any(s["crossing"]["intervals"] for s in stream_activity.intervals(data["runs"], 10))
+    absent = stream_activity.intervals(data["runs"], 6)[0]["crossing"]
+    assert absent["intervals"] == 2 and not absent["measured"] and absent["median_cpu_ns"] is None
+    for bad in (dict(audit_activity=False), dict(groups=[])):
+        try:
+            stream_activity.verify(root, {**data, **bad}, 11)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid dispatcher interval evidence accepted")
+    data["runs"][-1]["handoffs"]["a/0"]["notification"]["voluntary"] = 2
+    for flags in ({}, {"audit_handoffs": False}):
+        try:
+            pressure.summarize(root, {**data, **flags})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("changed thread activity accepted")
+
 contract = {}
 linked = pressure.parse(chain, False, 2, contract, 3, 0, bindings=True)
 links = linked["missing_bindings"]

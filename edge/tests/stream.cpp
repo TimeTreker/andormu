@@ -135,7 +135,7 @@ void exercise(Fault f) {
     StreamHooks hooks;
     hooks.audit_receipts = true;
     hooks.audit_bindings = true;
-    hooks.audit_handoffs = true;
+    hooks.audit_activity = true;
     hooks.stop = [&] { return count==4; };
     hooks.retired = [&](Time i,const DeploymentReport& frame) {
         CHECK(i==count++);
@@ -162,6 +162,14 @@ void exercise(Fault f) {
                 const auto& h = frame.handoffs.at(name);
                 CHECK(ranks.insert(h.rank).second);
                 CHECK(h.checked>=t.checked-frame.runtime.activation && h.checked<=h.decision);
+                CHECK(h.checking>=0 && h.checking<=h.checked);
+                auto measured = [](OpeningHandoff::Activity a,Time duration) {
+                    return a.cpu_ns>=0 && a.cpu_ns<(duration+1)*1000 && a.voluntary>=0 && a.involuntary>=0;
+                };
+                CHECK(measured(h.supervision,h.checked-h.checking));
+                if (h.dispatched>=0) CHECK(measured(h.notification,h.notified-h.notifying));
+                else CHECK(h.notification.cpu_ns==-1 && h.notification.voluntary==-1 &&
+                           h.notification.involuntary==-1);
                 if (h.dispatched<0) CHECK(!r.started && h.notifying==-1 && h.notified==-1);
                 else {
                     CHECK(h.decision<=h.dispatched && h.dispatched<=h.notifying && h.notifying<=h.notified);

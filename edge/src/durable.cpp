@@ -1,14 +1,13 @@
 #include "durable.hpp"
 #include "hash.hpp"
 #include "storage.hpp"
+#include "thread_reading.hpp"
 
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #include <sys/file.h>
-#include <sys/resource.h>
-#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -62,16 +61,6 @@ bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros) 
            lseek(fd,static_cast<off_t>(trailer+zeros),SEEK_SET)==static_cast<off_t>(trailer+zeros) &&
            transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
 }
-// Keep both thread-clock reads inside the measured wall interval. Sampling
-// failure must neither change the barrier result nor masquerade as zero CPU.
-struct ThreadReading {
-    timespec cpu{};
-    rusage usage{};
-    bool sample() {
-        return getrusage(RUSAGE_THREAD,&usage)==0 && clock_gettime(CLOCK_THREAD_CPUTIME_ID,&cpu)==0;
-    }
-};
-
 bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
                SyncTimes::Span* span=nullptr) {
     auto sync = [&] { return data_only ? fdatasync(fd) : fsync(fd); };
@@ -87,17 +76,7 @@ bool sync_file(int fd,std::chrono::nanoseconds* elapsed,bool data_only=false,
     *elapsed = duration_cast<nanoseconds>(end-start);
     if (span) *span = {duration_cast<microseconds>(start.time_since_epoch()).count(),
                        duration_cast<microseconds>(end.time_since_epoch()).count()};
-    if (measured) {
-        const Time cpu = (after.cpu.tv_sec-before.cpu.tv_sec)*1000000000LL +
-                         after.cpu.tv_nsec-before.cpu.tv_nsec;
-        const auto voluntary = after.usage.ru_nvcsw-before.usage.ru_nvcsw;
-        const auto involuntary = after.usage.ru_nivcsw-before.usage.ru_nivcsw;
-        if (cpu>=0 && cpu<=elapsed->count() && voluntary>=0 && involuntary>=0) {
-            span->cpu_ns = cpu;
-            span->voluntary = voluntary;
-            span->involuntary = involuntary;
-        }
-    }
+    if (measured) after.record(before,elapsed->count(),*span);
     if (rc) errno = error;
     return rc==0;
 }

@@ -179,6 +179,7 @@ struct StreamHooks {
     bool audit_bindings = false; // include input audit, local plan and first missing port
     bool audit_openings = false; // dispatcher activation, timer return and first supervision check
     bool audit_handoffs = false; // includes opening audit and per-command mailbox notification
+    bool audit_activity = false; // includes handoffs, thread CPU and switch counts
 };
 struct StreamReport {
     Time windows = 0;

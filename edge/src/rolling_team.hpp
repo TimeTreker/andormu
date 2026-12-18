@@ -22,6 +22,7 @@ struct Rotation {
     OpeningTrace* opening = nullptr; // dispatcher only, shared after drain
     OpeningHandoff* handoffs = nullptr;
     std::size_t handoff_capacity = 0;
+    bool audit_activity = false;
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
 };
 class WindowTeam {

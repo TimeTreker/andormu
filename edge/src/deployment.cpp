@@ -622,7 +622,8 @@ int worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& slice,
 int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice& initial,
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
-                  const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs) {
+                  const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs,
+                  bool audit_activity) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -636,6 +637,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_trace = exchange.receipt_trace();
         rotation.polling.opening = opening;
         rotation.polling.handoffs = handoffs;
+        rotation.polling.audit_activity = audit_activity;
         rotation.polling.handoff_capacity = initial.lanes.size();
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
@@ -922,11 +924,12 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         total.pool_slots = plan.banks.size();
         DeploymentReport frame;
         struct alignas(64) OpeningCell { OpeningTrace sample; };
-        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || hooks.audit_handoffs ? slices.size() : 0);
+        const bool trace_commands = hooks.audit_handoffs || hooks.audit_activity;
+        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || trace_commands ? slices.size() : 0);
         // One simultaneous command per lane. Keep disjoint writable slices
         // across workers, and read only after the authenticated drain.
         std::vector<std::size_t> offsets;
-        if (hooks.audit_handoffs) {
+        if (trace_commands) {
             offsets.push_back(0);
             for (const auto& slice : slices) offsets.push_back(offsets.back()+slice.lanes.size());
         }
@@ -951,7 +954,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut,
                                           openings.data() ? &openings.data()[owner.domain-1].sample : nullptr,
-                                          handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr)); }
+                                          handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr,
+                                          hooks.audit_activity)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);

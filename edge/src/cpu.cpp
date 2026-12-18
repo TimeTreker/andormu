@@ -7,6 +7,7 @@
 #include "cpu_admission.hpp"
 #include "cpu_wait.hpp"
 #include "rolling_team.hpp"
+#include "thread_reading.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -184,7 +185,9 @@ struct LocalScheduler::Impl {
     ReceiptTrace* receipt_trace = nullptr;
     OpeningTrace* opening = nullptr;
     OpeningHandoff* handoffs = nullptr;
-    Time last_checked = -1;
+    Time last_checked = -1, last_checking = -1;
+    bool audit_activity = false;
+    OpeningHandoff::Activity last_supervision{};
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
@@ -359,6 +362,7 @@ struct LocalScheduler::Impl {
         if (rotation && observers.remote) {
             opening = rotation->opening;
             handoffs = rotation->handoffs;
+            audit_activity = rotation->audit_activity;
             if (handoffs && ordered.size()>rotation->handoff_capacity &&
                 ordered[rotation->handoff_capacity]->start==plan.boundary().at)
                 return Diagnostic{Error::Invariant,{},"opening handoff capacity"};
@@ -791,6 +795,10 @@ struct LocalScheduler::Impl {
             // Report order is canonical even if dispatch uses start_limit.
             sample = &handoffs[cmd.record-report.records.data()];
             *sample = {next,stopping ? -1 : last_checked,r.decision-s.start};
+            if (audit_activity && !stopping) {
+                sample->checking = last_checking;
+                sample->supervision = last_supervision;
+            }
         }
         if (stopping || state == State::Cancelled || (report.degraded && s.task.timeout.skip_on_degrade)) {
             r.outcome = CpuOutcome::Cancelled;
@@ -829,12 +837,15 @@ struct LocalScheduler::Impl {
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
-                if (sample) {
-                    sample->dispatched = *r.dispatched-s.start;
-                    sample->notifying = now()-s.start;
+                if (sample) sample->dispatched = *r.dispatched-s.start;
+                if (sample && audit_activity) {
+                    measure_opening(sample->notifying,sample->notified,sample->notification,
+                                    [&]{ lane.ready.notify_one(); });
+                } else {
+                    if (sample) sample->notifying = now()-s.start;
+                    lane.ready.notify_one();
+                    if (sample) sample->notified = now()-s.start;
                 }
-                lane.ready.notify_one();
-                if (sample) sample->notified = now()-s.start;
                 return true;
             }
         }
@@ -842,6 +853,21 @@ struct LocalScheduler::Impl {
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;
+    }
+
+    template<class Fn>
+    void measure_opening(Time& begin,Time& end,OpeningHandoff::Activity& out,Fn fn) {
+        detail::ThreadReading before,after;
+        const auto start = Steady::now();
+        const bool sampled = before.sample();
+        fn();
+        const bool measured = sampled && after.sample();
+        const auto finish = Steady::now();
+        begin = std::chrono::duration_cast<Micros>(start-epoch).count();
+        end = std::chrono::duration_cast<Micros>(finish-epoch).count();
+        out = {};
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(finish-start);
+        if (measured) after.record(before,elapsed.count(),out);
     }
 
     void dispatch_due(Steady::time_point permit_until) {
@@ -880,15 +906,22 @@ struct LocalScheduler::Impl {
             const auto acquired = samples && !receipts.empty() ? now() : -1;
             if (!stopping && hooks.supervise) {
                 if (samples) activity = DispatcherActivity::Control;
-                lock.unlock();
-                const auto deadline = hooks.supervise();
-                lock.lock();
+                const bool tracing = handoffs && next<commands.size() &&
+                                     commands[next].slot->start==plan.boundary().at;
+                std::optional<Steady::time_point> deadline;
+                auto supervise = [&] {
+                    lock.unlock();
+                    deadline = hooks.supervise();
+                    lock.lock();
+                };
+                if (tracing && audit_activity)
+                    measure_opening(last_checking,last_checked,last_supervision,supervise);
+                else supervise();
                 if (opening) {
-                    opening->checked = timestamp();
+                    opening->checked = tracing && audit_activity ? timestamp(epoch)+last_checked : timestamp();
                     opening = nullptr;
                 }
-                if (handoffs && next<commands.size() && commands[next].slot->start==plan.boundary().at)
-                    last_checked = now()-plan.boundary().at;
+                if (tracing && !audit_activity) last_checked = now()-plan.boundary().at;
                 if (!deadline || *deadline<=Steady::now()) stopping = report.supervision_stopped = true;
                 else {
                     permit_until = *deadline;
