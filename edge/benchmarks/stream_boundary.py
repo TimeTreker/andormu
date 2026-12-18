@@ -92,7 +92,7 @@ def primary_boundary(row, mode):
     return "guard"
 
 
-def summarize(lines):
+def summarize(lines, *, timing=False):
     """Read an unmodified capture or concatenated batches with series names."""
     records = map(json.loads, lines)
     for header in records:
@@ -103,6 +103,7 @@ def summarize(lines):
         if count < 1 or limit < 0 or (alternate and not compare) or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
+        observed, events = 0, Counter()
         passed = 0
         for i in range(count):
             row = next(records, {})
@@ -132,20 +133,34 @@ def summarize(lines):
             if result == "no_cut":
                 at = primary_boundary(row, tags.get("cut_mode", mode))
                 primary.setdefault(key, Counter())[at] += 1
+                if timing and "timing_details" in row:
+                    observed += 1
+                    for event in row["timing_details"]:
+                        offset = event["planned_us"] - row["failed_begin_us"]
+                        events[(row["failed_version"], offset, event["constraint"], event["task"])] += 1
             results[result] += 1
             passed += int(row["passed"])
         if next(records, None) != dict(counts=dict(results), passed=passed, checks_pass=passed == count):
             raise ValueError("missing or inconsistent totals")
-        yield dict(series=header.get("series"), mode=header["mode"], rounds=count,
-                   passed=passed, stages=groups, failed_primary=primary)
+        report = dict(series=header.get("series"), mode=header["mode"], rounds=count,
+                      passed=passed, stages=groups, failed_primary=primary)
+        if timing:
+            report["no_cut"] = results["no_cut"]
+            report["traced_windows"] = observed
+            report["timing"] = [
+                dict(version=v, offset_us=offset, constraint=limit_name, task=task, count=count)
+                for (v, offset, limit_name, task), count in sorted(events.items())]
+        yield report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
+    parser.add_argument("--timing", action="store_true",
+                        help="count traced primary events by failed version, release offset, limit and task")
     args = parser.parse_args()
     with args.capture.open() as stream:
-        batches = list(summarize(stream))
+        batches = list(summarize(stream, timing=args.timing))
     if not batches:
         raise ValueError("empty capture")
     for batch in batches:

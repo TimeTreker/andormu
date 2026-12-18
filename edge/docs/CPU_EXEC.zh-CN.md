@@ -99,6 +99,8 @@ sequenceDiagram
 
 [仅首批预唤醒](../applications/autodrive/deployment-startup.yaml)在 `cpu.adaptive_wait` 下增加 `initial_release_only: true`。只有同时注册监督和终态回调、窗口起点和任务计划时刻均为逻辑时间 0 的首批使用提前等待。后续任务和滚动窗使用普通等待，不再分配自适应轮询名额或采集压力样本。恢复旧时间轴不会重新触发首批。省略或显式填 `false` 沿用全程自适应等待。启用会改变计划指纹。公共结构新增字段后需重编译库及调用方。此配置仅供对照，未通过生产时限验收。
 
+`qualify --supervised` 的自适应等待报告携带 `activation_polling: true`，允许逻辑时刻 0 参与轮询分配。`initial_release_only: true` 将压力样本和轮询分配都限制到首批，非监督模式下两者均关闭。任务错槽总数仍覆盖完整计划。离线工具对旧记录按原有规则复算。
+
 ## 时间与停止
 
 ### 超时策略

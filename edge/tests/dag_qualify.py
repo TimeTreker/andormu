@@ -159,7 +159,13 @@ with TemporaryDirectory() as folder:
         assert p["normal_polling_workers"] == 2 and a["max_polling_workers"] == 4
         assert p["extra_polls"] <= p["extra_selections"] <= p["adjustments"]
         assert summary["plan"] != controlled["plan"]
-        assert all(row.get("poll_offer") == receipts[key].get("poll_offer") for key, row in batch.items())
+        if "--supervised" in flags:
+            assert a["activation_polling"] is True
+            initial = [r for r in batch.values() if r["planned_us"] == 0]
+            assert len(initial) > 2 and sum(r["poll_offer"] for r in initial) == 2
+            reject([*batch.values(), dict(summary, cpu=dict(adaptive_wait=dict(a, activation_polling=False)))])
+        else:
+            assert all(row.get("poll_offer") == receipts[key].get("poll_offer") for key, row in batch.items())
         render([*batch.values(), summary], 0)
         assert "额外轮询" in html.read_text(encoding="utf-8")
         for bad in (dict(normal_polling_workers=0), dict(normal_polling_workers=4),
@@ -171,6 +177,20 @@ with TemporaryDirectory() as folder:
         for key in ("normal_polling_workers", "extra_selections", "extra_polls"):
             invalid = dict(a, pressure={k: v for k, v in p.items() if k != key})
             reject([*batch.values(), dict(summary, cpu={**summary["cpu"], "adaptive_wait": invalid})])
+    if sys.platform.startswith("linux"):
+        limited = path / "initial.yaml"
+        limited.write_text(quota.read_text().replace("adaptive_wait:", "adaptive_wait:\n      initial_release_only: true"))
+        for flags in ((), ("--supervised",)):
+            batch, summary = run("--windows", "3", *flags, deployment=limited)
+            a = summary["cpu"]["adaptive_wait"]
+            assert a["initial_release_only"] and summary["supervised"] == bool(flags)
+            for row in batch.values():
+                active = bool(flags) and row["planned_us"] == 0
+                assert ("poll_offer" in row) == active
+                assert ("pressure_order" in row) == (active and (row["dispatched_us"] is not None or
+                                                                 row["issue"] == "missed_slot"))
+            render([*batch.values(), summary], 0)
+            reject([*batch.values(), dict(summary, cpu=dict(adaptive_wait=dict(a, initial_release_only=False)))])
     short, short_summary = run("--windows", "3", deployment="deployment-short-poll.yaml")
     config = short_summary["cpu"]["adaptive_wait"]
     assert controlled["plan"] != short_summary["plan"] and short.keys() == receipts.keys()

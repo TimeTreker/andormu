@@ -161,6 +161,29 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(first, changed)
 
+    def test_timing_offsets(self):
+        header = dict(rounds=4, max_first_start_us=80, mode="paired", sha256={})
+        rows = []
+        for i, (version, begin, planned) in enumerate(((1, 0, 0), (2, 95000, 100000), (1, 0, 0))):
+            offset = planned - begin
+            item = dict(parse("no_cut", 3, 80), index=i, exit=3)
+            text = (f"cut_failure {version} timing 50 1 1 1 {offset} 0 1 0 0 0 0 0 0 0\n"
+                    f"cut_timing {version} {begin}\n"
+                    f"cut_event source/0 missed_slot {planned} -1 -1 {planned+50} {planned+50}\n")
+            if version == 2:
+                text += "prior_cut_us 1 2000 250 1500 550 700 250"
+            validate_trace(item, text, "paired")
+            rows.append(item)
+        rows.append(dict(parse("no_cut", 3, 80), index=3, exit=3))
+        totals = dict(counts=dict(no_cut=4), passed=0, checks_pass=False)
+        capture = list(map(json.dumps, [header, *rows, totals]))
+        self.assertNotIn("timing", next(summarize(capture)))
+        report, = summarize(capture, timing=True)
+        self.assertEqual((report["no_cut"], report["traced_windows"]), (4, 3))
+        self.assertEqual(report["timing"], [
+            dict(version=1, offset_us=0, constraint="missed_slot", task="source/0", count=2),
+            dict(version=2, offset_us=5000, constraint="missed_slot", task="source/0", count=1)])
+
     def test_failed_primary_clock(self):
         def failed(slack, ready=140, total=200):
             grant = slack - total

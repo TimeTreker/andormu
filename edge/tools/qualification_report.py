@@ -125,7 +125,14 @@ def check_cpu(summary, counts, peak, claims):
             "invalid adaptive wait fields")
     require(summary.get("wake_ahead_us") == 0 and 1 <= a["min_us"] <= a["max_us"] <= 1000 and
             a["max_polling_workers"] <= 1024, "invalid adaptive wait configuration")
+    active = a.get("activation_polling", False)
+    limited = a.get("initial_release_only", False)
+    require(type(active) is bool and type(limited) is bool and
+            (not active or summary.get("supervised") is True), "invalid polling scope")
     polls = a["worker_polls"] + a["worker_fallbacks"]
+    if limited:
+        require(polls <= (counts["initial_tasks"] if active else 0) and
+                (active or not a["samples"]), "unexpected initial polling")
     require(a["increases"] + a["decreases"] <= a["samples"] and
             polls <= summary["tasks"] and (a["max_polling_workers"] or not polls),
             "invalid adaptive wait counts")
@@ -149,10 +156,16 @@ def check_cpu(summary, counts, peak, claims):
         # Earlier traces sampled only worker claims. New traces explicitly
         # include the decision delay when dispatch missed the slot.
         missed = p.get("dispatch_misses", 0)
+        issued = counts["dispatched"]
+        expected_misses = counts["missed_slots"]-counts["worker_misses"]
+        if limited:
+            issued = counts["initial_dispatched"] if active else 0
+            expected_misses = counts["initial_misses"] if active else 0
+            require(not counts["later_samples"], "unexpected pressure sample after activation")
         require(type(missed) is int and missed == counts["sampled_dispatch_misses"] and
-                ("dispatch_misses" not in p or missed == counts["missed_slots"]-counts["worker_misses"]),
+                ("dispatch_misses" not in p or missed == expected_misses),
                 "inconsistent pressure dispatch misses")
-        changes = check_pressure(p, claims, counts["dispatched"]+missed, counts["tasks"], a, worker)
+        changes = check_pressure(p, claims, issued+missed, counts["tasks"], a, worker)
     lows, highs = [], []
     for role, config in (("dispatcher", a), ("worker", worker)):
         low, high = a[role+"_min_us"], a[role+"_max_us"]
@@ -190,7 +203,8 @@ def check_offers(settings, timers):
     stats = {}
     for at, entries in groupby(timers, key=lambda t: t[0]):
         group = list(entries)
-        if not at or not limit or len(group) <= limit:
+        eligible_time = settings.get("activation_polling", False) if not at else not settings.get("initial_release_only")
+        if not eligible_time or not limit or len(group) <= limit:
             require(all(t[3] is None for t in group), "uncontested polling offer")
             continue
         require(len({t[1] for t in group}) == len(group), "duplicate lane in polling group")
@@ -204,7 +218,7 @@ def check_offers(settings, timers):
             if policy == "fair_share":
                 balance[lane] = max(-unit, min(unit, balance[lane]+share-unit*offer))
             if offer:
-                last[lane] = at
+                last[lane] = at + 1  # zero denotes a lane with no previous offer
                 skipped[lane] = 0
             else:
                 skipped[lane] += 1
@@ -364,6 +378,12 @@ def measure(path, event_log=None):
             if "poll_offer" in row:
                 require(type(row["poll_offer"]) is bool, f"invalid poll_offer at {task}")
             timers.append((planned, row["lane"], entry_limit, row.get("poll_offer")))
+            if planned == 0:
+                counts["initial_tasks"] += 1
+                counts["initial_dispatched"] += dispatch is not None
+                counts["initial_misses"] += dispatch is None and row["issue"] == "missed_slot"
+            elif "pressure_order" in row:
+                counts["later_samples"] += 1
             cancelled = row["outcome"] == "cancelled"
             require(0 <= decision <= retired and (cancelled or planned <= decision),
                     f"invalid decision at {task}")

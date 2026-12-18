@@ -255,7 +255,7 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
             *r.finished>*slot.end_to_end_deadline) ++stale;
         if (r.issue && r.issue->code==Error::MissedSlot) {
             ++missed;
-            if (!r.dispatched) ++dispatch_misses;
+            if (!r.dispatched && r.pressure_order) ++dispatch_misses;
         }
         if (r.issue && r.issue->code==Error::Capacity) ++capacity;
         if (r.issue && r.issue->code==Error::MissingInput) ++missing;
@@ -318,6 +318,8 @@ int report(const Plan& plan, const CpuReport& run, Time horizon, trial::Work& wo
                       << ",\"worker_fallbacks\":" << stats.worker_fallbacks
                       << ",\"min_lead_us\":" << stats.min_lead_us
                       << ",\"max_lead_us\":" << stats.max_lead_us;
+            if (!origin.empty()) std::cout << ",\"activation_polling\":true";
+            if (wait->initial_release_only) std::cout << ",\"initial_release_only\":true";
             if (const auto& worker = wait->worker_lead)
                 std::cout << ",\"worker_lead\":{\"min_us\":" << worker->min_us
                           << ",\"max_us\":" << worker->max_us << '}';
