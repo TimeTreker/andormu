@@ -21,6 +21,7 @@ def metrics(rows):
     return dict(tasks=len(rows), completed=sum(c for c, *_ in rows),
                 missing=sum(m for _, m, *_ in rows), started=len(jitter), events=dict(events),
                 p99_us=jitter[math.ceil(len(jitter)*.99)-1] if jitter else None,
+                p999_us=jitter[math.ceil(len(jitter)*.999)-1] if jitter else None,
                 max_us=jitter[-1] if jitter else None)
 
 
@@ -33,6 +34,10 @@ def measure(args, binary, deployment, processes, count, output, expected):
     raw = output.read_bytes()
     if p.returncode not in (0, 3):
         raise RuntimeError(f"supervision failed (exit {p.returncode}), see {output}")
+    return parse(raw, args.audit_inputs, count, expected, p.returncode, round(time.monotonic()-start, 3))
+
+
+def parse(raw, audit, count, expected, code, elapsed, pooled=None):
     by_node = defaultdict(list)
     ids = {}
     windows = set()
@@ -40,7 +45,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
     for line in raw.decode().splitlines():
         index, key, done, missing, delay, *events = line.split()
         required = None
-        if args.audit_inputs:
+        if audit:
             required, absent, late = map(int, events[:3])
             events = events[3:]
             if min(absent, late) < 0 or absent + late > required or (int(delay) >= 0 and absent + late):
@@ -55,12 +60,49 @@ def measure(args, binary, deployment, processes, count, output, expected):
         raise ValueError("changed task set, remote binding count or incomplete window sequence")
     expected.update(ids)
     total = metrics([r for rows in by_node.values() for r in rows])
-    if args.audit_inputs:
+    if audit:
         total["remote"] = dict(remote)
-    if (p.returncode == 0) != (total["tasks"] == total["completed"] and not total["events"]):
+    passed = total["tasks"] == total["completed"] and not total["events"]
+    if code not in (0, 3) or (code == 0) != passed:
         raise ValueError("exit code does not match receipts")
-    return dict(exit=p.returncode, elapsed_s=round(time.monotonic()-start, 3), sha256=sha(raw),
+    if pooled is not None:
+        for key, rows in by_node.items():
+            pooled[key].extend(rows)
+    return dict(exit=code, elapsed_s=elapsed, sha256=sha(raw),
                 total=total, nodes={k: metrics(v) for k, v in sorted(by_node.items())})
+
+
+def summarize(root, data):
+    """Recheck the original receipts, merging samples rather than averaging percentiles."""
+    expected = {}
+    groups = []
+    counts = dict(a=data["windows"], b=data.get("windows_b", data["windows"]))
+    n = len(data["cpus"])
+    order = [(load, label) for load in (0, n//2, n) for label in "abba"]
+    if [(r["load"], r["deployment"]) for r in data["runs"]] != order:
+        raise ValueError("incomplete ABBA series")
+    audit = "remote" in data["runs"][0]["total"]
+    for load, label in dict.fromkeys(order):
+        nodes = defaultdict(list)
+        remote = Counter()
+        for i, run in enumerate(data["runs"]):
+            if order[i] != (load, label):
+                continue
+            raw = (root / f"{i:02d}-{load}-{label}.txt").read_bytes()
+            if sha(raw) != run["sha256"]:
+                raise ValueError("changed receipts")
+            checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes)
+            if audit:
+                remote.update(checked["total"]["remote"])
+            for key, value in run["total"].items():
+                if value != checked["total"][key]:
+                    raise ValueError("changed run totals")
+        total = metrics([r for rows in nodes.values() for r in rows])
+        if audit:
+            total["remote"] = dict(remote)
+        groups.append(dict(load=load, deployment=label, total=total,
+                           nodes={k: metrics(v) for k, v in sorted(nodes.items())}))
+    return groups
 
 
 # Each optional competitor belongs to this benchmark and has a hard lifetime.
@@ -123,6 +165,7 @@ def main():
     if any(hashes[k] != sha(path.read_bytes()) for k, path in paths.items()):
         raise ValueError("benchmark input changed")
     data = dict(cpus=cpus, windows=args.windows, windows_b=counts["b"], inputs=hashes, runs=runs)
+    data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0
 

@@ -89,3 +89,35 @@ for sig in (signal.SIGINT, signal.SIGTERM):
         finally:
             if p.poll() is None:
                 p.kill()
+
+# Recheck raw ABBA evidence. Merge actual starts, never average run percentiles.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(sampler.parent))
+import stream_pressure as pressure
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    data = dict(cpus=[0, 1], windows=1, runs=[])
+    for load in (0, 1, 2):
+        for i, label in enumerate("abba"):
+            delays = [5]*1000
+            if i < 2:
+                delays[-3:] = [50, 60, 70]
+            raw = "".join(f"0 task/{j} 1 0 {delay} 1 0 0\n" for j, delay in enumerate(delays)).encode()
+            path = root / f"{len(data['runs']):02d}-{load}-{label}.txt"
+            path.write_bytes(raw)
+            result = pressure.parse(raw, True, 1, {}, 0, 0)
+            data["runs"].append(dict(load=load, deployment=label, **result))
+    groups = pressure.summarize(root, data)
+    assert len(groups) == 6
+    for group in groups:
+        total = group["total"]
+        assert (total["p99_us"], total["p999_us"], total["max_us"]) == (5, 50, 70)
+        assert total["remote"]["required"] == 2000
+    path.write_bytes(raw + b"\n")
+    try:
+        pressure.summarize(root, data)
+    except ValueError as e:
+        assert "changed receipts" in str(e)
+    else:
+        raise AssertionError("tampered ABBA evidence accepted")

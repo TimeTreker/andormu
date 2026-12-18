@@ -36,6 +36,7 @@
           "cutoff": 1
         },
         "p99_us": 447,
+        "p999_us": 965,
         "max_us": 3972,
         "remote": {
           "required": 9464,
@@ -54,6 +55,7 @@
             "budget": 6
           },
           "p99_us": 375,
+          "p999_us": 485,
           "max_us": 496
         },
         "vehicle_status": {
@@ -66,6 +68,7 @@
             "budget": 1
           },
           "p99_us": 383,
+          "p999_us": 446,
           "max_us": 488
         },
         "control": {
@@ -78,6 +81,7 @@
             "missed_slot": 8
           },
           "p99_us": 493,
+          "p999_us": 696,
           "max_us": 696
         },
         "gnss": {
@@ -90,6 +94,7 @@
             "budget": 2
           },
           "p99_us": 461,
+          "p999_us": 479,
           "max_us": 479
         }
       }
@@ -103,11 +108,12 @@
         "missing": 650,
         "started": 8833,
         "events": {
-          "budget": 15,
           "missed_slot": 100,
+          "budget": 15,
           "visibility": 1
         },
         "p99_us": 476,
+        "p999_us": 766,
         "max_us": 1496,
         "remote": {
           "required": 9464,
@@ -126,6 +132,7 @@
             "budget": 7
           },
           "p99_us": 409,
+          "p999_us": 492,
           "max_us": 499
         },
         "vehicle_status": {
@@ -138,6 +145,7 @@
             "missed_slot": 26
           },
           "p99_us": 483,
+          "p999_us": 498,
           "max_us": 498
         },
         "control": {
@@ -149,6 +157,7 @@
             "missed_slot": 11
           },
           "p99_us": 484,
+          "p999_us": 930,
           "max_us": 930
         },
         "gnss": {
@@ -161,6 +170,7 @@
             "budget": 2
           },
           "p99_us": 427,
+          "p999_us": 493,
           "max_us": 493
         }
       }
@@ -179,6 +189,7 @@
           "deadline": 5
         },
         "p99_us": 801,
+        "p999_us": 4264,
         "max_us": 7173,
         "remote": {
           "required": 9464,
@@ -198,6 +209,7 @@
             "deadline": 3
           },
           "p99_us": 397,
+          "p999_us": 493,
           "max_us": 496
         },
         "vehicle_status": {
@@ -211,6 +223,7 @@
             "deadline": 1
           },
           "p99_us": 432,
+          "p999_us": 472,
           "max_us": 498
         },
         "control": {
@@ -223,6 +236,7 @@
             "budget": 1
           },
           "p99_us": 687,
+          "p999_us": 997,
           "max_us": 997
         },
         "gnss": {
@@ -236,6 +250,7 @@
             "deadline": 1
           },
           "p99_us": 497,
+          "p999_us": 497,
           "max_us": 497
         }
       }
@@ -254,6 +269,7 @@
           "deadline": 1
         },
         "p99_us": 652,
+        "p999_us": 1024,
         "max_us": 2797,
         "remote": {
           "required": 9464,
@@ -273,6 +289,7 @@
             "deadline": 1
           },
           "p99_us": 370,
+          "p999_us": 493,
           "max_us": 496
         },
         "vehicle_status": {
@@ -285,6 +302,7 @@
             "budget": 5
           },
           "p99_us": 431,
+          "p999_us": 498,
           "max_us": 499
         },
         "control": {
@@ -297,6 +315,7 @@
             "budget": 2
           },
           "p99_us": 895,
+          "p999_us": 987,
           "max_us": 987
         },
         "gnss": {
@@ -308,6 +327,7 @@
             "missed_slot": 46
           },
           "p99_us": 447,
+          "p999_us": 447,
           "max_us": 447
         }
       }
@@ -321,12 +341,13 @@
         "missing": 3027,
         "started": 5989,
         "events": {
+          "missed_slot": 567,
           "budget": 58,
           "deadline": 40,
-          "missed_slot": 567,
           "cutoff": 1
         },
         "p99_us": 602,
+        "p999_us": 3256,
         "max_us": 4238,
         "remote": {
           "required": 9464,
@@ -346,6 +367,7 @@
             "deadline": 9
           },
           "p99_us": 397,
+          "p999_us": 483,
           "max_us": 488
         },
         "vehicle_status": {
@@ -359,6 +381,7 @@
             "deadline": 19
           },
           "p99_us": 423,
+          "p999_us": 468,
           "max_us": 472
         },
         "control": {
@@ -372,6 +395,7 @@
             "cutoff": 1
           },
           "p99_us": 516,
+          "p999_us": 693,
           "max_us": 693
         },
         "gnss": {
@@ -384,6 +408,7 @@
             "budget": 3
           },
           "p99_us": 490,
+          "p999_us": 490,
           "max_us": 490
         }
       }
@@ -403,6 +428,7 @@
           "cutoff": 1
         },
         "p99_us": 741,
+        "p999_us": 970,
         "max_us": 1964,
         "remote": {
           "required": 9464,
@@ -422,6 +448,7 @@
             "deadline": 12
           },
           "p99_us": 133,
+          "p999_us": 304,
           "max_us": 465
         },
         "vehicle_status": {
@@ -435,6 +462,7 @@
             "deadline": 11
           },
           "p99_us": 238,
+          "p999_us": 377,
           "max_us": 407
         },
         "control": {
@@ -449,6 +477,7 @@
             "deadline": 1
           },
           "p99_us": 947,
+          "p999_us": 959,
           "max_us": 959
         },
         "gnss": {
@@ -462,6 +491,7 @@
             "deadline": 1
           },
           "p99_us": 486,
+          "p999_us": 486,
           "max_us": 486
         }
       }
