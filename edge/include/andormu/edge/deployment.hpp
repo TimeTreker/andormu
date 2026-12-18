@@ -10,6 +10,7 @@ struct ProcessLayout {
     std::size_t slots = 0, slot_bytes = 0;
     Time planner_delay_us = 0; // optional stream lookahead delay from current activation
     Time planner_spacing_us = 0; // offset between Master and each successive worker
+    bool earliest_start_limit = false; // stream only, for simultaneous releases
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

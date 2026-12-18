@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <limits>
 #include <mutex>
+#include <numeric>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -315,8 +316,25 @@ struct LocalScheduler::Impl {
         discarded.reserve(ordered.size());
         notifications.reserve(lanes.size()+1);
         receipts.reserve(lanes.size());
-        for (const Slot* slot : ordered) {
-            auto& r = report.records[commands.size()];
+        // Keep the report and its storage cells in canonical order. Only
+        // change the handoff order of independent, simultaneous reservations.
+        std::vector<std::size_t> order;
+        if (rotation && rotation->earliest_start_limit) {
+            order.resize(ordered.size());
+            std::iota(order.begin(),order.end(),std::size_t{0});
+            std::sort(order.begin(),order.end(),[&](auto i,auto j) {
+                const auto& a = *ordered[i];
+                const auto& b = *ordered[j];
+                if (a.start!=b.start) return a.start<b.start;
+                if (a.cpu_start_limit()!=b.cpu_start_limit())
+                    return a.cpu_start_limit()<b.cpu_start_limit();
+                return i<j;
+            });
+        }
+        for (std::size_t i=0; i<ordered.size(); ++i) {
+            const auto index = order.empty() ? i : order[i];
+            const Slot* slot = ordered[index];
+            auto& r = report.records[index];
             r.task = slot->task.id;
             r.lane = slot->task.lane;
             r.sequence = slot->sequence;

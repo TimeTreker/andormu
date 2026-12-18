@@ -41,6 +41,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("planner-spacing-us");
         h.add(layout.planner_spacing_us);
     }
+    if (layout.earliest_start_limit) h.add("stream-order-start-limit");
     for (const auto& t : dag.graph.tasks) {
         h.add(t.path);
         h.add(dag.operators.at(t.path));

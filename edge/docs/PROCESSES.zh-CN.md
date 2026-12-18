@@ -65,6 +65,12 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 Master 始终生成和校验全部执行计划。各工作进程独立计算整个图的预约和跨窗输入历史，只为自己生成后继窗的可执行计划，逐项比对起止时间、序号和端到端期限。进程与通道归属有变时停止执行。共享池仍在启动时按完整保留期预留。
 
+### 同刻派发顺序
+
+[启动余量示例](../applications/autodrive/processes-start-limit.yaml)在 Processes 的 spec 下增加 `stream_order: start_limit`。只用于 stream。默认 `task_id`。当同一进程的多个独立通道同时到期时，`start_limit` 先交接最早禁止启动的任务，禁入时刻相同按实例 ID 排序。禁入时刻为 `finish - min_execution_us + 1`。例如同刻到期且最小执行时间相同，500 微秒预算的任务先于 1,000 微秒预算的任务派发。实现不依赖任务名或业务类型。
+
+不同预约起点的先后、输入冻结规则、工作线程领命校验、超时策略和 Master 许可保持不变。操作系统仍可能改变实际执行顺序。报告保持按计划开始时间、实例 ID 排列。恢复时要求同一配置。部署前对照逐任务的启动覆盖率和尾延迟。该选项不保证每种负载都有收益。
+
 ### 逐端口核对
 
 设置 `StreamHooks::audit_inputs` 后，Master 在每窗排空后、轮换前填写 `DeploymentReport::remote_inputs`。每个跨进程消费端口记录消费者、端口、绑定的生产者实例、最晚可接受的发布时间和实际提交时刻。普通边从冻结时刻扣除传输时间，定时边还要求登记严格早于截止。计数包括未启动的消费者。同一生产者可能影响多个端口，未提交可能源于上游任务错槽或失败，不能直接解释为传输丢包。

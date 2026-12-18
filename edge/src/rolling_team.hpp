@@ -18,6 +18,7 @@ using Imports = std::map<std::string,std::shared_ptr<Transfer>>;
 struct Rotation {
     std::map<std::string,PollAccount> lanes;
     std::size_t ticket = 0;
+    bool earliest_start_limit = false;
 };
 class WindowTeam {
     struct Worker {

@@ -1,5 +1,6 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/mock.hpp"
+#include "../src/rolling_team.hpp"
 #include "check.hpp"
 
 #include <cerrno>
@@ -48,6 +49,39 @@ OperatorRegistry registry(Fault f) {
     CHECK(!ops.add("source",{{},"Count"},factory));
     CHECK(!ops.add("consumer",{{{"in","Count"}},"Result"},factory));
     return ops;
+}
+
+void handoff(bool priority) {
+    TemplateGraph sources{"burst@1",{
+        {"a","one",500000,0,200000,250000,"Value",SourceClock{1,1},{}},
+        {"b","two",500000,0,150000,250000,"Value",SourceClock{1,1},{}},
+        {"c","three",500000,0,150000,250000,"Value",SourceClock{1,1},{}}}};
+    auto graph = std::get<Graph>(expand(sources,{0,500000}));
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram program;
+    for (const auto& task : graph.tasks) {
+        program.cpu_lanes.insert(task.lane);
+        program.callbacks.emplace(task.id,[](const CpuCall&){return 1;});
+    }
+    detail::CpuRotation rotation;
+    rotation.polling.earliest_start_limit = priority;
+    CHECK(!rotation.team.start(sources));
+    LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
+    CpuHooks hooks;
+    hooks.supervise = [] {
+        // Make consecutive dispatch decisions distinguishable on a us clock.
+        std::this_thread::sleep_for(1ms);
+        return std::chrono::steady_clock::time_point::max();
+    };
+    CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
+    auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    const auto& rows = report.records;
+    CHECK(rows.size()==3 && rows[0].task=="a/0" && rows[1].task=="b/0" && rows[2].task=="c/0");
+    for (const auto& row : rows)
+        CHECK(row.planned==0 && row.dispatched && row.outcome==CpuOutcome::Completed);
+    CHECK(rows[1].dispatched<rows[2].dispatched);
+    if (priority) CHECK(rows[2].dispatched<rows[0].dispatched);
+    else CHECK(rows[0].dispatched<rows[1].dispatched);
 }
 
 void exercise(Fault f) {
@@ -109,6 +143,8 @@ void exercise(Fault f) {
 }  // namespace
 
 int main() {
+    handoff(false);
+    handoff(true);
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;

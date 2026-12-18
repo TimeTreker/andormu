@@ -64,6 +64,13 @@ p = subprocess.run([*cmd, "--service-events"], capture_output=True, timeout=5)
 assert p.returncode == 2 and not p.stdout
 with TemporaryDirectory() as tmp:
     copy = Path(tmp) / "small.yaml"
+    for order in ("start_limit", "task_id", "unknown"):
+        copy.write_text(cmd[-1].read_text().replace("spec:", f"spec:\n  stream_order: {order}"))
+        p = subprocess.run([*cmd[:-1], copy, "--windows", "3"], capture_output=True, text=True, timeout=8)
+        if order == "unknown":
+            assert p.returncode == 1 and not p.stdout
+        else:
+            assert check(p.stdout.splitlines(), p.returncode)["windows"] == 3
     copy.write_text(cmd[-1].read_text().replace("slots: 4096", "slots: 1"))
     p = subprocess.run([*cmd[:-1], copy, "--windows", "3"], capture_output=True, timeout=5)
     assert p.returncode == 1 and not p.stdout and b"pool" in p.stderr

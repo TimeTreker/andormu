@@ -405,6 +405,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         Lookahead ahead(dag,layout,plan,initial.name,static_cast<Time>(owner.domain));
         detail::CpuRotation rotation;
+        rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         if (cut) {
             rotation.origin = cut->origin;
             if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
@@ -453,7 +454,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us"});
+        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order"});
+        if (auto order = doc["spec"]["stream_order"]) {
+            const auto key = name(order);
+            if (key!="task_id" && key!="start_limit")
+                return Diagnostic{Error::InvalidProgram,{},"unknown stream_order"};
+            layout.earliest_start_limit = key=="start_limit";
+        }
         if (doc["spec"]["planner_delay_us"])
             layout.planner_delay_us = number(doc["spec"],"planner_delay_us");
         if (doc["spec"]["planner_spacing_us"])

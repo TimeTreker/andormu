@@ -104,6 +104,9 @@ void takeover() {
     auto changed = layout;
     changed.planner_spacing_us = 1000;
     CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
+    changed = layout;
+    changed.earliest_start_limit = true;
+    CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",changed),Error::InvalidBoundary));
     CHECK(failed(launch(dir,{1,20,8,1},1,Mode::Normal),Error::InvalidBoundary));
     CHECK(failed(launch(dir,{2,20,9,1},1,Mode::Normal),Error::InvalidBoundary));
     CHECK(failed(launch(dir,next,1,Mode::Reject),Error::CallbackFailed));
