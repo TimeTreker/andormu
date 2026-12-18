@@ -1,6 +1,7 @@
 #include "andormu/edge/periodic.hpp"
 #include <algorithm>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -18,6 +19,31 @@ struct Range {
 };
 std::string identity(const PeriodicTask& task, Time tick) {
     return task.path + "/" + std::to_string(tick);
+}
+// Sort compact positions instead of repeatedly moving entire tasks and
+// their bindings. Each cycle maps destination positions to original sources.
+void order_by_lane(std::vector<Task>& tasks) {
+    const auto less = [](const Task& a, const Task& b) {
+        return std::tie(a.lane,a.release,a.order,a.id) <
+               std::tie(b.lane,b.release,b.order,b.id);
+    };
+    if (std::is_sorted(tasks.begin(),tasks.end(),less)) return;
+    std::vector<std::size_t> source(tasks.size());
+    std::iota(source.begin(),source.end(),std::size_t{0});
+    std::sort(source.begin(),source.end(),[&](auto a,auto b) { return less(tasks[a],tasks[b]); });
+    for (std::size_t first=0; first<source.size(); ++first) {
+        if (source[first]==first) continue;
+        auto saved = std::move(tasks[first]);
+        auto dest = first;
+        while (source[dest]!=first) {
+            const auto next = source[dest];
+            tasks[dest] = std::move(tasks[next]);
+            source[dest] = dest;
+            dest = next;
+        }
+        tasks[dest] = std::move(saved);
+        source[dest] = dest;
+    }
 }
 }  // namespace
 
@@ -82,15 +108,20 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
     for (const auto& [path,range] : ranges) {
         const auto& t = *range.task;
         std::set<std::string> ports;
+        std::vector<const PeriodicTask*> producers;
+        if (range.first<range.end) producers.reserve(t.inputs.size());
         for (const auto& input : t.inputs) {
             const auto& b = input.edge;
             if (!ports.insert(b.port).second || b.port.empty())
                 return Diagnostic{Error::InvalidPort,path,b.port};
-            if (!ranges.count(b.producer))
+            const auto parent = ranges.find(b.producer);
+            if (parent==ranges.end())
                 return Diagnostic{Error::UnknownProducer,path,b.producer};
-            if (!t.timeout.skip_on_degrade && ranges.at(b.producer).task->timeout.skip_on_degrade)
+            const auto* producer = parent->second.task;
+            if (range.first<range.end) producers.push_back(producer);
+            if (!t.timeout.skip_on_degrade && producer->timeout.skip_on_degrade)
                 return Diagnostic{Error::InvalidGraph,path,"required input skipped on degrade: "+b.port};
-            if (ranges.at(b.producer).task->output_type != b.type)
+            if (producer->output_type != b.type)
                 return Diagnostic{Error::TypeMismatch,path,b.port};
             if (input.lag < 0 || b.transfer < 0 || (b.max_age && *b.max_age < 0) ||
                 (b.timing && (b.timing->guard <= 0 || b.timing->cutoff < b.timing->guard ||
@@ -108,9 +139,11 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             Task task{id,t.lane,t.lane_rank,release,t.budget,release+t.relative_deadline,
                       t.output_type,{},{},t.max_skew,t.timeout,t.end_to_end_us,t.min_execution_us};
             if (t.source) task.source = Stamp{release,t.source->epoch,t.source->calibration};
-            for (const auto& input : t.inputs) {
+            task.inputs.reserve(t.inputs.size());
+            for (std::size_t i=0; i<t.inputs.size(); ++i) {
+                const auto& input = t.inputs[i];
                 auto b = input.edge;
-                const auto& p = *ranges.at(b.producer).task;
+                const auto& p = *producers[i];
                 const Time offset = b.timing ? b.timing->visible : 0;
                 if (offset > release || p.phase > release - offset)
                     return Diagnostic{Error::MissingInput,id,b.port};
@@ -148,10 +181,7 @@ Result<Graph> expand(const TemplateGraph& graph, Window w, const BoundaryState& 
             result.tasks.push_back(std::move(task));
         }
     }
-    std::sort(result.tasks.begin(),result.tasks.end(),[](const Task& a, const Task& b) {
-        return std::tie(a.lane,a.release,a.order,a.id) <
-               std::tie(b.lane,b.release,b.order,b.id);
-    });
+    order_by_lane(result.tasks);
     std::uint32_t next = 0;
     std::string lane;
     for (auto& task : result.tasks) {

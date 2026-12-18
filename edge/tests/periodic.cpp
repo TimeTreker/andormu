@@ -2,6 +2,7 @@
 #include "andormu/edge/periodic.hpp"
 #include "andormu/edge/simulator.hpp"
 #include "check.hpp"
+#include <algorithm>
 #include <limits>
 
 using namespace andormu::edge;
@@ -72,6 +73,32 @@ int main() {
     CHECK(graph.tasks[0].id=="z/0" && graph.tasks[1].id=="a/0");
     CHECK(graph.tasks.back().inputs[0].producer=="z/4");
     CHECK(std::holds_alternative<Plan>(compile(graph)));
+    rates.tasks[1].phase = 2;
+    // Interleaved lanes, multi-digit ticks, two bindings and a tie on rank.
+    rates.tasks.push_back({"raw/second","aux",5,0,1,4,"raw",SourceClock{1,2},{}});
+    rates.tasks.push_back({"raw/first","aux",5,0,1,4,"raw",SourceClock{1,2},{}});
+    rates.tasks[1].inputs.push_back({{"y","raw/first","raw",0,{},{}}});
+    auto wide = std::get<Graph>(expand(rates,{0,105}));
+    CHECK(wide.tasks.size()==68);
+    for (std::size_t i=0; i<42; ++i) {
+        const auto& t = wide.tasks[i];
+        CHECK(t.id==(i%2 ? "raw/second/" : "raw/first/")+std::to_string(i/2));
+        CHECK(t.order==i && t.release==static_cast<Time>(5*(i/2)));
+    }
+    for (std::size_t i=42; i<wide.tasks.size(); ++i) {
+        const auto& t = wide.tasks[i];
+        CHECK(t.lane=="cpu" && t.order==i-42);
+        if (t.source) continue;
+        CHECK(t.inputs[0].producer=="z/"+std::to_string(t.release/7));
+        CHECK(t.inputs[1].producer=="raw/first/"+std::to_string(t.release/5));
+    }
+    CHECK(!validate(wide,std::get<Plan>(compile(wide))));
+    std::reverse(rates.tasks.begin(),rates.tasks.end());
+    auto reversed = std::get<Graph>(expand(rates,{0,105}));
+    CHECK(reversed.tasks.size()==wide.tasks.size());
+    CHECK(!validate(reversed,std::get<Plan>(compile(wide))));
+    std::reverse(rates.tasks.begin(),rates.tasks.end());
+    rates.tasks[1].phase = 0;
     rates.tasks[1].lane_rank=0;
     CHECK(failed(compile(std::get<Graph>(expand(rates,{0,31}))),Error::Cycle));
 }
