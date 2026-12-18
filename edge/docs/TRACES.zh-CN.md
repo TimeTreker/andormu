@@ -273,6 +273,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 实验版 Release、CUDA、ASan + UBSan 各 13 项通过。[正向](../review/stream-barrier-join-pressure.json)与[反向](../review/stream-barrier-join-reverse.json)共 24 次均有计时或任务失败。中载未提交减少 47 个，重载未提交增加 47 个，重载迟交从 24 增至 31 个。实验版重载的 31 个迟交端口都在控制检查释放锁时入队，时间上限落在派发线程再次持锁之前。没有证据支持减少一次锁竞争就能消除迟交。保留原调度行为。
 
+**迟交明细核对（T131）。** [离线检查](../benchmarks/stream_late.py)和[篡改样本](../tests/dag_stream.py)覆盖 ABBA 顺序、缺行、重复端口、批次归属和时间冲突。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

@@ -366,3 +366,51 @@ for raw, reason in ((empty_queue.rstrip()[:-2] + b"0\n", "queue on absent public
         assert reason in str(e)
     else:
         raise AssertionError("conflicting receipt sample accepted")
+
+# The retained subset can be checked without retaining every on-time port.
+import stream_late
+batch = dict(audit_receipts=True, cpus=[0, 1], runs=[])
+observations = []
+for load in (0, 1, 2):
+    for label in "abba":
+        for i in (9, 10, 20, 30, 40, 50):
+            observations.append(dict(batch="case", run_index=len(batch["runs"]), side=label,
+                                     load=load, producer="a/0", consumer="b/0", port=f"p{i}",
+                                     latest_us=i, finished_us=10, published_us=60, checking_us=20,
+                                     checked_us=30, retired_us=40, encoding_us=50, queued_us=11,
+                                     notifying_us=12, acquired_us=18, activity=1, first=1))
+        batch["runs"].append(dict(load=load, deployment=label, **qresult))
+assert stream_late.verify({"case": batch}, observations)["case"]["late"] == 72
+for change in (dict(consumer="a/0"), dict(batch="other"), dict(run_index=-1), dict(side="b"), dict(load=1),
+               dict(queued_us=9), dict(port="p10"), dict(acquired_us=19), dict(checked_us=31),
+               dict(published_us=61), dict(first=True), dict(latest_us=60)):
+    try:
+        stream_late.verify({"case": batch}, [dict(observations[0], **change), *observations[1:]])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("corrupt retained port accepted")
+for bad in (observations[1:], observations + observations[:1]):
+    try:
+        stream_late.verify({"case": batch}, bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("wrong port count accepted")
+for bad in (dict(batch, audit_receipts=False), dict(batch, runs=batch["runs"][:-1])):
+    try:
+        stream_late.verify({"case": bad}, observations)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("incomplete audit accepted")
+
+# Invalid queue data must not partially update a pooled comparison.
+unchanged = {}
+try:
+    pressure.parse(queued.replace(b"11 12 18", b"11 12 9"), False, 2, unchanged, 3, 0,
+                   pooled={}, receipts=True)
+except ValueError as e:
+    assert "invalid receipt queue" in str(e) and not unchanged
+else:
+    raise AssertionError("bad queue updated aggregate")

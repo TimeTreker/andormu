@@ -296,6 +296,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
+    queue = receipt_queue(ids, times, traces, queues) if receipts else None
     expected.update(ids)
     if pooled is not None:
         for key, rows in by_node.items():
@@ -309,7 +310,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     if stages:
         result["publication_stages"] = phases
     if receipts:
-        result["receipt_queue"] = receipt_queue(ids, times, traces, queues)
+        result["receipt_queue"] = queue
     return result
 
 
