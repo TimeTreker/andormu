@@ -75,3 +75,62 @@ with TemporaryDirectory() as tmp:
     previous = switch(files, root, expected, lambda path: None)
     assert previous["previous"] == second["active"]
     assert (current / "bin/edge_dag").read_bytes() == files["bin/edge_dag"]
+
+
+def restart_campaign():
+    # Synthetic shell-free evidence, including a late running timestamp.
+    rows = []
+    for index, roles in enumerate(("mw", "wm", "ww", "mm", "mw")):
+        budget = 2 if index < 4 else 1
+        sessions = [str(index*3+i+1) for i in range(budget+1)]
+        losses = []
+        for i, role in enumerate(roles):
+            loss = dict(role="master" if role == "m" else "worker", code=-9 if role == "m" else 1,
+                        signal_to_observation_us=1, signal_to_record_us=3, record_to_lost_us=1)
+            if i < budget:
+                loss.update(lost_to_intent_us=1, intent_to_running_us=5)
+            losses.append(loss)
+        end = dict(state="blocked", attempt=budget, at_us=150)
+        row = dict(restarts=budget, losses=losses, sessions=sessions, terminal=end,
+                   journal_sha256=sha(str(index).encode()), binary_sha256=sha(files["bin/edge_dag"]),
+                   supervisor_sha256=sha(files["tools/service.py"]))
+        if budget == 2:
+            end.update(state="completed", code=0, activation_us=100, session=sessions[-1], recovery_us=39)
+            row.update(first_signal_to_activation_us=40, last_signal_to_activation_us=9,
+                       running_to_activation_us=-1, summary=dict(kind="deployment", mock=True,
+                       tasks=2392, completed=2392, timing_pass=True, timing_events=0))
+        rows.append(row)
+    return dict(candidate=dict(profile="linux-cpu-mock", sha256=expected,
+                               binary=sha(files["bin/edge_dag"])), faults=rows)
+
+
+check = runpy.run_path(str(Path(tool).resolve().parents[1] / "benchmarks/service_recovery.py"))["check"]
+campaign = restart_campaign()
+result = check(campaign, archive, expected)
+assert result["sessions"] == 14 and result["timing_passed"] == 4 and not result["production"]
+assert check(campaign["faults"], archive, expected) == result
+failed = campaign["faults"][0]
+sample = dict(task="imu/0", constraint="budget", limit_us=500, observed_us=501)
+failed["terminal"].update(state="timing_failed", code=3, timing_sample=sample)
+failed["summary"].update(timing_pass=False, timing_events=1, timing_sample=sample)
+assert check(campaign, archive, expected)["timing_passed"] == 3
+for corrupt in (lambda r: r.pop(), lambda r: r[0].update(binary_sha256=expected),
+                lambda r: r[0].update(supervisor_sha256=expected),
+                lambda r: r[0].update(journal_sha256=r[1]["journal_sha256"]),
+                lambda r: r[1]["sessions"].__setitem__(0, "1"),
+                lambda r: r[2]["terminal"].update(recovery_us=0),
+                lambda r: r[3]["losses"][0].update(code=1),
+                lambda r: r[2]["losses"][0].update(signal_to_observation_us=4),
+                lambda r: r[1].update(running_to_activation_us=True),
+                lambda r: r[1].update(last_signal_to_activation_us=8),
+                lambda r: r[0]["summary"].update(timing_events=1),
+                lambda r: r[4].update(summary={}),
+                lambda r: r[4]["losses"][1].update(lost_to_intent_us=0)):
+    changed = restart_campaign()
+    corrupt(changed["faults"])
+    try:
+        check(changed, archive, expected)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("accepted inconsistent restart evidence")

@@ -45,12 +45,20 @@ python3 tools/release.py activate-mock "$PREVIOUS" "$PREVIOUS_SHA" build-rc-a/la
 仅对已经验证的本机 CPU Mock 包运行[连续故障试验](../benchmarks/service_restarts.py)。需要支持 `os.pidfd_open` 和 `signal.pidfd_send_signal` 的 Linux 与 Python。使用独立私有目录和与试装相同的加载器环境。从 Edge 目录运行以下命令，输出目录必须尚不存在。
 
 ```sh
-python3 -B benchmarks/service_restarts.py build-rc-a/lab/current build-rc-a/losses
+python3 -B benchmarks/service_restarts.py build-rc-a/lab/current build-rc-a/losses >build-rc-a/losses.jsonl
 ```
 
 探针启动自己的服务，核对实时父子关系、进程组和可执行文件，通过 pidfd 终止本次测试中的一个 Master 或工作进程。在下一组重复一次。覆盖四种顺序，每次允许两次重启，另用一次重启预算验证封锁。逐项核对日志清单、会话、旧组回收和最后一组的三域终态。任一重新激活后的计时失败使整批返回 3。此试验使用原包的 30 窗无状态 Mock 配置，不能证明原时钟连续、状态恢复或业务一致。
 
 每批保留监督脚本与二进制 SHA-256。每次故障的 `signal_to_observation_us` 和 `signal_to_record_us` 从信号发出前计至监督程序观察到退出及创建回收记录。后者还包括旧组清空、日志同步和摘要。再分别记录回收到故障、故障到新意图、新意图到运行记录的间隔。每条日志时间在写盘前读取，下一间隔含本条写盘。预算耗尽时无新意图和激活。成功建立最后一组时还保留 `running_to_activation_us`，该值有符号，监督程序被抢占时运行记录可能晚于激活。分段之和必须等于第二次发信号至新激活的实测间隔。
+
+[离线复核](../benchmarks/service_recovery.py)可读以上五行 JSONL 或归档的候选报告。使用可信构建给出的 SHA-256 和对应归档，无须运行包内程序。
+
+```sh
+python3 -B benchmarks/service_recovery.py build-rc-a/losses.jsonl "$archive" "$SHA"
+```
+
+复核验证归档及其二进制、监督程序的摘要，核对五组故障顺序、14 个独立会话、重启预算、时间分段和计时结论。退出码 0 表示四次重启的最终运行均满足计时且第五组正确封锁，3 表示记录一致但计时未通过，2 表示输入或记录不一致。报告中的日志摘要用于区分各组，原始日志和进程身份仍由现场探针验证。离线一致性检查无法证明记录来源或替代目标机验收。
 
 ## 3. 生产判定
 
