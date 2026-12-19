@@ -490,7 +490,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     return result
 
 
-def summarize(root, data):
+def summarize(root, data, *, with_contract=False):
     """Recheck the original receipts, merging samples rather than averaging percentiles."""
     expected = {}
     groups = []
@@ -598,7 +598,8 @@ def summarize(root, data):
         if bindings:
             group["missing_roots"] = {k: dict(v) for k, v in sorted(roots.items())}
         groups.append(group)
-    return groups
+    # The replay verified the same task reservations, bindings and owners in every run.
+    return (groups, expected) if with_contract else groups
 
 
 # Each optional competitor belongs to this benchmark and has a hard lifetime.

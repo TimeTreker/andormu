@@ -466,6 +466,20 @@ with TemporaryDirectory() as tmp:
     data["groups"] = pressure.summarize(root, data)
     data["inputs"] = {}
     groups = stream_opening.verify(root, data, "a", 3)["groups"]
+    cold = stream_opening.verify(root, data, "a", 3, first_release=True)["activation"]
+    assert all(row["samples"] == 0 and row["p99_us"] is None for row in cold)
+    rolling = stream_opening.verify(root, data, "c", 3, first_release=True)["activation"]
+    assert len(rolling) == 6 and all(row["samples"] == 2 and row["max_us"] == -1 for row in rolling)
+    # Same reservations, different boundary. Count only the first release
+    # even when this node runs twice in one window.
+    contract = {"a/0": (0, {}, {}, 1), "a/1": (20, {}, {}, 1), "a/2": (25, {}, {}, 1)}
+    def shifted(begin):
+        return dict(load=0, deployment="a", openings=[
+            dict(begin_us=0, domain=1, accepted_us=-10),
+            dict(begin_us=begin, domain=1, accepted_us=3)])
+    result, = stream_opening.activation([shifted(15), shifted(20)], contract, "a", 3)
+    assert result == dict(load=0, deployment="a", samples=2, late=1, at_limit=1,
+                          p50_us=-2, p99_us=3, max_us=3)
     assert len(groups) == 6
     for group in groups:
         assert group["missed"] == 2
