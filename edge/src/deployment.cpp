@@ -140,6 +140,11 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    if (!layout.earliest_start_limit && !layout.stream_tiebreak_lanes.empty())
+        return Diagnostic{Error::InvalidProgram,{},"stream_tiebreak_lanes requires start_limit"};
+    for (const auto& lane : layout.stream_tiebreak_lanes)
+        if (!lanes.erase(lane))
+            return Diagnostic{Error::InvalidProgram,lane,"unknown or repeated tiebreak lane"};
     if (layout.planner_spacing_us<0 || layout.planner_spacing_us>
         (shortest-1-layout.planner_delay_us)/static_cast<Time>(names.size()))
         return Diagnostic{Error::InvalidProgram,{},"planner spacing outside window"};
@@ -682,6 +687,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.interior_poll_us = layout.interior_poll_us;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
+        for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
+            rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
             rotation.origin = cut->origin;
             if (cut->waiting()) rotation.restore = [&] {
@@ -789,7 +796,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
+                            "stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -835,6 +842,11 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (key!="task_id" && key!="start_limit")
                 return Diagnostic{Error::InvalidProgram,{},"unknown stream_order"};
             layout.earliest_start_limit = key=="start_limit";
+        }
+        if (auto lanes = doc["spec"]["stream_tiebreak_lanes"]) {
+            if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty subset of lanes"};
+            for (const auto& lane : lanes) layout.stream_tiebreak_lanes.push_back(name(lane));
         }
         if (doc["spec"]["planner_delay_us"])
             layout.planner_delay_us = number(doc["spec"],"planner_delay_us");

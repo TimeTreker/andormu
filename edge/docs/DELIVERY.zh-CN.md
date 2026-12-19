@@ -497,6 +497,8 @@ T215 · [单页封存布局](../applications/autodrive/processes-page-sealed.yam
 
 T216 · [磁盘主图](../review/STREAM_SEAL.zh-CN.md)严格通过 21/352。小图三构建合计 12/12。首次文件同步仍有超过 10 ms 的停顿。
 
+T217 · [传感器布局](../applications/autodrive/processes-sensors.yaml)把内部交接移到第 97 毫秒，保持原释放网格。通用通道顺序可选，等待压力对照。
+
 ## 剩余工作
 
 1. [本轮压力对照](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)限定 8 个逻辑 CPU，48 次均未严格通过。分时规划后控制缺输入的 862 次中有 450 次关联车辆状态、265 次关联 GNSS。四节点窗内监督前越界 140 次，其中超时等待返回时已越界 108 次。按[此前对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)继续核对窗首 GNSS、车辆状态第 30 毫秒和定位第 1、31 毫秒的唤醒、重新持锁和命令占用。目标为约定负载下全部完成，无计时事件。

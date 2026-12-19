@@ -395,12 +395,21 @@ struct LocalScheduler::Impl {
         if (rotation && rotation->earliest_start_limit) {
             order.resize(ordered.size());
             std::iota(order.begin(),order.end(),std::size_t{0});
+            const auto& ranks = rotation->tiebreak_ranks;
+            const auto rank = [&](const Slot& slot) {
+                const auto it = ranks.find(slot.task.lane);
+                return it==ranks.end() ? ranks.size() : it->second;
+            };
             std::sort(order.begin(),order.end(),[&](auto i,auto j) {
                 const auto& a = *ordered[i];
                 const auto& b = *ordered[j];
                 if (a.start!=b.start) return a.start<b.start;
                 if (a.cpu_start_limit()!=b.cpu_start_limit())
                     return a.cpu_start_limit()<b.cpu_start_limit();
+                if (!ranks.empty()) {
+                    const auto ra = rank(a), rb = rank(b);
+                    if (ra!=rb) return ra<rb;
+                }
                 return i<j;
             });
         }

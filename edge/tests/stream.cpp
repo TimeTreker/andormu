@@ -63,7 +63,7 @@ OperatorRegistry registry(Fault f) {
     return ops;
 }
 
-void handoff(bool priority) {
+void handoff(bool priority,bool ranked=false) {
     TemplateGraph sources{"burst@1",{
         {"a","one",500000,0,200000,250000,"Value",SourceClock{1,1},{}},
         {"b","two",500000,0,150000,250000,"Value",SourceClock{1,1},{}},
@@ -77,6 +77,8 @@ void handoff(bool priority) {
     }
     detail::CpuRotation rotation;
     rotation.polling.earliest_start_limit = priority;
+    // Even the first-ranked lane cannot jump an earlier start limit.
+    if (ranked) rotation.polling.tiebreak_ranks = {{"one",0},{"three",1}};
     CHECK(!rotation.team.start(sources));
     LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
@@ -100,9 +102,14 @@ void handoff(bool priority) {
     CHECK(rows.size()==3 && rows[0].task=="a/0" && rows[1].task=="b/0" && rows[2].task=="c/0");
     for (const auto& row : rows)
         CHECK(row.planned==0 && row.dispatched && row.outcome==CpuOutcome::Completed);
-    CHECK(rows[1].dispatched<rows[2].dispatched);
-    if (priority) CHECK(rows[2].dispatched<rows[0].dispatched);
-    else CHECK(rows[0].dispatched<rows[1].dispatched);
+    if (ranked) {
+        CHECK(rows[2].dispatched<rows[1].dispatched);
+        CHECK(rows[1].dispatched<rows[0].dispatched);
+    } else {
+        CHECK(rows[1].dispatched<rows[2].dispatched);
+        if (priority) CHECK(rows[2].dispatched<rows[0].dispatched);
+        else CHECK(rows[0].dispatched<rows[1].dispatched);
+    }
 }
 
 void capacity() {
@@ -278,6 +285,7 @@ int main() {
     capacity();
     handoff(false);
     handoff(true);
+    handoff(true,true);
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;

@@ -298,6 +298,8 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     Directory dir;
     auto groups = layout;
     groups.handoff_advance_us = 150000;
+    groups.earliest_start_limit = true;
+    groups.stream_tiebreak_lanes = {"writer","reader"};
     groups.checkpoint_reserve_bytes = reserve;
     groups.checkpoint_direct_4k = direct;
     groups.checkpoint_precreate = guarded && !direct;
@@ -377,6 +379,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.stream_tiebreak_lanes = {"reader","writer"};
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.interior_poll_us = 1;

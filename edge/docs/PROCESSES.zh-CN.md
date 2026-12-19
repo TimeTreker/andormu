@@ -157,7 +157,11 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 ### 同刻派发顺序
 
-[启动余量示例](../applications/autodrive/processes-start-limit.yaml)在 Processes 的 spec 下增加 `stream_order: start_limit`。只用于 stream。默认 `task_id`。当同一进程的多个独立通道同时到期时，`start_limit` 先交接最早禁止启动的任务，禁入时刻相同按实例 ID 排序。禁入时刻为 `finish - min_execution_us + 1`。例如同刻到期且最小执行时间相同，500 微秒预算的任务先于 1,000 微秒预算的任务派发。实现不依赖任务名或业务类型。
+[启动余量示例](../applications/autodrive/processes-start-limit.yaml)在 Processes 的 spec 下增加 `stream_order: start_limit`。只用于 stream。默认 `task_id`。当同一进程的多个独立通道同时到期时，`start_limit` 先交接最早禁止启动的任务，禁入时刻相同默认按实例 ID 排序。禁入时刻为 `finish - min_execution_us + 1`。例如同刻到期且最小执行时间相同，500 微秒预算的任务先于 1,000 微秒预算的任务派发。实现不依赖任务名或业务类型。
+
+可在 `stream_order: start_limit` 下另设 `stream_tiebreak_lanes: [gnss_io, chassis_io]`。列表必须非空，通道已分配且不重复。仅在预约起点和禁入时刻都相同的通道间按列表顺序派发，未列出的通道在其后按实例 ID 排列。不同进程之间仍独立派发。顺序属于检查点配置。
+
+[交接间隔对照](../applications/autodrive/processes-gap.yaml)将内部交接点从 100 ms 提前到 97 ms，给后续 100 ms 整点预留 3 ms，原释放时刻和有限运行终点不变。后续 Master 规划相对新起点延迟 5.5 ms，仍在整点后 2.5 ms 开始，工作进程继续错开 10 ms。[传感器试验](../applications/autodrive/processes-sensors.yaml)另加上述两项派发配置。进程启动、检查点与备组还需分别验证。
 
 不同预约起点的先后、输入冻结规则、工作线程领命校验、超时策略和 Master 许可保持不变。操作系统仍可能改变实际执行顺序。报告保持按计划开始时间、实例 ID 排列。恢复时要求同一配置。部署前对照逐任务的启动覆盖率和尾延迟。该选项不保证每种负载都有收益。
 

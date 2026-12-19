@@ -26,6 +26,7 @@ struct Rotation {
     bool audit_dispatch = false;
     Time interior_poll_us = 0;
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
+    std::map<std::string,std::size_t> tiebreak_ranks{}; // built once before planning
 };
 class WindowTeam {
     struct Worker {
