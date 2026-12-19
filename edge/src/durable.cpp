@@ -222,6 +222,22 @@ bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times,boo
     return true;
 }
 
+bool DurableFile::presync_directory(SyncTimes::Span* span) {
+    if (span) *span = {};
+    if (standby_path_.empty() || failed_ || owner_!=getpid() || synchronized_image_>=0)
+        return false;
+    failed_ = true;
+    struct stat image{},dir{};
+    synchronized_image_ = openat(dir_,"image",O_PATH|O_NOFOLLOW|O_CLOEXEC);
+    if (synchronized_image_<0 || !regular(synchronized_image_,image) || fstat(dir_,&dir)) return false;
+    image_change_ = image.st_ctim;
+    directory_change_ = dir.st_ctim;
+    std::chrono::nanoseconds elapsed;
+    if (!sync_file(dir_,span ? &elapsed : nullptr,false,span)) return false;
+    failed_ = false;
+    return true;
+}
+
 bool DurableFile::promote(PromotionTimes* times) {
     using namespace std::chrono;
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
@@ -235,13 +251,33 @@ bool DurableFile::promote(PromotionTimes* times) {
     if (fstat(dir_,&dir) || lstat(standby_path_.c_str(),&path) ||
         dir.st_dev!=path.st_dev || dir.st_ino!=path.st_ino ||
         !regular(lock_,held) || fstatat(dir_,"lock",&named,AT_SYMLINK_NOFOLLOW) ||
-        held.st_dev!=named.st_dev || held.st_ino!=named.st_ino ||
-        (unlinkat(dir_,"pending",0) && errno!=ENOENT)) return false;
+        held.st_dev!=named.st_dev || held.st_ino!=named.st_ino) return false;
+    const bool cleaned = unlinkat(dir_,"pending",0)==0;
+    if (!cleaned && errno!=ENOENT) return false;
+    bool reuse = false;
+    if (synchronized_image_>=0) {
+        // The pin prevents inode reuse. A primary that continued to run may
+        // have replaced the image or left an unfinished pending file.
+        auto same = [](timespec a,timespec b) {
+            return a.tv_sec==b.tv_sec && a.tv_nsec==b.tv_nsec;
+        };
+        struct stat pinned{},current{};
+        reuse = !cleaned && same(dir.st_ctim,directory_change_) &&
+                regular(synchronized_image_,pinned) && same(pinned.st_ctim,image_change_) &&
+                fstatat(dir_,"image",&current,AT_SYMLINK_NOFOLLOW)==0 &&
+                pinned.st_dev==current.st_dev && pinned.st_ino==current.st_ino;
+        const int fd = synchronized_image_;
+        synchronized_image_ = -1;
+        if (::close(fd)) return false;
+    }
     if (times) times->syncing = now();
     nanoseconds elapsed;
-    if (!sync_file(dir_,times ? &elapsed : nullptr,false,times ? &times->directory_span : nullptr))
+    if (!reuse && !sync_file(dir_,times ? &elapsed : nullptr,false,times ? &times->directory_span : nullptr))
         return false;
-    if (times) times->synced = now();
+    if (times) {
+        times->reused = reuse;
+        times->synced = reuse ? times->syncing : now();
+    }
     standby_path_.clear();
     failed_ = false;
     return true;
@@ -287,6 +323,7 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
 }
 
 DurableFile::~DurableFile() {
+    if (synchronized_image_>=0) ::close(synchronized_image_);
     if (retired_checkpoint_>=0) ::close(retired_checkpoint_);
     if (retired_>=0) ::close(retired_);
     if (window_>=0) ::close(window_);
@@ -299,7 +336,7 @@ bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && ow
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool defer_checkpoint_reclaim) {
     if (stage_!=Stage::Idle || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
     // Only an exact, prewritten intent can displace a pinned checkpoint.
-    // A standby cannot even open image until it has promoted under lease.
+    // A standby cannot publish until it has promoted under lease.
     if (defer_checkpoint_reclaim && prepared_>=0 &&
         (!owned() || read_only_ || !pin_image(retired_checkpoint_))) return false;
     if (!publish(record,prepared_,prepared_>=0,times)) return false;

@@ -2,6 +2,8 @@
 
 #include "wire.hpp"
 
+#include <ctime>
+
 namespace andormu::edge::detail {
 inline bool boot_id(const std::string& value) {
     if (value.size()!=36) return false;
@@ -32,6 +34,7 @@ struct StageTimes {
 struct PromotionTimes {
     Time locked = 0, syncing = 0, synced = 0; // absolute steady-clock microseconds
     SyncTimes::Span directory_span{};
+    bool reused = false;
 };
 
 // A trusted, private directory per log, provisioned exactly once. Linux only.
@@ -45,7 +48,7 @@ public:
                                               std::optional<std::uint64_t> volume={});
     // Pre-open the same lock description inherited by standby workers.
     // Only the creating process may claim it, and only after the old group
-    // has released all references. No image access until promotion.
+    // has released all references. No image data access until promotion.
     static std::unique_ptr<DurableFile> standby(const std::string& directory);
     // Sync an unnamed record before promotion. Unsupported filesystems
     // retain the ordinary synchronous save path.
@@ -66,6 +69,9 @@ public:
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
     bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
+    // Only a metadata pin and a directory barrier. No image contents,
+    // ownership or permission to execute until promotion under lease.
+    bool presync_directory(SyncTimes::Span* = nullptr);
     bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -98,6 +104,8 @@ private:
     std::size_t reserved_bytes_ = 0;
     int retired_ = -1;
     int retired_checkpoint_ = -1;
+    int synchronized_image_ = -1;
+    timespec image_change_{}, directory_change_{};
     enum class Stage { Idle, Intent, Ready };
     Stage stage_ = Stage::Idle;
     bool direct_4k_ = false, pending_window_ = false;

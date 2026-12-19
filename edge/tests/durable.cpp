@@ -277,6 +277,59 @@ void deferred_reclaim(bool marker,bool checkpoint) {
     CHECK(!pins(second) && view && view->load()==next.bytes);
 }
 
+void early_directory_sync() {
+    using detail::DurableFile;
+    ipc::wire::Writer first,next;
+    first.put(1);
+    next.put(2);
+    enum class Change { None, Pending, Image, Lock };
+    for (auto change : {Change::None,Change::Pending,Change::Image,Change::Lock}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(first) && !owner->presync_directory());
+        auto watcher = DurableFile::standby(dir.path);
+        CHECK(watcher);
+        auto pid = fork();
+        CHECK(pid>=0);
+        if (!pid) _exit(watcher->presync_directory() ? 1 : 0);
+        joined(pid);
+        detail::SyncTimes::Span early;
+        CHECK(watcher->presync_directory(&early) && early.begin && early.end>=early.begin);
+        CHECK(!watcher->presync_directory() && !watcher->owned());
+        CHECK(watcher->load().empty() && !watcher->save(next) && !watcher->promote());
+        if (change==Change::Pending) std::ofstream(dir.path+"/pending") << "partial";
+        if (change==Change::Image) CHECK(owner->save(next));
+        owner.reset();
+        if (change==Change::Lock) {
+            std::filesystem::rename(dir.path+"/lock",dir.path+"/old");
+            std::ofstream(dir.path+"/lock") << "new";
+            CHECK(!watcher->promote() && !watcher->owned());
+            continue;
+        }
+        detail::PromotionTimes times;
+        CHECK(watcher->promote(&times) && times.reused==(change==Change::None));
+        CHECK(times.syncing && times.synced>=times.syncing && times.locked>=early.end);
+        CHECK(bool(times.directory_span.begin)==!times.reused);
+        CHECK(watcher->load()==(change==Change::Image ? next.bytes : first.bytes));
+        CHECK(!std::filesystem::exists(dir.path+"/pending"));
+    }
+#ifdef EDGE_TEST_IO_ERRORS
+    for (bool fallback : {false,true}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(first));
+        auto watcher = DurableFile::standby(dir.path);
+        CHECK(watcher);
+        if (fallback) CHECK(watcher->presync_directory() && owner->save(next));
+        owner.reset();
+        armed = Fault::DirSync;
+        if (!fallback) CHECK(!watcher->presync_directory());
+        CHECK(!watcher->promote() && !watcher->owned() && armed==Fault::None);
+        CHECK(watcher->load().empty() && !watcher->promote());
+    }
+#endif
+}
+
 void precreated_window() {
     using detail::DurableFile;
     ipc::wire::Writer active,next,cut;
@@ -367,6 +420,7 @@ int main() {
     implicit_padding();
     direct_window();
     precreated_window();
+    early_directory_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;
