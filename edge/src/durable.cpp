@@ -166,9 +166,15 @@ bool DurableFile::pin_image(int& slot) {
 
 bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_reclaim,
                                std::size_t body_bytes,StageTimes* times,bool direct_4k) {
+    return stage_next_intent(next,body_bytes,times,direct_4k) &&
+           reserve_window(defer_marker_reclaim,times);
+}
+
+bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t body_bytes,
+                                    StageTimes* times,bool direct_4k) {
     if (times) *times = {};
     if (direct_4k && body_bytes!=direct_bytes-overhead) return false;
-    if (!body_bytes || body_bytes>limit || read_only_ || !owned() || staging_ ||
+    if (!body_bytes || body_bytes>limit || read_only_ || !owned() || stage_!=Stage::Idle ||
         !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
     // planner pay for the last reference to its unlinked inode.
@@ -179,18 +185,25 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
         if (::close(fd)) { failed_ = true; return false; }
     }
     if (!stage(next,times ? &times->intent : nullptr)) return false;
-    staging_ = true;
+    if (prepared_<0 && direct_4k) { failed_ = true; return false; }
+    stage_ = Stage::Intent;
     direct_4k_ = direct_4k;
-    if (prepared_<0) {
-        // Buffered mode can still perform two ordinary synchronous saves.
-        failed_ = direct_4k;
-        return !failed_;
-    }
-    const int flags = O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_4k ? O_DIRECT : 0);
-    window_ = openat(dir_,".",flags,0600);
     reserved_bytes_ = body_bytes;
+    return true;
+}
+
+bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times) {
+    if (stage_!=Stage::Intent || !owned() || window_>=0) return false;
+    if (times) times->window = {};
+    if (prepared_<0) {
+        // Buffered fallback still requires checkpoint before next intent.
+        stage_ = Stage::Ready;
+        return true;
+    }
+    const int flags = O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_4k_ ? O_DIRECT : 0);
+    window_ = openat(dir_,".",flags,0600);
     auto reserve = [&] {
-        if (direct_4k) return direct_page(window_);
+        if (direct_4k_) return direct_page(window_);
         ipc::Packet space(reserved_bytes_+overhead);
         return transfer(window_,space,true);
     };
@@ -199,11 +212,12 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
         failed_ = true;
         return false;
     }
-    if (!defer_marker_reclaim) return true;
     // Pin only the active marker until the next planning pass. O_PATH
     // cannot read, rewrite or sync it. The replacement and both durability
     // barriers are unchanged, even on the final checkpoint before a crash.
-    return pin_image(retired_);
+    if (defer_marker_reclaim && !pin_image(retired_)) return false;
+    stage_ = Stage::Ready;
+    return true;
 }
 
 bool DurableFile::promote(PromotionTimes* times) {
@@ -281,7 +295,7 @@ DurableFile::~DurableFile() {
 bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && owner_==getpid(); }
 
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool defer_checkpoint_reclaim) {
-    if (staging_ || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
+    if (stage_!=Stage::Idle || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
     // Only an exact, prewritten intent can displace a pinned checkpoint.
     // A standby cannot even open image until it has promoted under lease.
     if (defer_checkpoint_reclaim && prepared_>=0 &&
@@ -292,9 +306,10 @@ bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool def
 }
 
 bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) {
-    if (!staging_) return save(record,times);
+    if (stage_==Stage::Idle) return save(record,times);
+    if (stage_!=Stage::Ready || !owned()) return false;
     if (direct_4k_ && window_>=0 && record.bytes.size()!=reserved_bytes_) {
-        if (!owned() || !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
+        if (!record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
         // No mixed I/O on a direct inode. A non-fitting v1 record uses
         // the full buffered pending-file path, never a truncated payload.
         const int fd = window_;
@@ -302,14 +317,14 @@ bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) 
         if (::close(fd)) { failed_ = true; return false; }
     }
     if (!publish(record,window_,false,times)) return false;
-    staging_ = false;
+    stage_ = Stage::Idle;
     return true;
 }
 
 bool DurableFile::save_padded_window(const ipc::wire::Writer& record,SyncTimes* times) {
-    if (!staging_ || window_<0 || direct_4k_ || record.bytes.size()>=reserved_bytes_) return false;
+    if (stage_!=Stage::Ready || window_<0 || direct_4k_ || record.bytes.size()>=reserved_bytes_) return false;
     if (!publish(record,window_,false,times,reserved_bytes_-record.bytes.size())) return false;
-    staging_ = false;
+    stage_ = Stage::Idle;
     return true;
 }
 

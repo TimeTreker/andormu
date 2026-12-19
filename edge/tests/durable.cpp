@@ -386,6 +386,30 @@ int main() {
     std::ofstream(inspect.path+"/lock") << "different";
     CHECK(!stale->promote(&promotion) && !stale->owned());
     CHECK(promotion.locked && !promotion.syncing && !promotion.synced);
+    // Pausing or abandoning the reservation must leave the prior image intact.
+    for (bool abandon : {false,true}) {
+        Directory stream;
+        auto owner = DurableFile::open(stream.path,true);
+        detail::StageTimes stage;
+        CHECK(owner && owner->save(data) && !owner->reserve_window(false,&stage));
+        CHECK(owner->stage_next_intent(replacement,4096,&stage,false));
+        CHECK(!owner->reserved() && !owner->stage_next_intent(replacement,4096,&stage,false));
+        CHECK(!owner->save(replacement) && !owner->save_window(data) && !owner->save_padded_window(data));
+        CHECK(owner->load()==data.bytes && !std::filesystem::exists(stream.path+"/pending"));
+        if (abandon) {
+            owner.reset();
+            CHECK(DurableFile::open(stream.path,false)->load()==data.bytes);
+            continue;
+        }
+        const auto child = fork();
+        CHECK(child>=0);
+        if (!child) _exit(owner->reserve_window(false,&stage) ? 1 : 0);
+        joined(child);
+        CHECK(owner->reserve_window(true,&stage) && !owner->reserve_window(false,&stage));
+        CHECK(!owner->save(replacement) && owner->save_window(data));
+        CHECK(!owner->save(data) && owner->save(replacement));
+        CHECK(owner->load()==replacement.bytes);
+    }
     for (auto reserve : {8134u,16384u}) for (auto size : {8u,8134u,16384u,32000u}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);
@@ -406,6 +430,28 @@ int main() {
         CHECK(DurableFile::inspect(stream.path)->load()==replacement.bytes);
     }
 #ifdef EDGE_TEST_IO_ERRORS
+    for (bool first_write : {true,false}) {
+        Directory stream;
+        auto owner = DurableFile::open(stream.path,true);
+        CHECK(owner && owner->save(data));
+        // The buffered fallback has no anonymous sync to inject into.
+        const int fd = open(stream.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            continue;
+        }
+        CHECK(!close(fd));
+        if (first_write) armed = Fault::FileSync;
+        const bool first_ok = owner->stage_next_intent(replacement,4096,nullptr,false);
+        if (!first_write) {
+            CHECK(first_ok);
+            armed = Fault::FileSync;
+            CHECK(!owner->reserve_window(false,nullptr));
+        } else CHECK(!first_ok);
+        CHECK(armed==Fault::None && !owner->owned() && !owner->save_window(data));
+        owner.reset();
+        CHECK(DurableFile::open(stream.path,false)->load()==data.bytes);
+    }
     for (bool defer : {false,true}) for (auto injection : {Fault::Full,Fault::FileSync,Fault::Replace,Fault::DirSync}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);

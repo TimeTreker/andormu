@@ -57,6 +57,10 @@ public:
     static constexpr std::size_t direct_bytes = 4096;
     bool stage_window(const ipc::wire::Writer& next_intent,bool defer_marker_reclaim=false,
                       std::size_t body_bytes=window_bytes,StageTimes* times=nullptr,bool direct_4k=false);
+    // The planner may pause between these calls. Neither the next intent
+    // nor a new checkpoint may be published in that intermediate state.
+    bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k);
+    bool reserve_window(bool defer_marker_reclaim,StageTimes*);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
@@ -93,7 +97,9 @@ private:
     std::size_t reserved_bytes_ = 0;
     int retired_ = -1;
     int retired_checkpoint_ = -1;
-    bool staging_ = false, direct_4k_ = false;
+    enum class Stage { Idle, Intent, Ready };
+    Stage stage_ = Stage::Idle;
+    bool direct_4k_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;
 };
