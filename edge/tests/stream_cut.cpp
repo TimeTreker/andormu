@@ -670,6 +670,29 @@ void uncertain() {
     CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
 }
 
+// A timing rejection bypasses storage_ready(). A planner waiting for the
+// second prewrite must still stop before its offset, even without tracing.
+void cancel_reservation() {
+    using namespace std::chrono;
+    Directory dir;
+    auto groups = layout;
+    groups.checkpoint_stage_us = 40000;
+    groups.checkpoint_reserve_us = dag.window_us-1;
+    std::optional<RuntimeReport> rejected;
+    StreamHooks hooks;
+    hooks.rejected_timing = &rejected;
+    const auto result = launch(dir,first,3,Mode::Slow,hooks,"counter-v1",groups);
+    const auto returned = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    CHECK(failed(result,Error::CallbackFailed) && rejected && rejected->activation);
+    CHECK(returned<rejected->activation+groups.checkpoint_reserve_us);
+    CHECK(rejected->domains.size()==2);
+    for (const auto& item : rejected->domains) CHECK(item.second.slice.run.version==2);
+    // The second window was in flight. Its predecessor cannot be replayed.
+    CHECK(!inspect_stream_checkpoint(dir.path));
+    CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
+    CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
+}
+
 // An intent failure after the preceding cut must deny the second preview
 // and every activation, even if the group has already reported Ready.
 void intent_failure() {
@@ -897,5 +920,6 @@ int main(int argc,char** argv) {
     advanced_boundary();
     late_grant();
     uncertain();
+    cancel_reservation();
     reconcile();
 }
