@@ -137,14 +137,27 @@ struct ExitTrace {
     struct Sync {
         Time file_begin, file_end, directory_begin, directory_end;
         SyncActivity file,directory;
+        Time seal_begin = -1, seal_end = -1, seal_us = 0;
+        SyncActivity seal{};
         void print(const char* label,Time version) const {
             std::cerr << label << ' ' << version << ' ' << file_begin << ' ' << file_end
                       << ' ' << directory_begin << ' ' << directory_end << '\n';
             std::cerr << label << "_thread " << version << ' ' << file << ' ' << directory << '\n';
+            if (seal_begin>=0)
+                std::cerr << "seal_sync_us " << version << ' ' << seal_begin << ' ' << seal_end << ' '
+                          << seal_us << ' ' << seal << '\n';
         }
     };
     Sync saves[capacity]{},markers[capacity-1]{};
-    static Sync offsets(const CommitTrace::Barriers& b,Time start,Time end,bool marker) {
+    static Sync offsets(const CommitTrace::Barriers& b,Time start,Time end,bool marker,Time seal_us=0) {
+        if (b.seal_begin) {
+            CHECK(!marker && !b.directory_begin && !b.directory_end);
+            CHECK(start && start<=b.file_begin && b.file_begin<=b.file_end &&
+                  b.file_end<=b.seal_begin && b.seal_begin<=b.seal_end && b.seal_end<=end);
+            return {b.file_begin-start,b.file_end-start,-1,-1,b.file_activity,{},
+                    b.seal_begin-start,b.seal_end-start,seal_us,b.seal_activity};
+        }
+        CHECK(!b.seal_end && !seal_us);
         CHECK(start && start<=b.directory_begin && b.directory_begin<=b.directory_end &&
               b.directory_end<=end);
         CHECK((marker && !b.file_begin && !b.file_end) ||
@@ -356,7 +369,7 @@ int main(int argc,char** argv) {
                 CHECK(c.stage_started && c.stage_started<=c.stage_reserving);
                 CHECK(c.stage_reserving<=c.stage_finished && c.stage_finished<=c.collecting);
                 CHECK(c.stage_requested && c.stage_requested<=c.collecting);
-                sample->saves[index] = ExitTrace::offsets(c.checkpoint_sync,c.saving,c.durable,false);
+                sample->saves[index] = ExitTrace::offsets(c.checkpoint_sync,c.saving,c.durable,false,c.seal_sync_us);
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
                                            c.stage_window_sync_us,c.stage_reserving-c.stage_started};

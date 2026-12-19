@@ -122,11 +122,15 @@ def crossed_barrier(row, stage):
         h = row["handoffs"][-1]
         remaining = h["prior_durable_slack_us"] - h["intent_begin_us"]
         span = row["barriers"]["marker"][-1]
-    for key, name in (("file_begin", "before_file"), ("file_end", "file_sync"),
-                      ("directory_begin", "before_directory"), ("directory_end", "directory_sync")):
+    for key, name in (("file_begin", "before_file"), ("file_end", "file_sync")):
         if remaining <= span[key + "_us"]:
             return stage + "_" + name
-    return stage + "_after_directory"
+    phase = "seal" if "seal" in span else "directory"
+    start = span["seal"]["begin_us"] if "seal" in span else span["directory_begin_us"]
+    end = span["seal"]["end_us"] if "seal" in span else span["directory_end_us"]
+    if remaining <= start:
+        return stage + "_before_" + phase
+    return stage + "_" + phase + "_sync" if remaining <= end else stage + "_after_" + phase
 
 
 def checkpoint_sync(row, mode):
@@ -361,6 +365,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
+        seals = defaultdict(list)
         paths = defaultdict(list)
         presyncs = defaultdict(list)
         exit_rows = defaultdict(list)
@@ -409,6 +414,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
+                    if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
+                        seals[group].append(row["barriers"]["save"][version-1]["seal"]["elapsed_us"])
                     work = row.get("sync_activity")
                     if work:
                         activities[group].append(((file, directory), work["save"][version-1]))
@@ -467,6 +474,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 for name, values in zip(("file", "directory"), zip(*samples)):
                     stats[name] = dict(median_us=median(values), max_us=max(values),
                                        at_least=sum(v >= sync_threshold_us for v in values))
+                if costs := seals.get((side, layout, version, target)):
+                    stats["seal"] = dict(observed=len(costs), median_us=median(costs), max_us=max(costs),
+                                         at_least=sum(t >= sync_threshold_us for t in costs))
                 buckets = prewrites[side, layout, version, target]
                 stats["prewrite"] = {key: prewrite_stats(parts) for key, parts in buckets.items()}
                 if detail := activity_stats(activities[side, layout, version, target], sync_threshold_us):

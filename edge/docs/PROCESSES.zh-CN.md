@@ -118,6 +118,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [预建实验](../applications/autodrive/processes-page-precreate.yaml)将 `checkpoint_io` 设为 `precreate`。在窗口内独占创建 `pending`，提交前核对文件身份。中断留下的 `pending` 在独占恢复时清理，恢复只认 `image`。预留大小沿用原有规则，不能和直接写入同时使用。不支持匿名意图文件的文件系统仍走普通同步写入。
 
+[单页封存实验](../applications/autodrive/processes-page-sealed.yaml)采用 `checkpoint_io: sealed_4k`，必须设置 `checkpoint_reserve_bytes: 4096`。每次授权前用新文件发布 4 KiB 在途标记，文件同步、替换及目录同步均先于执行。规划线程核对本窗标记和下一窗身份。首个载荷字节为 0xff，无法作为单页内的合法标签长度。排空后先覆盖其余正文和校验和并执行 fdatasync，再写入完成字节并再次执行 fdatasync。两道数据屏障之间旧标记仍不具备恢复资格。目录项未改变，当前提交无新增目录同步。下一次授权仍须替换并持久化新标记。未预留的末窗及超长记录走完整文件替换路径。
+
+写入、同步、文件身份校验失败时停止发布。最后一步被打断时，完整镜像可能已可见。新持有者须在租约内补做文件同步，再校验同次启动、配置、版本、校验和、预告及原时限。离线检查不授予执行权。该策略不用于 GPU 日志。探针以 `seal_sync_us` 单列第二次同步，文件同步字段仅计第一次，比较时使用完整保存时长。
+
 [分步预写实验](../applications/autodrive/processes-page-split.yaml)设置 `checkpoint_stage_us: 32500` 和 `checkpoint_reserve_us: 64500`。这两个时间都从本窗激活时刻起算。Master 规划线程先预写并同步下一窗匿名在途标记，再等到第二个时刻，预留并同步本窗匿名镜像。`checkpoint_reserve_bytes` 仍单独控制容量。
 
 - `checkpoint_reserve_us` 省略或为 0 时两步连续执行。非零值须大于 `planner_delay_us` 和 `checkpoint_stage_us`，且小于 `window_us - handoff_advance_us`。只配置第二个时刻时，第一步在激活时刻及规划完成后开始。

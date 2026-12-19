@@ -79,6 +79,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     }
     if (layout.checkpoint_direct_4k) h.add("checkpoint-direct-4k");
     if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
+    if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
@@ -163,6 +164,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     poll_us = layout.checkpoint_poll_us;
     direct_4k = layout.checkpoint_direct_4k;
     precreate = layout.checkpoint_precreate;
+    sealed = layout.checkpoint_sealed_4k;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -254,7 +256,7 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         RunId run,const Rings& rings,BoundaryState& b,
                         std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
                         TakeoverTrace* trace) {
-    const auto bytes = file->load(DurableFile::limit,{},std::move(load_buffer));
+    const auto bytes = file->load(DurableFile::limit,{},std::move(load_buffer),sealed);
     if (trace && !bytes.empty()) trace->loaded = now_us();
     Reader r{bytes};
     std::uint64_t stored = 0;
@@ -423,7 +425,8 @@ bool StreamCut::reply(const ipc::Channel& channel,RunId run,const OperatorRegist
     return channel.send_packet(w.bytes)==ipc::Status::Ok;
 }
 
-static ipc::wire::Writer intent(RunId run) {
+static ipc::wire::Writer intent(RunId run,bool sealed) {
+    if (sealed) return DurableFile::page_marker(run);
     Writer w;
     w.string("cpu-in-flight-1");
     put_run(w,run);
@@ -431,7 +434,7 @@ static ipc::wire::Writer intent(RunId run) {
 }
 
 bool StreamCut::stage_intent(RunId run) {
-    if (!standby || !file->prewrite(intent(run))) return false;
+    if (!standby || !file->prewrite(intent(run,sealed))) return false;
     for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
@@ -442,17 +445,18 @@ bool StreamCut::stage_intent(RunId run) {
 bool StreamCut::stage_next_intent(RunId run,StageTimes* times) {
     if (run.version==UINT64_MAX) return false;
     ++run.version;
-    return file->stage_next_intent(intent(run),body_bytes,times,direct_4k);
+    return file->stage_next_intent(intent(run,sealed),body_bytes,times,direct_4k);
 }
 
-bool StreamCut::reserve_window(StageTimes* times) {
+bool StreamCut::reserve_window(RunId run,StageTimes* times) {
+    if (sealed) return file->reserve_marker(run);
     return file->reserve_window(defer_marker_reclaim,times,precreate);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
-    return file->save(intent(run),times,defer_checkpoint_reclaim);
+    return file->save(intent(run,sealed),times,defer_checkpoint_reclaim);
 }
 
 ipc::Status receive_checkpoint(const ipc::Channel& channel,pid_t peer,ipc::Packet& packet,
@@ -568,9 +572,12 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     trace->directory_sync_us = duration_cast<microseconds>(times.directory).count();
     const auto& f = times.file_span;
     const auto& d = times.directory_span;
+    const auto& seal = times.seal_span;
+    trace->seal_sync_us = duration_cast<microseconds>(times.seal).count();
     trace->checkpoint_sync = {f.begin,f.end,d.begin,d.end,
                               {f.cpu_ns,f.voluntary,f.involuntary},
-                              {d.cpu_ns,d.voluntary,d.involuntary}};
+                              {d.cpu_ns,d.voluntary,d.involuntary},seal.begin,seal.end,
+                              {seal.cpu_ns,seal.voluntary,seal.involuntary}};
     return ok;
 }
 }  // namespace andormu::edge::detail

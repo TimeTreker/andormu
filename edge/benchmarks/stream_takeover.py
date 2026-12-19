@@ -415,6 +415,13 @@ def validate_handoffs(result, stderr, mode):
                 version, a, b, c, d = map(int, row)
                 spans[kind].append(dict(version=version, file_begin_us=a, file_end_us=b,
                                         directory_begin_us=c, directory_end_us=d))
+    for line in stderr.splitlines():
+        if line.split()[:1] == ["seal_sync_us"]:
+            v, begin, end, elapsed, cpu, vs, ivs = map(int, line.split()[1:])
+            if not 1 <= v <= len(spans.get("save", [])) or "seal" in spans["save"][v-1]:
+                raise ValueError("invalid seal version")
+            spans["save"][v-1]["seal"] = dict(begin_us=begin, end_us=end, elapsed_us=elapsed,
+                                              activity=sync_activity(cpu, vs, ivs))
     if activity:
         result["sync_activity"] = activity
     if spans:
@@ -452,6 +459,15 @@ def check_barriers(result, count):
             # Durations truncate the difference. Subtracting two timestamps
             # truncated independently can yield one additional microsecond.
             skipped = marker and a == b == -1 and file == 0
+            if "seal" in span:
+                seal = span["seal"]
+                if (marker or (c, d, directory) != (-1, -1, 0) or not isinstance(seal, dict)
+                        or set(seal) != {"begin_us", "end_us", "elapsed_us", "activity"}
+                        or any(type(seal[k]) is not int for k in ("begin_us", "end_us", "elapsed_us"))
+                        or "images" not in result):
+                    raise ValueError("invalid page seal")
+                c, d, directory = seal["begin_us"], seal["end_us"], seal["elapsed_us"]
+                check_activity(seal["activity"], directory)
             if (version != i + 1 + marker or (not target and source.get("version") != i + 2) or
                     not 0 <= c <= d <= total or directory < 0 or d-c not in (directory, directory+1) or
                     not (skipped or (0 <= a <= b <= c and file >= 0 and b-a in (file, file+1)))):
@@ -462,10 +478,10 @@ def check_barriers(result, count):
                         type(sample["version"]) is not int or sample["version"] != version):
                     raise ValueError("inconsistent sync thread version")
                 check_activity(sample["file"], -1 if skipped else file)
-                check_activity(sample["directory"], directory)
+                check_activity(sample["directory"], -1 if "seal" in span else directory)
 
 
-def check_images(images, count):
+def check_images(images, count, sealed):
     # Payload excludes both the EDG envelope and any staged zero padding.
     # A sync can have no new allocations, even when data was overwritten.
     envelope = 58
@@ -487,6 +503,10 @@ def check_images(images, count):
         # A smaller allocation must be fully rewritten. Large implicit
         # padding is never submitted. Any extra skipped blocks were verified
         # all-zero in 256-byte units, including the explicit-padding case.
+        if v in sealed:
+            if (reserved, size, written) != (4096, 4096, 4046):
+                raise ValueError("inconsistent sealed image")
+            continue
         gap = reserved - payload - envelope
         omitted = (payload + envelope if gap >= 4096 else size) - written
         if (omitted < 0 or omitted % 256 or (gap < 0 and omitted) or
@@ -520,10 +540,12 @@ def check_storage(result, mode):
             if (type(offset) is not int or
                     not row["intent_sync_us"] <= offset <= row["stage_us"] - row["window_sync_us"]):
                 raise ValueError("invalid reservation offset")
-    if "images" in result:
-        check_images(result["images"], expected)
+    sealed = set()
     if "barriers" in result:
         check_barriers(result, expected)
+        sealed = {s["version"] for s in result["barriers"]["save"] if "seal" in s}
+    if "images" in result:
+        check_images(result["images"], expected, sealed)
 
 
 def block_size(compare, alternate, mode):

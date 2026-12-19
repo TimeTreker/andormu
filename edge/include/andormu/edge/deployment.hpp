@@ -22,6 +22,7 @@ struct ProcessLayout {
     Time checkpoint_reserve_us = 0; // window prewrite offset from activation, zero follows intent immediately
     bool checkpoint_precreate = false; // reserve the private pending name before drain
     bool standby_presync = false; // paired standby may sync after a matching committed notice
+    bool checkpoint_sealed_4k = false; // seal one fresh in-flight page after drain
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -165,8 +166,11 @@ struct CommitTrace {
     struct Barriers {
         Time file_begin = 0, file_end = 0, directory_begin = 0, directory_end = 0;
         SyncActivity file_activity{},directory_activity{};
+        Time seal_begin = 0, seal_end = 0; // file-only publication without a directory mutation
+        SyncActivity seal_activity{};
     };
     Barriers checkpoint_sync{},intent_sync{};
+    Time seal_sync_us = 0;
     // Completed checkpoint only. Payload excludes padding and envelope.
     // Blocks are allocated 512-byte units before rewriting / after syncing.
     struct Image {

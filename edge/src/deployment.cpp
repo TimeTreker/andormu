@@ -118,10 +118,11 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         (layout.checkpoint_reserve_us<=std::max(layout.planner_delay_us,layout.checkpoint_stage_us) ||
          layout.checkpoint_reserve_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint reservation outside planning window"};
-    if (layout.checkpoint_direct_4k && layout.checkpoint_precreate)
+    if (int(layout.checkpoint_direct_4k)+layout.checkpoint_precreate+layout.checkpoint_sealed_4k>1)
         return Diagnostic{Error::InvalidProgram,{},"conflicting checkpoint I/O modes"};
-    if (layout.checkpoint_direct_4k && layout.checkpoint_reserve_bytes!=detail::DurableFile::direct_bytes)
-        return Diagnostic{Error::InvalidProgram,{},"direct_4k requires 4096 reserved bytes"};
+    if ((layout.checkpoint_direct_4k || layout.checkpoint_sealed_4k) &&
+        layout.checkpoint_reserve_bytes!=detail::DurableFile::direct_bytes)
+        return Diagnostic{Error::InvalidProgram,{},"single-page I/O requires 4096 reserved bytes"};
     if (layout.checkpoint_reserve_bytes &&
         (layout.checkpoint_reserve_bytes<=detail::DurableFile::envelope_bytes ||
          layout.checkpoint_reserve_bytes>detail::DurableFile::limit+detail::DurableFile::envelope_bytes))
@@ -454,7 +455,7 @@ class Lookahead {
                 // Keep ordinary planning and workers on their own schedule.
                 // An early drain or shutdown interrupts the storage wait.
                 if (!await_storage(storage_at)) return;
-                // Only writes anonymous files. The Master waits for this
+                // Only prepares storage. The Master waits for this
                 // generation before publishing anything under the lease.
                 const bool ok = !stage || stage();
                 if (ok && check) {
@@ -799,10 +800,11 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
-            if (policy!="buffered" && policy!="direct_4k" && policy!="precreate")
+            if (policy!="buffered" && policy!="direct_4k" && policy!="precreate" && policy!="sealed_4k")
                 return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_io"};
             layout.checkpoint_direct_4k = policy=="direct_4k";
             layout.checkpoint_precreate = policy=="precreate";
+            layout.checkpoint_sealed_4k = policy=="sealed_4k";
         }
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
@@ -1132,7 +1134,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                     if (trace) preparation.start = now_us();
                     if (!cut->stage_next_intent(run,times) || !ahead.await_reservation()) return false;
                     if (trace) preparation.reserving = now_us();
-                    const bool ok = cut->reserve_window(times);
+                    const bool ok = cut->reserve_window(run,times);
                     if (trace) preparation.end = now_us();
                     return ok;
                 };

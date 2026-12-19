@@ -401,6 +401,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
     if (reserve==4096) {
+        changed.checkpoint_sealed_4k = true;
+        CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
+        changed = groups;
         changed.checkpoint_direct_4k = !direct;
         changed.checkpoint_precreate = false;
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
@@ -784,6 +787,8 @@ void coverage_rotation(bool split) {
     auto groups = layout;
     const auto offset = dag.window_us-1;
     groups.standby_presync = split;
+    groups.checkpoint_sealed_4k = split;
+    if (split) groups.checkpoint_reserve_bytes = 4096;
     if (split) groups.checkpoint_reserve_us = offset;
     else groups.checkpoint_stage_us = offset;
     groups.checkpoint_planner_per_window = true;
@@ -838,6 +843,11 @@ void coverage_rotation(bool split) {
             CHECK((split ? trace.stage_reserving : trace.stage_started)>=frame.runtime.activation+step);
             CHECK(trace.stage_started>=frame.runtime.activation);
             CHECK(trace.stage_started<=trace.stage_reserving && trace.stage_reserving<=trace.stage_finished);
+            if (split) {
+                const auto& spans = trace.checkpoint_sync;
+                CHECK(spans.file_begin && spans.file_end<=spans.seal_begin && spans.seal_end<=trace.durable);
+                CHECK(!spans.directory_begin && !trace.directory_sync_us && spans.seal_end>=spans.seal_begin);
+            }
             CHECK(trace.stage_requested && trace.stage_requested<=trace.collecting);
             CHECK(trace.stage_finished<=trace.collecting);
             CHECK(trace.stage_intent_sync_us+trace.stage_window_sync_us<=trace.stage_finished-trace.stage_started);

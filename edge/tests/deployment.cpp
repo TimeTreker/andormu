@@ -121,11 +121,15 @@ int main() {
     auto late = parse("{x: [io,cpu]}\n  standby_directory_sync: on_promotion");
     CHECK(!std::get<ProcessLayout>(late).standby_presync);
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  standby_directory_sync: off")));
+    auto sealed = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: sealed_4k");
+    CHECK(std::get<ProcessLayout>(sealed).checkpoint_sealed_4k);
+    CHECK(!std::get<ProcessLayout>(sealed).checkpoint_precreate);
     auto precreated = parse("{x: [io,cpu]}\n  checkpoint_io: precreate");
     CHECK(std::get<ProcessLayout>(precreated).checkpoint_precreate);
     CHECK(!std::get<ProcessLayout>(precreated).checkpoint_direct_4k);
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}\n  checkpoint_io: buffered")).checkpoint_direct_4k);
-    for (const auto* invalid : {"direct", "direct_4k", "direct_4k\n  checkpoint_reserve_bytes: 8192"})
+    for (const auto* invalid : {"direct", "sealed_4k", "sealed_4k\n  checkpoint_reserve_bytes: 8192",
+                                "direct_4k", "direct_4k\n  checkpoint_reserve_bytes: 8192"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  checkpoint_io: ")+invalid)));
     auto sized = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 8192");

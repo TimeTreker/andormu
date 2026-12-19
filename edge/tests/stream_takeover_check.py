@@ -770,6 +770,21 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_trace(parse("no_cut", 3, 1000), bad, "paired")
 
+    def test_sealed_page(self):
+        trace = ("storage_us 1 900 500 520 100 0\nimage_bytes 1 333 4096 4096 4046 8 8\n"
+                 "save_sync_us 1 5 125 -1 -1\nseal_sync_us 1 130 190 60 5000 1 0\n")
+        sample = self.sample.replace("120 60", "120 0")
+        row = parse(sample, 0, 80)
+        validate_handoffs(row, trace, "hot")
+        self.assertEqual(row["barriers"]["save"][0]["seal"]["elapsed_us"], 60)
+        self.assertEqual(crossed_barrier(dict(row, collecting_slack_us=450), "save"), "save_seal_sync")
+        for bad in (trace.split("seal_sync_us")[0], trace + trace.splitlines()[-1],
+                    trace.replace("4046", "4096"), trace.replace("130", "110"),
+                    trace.replace("-1 -1", "0 0"), trace.replace("5000", "62000"),
+                    trace.replace("190 60", "191 20"), trace.replace("190 60", "201 71")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(parse(sample, 0, 80), bad, "hot")
+
     def test_image_accounting(self):
         stage = "storage_us 1 900 500 520 100 280\n"
         def image(fields):
