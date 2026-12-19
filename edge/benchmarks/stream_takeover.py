@@ -367,10 +367,14 @@ def validate_handoffs(result, stderr, mode):
         result["storage"] = []
         for fields in storage:
             # The three timestamps count backwards from checkpoint collection.
-            version, start, end, requested, intent, window = map(int, fields)
+            version, start, end, requested, intent, window, *offset = map(int, fields)
+            if len(offset) > 1:
+                raise ValueError("unexpected storage fields")
             result["storage"].append(dict(version=version, stage_us=start-end, staged_lead_us=end,
                                           wait_to_collect_us=requested, intent_sync_us=intent,
                                           window_sync_us=window))
+            if offset:
+                result["storage"][-1]["reserve_offset_us"] = offset[0]
     images = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["image_bytes"]]
     if images:
         result["images"] = []
@@ -495,6 +499,13 @@ def check_storage(result, mode):
         if (not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields)
                 or row["version"] != i or row["intent_sync_us"] + row["window_sync_us"] > row["stage_us"]):
             raise ValueError("invalid storage phase")
+        if ("reserve_offset_us" in row) != ("reserve_offset_us" in rows[0]):
+            raise ValueError("partial reservation trace")
+        if "reserve_offset_us" in row:
+            offset = row["reserve_offset_us"]
+            if (type(offset) is not int or
+                    not row["intent_sync_us"] <= offset <= row["stage_us"] - row["window_sync_us"]):
+                raise ValueError("invalid reservation offset")
     if "images" in result:
         check_images(result["images"], expected)
     if "barriers" in result:

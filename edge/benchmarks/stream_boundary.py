@@ -186,6 +186,9 @@ def prewrite_sample(row, version, target):
     sample = dict(stage_us=phase["stage_us"], staged_lead_us=lead,
                   pending_us=max(0, phase["wait_to_collect_us"]-lead),
                   intent_sync_us=phase["intent_sync_us"], window_sync_us=phase["window_sync_us"])
+    if "reserve_offset_us" in phase:
+        sample["reserve_offset_us"] = phase["reserve_offset_us"]
+        sample["reservation_us"] = phase["stage_us"] - phase["reserve_offset_us"]
     if "barriers" in row:
         collect = row["collect_us"] if target else row["handoffs"][version-1]["prior_collect_us"]
         start = row["barriers"]["save"][version-1]["file_begin_us"]
@@ -196,7 +199,7 @@ def prewrite_sample(row, version, target):
 def prewrite_stats(samples):
     stats = dict(saves=len(samples), traced=sum(s is not None for s in samples))
     for name in ("stage_us", "staged_lead_us", "pending_us", "intent_sync_us", "window_sync_us",
-                 "stage_end_to_file_us"):
+                 "reserve_offset_us", "reservation_us", "stage_end_to_file_us"):
         values = [s[name] for s in samples if s is not None and name in s]
         if values:
             stats[name] = dict(count=len(values), minimum=min(values), median=median(values),

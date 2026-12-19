@@ -272,7 +272,7 @@ class Takeover(unittest.TestCase):
 
         hot = dict(parse(self.sample, 0, 80), index=0, exit=0)
         validate_trace(hot, "reap_us 90 1100 310", "hot")
-        validate_handoffs(hot, "storage_us 1 900 500 520 100 280\n"
+        validate_handoffs(hot, "storage_us 1 900 500 520 100 280 110\n"
                           "save_sync_us 1 10 130 140 200", "hot")
         self.assertIsNone(crossed_barrier(hot, "intent"))
         batch = (dict(rounds=1, max_first_start_us=80, mode="hot", sha256={}), hot,
@@ -281,6 +281,12 @@ class Takeover(unittest.TestCase):
         prewrite = report["checkpoint_sync"][0]["prewrite"]["at_least"]
         self.assertEqual(prewrite["stage_end_to_file_us"], dict(count=1, minimum=810, median=810, maximum=810))
         self.assertEqual(prewrite["pending_us"]["median"], 20)
+        self.assertEqual(prewrite["reserve_offset_us"]["median"], 110)
+        self.assertEqual(prewrite["reservation_us"]["median"], 290)
+        hot["storage"][0]["reserve_offset_us"] = True
+        with self.assertRaises(ValueError):
+            next(summarize(map(json.dumps, batch), sync_threshold_us=120))
+        hot["storage"][0]["reserve_offset_us"] = 110
         hot["collecting_slack_us"] = 430
         self.assertEqual(crossed_barrier(hot, "save"), "save_file_sync")
 
@@ -698,6 +704,16 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_handoffs(parse(self.sample, 0, 80), bad, "hot")
 
+    def test_reservation_offset(self):
+        stage = "storage_us 1 900 500 520 100 280 "
+        for offset in (100, 110, 120):
+            item = parse(self.sample, 0, 80)
+            validate_handoffs(item, stage + str(offset), "hot")
+            self.assertEqual(item["storage"][0]["reserve_offset_us"], offset)
+        for bad in ("99", "121", "-1", "110 110", "x"):
+            with self.assertRaises(ValueError):
+                validate_handoffs(parse(self.sample, 0, 80), stage + bad, "hot")
+
     def test_storage_preparation(self):
         stage = "storage_us 1 900 500 520 100 280\n"
         item = parse(self.sample, 0, 80)
@@ -732,6 +748,8 @@ class Takeover(unittest.TestCase):
         stage = "".join(f"storage_us {i} 7000 1000 10 400 2400\n" for i in (1, 2, 3))
         validate_handoffs(item, stage + work + cuts + first + second, "paired")
         self.assertEqual(len(item["storage"]), 3)
+        with self.assertRaises(ValueError):
+            validate_handoffs(item, stage.replace("2400", "2400 500", 1) + work + cuts + first + second, "paired")
         with self.assertRaises(ValueError):
             validate_handoffs(item, stage.split("\n", 1)[1] + work + cuts + first + second, "paired")
         for bad in (work.split("\n", 1)[1], work + work, work.replace("us 3", "us 2"),

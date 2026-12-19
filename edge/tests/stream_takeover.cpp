@@ -127,7 +127,9 @@ struct ExitTrace {
     };
     Handoff handoffs[capacity-1]{};
     struct Storage {
-        Time start, end, requested, intent_sync, window_sync;
+        // The first three values count back from collection. The final
+        // offset runs forward from stage start and includes any planner wait.
+        Time start, end, requested, intent_sync, window_sync, reserve_offset;
     };
     Storage storage[capacity]{};
     CommitTrace::Image images[capacity]{};
@@ -179,7 +181,8 @@ struct ExitTrace {
                       << ' ' << image.image_bytes << ' ' << image.written_bytes
                       << ' ' << image.blocks_before << ' ' << image.blocks_after << '\n';
             std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
-                      << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << '\n';
+                      << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << ' '
+                      << s.reserve_offset << '\n';
         }
         for (Time v=2; v<=last; ++v) {
             const auto& h = handoffs[v-2];
@@ -350,12 +353,13 @@ int main(int argc,char** argv) {
             if (sample) {
                 sample->record(index+1);
                 const auto& c = sample->commit;
-                CHECK(c.stage_started && c.stage_started<=c.stage_finished && c.stage_finished<=c.collecting);
+                CHECK(c.stage_started && c.stage_started<=c.stage_reserving);
+                CHECK(c.stage_reserving<=c.stage_finished && c.stage_finished<=c.collecting);
                 CHECK(c.stage_requested && c.stage_requested<=c.collecting);
                 sample->saves[index] = ExitTrace::offsets(c.checkpoint_sync,c.saving,c.durable,false);
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
-                                           c.stage_window_sync_us};
+                                           c.stage_window_sync_us,c.stage_reserving-c.stage_started};
                 sample->images[index] = c.image;
                 sample->stored = index+1;
             }
