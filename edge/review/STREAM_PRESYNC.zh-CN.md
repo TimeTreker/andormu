@@ -87,3 +87,55 @@ python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
 | Master、工作进程 | 1 | 无 | 已封锁 |
 
 四次激活间隔中位数 195,913 微秒，监督程序记录运行到实际激活的中位数为 156,465 微秒。四次均超过一个 100 毫秒窗口。无状态重启建立新时钟，不能据此关闭原时钟接管或业务对账。归档与五行原始输出均通过[离线一致性检查](../docs/RELEASE.zh-CN.md#连续进程故障)，因一次计时失败返回 3。
+
+## 受限 CPU 的错槽与跨域输入
+
+对比 [默认部署](../applications/autodrive/deployment.yaml) 与 [startup](../applications/autodrive/deployment-startup.yaml)。固定同一 Release 回执程序和默认进程布局。只约束测试进程到逻辑 CPU 12–19，普通调度。每次 30 窗，开启完整等待审计，使用普通流，不写磁盘检查点。该环境与候选包基础测试的可用 CPU 集合和探针开销均有差异。
+
+[两批摘要](stream-presync-pressure.json)按默认、startup、startup、默认运行，下一批交换两端。每批按 0、4、8 个竞争进程依次运行。每格各 4 次、9,568 个任务、9,448 个跨域端口。按原始回执和哈希复算，24 次均未严格通过。
+
+| 竞争进程 | 部署 | 完成 | 缺输入任务 | 错槽 | 未发布端口 | 迟到端口 |
+|---:|---|---:|---:|---:|---:|---:|
+| 0 | 默认 | 5,777 | 3,284 | 507 | 2,407 | 1 |
+| 0 | startup | 6,343 | 2,824 | 400 | 1,983 | 0 |
+| 4 | 默认 | 5,560 | 3,314 | 692 | 2,659 | 1 |
+| 4 | startup | 5,169 | 3,576 | 821 | 2,938 | 0 |
+| 8 | 默认 | 7,303 | 1,819 | 379 | 1,422 | 36 |
+| 8 | startup | 7,913 | 1,327 | 259 | 951 | 20 |
+
+按控制任务首个缺失输入回溯。默认组 2,545 次中有 2,010 次关联 GNSS，startup 组 2,372 次中有 1,749 次。两组各有 360 次 GNSS 释放，其中 199、176 次错槽。在工作进程从激活钩子返回并重新持锁后的首个观测点，就有 167、152 次已用完 500 微秒预算。不能仅从这个时间点区分主组发送、进程调度和重新持锁。4 个竞争进程时，第一批未发布端口为 1,468 对 1,177，反序后为 1,191 对 1,761。不能认定 startup 在所有负载下更优。
+
+### 只改变规划时刻
+
+[两批布局对照](stream-presync-spaced.json)都用默认部署，在默认进程布局与[分时规划布局](../applications/autodrive/processes-spaced.yaml)之间做相同正反序测试。后者将 Master 的规划延后 2.5 毫秒，各组再依次间隔 10 毫秒。每格仍为 4 次，24 次均未严格通过。
+
+| 竞争进程 | 布局 | 完成 | 缺输入任务 | 错槽 | 未发布端口 | 迟到端口 |
+|---:|---|---:|---:|---:|---:|---:|
+| 0 | 默认 | 6,172 | 2,944 | 451 | 2,136 | 1 |
+| 0 | 分时 | 9,022 | 471 | 75 | 279 | 0 |
+| 4 | 默认 | 4,514 | 3,966 | 1,081 | 3,526 | 0 |
+| 4 | 分时 | 8,584 | 819 | 165 | 566 | 5 |
+| 8 | 默认 | 7,178 | 1,951 | 350 | 1,393 | 20 |
+| 8 | 分时 | 8,680 | 646 | 172 | 466 | 23 |
+
+两种布局各观察 28,344 个跨域端口，未发布从 7,055 降至 1,311，迟到从 21 增至 28。GNSS 错槽从 208/360 降至 22/360，首次接受激活时已经越界的从 187 降至 10。控制缺输入从 2,687 降至 862。分时布局剩下的 862 次里，450 次关联车辆状态、265 次关联 GNSS、83 次关联 IMU、64 次关联定位。
+
+满载下已启动任务的偏差 P99.9，正序默认与分时分别为 1,848、1,340 微秒，反序分别为 1,414、1,774 微秒。未观察到稳定的尾延迟下降。分时布局下 IMU、车辆状态、定位和控制共 268 次窗内错槽，140 次在监督前越界，其中 108 次在超时等待返回时已越界，32 次没有等待。接下来需分开观测定时器唤醒、重新持锁和上一个命令占用的时间。默认布局保持不变。
+
+复测下列命令需要当前进程可用的 8 个逻辑 CPU 和新的输出目录。第一轮交换部署，进程布局不变。第二轮交换进程布局，部署不变。各自再交换 A、B 的位置重复一次。原始回执由测试程序保存在构建目录，仓库保留每次运行摘要、输入和回执哈希及分阶段统计。
+
+```sh
+p=applications/autodrive
+cmake --build build --target edge_process_receipts
+python3 -B benchmarks/stream_pressure.py build/edge_process_receipts "$p/dag.yaml" \
+  "$p/deployment.yaml" "$p/deployment-startup.yaml" "$p/mock.yaml" "$p/processes.yaml" \
+  build/startup-ab --windows 30 --audit-waits --cpus 12,13,14,15,16,17,18,19
+python3 -B benchmarks/stream_pressure.py build/edge_process_receipts "$p/dag.yaml" \
+  "$p/deployment.yaml" "$p/deployment.yaml" "$p/mock.yaml" "$p/processes.yaml" \
+  build/spaced-ab --processes-b "$p/processes-spaced.yaml" --windows 30 --audit-waits \
+  --cpus 12,13,14,15,16,17,18,19
+python3 -B benchmarks/stream_handoff.py build/spaced-ab 500 gnss imu vehicle_status --consumer control
+python3 -B benchmarks/stream_handoff.py build/spaced-ab 500 imu vehicle_status --consumer control --later
+python3 -B benchmarks/stream_handoff.py build/spaced-ab 1000 localization control --consumer control --later
+python3 -B benchmarks/stream_impact.py build/spaced-ab control
+```

@@ -1,0 +1,2139 @@
+{
+  "batches": [
+    {
+      "batch": "spaced",
+      "cpus": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "windows": 30,
+      "inputs": {
+        "a_binary": "f39b66ace140d7b7f90a3e82fd15d12ab7ac2b52e8a95c9b94e11100a28e9a94",
+        "b_binary": "f39b66ace140d7b7f90a3e82fd15d12ab7ac2b52e8a95c9b94e11100a28e9a94",
+        "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+        "a": "5eed865244a6dc063a5b02401d8815d93ee1b22887cf56ea4befb16045b23fbd",
+        "b": "5eed865244a6dc063a5b02401d8815d93ee1b22887cf56ea4befb16045b23fbd",
+        "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+        "a_processes": "ac0b3258bc7443d82076f5857b9620124a2474d8fbb34420da5031f0f9920651",
+        "b_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529"
+      },
+      "results_sha256": "a3f25fa477c305a1a45e03d6a8e480010c915986f13155f438032a99a6b2ee75",
+      "runs": [
+        {
+          "load": 0,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "3d7032c963a0919fc44a345a868f74d236118881af451c80b64c500efd4d0dd8",
+          "total": {
+            "tasks": 2392,
+            "completed": 1486,
+            "missing": 790,
+            "started": 1487,
+            "events": {
+              "missed_slot": 115,
+              "budget": 3,
+              "deadline": 1
+            },
+            "p99_us": 464,
+            "p999_us": 960,
+            "max_us": 990,
+            "remote": {
+              "required": 2362,
+              "absent": 558,
+              "late": 1
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "fa716482c516dd6c8901aaa640e454858a55ef50707c0377cf59e251a76b0e64",
+          "total": {
+            "tasks": 2392,
+            "completed": 2288,
+            "missing": 91,
+            "started": 2288,
+            "events": {
+              "budget": 6,
+              "missed_slot": 13
+            },
+            "p99_us": 428,
+            "p999_us": 638,
+            "max_us": 852,
+            "remote": {
+              "required": 2362,
+              "absent": 37,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "9f2249cdf066e7ba2bea6344db0c7f462b9e6f02df6100e6f3aa856b0e9d225b",
+          "total": {
+            "tasks": 2392,
+            "completed": 2152,
+            "missing": 203,
+            "started": 2152,
+            "events": {
+              "missed_slot": 37,
+              "budget": 6
+            },
+            "p99_us": 455,
+            "p999_us": 922,
+            "max_us": 1254,
+            "remote": {
+              "required": 2362,
+              "absent": 144,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "04f74f609d0a1e38393e8ecd4bd2bef3ebf49d517a787ebbe01cd47ef8206b8d",
+          "total": {
+            "tasks": 2392,
+            "completed": 1925,
+            "missing": 415,
+            "started": 1925,
+            "events": {
+              "missed_slot": 52,
+              "budget": 5
+            },
+            "p99_us": 482,
+            "p999_us": 819,
+            "max_us": 859,
+            "remote": {
+              "required": 2362,
+              "absent": 275,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "19b92cd416eb3fdc71302e828d2cee429ac7599d4180cca71e661995a5423570",
+          "total": {
+            "tasks": 2392,
+            "completed": 1094,
+            "missing": 1053,
+            "started": 1094,
+            "events": {
+              "missed_slot": 245,
+              "budget": 15
+            },
+            "p99_us": 481,
+            "p999_us": 584,
+            "max_us": 715,
+            "remote": {
+              "required": 2362,
+              "absent": 898,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "d9532388cc3c628d6020e04e3954e61c902c8ebb5dd9574dbcdd9bce1e88f0c6",
+          "total": {
+            "tasks": 2392,
+            "completed": 2173,
+            "missing": 186,
+            "started": 2173,
+            "events": {
+              "missed_slot": 33,
+              "budget": 6
+            },
+            "p99_us": 510,
+            "p999_us": 911,
+            "max_us": 1339,
+            "remote": {
+              "required": 2362,
+              "absent": 128,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "9b3bd6db0b9da2458042d9f1ffd6f7b55af2b360837d4e9f36b034c76c89cb13",
+          "total": {
+            "tasks": 2392,
+            "completed": 2339,
+            "missing": 45,
+            "started": 2339,
+            "events": {
+              "budget": 3,
+              "missed_slot": 8
+            },
+            "p99_us": 395,
+            "p999_us": 600,
+            "max_us": 773,
+            "remote": {
+              "required": 2362,
+              "absent": 24,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "063b65c8b985ffc351f856adda4ec8656244e8380b2344342407fa706b92a521",
+          "total": {
+            "tasks": 2392,
+            "completed": 1183,
+            "missing": 1010,
+            "started": 1183,
+            "events": {
+              "missed_slot": 198
+            },
+            "p99_us": 408,
+            "p999_us": 840,
+            "max_us": 1247,
+            "remote": {
+              "required": 2362,
+              "absent": 795,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "4564d7145fee45f5a12444c8750df40459c3ca38523e88da06fdcaab23b22959",
+          "total": {
+            "tasks": 2392,
+            "completed": 1753,
+            "missing": 540,
+            "started": 1769,
+            "events": {
+              "missed_slot": 82,
+              "budget": 17,
+              "deadline": 16,
+              "visibility": 1
+            },
+            "p99_us": 794,
+            "p999_us": 1901,
+            "max_us": 1984,
+            "remote": {
+              "required": 2362,
+              "absent": 399,
+              "late": 3
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "c1916cc3f70b8e232748a6406675559d94602a02c23433c4ec37bcb4880495a1",
+          "total": {
+            "tasks": 2392,
+            "completed": 2185,
+            "missing": 140,
+            "started": 2204,
+            "events": {
+              "budget": 26,
+              "deadline": 19,
+              "missed_slot": 47,
+              "visibility": 1
+            },
+            "p99_us": 220,
+            "p999_us": 944,
+            "max_us": 1991,
+            "remote": {
+              "required": 2362,
+              "absent": 109,
+              "late": 4
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "f3e15dca23e0fd48f5e9db297ab9546c2ac3c7517be6c1ccfb7b9cfd13d06985",
+          "total": {
+            "tasks": 2392,
+            "completed": 2194,
+            "missing": 139,
+            "started": 2213,
+            "events": {
+              "budget": 29,
+              "deadline": 19,
+              "missed_slot": 38,
+              "cutoff": 2
+            },
+            "p99_us": 312,
+            "p999_us": 1340,
+            "max_us": 2347,
+            "remote": {
+              "required": 2362,
+              "absent": 80,
+              "late": 6
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "6b54b2654d5ca39eadb6fac2885dc1f5ad6e00dc4bedf25971d003380af05e00",
+          "total": {
+            "tasks": 2392,
+            "completed": 1812,
+            "missing": 477,
+            "started": 1829,
+            "events": {
+              "missed_slot": 86,
+              "budget": 19,
+              "deadline": 17
+            },
+            "p99_us": 248,
+            "p999_us": 799,
+            "max_us": 1113,
+            "remote": {
+              "required": 2362,
+              "absent": 301,
+              "late": 8
+            }
+          }
+        }
+      ]
+    },
+    {
+      "batch": "spaced-reverse",
+      "cpus": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "windows": 30,
+      "inputs": {
+        "a_binary": "f39b66ace140d7b7f90a3e82fd15d12ab7ac2b52e8a95c9b94e11100a28e9a94",
+        "b_binary": "f39b66ace140d7b7f90a3e82fd15d12ab7ac2b52e8a95c9b94e11100a28e9a94",
+        "dag": "1cb8291adc880d446781ec768b621b6acb329975f657f6c1a8efd439f79b92ae",
+        "a": "5eed865244a6dc063a5b02401d8815d93ee1b22887cf56ea4befb16045b23fbd",
+        "b": "5eed865244a6dc063a5b02401d8815d93ee1b22887cf56ea4befb16045b23fbd",
+        "mock": "73513da6055457e8771435e63a901c5d18dad6a04d876356661f2b0e7aa8909c",
+        "a_processes": "16129119e1841962fc8d4df4fe8c059bf05ee014b4f7e1e33d30ef67af17d529",
+        "b_processes": "ac0b3258bc7443d82076f5857b9620124a2474d8fbb34420da5031f0f9920651"
+      },
+      "results_sha256": "4ff3cf95b20159f2a951d99ce89b1bf0dc0081aaf84aeaec12f1de07ae25a8c7",
+      "runs": [
+        {
+          "load": 0,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "20a14f7ccd411f7fa5d9f45c11d245f3dbabfb2d571199cb928b02c5cbd47af3",
+          "total": {
+            "tasks": 2392,
+            "completed": 2374,
+            "missing": 15,
+            "started": 2374,
+            "events": {
+              "missed_slot": 3
+            },
+            "p99_us": 385,
+            "p999_us": 440,
+            "max_us": 488,
+            "remote": {
+              "required": 2362,
+              "absent": 3,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "7ad7a7382a1c0ec3036ce4d528db2b2451a4ef67f42e34b70c74eb7ef8bf2037",
+          "total": {
+            "tasks": 2392,
+            "completed": 1397,
+            "missing": 854,
+            "started": 1397,
+            "events": {
+              "missed_slot": 141,
+              "budget": 3
+            },
+            "p99_us": 436,
+            "p999_us": 721,
+            "max_us": 978,
+            "remote": {
+              "required": 2362,
+              "absent": 642,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "f6c46e9c99957e8a98d8d58fdd9b4ed2943ddf268b35ed6dd55f3298172741f1",
+          "total": {
+            "tasks": 2392,
+            "completed": 1364,
+            "missing": 885,
+            "started": 1364,
+            "events": {
+              "missed_slot": 143,
+              "budget": 4
+            },
+            "p99_us": 466,
+            "p999_us": 926,
+            "max_us": 927,
+            "remote": {
+              "required": 2362,
+              "absent": 661,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 0,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "77404b8754f0e7fdfc5225189b1a65de8fee8ce551b25c033e5e63c22dfbef8b",
+          "total": {
+            "tasks": 2392,
+            "completed": 2208,
+            "missing": 162,
+            "started": 2208,
+            "events": {
+              "missed_slot": 22,
+              "budget": 3
+            },
+            "p99_us": 397,
+            "p999_us": 622,
+            "max_us": 846,
+            "remote": {
+              "required": 2362,
+              "absent": 95,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "6ca4ab5b8cb610bee8ba114716afb90db73292feb7b1f175637639d094083d05",
+          "total": {
+            "tasks": 2392,
+            "completed": 1821,
+            "missing": 470,
+            "started": 1821,
+            "events": {
+              "missed_slot": 101,
+              "budget": 19
+            },
+            "p99_us": 721,
+            "p999_us": 1614,
+            "max_us": 2292,
+            "remote": {
+              "required": 2362,
+              "absent": 357,
+              "late": 5
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "8a0f8df875e8070e74462ddacfe33b40aa8edd5853482985bc4e5706e19e701d",
+          "total": {
+            "tasks": 2392,
+            "completed": 1113,
+            "missing": 936,
+            "started": 1119,
+            "events": {
+              "missed_slot": 337,
+              "budget": 16,
+              "deadline": 6
+            },
+            "p99_us": 529,
+            "p999_us": 1438,
+            "max_us": 3397,
+            "remote": {
+              "required": 2362,
+              "absent": 954,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "aaa43038f8e67e8a9992ee8f2e1809935052edbecdc1936d94bc3d788dfd7277",
+          "total": {
+            "tasks": 2392,
+            "completed": 1124,
+            "missing": 967,
+            "started": 1124,
+            "events": {
+              "missed_slot": 301,
+              "budget": 10
+            },
+            "p99_us": 497,
+            "p999_us": 966,
+            "max_us": 1074,
+            "remote": {
+              "required": 2362,
+              "absent": 879,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 4,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "1f98e155a28b8602d91e508da3a54e8f1c4116d0cdc3edcf473b383e47f36fb1",
+          "total": {
+            "tasks": 2392,
+            "completed": 2251,
+            "missing": 118,
+            "started": 2251,
+            "events": {
+              "missed_slot": 23,
+              "budget": 3
+            },
+            "p99_us": 754,
+            "p999_us": 1112,
+            "max_us": 2650,
+            "remote": {
+              "required": 2362,
+              "absent": 57,
+              "late": 0
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "a6e3a0441cc35fc824a860ee5ac6ecdb9f1e259c4d140fd1eea1aa1bbcd3c1b4",
+          "total": {
+            "tasks": 2392,
+            "completed": 2085,
+            "missing": 228,
+            "started": 2104,
+            "events": {
+              "budget": 25,
+              "missed_slot": 57,
+              "deadline": 19,
+              "cutoff": 3
+            },
+            "p99_us": 620,
+            "p999_us": 1784,
+            "max_us": 2781,
+            "remote": {
+              "required": 2362,
+              "absent": 180,
+              "late": 9
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "6203d1e24a6c78c9e6d662975f920249bb27ad3253900de4bb3348eaa3766a2a",
+          "total": {
+            "tasks": 2392,
+            "completed": 1674,
+            "missing": 564,
+            "started": 1710,
+            "events": {
+              "missed_slot": 116,
+              "budget": 44,
+              "deadline": 36,
+              "cutoff": 1,
+              "visibility": 1
+            },
+            "p99_us": 819,
+            "p999_us": 1521,
+            "max_us": 3453,
+            "remote": {
+              "required": 2362,
+              "absent": 421,
+              "late": 6
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "default",
+          "exit": 3,
+          "sha256": "1d081ccca5724c4b6ac6fc210e7c2510054001f343e7bc54cd233cc7725c93d0",
+          "total": {
+            "tasks": 2392,
+            "completed": 1939,
+            "missing": 370,
+            "started": 1954,
+            "events": {
+              "missed_slot": 66,
+              "budget": 16,
+              "deadline": 15,
+              "visibility": 2
+            },
+            "p99_us": 484,
+            "p999_us": 938,
+            "max_us": 980,
+            "remote": {
+              "required": 2362,
+              "absent": 272,
+              "late": 3
+            }
+          }
+        },
+        {
+          "load": 8,
+          "deployment": "spaced",
+          "exit": 3,
+          "sha256": "3a4a03f0311cf49e42d2e8c7a70e67593749dd5e99f10b836fd6ea9f19d96276",
+          "total": {
+            "tasks": 2392,
+            "completed": 2216,
+            "missing": 139,
+            "started": 2223,
+            "events": {
+              "missed_slot": 30,
+              "budget": 11,
+              "deadline": 7
+            },
+            "p99_us": 400,
+            "p999_us": 445,
+            "max_us": 458,
+            "remote": {
+              "required": 2362,
+              "absent": 97,
+              "late": 4
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "opening": [
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 52,
+        "dispatcher_miss": 60,
+        "worker_miss": 8
+      },
+      "crossings": {
+        "accepted": 59,
+        "claim": 8,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "accepted": 596,
+        "claim": 98,
+        "previous_notified": 9
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 49,
+        "dispatcher_miss": 61,
+        "worker_miss": 10
+      },
+      "crossings": {
+        "accepted": 59,
+        "claim": 10,
+        "checked": 1,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "accepted": 0,
+        "claim": 37,
+        "checked": 0,
+        "previous_notified": 0
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "started": 46,
+        "dispatcher_miss": 64,
+        "worker_miss": 10
+      },
+      "crossings": {
+        "accepted": 59,
+        "claim": 10,
+        "previous_checked": 1,
+        "previous_notified": 2,
+        "checked": 2
+      },
+      "consumers": {
+        "accepted": 59,
+        "claim": 47,
+        "previous_checked": 4,
+        "previous_notified": 12,
+        "checked": 12
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 114,
+        "worker_miss": 2,
+        "dispatcher_miss": 4
+      },
+      "crossings": {
+        "claim": 2,
+        "accepted": 3,
+        "checked": 1
+      },
+      "consumers": {
+        "claim": 24,
+        "accepted": 47,
+        "checked": 15
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 112,
+        "worker_miss": 3,
+        "dispatcher_miss": 5
+      },
+      "crossings": {
+        "claim": 3,
+        "accepted": 3,
+        "checked": 1,
+        "previous_checked": 1
+      },
+      "consumers": {
+        "claim": 2,
+        "accepted": 0,
+        "checked": 0,
+        "previous_checked": 0
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "worker_miss": 6,
+        "started": 106,
+        "dispatcher_miss": 8
+      },
+      "crossings": {
+        "claim": 6,
+        "previous_checked": 3,
+        "previous_dispatched": 1,
+        "accepted": 3,
+        "checked": 1
+      },
+      "consumers": {
+        "claim": 53,
+        "previous_checked": 12,
+        "previous_dispatched": 1,
+        "accepted": 3,
+        "checked": 11
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 16,
+        "dispatcher_miss": 102,
+        "worker_miss": 2
+      },
+      "crossings": {
+        "accepted": 102,
+        "claim": 2
+      },
+      "consumers": {
+        "accepted": 805,
+        "claim": 11
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 13,
+        "dispatcher_miss": 102,
+        "worker_miss": 5
+      },
+      "crossings": {
+        "accepted": 102,
+        "claim": 5
+      },
+      "consumers": {
+        "accepted": 0,
+        "claim": 1
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "started": 12,
+        "dispatcher_miss": 103,
+        "worker_miss": 5
+      },
+      "crossings": {
+        "accepted": 102,
+        "claim": 5,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "accepted": 92,
+        "claim": 25,
+        "previous_notified": 2
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 109,
+        "dispatcher_miss": 8,
+        "worker_miss": 3
+      },
+      "crossings": {
+        "checked": 1,
+        "claim": 3,
+        "returned": 1,
+        "accepted": 4,
+        "previous_dispatched": 1,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "checked": 12,
+        "claim": 48,
+        "returned": 2,
+        "accepted": 39,
+        "previous_dispatched": 12,
+        "previous_notified": 12
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 106,
+        "dispatcher_miss": 12,
+        "worker_miss": 2
+      },
+      "crossings": {
+        "previous_checked": 1,
+        "claim": 2,
+        "returned": 1,
+        "accepted": 4,
+        "checked": 4,
+        "previous_dispatched": 1,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "previous_checked": 0,
+        "claim": 9,
+        "returned": 0,
+        "accepted": 0,
+        "checked": 0,
+        "previous_dispatched": 0,
+        "previous_notified": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "started": 95,
+        "dispatcher_miss": 22,
+        "worker_miss": 3
+      },
+      "crossings": {
+        "previous_checked": 10,
+        "checked": 2,
+        "previous_notified": 4,
+        "claim": 3,
+        "returned": 1,
+        "accepted": 4,
+        "previous_dispatched": 1
+      },
+      "consumers": {
+        "previous_checked": 88,
+        "checked": 22,
+        "previous_notified": 16,
+        "claim": 21,
+        "returned": 0,
+        "accepted": 4,
+        "previous_dispatched": 1
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 84,
+        "dispatcher_miss": 34,
+        "worker_miss": 2
+      },
+      "crossings": {
+        "accepted": 26,
+        "returned": 8,
+        "claim": 2
+      },
+      "consumers": {
+        "accepted": 296,
+        "returned": 90,
+        "claim": 19
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 84,
+        "dispatcher_miss": 35,
+        "worker_miss": 1
+      },
+      "crossings": {
+        "accepted": 26,
+        "returned": 8,
+        "previous_notified": 1,
+        "claim": 1
+      },
+      "consumers": {
+        "accepted": 0,
+        "returned": 0,
+        "previous_notified": 0,
+        "claim": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "started": 85,
+        "dispatcher_miss": 35
+      },
+      "crossings": {
+        "accepted": 26,
+        "returned": 8,
+        "previous_notified": 1
+      },
+      "consumers": {
+        "accepted": 26,
+        "returned": 8,
+        "previous_notified": 1
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "samples": 120,
+        "started": 115,
+        "dispatcher_miss": 5
+      },
+      "crossings": {
+        "previous_notified": 2,
+        "accepted": 3
+      },
+      "consumers": {
+        "previous_notified": 24,
+        "accepted": 30
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "samples": 120,
+        "started": 115,
+        "dispatcher_miss": 5
+      },
+      "crossings": {
+        "previous_notified": 2,
+        "accepted": 3
+      },
+      "consumers": {
+        "previous_notified": 0,
+        "accepted": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "samples": 120,
+        "started": 114,
+        "dispatcher_miss": 6
+      },
+      "crossings": {
+        "previous_notified": 3,
+        "accepted": 3
+      },
+      "consumers": {
+        "previous_notified": 13,
+        "accepted": 3
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "dispatcher_miss": 51,
+        "unclaimed": 46,
+        "started": 19
+      },
+      "crossings": {
+        "accepted": 50,
+        "first_check": 1
+      },
+      "consumers": {
+        "accepted": 0,
+        "first_check": 0
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "unclaimed": 19,
+        "started": 94,
+        "dispatcher_miss": 3
+      },
+      "crossings": {
+        "accepted": 3
+      },
+      "consumers": {
+        "accepted": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "dispatcher_miss": 100,
+        "unclaimed": 15,
+        "worker_miss": 1
+      },
+      "crossings": {
+        "accepted": 100,
+        "claim": 1
+      },
+      "consumers": {
+        "accepted": 0,
+        "claim": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "started": 84,
+        "unclaimed": 28,
+        "dispatcher_miss": 4
+      },
+      "crossings": {
+        "accepted": 4
+      },
+      "consumers": {
+        "accepted": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "started": 37,
+        "unclaimed": 52,
+        "dispatcher_miss": 26,
+        "worker_miss": 1
+      },
+      "crossings": {
+        "accepted": 17,
+        "returned": 9,
+        "claim": 1
+      },
+      "consumers": {
+        "accepted": 0,
+        "returned": 0,
+        "claim": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "samples": 116,
+        "started": 90,
+        "unclaimed": 22,
+        "dispatcher_miss": 3,
+        "worker_miss": 1
+      },
+      "crossings": {
+        "first_check": 1,
+        "dispatched": 1,
+        "accepted": 2
+      },
+      "consumers": {
+        "first_check": 0,
+        "dispatched": 0,
+        "accepted": 0
+      }
+    }
+  ],
+  "later": [
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "missed": 18,
+        "timeout_crossed": 1
+      },
+      "crossings": {
+        "claim": 14,
+        "before_check": 1,
+        "earlier_release": 3
+      },
+      "consumers": {
+        "claim": 2,
+        "before_check": 0,
+        "earlier_release": 0
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 15,
+        "no_wait": 2
+      },
+      "crossings": {
+        "before_check": 2,
+        "claim": 11,
+        "same_release": 2
+      },
+      "consumers": {
+        "before_check": 2,
+        "claim": 22,
+        "same_release": 9
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "missed": 18,
+        "timeout_crossed": 5
+      },
+      "crossings": {
+        "claim": 12,
+        "earlier_release": 1,
+        "before_check": 5
+      },
+      "consumers": {
+        "claim": 5,
+        "earlier_release": 0,
+        "before_check": 3
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 11,
+        "no_wait": 1
+      },
+      "crossings": {
+        "claim": 10,
+        "before_check": 1
+      },
+      "consumers": {
+        "claim": 28,
+        "before_check": 1
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "missed": 104,
+        "timeout_crossed": 17,
+        "supervision_measured": 2,
+        "supervision_switched": 0,
+        "no_wait": 2
+      },
+      "crossings": {
+        "claim": 32,
+        "earlier_release": 50,
+        "before_check": 19,
+        "supervision": 2,
+        "same_release": 1
+      },
+      "consumers": {
+        "claim": 1,
+        "earlier_release": 0,
+        "before_check": 1,
+        "supervision": 0,
+        "same_release": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 86,
+        "no_wait": 14,
+        "supervision_measured": 2,
+        "supervision_switched": 0
+      },
+      "crossings": {
+        "before_check": 14,
+        "same_release": 45,
+        "claim": 23,
+        "supervision": 2,
+        "decision": 2
+      },
+      "consumers": {
+        "before_check": 14,
+        "same_release": 44,
+        "claim": 22,
+        "supervision": 2,
+        "decision": 2
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "missed": 52,
+        "supervision_measured": 1,
+        "supervision_switched": 0,
+        "timeout_crossed": 31
+      },
+      "crossings": {
+        "claim": 19,
+        "supervision": 1,
+        "before_check": 31,
+        "earlier_release": 1
+      },
+      "consumers": {
+        "claim": 14,
+        "supervision": 1,
+        "before_check": 11,
+        "earlier_release": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 34,
+        "supervision_measured": 1,
+        "supervision_switched": 0,
+        "no_wait": 8
+      },
+      "crossings": {
+        "claim": 15,
+        "same_release": 9,
+        "supervision": 1,
+        "decision": 1,
+        "before_check": 8
+      },
+      "consumers": {
+        "claim": 14,
+        "same_release": 19,
+        "supervision": 1,
+        "decision": 1,
+        "before_check": 14
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "imu",
+      "counts": {
+        "missed": 15,
+        "timeout_crossed": 11,
+        "no_wait": 1
+      },
+      "crossings": {
+        "before_check": 12,
+        "same_release": 3
+      },
+      "consumers": {
+        "before_check": 4,
+        "same_release": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 52,
+        "no_wait": 20
+      },
+      "crossings": {
+        "before_check": 20,
+        "same_release": 31,
+        "claim": 1
+      },
+      "consumers": {
+        "before_check": 33,
+        "same_release": 41,
+        "claim": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "gnss",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "imu",
+      "counts": {
+        "missed": 35,
+        "no_wait": 3,
+        "timeout_crossed": 24
+      },
+      "crossings": {
+        "same_release": 5,
+        "before_check": 27,
+        "claim": 2,
+        "earlier_release": 1
+      },
+      "consumers": {
+        "same_release": 0,
+        "before_check": 20,
+        "claim": 0,
+        "earlier_release": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "vehicle_status",
+      "counts": {
+        "missed": 43,
+        "no_wait": 14
+      },
+      "crossings": {
+        "same_release": 29,
+        "before_check": 14
+      },
+      "consumers": {
+        "same_release": 44,
+        "before_check": 48
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "node": "localization",
+      "counts": {
+        "missed": 31,
+        "no_wait": 1
+      },
+      "crossings": {
+        "earlier_release": 30,
+        "before_check": 1
+      },
+      "consumers": {
+        "earlier_release": 0,
+        "before_check": 0
+      }
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "node": "localization",
+      "counts": {
+        "missed": 6,
+        "timeout_crossed": 2
+      },
+      "crossings": {
+        "earlier_release": 1,
+        "before_check": 2,
+        "claim": 3
+      },
+      "consumers": {
+        "earlier_release": 0,
+        "before_check": 1,
+        "claim": 11
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "missed": 15,
+        "timeout_crossed": 7
+      },
+      "crossings": {
+        "before_check": 7,
+        "earlier_release": 8
+      },
+      "consumers": {
+        "before_check": 0,
+        "earlier_release": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "node": "localization",
+      "counts": {
+        "missed": 140,
+        "timeout_crossed": 6
+      },
+      "crossings": {
+        "earlier_release": 133,
+        "before_check": 6,
+        "claim": 1
+      },
+      "consumers": {
+        "earlier_release": 0,
+        "before_check": 5,
+        "claim": 1
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "missed": 7,
+        "timeout_crossed": 5
+      },
+      "crossings": {
+        "before_check": 5,
+        "claim": 2
+      },
+      "consumers": {
+        "before_check": 0,
+        "claim": 0
+      }
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "node": "localization",
+      "counts": {
+        "missed": 6,
+        "timeout_crossed": 1
+      },
+      "crossings": {
+        "earlier_release": 5,
+        "before_check": 1
+      },
+      "consumers": {
+        "earlier_release": 0,
+        "before_check": 2
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "control",
+      "counts": {
+        "missed": 2,
+        "timeout_crossed": 1,
+        "supervision_measured": 1,
+        "supervision_switched": 1
+      },
+      "crossings": {
+        "before_check": 1,
+        "supervision": 1
+      },
+      "consumers": {
+        "before_check": 0,
+        "supervision": 0
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "node": "localization",
+      "counts": {
+        "missed": 76,
+        "timeout_crossed": 52,
+        "no_wait": 4
+      },
+      "crossings": {
+        "before_check": 56,
+        "earlier_release": 20
+      },
+      "consumers": {
+        "before_check": 64,
+        "earlier_release": 34
+      }
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "control",
+      "counts": {
+        "missed": 0
+      },
+      "crossings": {},
+      "consumers": {}
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "node": "localization",
+      "counts": {
+        "missed": 56,
+        "timeout_crossed": 40,
+        "no_wait": 6
+      },
+      "crossings": {
+        "before_check": 46,
+        "earlier_release": 10
+      },
+      "consumers": {
+        "before_check": 23,
+        "earlier_release": 20
+      }
+    }
+  ],
+  "control": [
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "camera",
+      "outcome": "other_absent",
+      "instances": 1,
+      "consumers": 9,
+      "max_consumers": 9
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 60,
+      "consumers": 605,
+      "max_consumers": 16
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "worker_miss",
+      "instances": 8,
+      "consumers": 98,
+      "max_consumers": 17
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "worker_miss",
+      "instances": 8,
+      "consumers": 39,
+      "max_consumers": 10
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "lidar",
+      "outcome": "worker_miss",
+      "instances": 1,
+      "consumers": 2,
+      "max_consumers": 2
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 68,
+      "consumers": 98,
+      "max_consumers": 11
+    },
+    {
+      "load": 0,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "worker_miss",
+      "instances": 21,
+      "consumers": 69,
+      "max_consumers": 11
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 4,
+      "consumers": 62,
+      "max_consumers": 16
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "gnss",
+      "outcome": "worker_miss",
+      "instances": 2,
+      "consumers": 24,
+      "max_consumers": 14
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "dispatcher_miss",
+      "instances": 3,
+      "consumers": 3,
+      "max_consumers": 1
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "worker_miss",
+      "instances": 6,
+      "consumers": 7,
+      "max_consumers": 2
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "localization",
+      "outcome": "dispatcher_miss",
+      "instances": 1,
+      "consumers": 1,
+      "max_consumers": 1
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "localization",
+      "outcome": "worker_miss",
+      "instances": 2,
+      "consumers": 11,
+      "max_consumers": 10
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 8,
+      "consumers": 28,
+      "max_consumers": 11
+    },
+    {
+      "load": 0,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "worker_miss",
+      "instances": 16,
+      "consumers": 81,
+      "max_consumers": 11
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 102,
+      "consumers": 805,
+      "max_consumers": 16
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "worker_miss",
+      "instances": 2,
+      "consumers": 11,
+      "max_consumers": 9
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "dispatcher_miss",
+      "instances": 1,
+      "consumers": 1,
+      "max_consumers": 1
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "worker_miss",
+      "instances": 2,
+      "consumers": 2,
+      "max_consumers": 1
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "localization",
+      "outcome": "dispatcher_miss",
+      "instances": 5,
+      "consumers": 5,
+      "max_consumers": 1
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "localization",
+      "outcome": "worker_miss",
+      "instances": 1,
+      "consumers": 1,
+      "max_consumers": 1
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 155,
+      "consumers": 156,
+      "max_consumers": 2
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "other_absent",
+      "instances": 1,
+      "consumers": 7,
+      "max_consumers": 7
+    },
+    {
+      "load": 4,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "worker_miss",
+      "instances": 27,
+      "consumers": 47,
+      "max_consumers": 10
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 8,
+      "consumers": 77,
+      "max_consumers": 15
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "gnss",
+      "outcome": "worker_miss",
+      "instances": 3,
+      "consumers": 48,
+      "max_consumers": 17
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "dispatcher_miss",
+      "instances": 12,
+      "consumers": 12,
+      "max_consumers": 1
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "worker_miss",
+      "instances": 6,
+      "consumers": 23,
+      "max_consumers": 10
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "localization",
+      "outcome": "dispatcher_miss",
+      "instances": 1,
+      "consumers": 2,
+      "max_consumers": 2
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 40,
+      "consumers": 166,
+      "max_consumers": 11
+    },
+    {
+      "load": 4,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "worker_miss",
+      "instances": 17,
+      "consumers": 35,
+      "max_consumers": 11
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 34,
+      "consumers": 386,
+      "max_consumers": 16
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "gnss",
+      "outcome": "worker_miss",
+      "instances": 2,
+      "consumers": 19,
+      "max_consumers": 16
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "image_preprocess",
+      "outcome": "dispatcher_miss",
+      "instances": 1,
+      "consumers": 10,
+      "max_consumers": 10
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "completed",
+      "instances": 4,
+      "consumers": 4,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "dispatcher_miss",
+      "instances": 4,
+      "consumers": 4,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "imu",
+      "outcome": "other_absent",
+      "instances": 14,
+      "consumers": 14,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "lidar",
+      "outcome": "worker_miss",
+      "instances": 1,
+      "consumers": 9,
+      "max_consumers": 9
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "localization",
+      "outcome": "dispatcher_miss",
+      "instances": 27,
+      "consumers": 98,
+      "max_consumers": 10
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "localization",
+      "outcome": "other_absent",
+      "instances": 14,
+      "consumers": 29,
+      "max_consumers": 10
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "prediction",
+      "outcome": "other_absent",
+      "instances": 1,
+      "consumers": 9,
+      "max_consumers": 9
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "sensor_fusion",
+      "outcome": "other_absent",
+      "instances": 1,
+      "consumers": 9,
+      "max_consumers": 9
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 84,
+      "consumers": 109,
+      "max_consumers": 9
+    },
+    {
+      "load": 8,
+      "deployment": "default",
+      "root": "vehicle_status",
+      "outcome": "other_absent",
+      "instances": 17,
+      "consumers": 32,
+      "max_consumers": 11
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "gnss",
+      "outcome": "dispatcher_miss",
+      "instances": 5,
+      "consumers": 54,
+      "max_consumers": 16
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "completed",
+      "instances": 4,
+      "consumers": 4,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "dispatcher_miss",
+      "instances": 20,
+      "consumers": 20,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "imu",
+      "outcome": "other_absent",
+      "instances": 14,
+      "consumers": 14,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "localization",
+      "outcome": "dispatcher_miss",
+      "instances": 17,
+      "consumers": 43,
+      "max_consumers": 10
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "localization",
+      "outcome": "other_absent",
+      "instances": 7,
+      "consumers": 7,
+      "max_consumers": 1
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "dispatcher_miss",
+      "instances": 48,
+      "consumers": 108,
+      "max_consumers": 11
+    },
+    {
+      "load": 8,
+      "deployment": "spaced",
+      "root": "vehicle_status",
+      "outcome": "other_absent",
+      "instances": 15,
+      "consumers": 32,
+      "max_consumers": 10
+    }
+  ]
+}
