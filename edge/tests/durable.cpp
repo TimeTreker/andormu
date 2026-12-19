@@ -10,7 +10,7 @@ using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
 
-enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage };
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage, SealSync };
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
@@ -44,6 +44,7 @@ extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
 extern "C" int __real_fsync(int);
 extern "C" int __real_fdatasync(int);
 extern "C" int __wrap_fdatasync(int fd) {
+    if (armed==Fault::SealSync && ++writes==2) return fault(EIO);
     if (armed==Fault::FileSync) return fault(EIO);
     return __real_fdatasync(fd);
 }
@@ -277,6 +278,75 @@ void deferred_reclaim(bool marker,bool checkpoint) {
     CHECK(!pins(second) && view && view->load()==next.bytes);
 }
 
+void sealed_window() {
+    using detail::DurableFile;
+    constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
+    auto successor = anchor;
+    ++successor.version;
+    auto active = DurableFile::page_marker(anchor), intent = DurableFile::page_marker(successor);
+    ipc::wire::Writer cut;
+    cut.string("cpu-cut-3");
+    cut.bytes.resize(size,17);
+    for (auto error : {Fault::None,Fault::Full,Fault::FileSync,Fault::Trailer,Fault::SealSync}) {
+#ifndef EDGE_TEST_IO_ERRORS
+        if (error!=Fault::None) break;
+#endif
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active));
+        CHECK(owner->stage_next_intent(intent,size,nullptr,false));
+        CHECK(!owner->reserve_marker(next) && owner->reserve_marker(anchor));
+        CHECK(!owner->reserve_marker(anchor) && owner->load()==active.bytes);
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = error;
+        writes = 0;
+#endif
+        detail::SyncTimes times;
+        const bool ok = owner->save_window(cut,&times);
+        CHECK(ok==(error==Fault::None) && owner->owned()==ok);
+#ifdef EDGE_TEST_IO_ERRORS
+        CHECK(armed==Fault::None);
+#endif
+        if (ok) {
+            CHECK(times.written_bytes==size+8 && !times.directory_span.begin);
+            CHECK(times.file_span.begin && times.file_span.end<=times.seal_span.begin);
+            CHECK(times.seal_span.end>=times.seal_span.begin);
+            CHECK(!owner->reserve_marker(anchor) && owner->load()==cut.bytes);
+        }
+        owner.reset();
+        auto recovery = DurableFile::open(dir.path,false);
+        CHECK(recovery);
+        // Only a complete body followed by the single seal byte is readable.
+        // Reopening a seal whose sync failed requires a new successful barrier.
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = Fault::FileSync;
+        CHECK(recovery->load(size,{},{},true).empty() && armed==Fault::None);
+#endif
+        const auto bytes = recovery->load(size,{},{},true);
+        if (ok || error==Fault::SealSync) CHECK(bytes==cut.bytes);
+        else CHECK(bytes.empty());
+        CHECK(recovery->stage_next_intent(intent,size,nullptr,false));
+        CHECK(!recovery->reserve_marker(anchor) && !recovery->owned());
+    }
+    for (bool replace : {false,true}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active) && owner->stage_next_intent(intent,size,nullptr,false));
+        CHECK(owner->reserve_marker(anchor));
+        if (replace) {
+            std::filesystem::rename(dir.path+"/image",dir.path+"/moved");
+            std::ofstream(dir.path+"/image") << "other";
+            CHECK(!owner->save_window(cut) && !owner->owned());
+            CHECK(std::filesystem::file_size(dir.path+"/image")==5);
+        } else {
+            cut.bytes.push_back(1);
+            CHECK(owner->save_window(cut) && owner->load()==cut.bytes);
+            CHECK(owner->save(intent) && owner->load()==intent.bytes);
+            cut.bytes.pop_back();
+        }
+    }
+}
+
 void early_directory_sync() {
     using detail::DurableFile;
     ipc::wire::Writer first,next;
@@ -420,6 +490,7 @@ int main() {
     implicit_padding();
     direct_window();
     precreated_window();
+    sealed_window();
     early_directory_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);

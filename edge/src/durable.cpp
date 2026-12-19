@@ -222,6 +222,70 @@ bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times,boo
     return true;
 }
 
+ipc::wire::Writer DurableFile::page_marker(RunId run) {
+    ipc::wire::Writer w;
+    w.put(0xff,1); // impossible high byte of a 4 KiB cut's tag length
+    w.string("cpu-in-flight-page-1");
+    put_run(w,run);
+    w.bytes.resize(direct_bytes-overhead);
+    return w;
+}
+
+bool DurableFile::reserve_marker(RunId run) {
+    if (!run.valid() || run.version==UINT64_MAX || stage_!=Stage::Intent || !owned() ||
+        direct_4k_ || window_>=0 || reserved_bytes_!=direct_bytes-overhead) return false;
+    auto next = run;
+    ++next.version;
+    if (prepared_record_!=page_marker(next).bytes) return false;
+    failed_ = true;
+    window_ = openat(dir_,"image",O_RDWR|flags);
+    struct stat st{};
+    ipc::Packet bytes(direct_bytes);
+    if (window_<0 || !regular(window_,st) || st.st_size!=static_cast<off_t>(bytes.size()) ||
+        !transfer(window_,bytes,false) || bytes!=envelope(boot_,page_marker(run))) return false;
+    marker_window_ = true;
+    stage_ = Stage::Ready;
+    failed_ = false;
+    return true;
+}
+
+bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (times) *times = {};
+    failed_ = true;
+    if (!qualified() || !record.valid || record.bytes.size()!=direct_bytes-overhead ||
+        record.bytes.front()!=0) return false;
+    auto bytes = envelope(boot_,record);
+    // Same boot and length, so the complete envelope header stays intact.
+    // Preserve the invalid tag until the entire suffix and checksum are durable.
+    constexpr auto seal = overhead-sizeof(std::uint64_t);
+    auto current = [&] {
+        struct stat st{},named{};
+        return regular(window_,st) && st.st_size==static_cast<off_t>(direct_bytes) &&
+               !fstatat(dir_,"image",&named,AT_SYMLINK_NOFOLLOW) &&
+               st.st_dev==named.st_dev && st.st_ino==named.st_ino;
+    };
+    if (bytes.size()!=direct_bytes || !current()) return false;
+    if (times) {
+        times->blocks_before = allocated_blocks(window_);
+        times->written_bytes = direct_bytes-seal;
+    }
+    if (lseek(window_,seal+1,SEEK_SET)!=static_cast<off_t>(seal+1) ||
+        !transfer(window_,bytes.data()+seal+1,bytes.size()-seal-1,true) ||
+        !sync_file(window_,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr) ||
+        !current() || lseek(window_,seal,SEEK_SET)!=static_cast<off_t>(seal) ||
+        !transfer(window_,bytes.data()+seal,1,true) ||
+        !sync_file(window_,times ? &times->seal : nullptr,true,times ? &times->seal_span : nullptr) ||
+        !current()) return false;
+    if (times) times->blocks_after = allocated_blocks(window_);
+    const int fd = window_;
+    window_ = -1;
+    if (::close(fd)) return false;
+    stage_ = Stage::Idle;
+    marker_window_ = false;
+    failed_ = false;
+    return true;
+}
+
 bool DurableFile::presync_directory(SyncTimes::Span* span) {
     if (span) *span = {};
     if (standby_path_.empty() || failed_ || owner_!=getpid() || synchronized_image_>=0)
@@ -347,21 +411,23 @@ bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool def
 bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) {
     if (stage_==Stage::Idle) return save(record,times);
     if (stage_!=Stage::Ready || !owned()) return false;
-    if (direct_4k_ && window_>=0 && record.bytes.size()!=reserved_bytes_) {
+    if (marker_window_ && record.bytes.size()==reserved_bytes_) return seal_window(record,times);
+    if ((direct_4k_ || marker_window_) && window_>=0 && record.bytes.size()!=reserved_bytes_) {
         if (!record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
-        // No mixed I/O on a direct inode. A non-fitting v1 record uses
+        // Do not resize a marker or mix I/O modes. A non-fitting v1 record uses
         // the full buffered pending-file path, never a truncated payload.
         const int fd = window_;
         window_ = -1;
         if (::close(fd)) { failed_ = true; return false; }
     }
     if (!publish(record,window_,false,times)) return false;
+    marker_window_ = false;
     stage_ = Stage::Idle;
     return true;
 }
 
 bool DurableFile::save_padded_window(const ipc::wire::Writer& record,SyncTimes* times) {
-    if (stage_!=Stage::Ready || window_<0 || direct_4k_ || record.bytes.size()>=reserved_bytes_) return false;
+    if (stage_!=Stage::Ready || window_<0 || direct_4k_ || marker_window_ || record.bytes.size()>=reserved_bytes_) return false;
     if (!publish(record,window_,false,times,reserved_bytes_-record.bytes.size())) return false;
     stage_ = Stage::Idle;
     return true;
@@ -431,10 +497,11 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
 }
 
 ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot,
-                             ipc::Packet bytes) const {
+                             ipc::Packet bytes,bool sync_image) const {
     if (!owned() || bound>limit || previous_boot==boot_ ||
         (!previous_boot.empty() && previous_boot.size()!=36)) return {};
-    const int fd = openat(dir_,"image",O_RDONLY|flags);
+    if (sync_image && read_only_) return {};
+    const int fd = openat(dir_,"image",(sync_image ? O_RDWR : O_RDONLY)|flags);
     if (fd<0) return {};
     struct stat st{};
     if (!regular(fd,st) || st.st_size<=static_cast<off_t>(overhead) ||
@@ -448,7 +515,9 @@ ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot
         ::close(fd);
         throw;
     }
-    const bool ok = transfer(fd,bytes,false);
+    // A crash after the final seal write can precede its data barrier.
+    // Recovery completes that barrier under the lease before using the cut.
+    const bool ok = (!sync_image || fdatasync(fd)==0) && transfer(fd,bytes,false);
     if (::close(fd) || !ok) return {};
     ipc::wire::Reader r{bytes};
     const auto& expected = previous_boot.empty() ? boot_ : previous_boot;

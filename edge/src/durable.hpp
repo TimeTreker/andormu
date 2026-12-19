@@ -17,12 +17,12 @@ inline bool boot_id(const std::string& value) {
 }
 
 struct SyncTimes {
-    std::chrono::nanoseconds file{},directory{};
+    std::chrono::nanoseconds file{},directory{},seal{};
     struct Span {
         Time begin = 0, end = 0;
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
     };
-    Span file_span{},directory_span{};
+    Span file_span{},directory_span{},seal_span{};
     std::size_t written_bytes = 0;
     Time blocks_before = -1, blocks_after = -1; // fstat st_blocks, in 512-byte units
 };
@@ -65,6 +65,10 @@ public:
     bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k);
     // A precreated pending name has no recovery authority.
     bool reserve_window(bool defer_marker_reclaim,StageTimes*,bool precreate=false);
+    // A fresh 4 KiB in-flight marker can be sealed exactly once. Never
+    // overwrite an existing cut. The marker name is durable before execution.
+    static ipc::wire::Writer page_marker(RunId);
+    bool reserve_marker(RunId);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
@@ -84,13 +88,15 @@ public:
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {},
-                     ipc::Packet scratch = {}) const;
+                     ipc::Packet scratch = {},bool sync_image=false) const;
 private:
     enum class Access { Provision, Recover, Inspect, Standby };
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
     bool pin_image(int& slot);
+    bool seal_window(const ipc::wire::Writer&,SyncTimes*);
+    bool marker_window_ = false;
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);
     std::optional<std::uint64_t> volume_;
