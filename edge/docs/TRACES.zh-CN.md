@@ -431,6 +431,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **双热备目录同步（T209）。** `standby_directory_sync: on_commit` 只允许按同一 RunId 提前同步目录。缺少通知时仍在锁内同步，重复及身份错误的通知拒绝接管。记录同步起止和锁内复用结果，离线校验重叠区间避免重复计时。
 
+**磁盘提前同步对照（T210）。** 主图 576 次按时接管 18 次。预建降低保存中非同步部分的中位耗时，提前同步在单独对照中有 38 次在锁内复用。小图 12/12。完整证据见[预同步复核](../review/STREAM_PRESYNC.zh-CN.md)。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

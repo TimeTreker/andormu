@@ -1,0 +1,9 @@
+apiVersion: andormu.edge/v1
+kind: Processes
+name: check
+revision: 1
+spec:
+  checkpoint_io: precreate
+  standby_directory_sync: on_commit
+  processes: {first: [source], second: [sink]}
+  pool: {slots: 8, slot_bytes: 64}
