@@ -116,6 +116,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页延时预写实验](../applications/autodrive/processes-page-stage.yaml)在同一 4,096 字节预留基础上设置 `checkpoint_stage_us: 62500`，不加备组轮询。预写作用于匿名文件，当前实例的算子状态仍在窗口排空后收集并持久化。
 
+[预建实验](../applications/autodrive/processes-page-precreate.yaml)将 `checkpoint_io` 设为 `precreate`。在窗口内独占创建 `pending`，提交前核对文件身份。中断留下的 `pending` 在独占恢复时清理，恢复只认 `image`。预留大小沿用原有规则，不能和直接写入同时使用。不支持匿名意图文件的文件系统仍走普通同步写入。
+
 [分步预写实验](../applications/autodrive/processes-page-split.yaml)设置 `checkpoint_stage_us: 32500` 和 `checkpoint_reserve_us: 64500`。这两个时间都从本窗激活时刻起算。Master 规划线程先预写并同步下一窗匿名在途标记，再等到第二个时刻，预留并同步本窗匿名镜像。`checkpoint_reserve_bytes` 仍单独控制容量。
 
 - `checkpoint_reserve_us` 省略或为 0 时两步连续执行。非零值须大于 `planner_delay_us` 和 `checkpoint_stage_us`，且小于 `window_us - handoff_advance_us`。只配置第二个时刻时，第一步在激活时刻及规划完成后开始。

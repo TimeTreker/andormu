@@ -111,6 +111,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         (layout.checkpoint_reserve_us<=std::max(layout.planner_delay_us,layout.checkpoint_stage_us) ||
          layout.checkpoint_reserve_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint reservation outside planning window"};
+    if (layout.checkpoint_direct_4k && layout.checkpoint_precreate)
+        return Diagnostic{Error::InvalidProgram,{},"conflicting checkpoint I/O modes"};
     if (layout.checkpoint_direct_4k && layout.checkpoint_reserve_bytes!=detail::DurableFile::direct_bytes)
         return Diagnostic{Error::InvalidProgram,{},"direct_4k requires 4096 reserved bytes"};
     if (layout.checkpoint_reserve_bytes &&
@@ -784,9 +786,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us"});
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
-            if (policy!="buffered" && policy!="direct_4k")
+            if (policy!="buffered" && policy!="direct_4k" && policy!="precreate")
                 return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_io"};
             layout.checkpoint_direct_4k = policy=="direct_4k";
+            layout.checkpoint_precreate = policy=="precreate";
         }
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");

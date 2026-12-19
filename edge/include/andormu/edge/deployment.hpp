@@ -20,6 +20,7 @@ struct ProcessLayout {
     bool checkpoint_direct_4k = false; // opt-in direct writes for one 4096-byte staged image
     Time interior_poll_us = 0; // dispatcher only, strictly after the rolling window boundary
     Time checkpoint_reserve_us = 0; // window prewrite offset from activation, zero follows intent immediately
+    bool checkpoint_precreate = false; // reserve the private pending name before drain
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

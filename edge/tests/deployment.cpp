@@ -114,6 +114,10 @@ int main() {
             parse(std::string("{x: [io,cpu]}\n  checkpoint_poll_us: ")+invalid)));
     auto direct = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: direct_4k");
     CHECK(std::get<ProcessLayout>(direct).checkpoint_direct_4k);
+    CHECK(!std::get<ProcessLayout>(direct).checkpoint_precreate);
+    auto precreated = parse("{x: [io,cpu]}\n  checkpoint_io: precreate");
+    CHECK(std::get<ProcessLayout>(precreated).checkpoint_precreate);
+    CHECK(!std::get<ProcessLayout>(precreated).checkpoint_direct_4k);
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}\n  checkpoint_io: buffered")).checkpoint_direct_4k);
     for (const auto* invalid : {"direct", "direct_4k", "direct_4k\n  checkpoint_reserve_bytes: 8192"})
         CHECK(std::holds_alternative<Diagnostic>(

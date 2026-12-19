@@ -78,6 +78,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.checkpoint_poll_us);
     }
     if (layout.checkpoint_direct_4k) h.add("checkpoint-direct-4k");
+    if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
         h.add(layout.checkpoint_reserve_bytes);
@@ -160,6 +161,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     guarded = bool(options.reconcile);
     poll_us = layout.checkpoint_poll_us;
     direct_4k = layout.checkpoint_direct_4k;
+    precreate = layout.checkpoint_precreate;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -432,7 +434,7 @@ bool StreamCut::stage_next_intent(RunId run,StageTimes* times) {
 }
 
 bool StreamCut::reserve_window(StageTimes* times) {
-    return file->reserve_window(defer_marker_reclaim,times);
+    return file->reserve_window(defer_marker_reclaim,times,precreate);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {

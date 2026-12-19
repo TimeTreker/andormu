@@ -300,6 +300,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     groups.handoff_advance_us = 150000;
     groups.checkpoint_reserve_bytes = reserve;
     groups.checkpoint_direct_4k = direct;
+    groups.checkpoint_precreate = guarded && !direct;
     if (direct) {
         const int fd = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC|O_DIRECT,0600);
         if (fd<0) {
@@ -393,8 +394,12 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.checkpoint_reserve_us = 50000;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.checkpoint_precreate = !groups.checkpoint_precreate;
+    CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
+    changed = groups;
     if (reserve==4096) {
         changed.checkpoint_direct_4k = !direct;
+        changed.checkpoint_precreate = false;
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
         changed = groups;
         changed.checkpoint_direct_4k = false;
