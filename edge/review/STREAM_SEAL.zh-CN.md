@@ -25,7 +25,7 @@
 
 ## 复核
 
-从 Edge 目录运行。每个批次按表替换两个布局和轮数。探针或复核发现计时失败时退出码为 3。
+从 Edge 目录运行。每个批次按表替换两个布局和轮数。探针或复核发现计时失败时退出码为 3。 `save_latency` 按程序侧和布局汇总，`save` 是包含两次同步的实测时长。`file`、`directory`、`seal` 分别统计实际发生的同步，`at_least` 统计大于或等于阈值的样本数。
 
 ```sh
 p=applications/autodrive
@@ -34,5 +34,5 @@ python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
   "$p/processes-page-early-sync.yaml" --alternate-processes "$p/processes-page-sealed.yaml" \
   --directory build --mode paired-layout --rounds 80 --max-first-start-us 1000
 python3 -B benchmarks/stream_boundary.py review/stream-seal-trials.jsonl \
-  --timing --slack --exits --sync-threshold-us 10000
+  --timing --slack --exits --sync-threshold-us 5000
 ```

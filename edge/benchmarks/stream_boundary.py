@@ -161,6 +161,14 @@ def checkpoint_sync(row, mode):
         yield version, True, row["file_sync_us"], row["directory_sync_us"]
 
 
+def latency_stats(samples, threshold):
+    """Nearest-rank percentiles over individual saves, including pre-failure windows."""
+    values = sorted(samples)
+    return dict(observed=len(values), p50_us=values[(len(values)-1)//2],
+                p95_us=values[(95*len(values)-1)//100], p99_us=values[(99*len(values)-1)//100],
+                max_us=values[-1], at_least=sum(v >= threshold for v in values))
+
+
 def activity_stats(samples, threshold):
     # Wall time is truncated to microseconds. The difference includes
     # descheduling and instrumentation as well as time sleeping in the kernel.
@@ -366,6 +374,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         prewrites = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
         seals = defaultdict(list)
+        latencies = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
         exit_rows = defaultdict(list)
@@ -414,8 +423,18 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
+                    # Use the measured wall interval. It includes preparation
+                    # and publication work outside the two sync calls.
+                    costs = latencies[group[:2]]
+                    elapsed = row["save_us"] if target else row["handoffs"][version-1]["prior_save_us"]
+                    costs["save"].append(elapsed)
+                    costs["file"].append(file)
                     if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
-                        seals[group].append(row["barriers"]["save"][version-1]["seal"]["elapsed_us"])
+                        seal = row["barriers"]["save"][version-1]["seal"]["elapsed_us"]
+                        seals[group].append(seal)
+                        costs["seal"].append(seal)
+                    else:
+                        costs["directory"].append(directory)
                     work = row.get("sync_activity")
                     if work:
                         activities[group].append(((file, directory), work["save"][version-1]))
@@ -468,6 +487,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 for (v, offset, limit_name, task), count in sorted(events.items())]
         if sync_threshold_us is not None:
             report["sync_threshold_us"] = sync_threshold_us
+            report["save_latency"] = [
+                dict(side=side, layout=layout,
+                     **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
+                for (side, layout), costs in sorted(latencies.items())]
             report["checkpoint_sync"] = []
             for (side, layout, version, target), samples in sorted(syncs.items()):
                 stats = dict(side=side, layout=layout, version=version, target=target, saves=len(samples))
@@ -506,7 +529,7 @@ def main():
     parser.add_argument("--timing", action="store_true",
                         help="count traced primary events by failed version, release offset, limit and task")
     parser.add_argument("--sync-threshold-us", type=int,
-                        help="report sync tails and matching prewrite timings for each committed window")
+                        help="report pooled save percentiles, sync tails and matching prewrite timings")
     parser.add_argument("--slack", action="store_true",
                         help="report remaining time and non-overlapping elapsed intervals by layout and target")
     parser.add_argument("--exits", action="store_true",

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
+from stream_boundary import latency_stats, elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -344,6 +344,10 @@ class Takeover(unittest.TestCase):
         hot["collecting_slack_us"] = 430
         self.assertEqual(crossed_barrier(hot, "save"), "save_file_sync")
 
+    def test_save_percentiles(self):
+        self.assertEqual(latency_stats(range(100, 0, -1), 99),
+                         dict(observed=100, p50_us=50, p95_us=95, p99_us=99, max_us=100, at_least=2))
+
     def test_checkpoint_sync(self):
         header = dict(rounds=2, max_first_start_us=80, mode="follow", sha256={})
         first = dict(parse(self.sample, 0, 80), index=0, exit=0)
@@ -364,6 +368,14 @@ class Takeover(unittest.TestCase):
 
         self.assertNotIn("checkpoint_sync", read(first, last, None))
         report = read(first, last)
+        costs, = report["save_latency"]
+        # Two first windows, one second window and one target. The failed
+        # attempt contributes only its completed first window.
+        self.assertEqual(costs["save"], dict(observed=4, p50_us=200, p95_us=1200,
+                                              p99_us=1200, max_us=1200, at_least=3))
+        self.assertEqual(costs["file"]["p99_us"], 220)
+        self.assertEqual(costs["directory"]["observed"], 4)
+        self.assertNotIn("seal", costs)
         a, b, c = report["checkpoint_sync"]
         self.assertEqual([(r["version"], r["target"], r["saves"]) for r in (a, b, c)],
                          [(1, False, 2), (2, False, 1), (3, True, 1)])
@@ -777,6 +789,14 @@ class Takeover(unittest.TestCase):
         row = parse(sample, 0, 80)
         validate_handoffs(row, trace, "hot")
         self.assertEqual(row["barriers"]["save"][0]["seal"]["elapsed_us"], 60)
+        validate_trace(row, "reap_us 90 1100 310", "hot")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        rows = map(json.dumps, (header, dict(row, index=0, exit=0), totals))
+        costs, = next(summarize(rows, sync_threshold_us=60))["save_latency"]
+        self.assertEqual(costs["save"]["p99_us"], 200)
+        self.assertEqual(costs["seal"]["at_least"], 1)
+        self.assertNotIn("directory", costs)
         self.assertEqual(crossed_barrier(dict(row, collecting_slack_us=450), "save"), "save_seal_sync")
         for bad in (trace.split("seal_sync_us")[0], trace + trace.splitlines()[-1],
                     trace.replace("4046", "4096"), trace.replace("130", "110"),
