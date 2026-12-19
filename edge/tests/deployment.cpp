@@ -77,6 +77,18 @@ void launch(Fault fault) {
 int main() {
     auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
     CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
+    CHECK(!std::get<ProcessLayout>(configured).checkpoint_reserve_us);
+    auto split = parse("{x: [io,cpu]}\n  checkpoint_stage_us: 32500\n  checkpoint_reserve_us: 64500");
+    CHECK(std::get<ProcessLayout>(split).checkpoint_reserve_us==64500);
+    CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}\n  checkpoint_reserve_us: 1")).checkpoint_reserve_us==1);
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}\n  checkpoint_reserve_us: 0")).checkpoint_reserve_us);
+    for (auto invalid : {"-1","32499","32500","95000","100000","x","[]","null"}) {
+        auto layout = parse(std::string("{x: [io,cpu]}\n  checkpoint_stage_us: 32500\n")+
+                            "  handoff_advance_us: 5000\n  checkpoint_reserve_us: "+invalid);
+        CHECK(std::holds_alternative<Diagnostic>(layout));
+    }
+    CHECK(std::holds_alternative<Diagnostic>(
+        parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_reserve_us: 5000")));
     auto persistent = parse("{x: [io,cpu]}\n  checkpoint_planner: persistent");
     CHECK(!std::get<ProcessLayout>(persistent).checkpoint_planner_per_window);
     auto retiring = parse("{x: [io,cpu]}\n  checkpoint_planner: per_window");

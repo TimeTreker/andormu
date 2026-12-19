@@ -107,6 +107,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
                                       layout.checkpoint_stage_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
+    if (layout.checkpoint_reserve_us &&
+        (layout.checkpoint_reserve_us<=std::max(layout.planner_delay_us,layout.checkpoint_stage_us) ||
+         layout.checkpoint_reserve_us>=shortest))
+        return Diagnostic{Error::InvalidProgram,{},"checkpoint reservation outside planning window"};
     if (layout.checkpoint_direct_4k && layout.checkpoint_reserve_bytes!=detail::DurableFile::direct_bytes)
         return Diagnostic{Error::InvalidProgram,{},"direct_4k requires 4096 reserved bytes"};
     if (layout.checkpoint_reserve_bytes &&
@@ -380,7 +384,7 @@ class Lookahead {
     bool staged = false;
     std::optional<StreamIntent> intent;
     bool published = false;
-    steady_clock::time_point earliest{}, storage_at{};
+    steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
 
     // Only the owning dispatcher manages the thread handle. A rolling
@@ -389,11 +393,21 @@ class Lookahead {
         if (!thread.joinable()) thread = std::thread(&Lookahead::work,this);
     }
     void await_frame(std::unique_lock<std::mutex>& lock) {
-        if (!pending && (delay || storage_at!=steady_clock::time_point{})) {
+        if (!pending && (delay || storage_at!=steady_clock::time_point{} ||
+                         reserve_at!=steady_clock::time_point{})) {
             needed = true;
             changed.notify_one();
         }
         changed.wait(lock,[&]{return pending || fault;});
+    }
+
+    // Only the planner calls this. The dispatcher cannot replace this
+    // request until the planner hands back the completed frame.
+    bool await_storage(steady_clock::time_point at) {
+        if (at==steady_clock::time_point{}) return true;
+        std::unique_lock lock(mutex);
+        changed.wait_until(lock,at,[&]{return closing || needed;});
+        return !closing;
     }
 
     void work() {
@@ -430,12 +444,7 @@ class Lookahead {
                     exchange.prepare_next(plan.rings,plan.required);
                 // Keep ordinary planning and workers on their own schedule.
                 // An early drain or shutdown interrupts the storage wait.
-                if (storage_at!=steady_clock::time_point{}) {
-                    lock.lock();
-                    changed.wait_until(lock,storage_at,[&]{return closing || needed;});
-                    if (closing) return;
-                    lock.unlock();
-                }
+                if (!await_storage(storage_at)) return;
                 // Only writes anonymous files. The Master waits for this
                 // generation before publishing anything under the lease.
                 const bool ok = !stage || stage();
@@ -473,6 +482,7 @@ public:
         changed.notify_one();
         thread.join();
     }
+    bool await_reservation() { return await_storage(reserve_at); }
     bool await_intent() {
         std::unique_lock lock(mutex);
         changed.wait(lock,[&]{return !intent || fault;});
@@ -486,14 +496,17 @@ public:
         discard = std::move(retired);
         earliest = {};
         storage_at = {};
+        reserve_at = {};
         needed = false;
         const auto offset = stage ? layout.checkpoint_stage_us : 0;
-        if (origin && (delay || offset)) {
+        const auto reserve = stage ? layout.checkpoint_reserve_us : 0;
+        if (origin && (delay || offset || reserve)) {
             const auto limit = duration_cast<microseconds>(steady_clock::duration::max()).count();
-            if (begin>limit-origin || std::max(delay,offset)>limit-origin-begin)
+            if (begin>limit-origin || std::max({delay,offset,reserve})>limit-origin-begin)
                 throw std::overflow_error("planner horizon");
             if (delay) earliest = steady_clock::time_point(microseconds(origin+begin+delay));
-            if (offset) storage_at = steady_clock::time_point(microseconds(origin+begin+offset));
+            if (offset || reserve) storage_at = steady_clock::time_point(microseconds(origin+begin+offset));
+            if (reserve) reserve_at = steady_clock::time_point(microseconds(origin+begin+reserve));
         }
         ensure_thread();
         requested = true;
@@ -766,9 +779,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_bytes",
-                            "checkpoint_poll_us","checkpoint_planner","restore_poll_us","checkpoint_io",
-                            "interior_poll_us"});
+                            "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
+                            "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
+                            "restore_poll_us","checkpoint_io","interior_poll_us"});
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
             if (policy!="buffered" && policy!="direct_4k")
@@ -795,6 +808,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["checkpoint_stage_us"])
             layout.checkpoint_stage_us = number(doc["spec"],"checkpoint_stage_us");
+        if (doc["spec"]["checkpoint_reserve_us"])
+            layout.checkpoint_reserve_us = number(doc["spec"],"checkpoint_reserve_us");
         if (doc["spec"]["handoff_advance_us"])
             layout.handoff_advance_us = number(doc["spec"],"handoff_advance_us");
         if (auto order = doc["spec"]["stream_order"]) {
@@ -1045,7 +1060,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         // Outlive the planner even when timing rejection skips storage_ready().
         // Publish measurements to the caller only after the planner joins.
         struct Preparation {
-            Time start = 0, end = 0;
+            Time start = 0, reserving = 0, end = 0;
             detail::StageTimes sync;
         } preparation;
         Lookahead ahead(dag,layout,plan,exchange);
@@ -1094,14 +1109,17 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             const bool promoting = hot && !total.windows;
             auto plan_next = [&](Time timeline) {
                 std::function<bool()> storage;
-                if (cut && hooks.commit_trace) storage = [&cut,run,&preparation] {
-                    preparation = {};
-                    preparation.start = now_us();
-                    const bool ok = cut->stage_window(run,&preparation.sync);
-                    preparation.end = now_us();
+                if (cut) storage = [&cut,run,&preparation,&ahead,trace=bool(hooks.commit_trace)] {
+                    if (trace) preparation = {};
+                    if (run.version==UINT64_MAX) return true; // successor check reports overflow
+                    auto* times = trace ? &preparation.sync : nullptr;
+                    if (trace) preparation.start = now_us();
+                    if (!cut->stage_next_intent(run,times) || !ahead.await_reservation()) return false;
+                    if (trace) preparation.reserving = now_us();
+                    const bool ok = cut->reserve_window(times);
+                    if (trace) preparation.end = now_us();
                     return ok;
                 };
-                else if (cut) storage = [&cut,run] { return cut->stage_window(run); };
                 ahead.request(timeline,frame.begin_us,std::move(storage),
                     [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
                         if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
@@ -1126,7 +1144,8 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
             // A fresh primary does not yet know the first activation. For
             // an explicit staging offset, use the guard's fixed timeline
             // instead of silently issuing both writes before registration.
-            const bool timed_first = cut && more && !origin && layout.checkpoint_stage_us;
+            const bool timed_first = cut && more && !origin &&
+                                     (layout.checkpoint_stage_us || layout.checkpoint_reserve_us);
             const bool recovering = cut && start && !total.windows;
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};
@@ -1278,6 +1297,7 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                         return reject(CutFailure::Staging,"stream cut staging failed");
                     if (trace) {
                         trace->stage_started = preparation.start;
+                        trace->stage_reserving = preparation.reserving;
                         trace->stage_finished = preparation.end;
                         trace->stage_intent_sync_us = duration_cast<microseconds>(preparation.sync.intent).count();
                         trace->stage_window_sync_us = duration_cast<microseconds>(preparation.sync.window).count();

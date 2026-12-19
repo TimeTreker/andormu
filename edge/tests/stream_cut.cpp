@@ -201,6 +201,7 @@ void snapshot_lifetime() {
         StreamHooks hooks;
         hooks.checkpoint = StreamCheckpoint{dir.path,"probe-v1"};
         groups.checkpoint_stage_us = 40000;
+        groups.checkpoint_reserve_us = 70000;
         groups.checkpoint_poll_us = mixed ? 0 : 700;
         groups.checkpoint_planner_per_window = !mixed;
         CommitTrace trace;
@@ -209,9 +210,11 @@ void snapshot_lifetime() {
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
             if (!index) {
                 CHECK(trace.stage_started>=frame.runtime.activation+groups.checkpoint_stage_us);
-                CHECK(trace.stage_started<=trace.stage_finished && trace.stage_finished<=trace.collecting);
+                CHECK(trace.stage_reserving>=frame.runtime.activation+groups.checkpoint_reserve_us);
+                CHECK(trace.stage_started<=trace.stage_reserving && trace.stage_reserving<=trace.stage_finished);
+                CHECK(trace.stage_finished<=trace.collecting);
                 checked = true;
-            } else CHECK(!trace.stage_started);
+            } else CHECK(!trace.stage_started && !trace.stage_reserving);
             return true;
         };
         auto result = deploy_stream(graph,ops,groups,first,2,mock_codec(),hooks);
@@ -385,6 +388,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.checkpoint_stage_us = 50000;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_reserve_us = 50000;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     if (reserve==4096) {
@@ -694,10 +700,12 @@ void intent_failure() {
 
 // Record ordering across two independent standby Masters. A deliberate
 // primary stop must drain both groups without executing a fourth window.
-void coverage_rotation() {
+void coverage_rotation(bool split) {
     Directory dir;
     auto groups = layout;
-    groups.checkpoint_stage_us = dag.window_us-1;
+    const auto offset = dag.window_us-1;
+    if (split) groups.checkpoint_reserve_us = offset;
+    else groups.checkpoint_stage_us = offset;
     groups.checkpoint_planner_per_window = true;
     auto one = ipc::Channel::pair();
     auto two = ipc::Channel::pair();
@@ -747,13 +755,14 @@ void coverage_rotation() {
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
-            CHECK(trace.stage_started>=frame.runtime.activation+step);
-            CHECK(trace.stage_started<=trace.stage_finished);
+            CHECK((split ? trace.stage_reserving : trace.stage_started)>=frame.runtime.activation+step);
+            CHECK(trace.stage_started>=frame.runtime.activation);
+            CHECK(trace.stage_started<=trace.stage_reserving && trace.stage_reserving<=trace.stage_finished);
             CHECK(trace.stage_requested && trace.stage_requested<=trace.collecting);
             CHECK(trace.stage_finished<=trace.collecting);
             CHECK(trace.stage_intent_sync_us+trace.stage_window_sync_us<=trace.stage_finished-trace.stage_started);
-        } else CHECK(!trace.stage_started && !trace.stage_requested);
-        if (index<2) CHECK(trace.durable && trace.durable<frame.runtime.activation+groups.checkpoint_stage_us);
+        } else CHECK(!trace.stage_started && !trace.stage_reserving && !trace.stage_requested);
+        if (index<2) CHECK(trace.durable && trace.durable<frame.runtime.activation+offset);
         return true;
     };
     const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
@@ -866,7 +875,8 @@ int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         intent_failure();
-        coverage_rotation();
+        coverage_rotation(false);
+        coverage_rotation(true);
         hot_standby(1000);
         advanced_boundary(4096);
         advanced_boundary(4096,true,true);

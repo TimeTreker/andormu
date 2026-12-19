@@ -19,6 +19,7 @@ struct ProcessLayout {
     Time restore_poll_us = 0; // standby only, final interval before the original activation
     bool checkpoint_direct_4k = false; // opt-in direct writes for one 4096-byte staged image
     Time interior_poll_us = 0; // dispatcher only, strictly after the rolling window boundary
+    Time checkpoint_reserve_us = 0; // window prewrite offset from activation, zero follows intent immediately
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -169,6 +170,7 @@ struct CommitTrace {
         Time blocks_before = -1, blocks_after = -1;
     };
     Image image{};
+    Time stage_reserving = 0; // absolute steady-clock us at start of the window prewrite
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

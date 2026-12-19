@@ -61,6 +61,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);
     }
+    if (layout.checkpoint_reserve_us) {
+        h.add("checkpoint-reserve-us");
+        h.add(layout.checkpoint_reserve_us);
+    }
     if (layout.interior_poll_us) {
         h.add("interior-poll-us");
         h.add(layout.interior_poll_us);
@@ -421,10 +425,14 @@ bool StreamCut::stage_intent(RunId run) {
     return true;
 }
 
-bool StreamCut::stage_window(RunId run,StageTimes* times) {
-    if (run.version==UINT64_MAX) return true;
+bool StreamCut::stage_next_intent(RunId run,StageTimes* times) {
+    if (run.version==UINT64_MAX) return false;
     ++run.version;
-    return file->stage_window(intent(run),defer_marker_reclaim,body_bytes,times,direct_4k);
+    return file->stage_next_intent(intent(run),body_bytes,times,direct_4k);
+}
+
+bool StreamCut::reserve_window(StageTimes* times) {
+    return file->reserve_window(defer_marker_reclaim,times);
 }
 
 bool StreamCut::begin(RunId run,SyncTimes* times) {
