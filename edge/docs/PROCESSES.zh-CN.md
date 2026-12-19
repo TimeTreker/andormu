@@ -110,6 +110,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 对磁盘接管记录运行 `python3 -B benchmarks/stream_boundary.py CAPTURE --slack`。各组 `stages` 保留到达时余量，`elapsed` 统计两次采样之间的耗时，单位为微秒。P95 取从小到大第 ⌈0.95 × 样本数⌉ 项。`verify_remainder` 从整段验证中扣除锁、身份、同步、加载。未观测到的完成时刻无耗时样本，后续阶段样本数可能更少。点位差包含观测开销。
 
+同一二进制比较两份进程配置时，在 `benchmarks/stream_takeover.py` 使用 `--mode paired-layout --alternate-processes B.yaml`，位置参数提供 A，不传 `--binary-b`。每 16 次尝试覆盖 8 对，第 3 至 6 窗各测一次 AB 和 BA。每一对相邻执行，两次使用独立检查点和相同目标窗。批内旋转首个目标窗。复算输出 `layout_pairs`，逐目标列出两边都成功、仅 A、仅 B、两边都失败的非零对数。`committed` 核对目标提交，`passed` 还要求原时钟恢复并按时首次启动。未提交也保留在分母中。旧版 `paired-depth` 仍按原顺序复算。
+
 热备在工作进程创建后、进入就绪前，为每个进程预留一个上限 16 KiB 的恢复包并写入本次运行身份。接管取得独占锁并核验持久化记录后才填入算子状态，整包长度超限、名称顺序不符或重复填充都会失败。完成所有校验和所需对账后才按同一运行身份发送。工作进程校验对端、运行身份及长度后直接读取包内状态。
 
 [单页延时预写实验](../applications/autodrive/processes-page-stage.yaml)在同一 4,096 字节预留基础上设置 `checkpoint_stage_us: 62500`，不加备组轮询。预写作用于匿名文件，当前实例的算子状态仍在窗口排空后收集并持久化。

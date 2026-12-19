@@ -513,6 +513,12 @@ def check_storage(result, mode):
 
 
 def block_size(compare, alternate, mode):
+    if mode == "paired-layout":
+        if compare or not alternate:
+            raise ValueError("paired-layout requires --alternate-processes and a single binary")
+        return 4 * len(DEPTHS)
+    if alternate and not compare:
+        raise ValueError("--alternate-processes requires --binary-b outside paired-layout")
     size = 8 if alternate else 4 if compare else 1
     if mode == "paired-depth":
         return size * len(DEPTHS)
@@ -521,6 +527,16 @@ def block_size(compare, alternate, mode):
 
 def trial(index, compare, alternate, mode=None):
     """Interleave whole blocks without changing the number of attempts."""
+    if mode == "paired-layout":
+        # Compare adjacent attempts at the same target. Give each target
+        # both AB and BA order within a block. Rotate the first target.
+        pair, member = divmod(index, 2)
+        block, position = divmod(pair, 2 * len(DEPTHS))
+        sweep, depth = divmod(position, len(DEPTHS))
+        layout = "ab"[(member + sweep + depth) % 2]
+        cut = DEPTHS[(depth + block) % len(DEPTHS)]
+        return ("binary", "processes" if layout == "a" else "alternate_processes",
+                dict(group=pair+1, layout=layout, cut_mode=cut))
     if mode == "paired-depth":
         # Match a fourth-window exit against the same save before two
         # later exits. Rotate the first target to balance order effects.
@@ -552,9 +568,10 @@ def main():
     for name in inputs:
         parser.add_argument(name, type=Path)
     parser.add_argument("--binary-b", type=Path, help="compare binaries in A B B A order")
-    parser.add_argument("--alternate-processes", type=Path, help="repeat A B B A for a second layout")
+    parser.add_argument("--alternate-processes", type=Path,
+                        help="second layout for binary comparisons or adjacent paired-layout trials")
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
-    parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth"),
+    parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth", "paired-layout"),
                         default="follow")
     parser.add_argument("--audit-master", action="store_true",
                         help="sample /proc before injected exit, charging this time to the observer")
@@ -563,9 +580,10 @@ def main():
     args = parser.parse_args()
     if args.rounds < 1 or args.max_first_start_us < 0 or not args.directory.is_dir():
         parser.error("expected positive rounds, nonnegative first start limit and existing directory")
-    if args.alternate_processes and not args.binary_b:
-        parser.error("--alternate-processes requires --binary-b")
-    size = block_size(args.binary_b, args.alternate_processes, args.mode)
+    try:
+        size = block_size(args.binary_b, args.alternate_processes, args.mode)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.rounds % size:
         parser.error(f"--rounds must be a multiple of {size} for this comparison")
     paths = {key: getattr(args, key).resolve(strict=True)

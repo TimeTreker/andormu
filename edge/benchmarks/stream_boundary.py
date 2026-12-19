@@ -352,9 +352,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         compare = "binary_b" in header["sha256"]
         alternate = "alternate_processes" in header["sha256"]
         mode = header["mode"]
-        if mode not in (*WINDOWS, "paired-mixed", "paired-depth"):
+        if mode not in (*WINDOWS, "paired-mixed", "paired-depth", "paired-layout"):
             raise ValueError("invalid probe mode")
-        if count < 1 or limit < 0 or (alternate and not compare) or count % block_size(compare, alternate, mode):
+        if count < 1 or limit < 0 or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
         observed, events = 0, Counter()
@@ -366,6 +366,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
         crossings = defaultdict(Counter)
+        pair = {}
+        comparisons = defaultdict(lambda: {"committed": Counter(), "passed": Counter()})
         passed = 0
         for i in range(count):
             row = next(records, {})
@@ -374,7 +376,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             if row.get("index") != i or any(row.get(k) != tags.get(k) for k in keys):
                 raise ValueError("missing attempt or changed trial order")
             result = row["result"]
-            if mode == "paired-depth" or mode in ("paired-five", "paired-six"):
+            if mode in ("paired-depth", "paired-layout", "paired-five", "paired-six"):
                 check_coverage(row, tags.get("cut_mode", mode))
             check_events(row)
             check_exit_usage(row)
@@ -413,6 +415,16 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")
             key = row.get("side", "single")
+            if mode == "paired-layout":
+                key = "layout-" + tags["layout"]
+                pair[tags["layout"]] = (result != "no_cut", stage == "resumed")
+                if i % 2:
+                    counts = comparisons[WINDOWS[tags["cut_mode"]]]
+                    for j, field in enumerate(("committed", "passed")):
+                        a, b = pair["a"][j], pair["b"][j]
+                        outcome = ("both" if b else "a_only") if a else ("b_only" if b else "neither")
+                        counts[field][outcome] += 1
+                    pair.clear()
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
             groups.setdefault(key, Counter())[stage] += 1
@@ -434,6 +446,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             raise ValueError("missing or inconsistent totals")
         report = dict(series=header.get("series"), mode=header["mode"], rounds=count,
                       passed=passed, stages=groups, failed_primary=primary)
+        if comparisons:
+            report["layout_pairs"] = [dict(target=k, **counts) for k, counts in sorted(comparisons.items())]
         if timing:
             if crossings:
                 report["crossed_barriers"] = dict(crossings)

@@ -139,12 +139,66 @@ class Takeover(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     list(summarize(map(json.dumps, [h, *rows, totals])))
 
+                adjacent = ("--mode", "paired-layout")
+                for opts in ((16,), (16, *second, *other), (8, *other)):
+                    with self.assertRaises(SystemExit):
+                        run(*opts, *adjacent)
+                child.reset_mock()
+                child.side_effect = [fail]*32
+                code, (h, *rows, totals) = run(32, *adjacent, *other)
+                self.assertEqual(code, 3)
+                self.assertNotIn("binary_b", h["sha256"])
+                for i, (call, item) in enumerate(zip(child.call_args_list, rows)):
+                    mode = modes[(i//2 + i//16) % 4]
+                    layout = "abbaabbabaabbaab"[i % 16]
+                    self.assertEqual(item["layout"], layout)
+                    self.assertEqual(item["group"], i//2 + 1)
+                    self.assertNotIn("side", item)
+                    self.assertEqual(call.args[0], [base / name for name in "Advm" +
+                                                    ("x" if layout == "a" else "y")] + ["--" + mode])
+                report, = summarize(map(json.dumps, [h, *rows, totals]))
+                self.assertEqual(report["layout_pairs"], [
+                    dict(target=t, committed={"neither": 4}, passed={"neither": 4}) for t in range(3, 7)])
+                self.assertEqual(report["stages"]["layout-a/paired"], {"no_cut_unknown": 4})
+                for change in (dict(group=2), dict(layout="b"), dict(cut_mode="paired-six")):
+                    with self.assertRaises(ValueError):
+                        list(summarize(map(json.dumps, [h, dict(rows[0], **change), *rows[1:], totals])))
+                with self.assertRaises(ValueError):
+                    list(summarize(map(json.dumps, [dict(h, sha256={}), *rows, totals])))
+
                 def changed(*args, **kwargs):
                     (base / "y").write_text("changed")
                     return good
                 child.side_effect = changed
                 with self.assertRaisesRegex(ValueError, "changed"):
                     run(8, *second, *other)
+
+    def test_adjacent_layout_outcomes(self):
+        from stream_takeover import trial, WINDOWS
+        header = dict(rounds=16, max_first_start_us=80, mode="paired-layout",
+                      sha256={"alternate_processes": "other"})
+        rows = []
+        for i in range(16):
+            _, _, tags = trial(i, False, True, "paired-layout")
+            depth = WINDOWS[tags["cut_mode"]]
+            # One successful A, one successful B, one late A and both on time.
+            allowed = {3: "a", 4: "b", 5: "", 6: "ab"}[depth]
+            layout = tags["layout"]
+            if layout in allowed or (depth == 5 and layout == "a"):
+                sample = self.sample if layout in allowed else self.sample.replace("1000 80", "1000 81")
+                item = parse(sample, 0, 80)
+                validate_trace(item, "reap_us 90 1100 310", "hot")
+                item.update(exit=0, ready_to_collect_us=[77000]*depth, overlap_us=[1]*(depth-1))
+            else:
+                item = dict(result="no_cut", exit=3, passed=False, failed_version=1)
+            rows.append(dict(item, index=i, **tags))
+        total = dict(counts=dict(resumed=10, no_cut=6), passed=8, checks_pass=False)
+        report, = summarize(map(json.dumps, [header, *rows, total]))
+        self.assertEqual(report["layout_pairs"], [
+            dict(target=3, committed={"a_only": 2}, passed={"a_only": 2}),
+            dict(target=4, committed={"b_only": 2}, passed={"b_only": 2}),
+            dict(target=5, committed={"a_only": 2}, passed={"neither": 2}),
+            dict(target=6, committed={"both": 2}, passed={"both": 2})])
 
     def test_inclusive_limit(self):
         self.assertTrue(parse(self.sample, 0, 80)["passed"])
