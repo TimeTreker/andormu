@@ -277,6 +277,55 @@ void deferred_reclaim(bool marker,bool checkpoint) {
     CHECK(!pins(second) && view && view->load()==next.bytes);
 }
 
+void precreated_window() {
+    using detail::DurableFile;
+    ipc::wire::Writer active,next,cut;
+    active.put(1);
+    next.put(2);
+    cut.bytes.assign(4038,7);
+    for (int trial=0; trial<4; ++trial) {
+        Directory dir;
+        const auto path = dir.path+"/pending";
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active));
+        CHECK(owner->stage_next_intent(next,cut.bytes.size(),nullptr,false));
+        CHECK(owner->reserve_window(true,nullptr,true));
+        if (!owner->reserved()) {
+            CHECK(!std::filesystem::exists(path) && owner->save_window(cut) && owner->save(next));
+            continue;
+        }
+        CHECK(std::filesystem::file_size(path)==4096 && owner->load()==active.bytes);
+        if (!trial) {
+            CHECK(owner->save_window(cut) && !std::filesystem::exists(path));
+            CHECK(owner->load()==cut.bytes && owner->save(next) && owner->load()==next.bytes);
+            continue;
+        }
+        if (trial>1) {
+            std::filesystem::rename(path,path+".old");
+            if (trial==2) std::ofstream(path) << "unrelated";
+            else std::filesystem::create_symlink("pending.old",path);
+            CHECK(!owner->save_window(cut) && !owner->owned());
+        }
+        owner.reset();
+        auto reopened = DurableFile::open(dir.path,false);
+        CHECK(reopened && reopened->load()==active.bytes && !std::filesystem::exists(path));
+    }
+#ifdef EDGE_TEST_IO_ERRORS
+    for (auto error : {Fault::FileSync,Fault::Replace,Fault::DirSync}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active));
+        CHECK(owner->stage_next_intent(next,cut.bytes.size(),nullptr,false));
+        CHECK(owner->reserve_window(false,nullptr,true));
+        armed = error;
+        CHECK(!owner->save_window(cut) && armed==Fault::None && !owner->owned());
+        owner.reset();
+        auto reopened = DurableFile::open(dir.path,false);
+        CHECK(reopened && reopened->load()==(error==Fault::DirSync ? cut.bytes : active.bytes));
+    }
+#endif
+}
+
 // Each attempt uses a different process. _exit deliberately skips destructors.
 void attempt(const Directory& dir,Ruling policy,Status expected,Time now=5,bool drop=false,
              bool fail_write=false,Fault inject=Fault::None) {
@@ -317,6 +366,7 @@ int main() {
     staged_padding();
     implicit_padding();
     direct_window();
+    precreated_window();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);
     Directory inspect;

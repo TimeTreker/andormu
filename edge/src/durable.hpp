@@ -60,7 +60,8 @@ public:
     // The planner may pause between these calls. Neither the next intent
     // nor a new checkpoint may be published in that intermediate state.
     bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k);
-    bool reserve_window(bool defer_marker_reclaim,StageTimes*);
+    // A precreated pending name has no recovery authority.
+    bool reserve_window(bool defer_marker_reclaim,StageTimes*,bool precreate=false);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
@@ -99,7 +100,7 @@ private:
     int retired_checkpoint_ = -1;
     enum class Stage { Idle, Intent, Ready };
     Stage stage_ = Stage::Idle;
-    bool direct_4k_ = false;
+    bool direct_4k_ = false, pending_window_ = false;
     ipc::Packet prepared_record_;
     bool failed_ = false, read_only_ = false;
 };

@@ -192,7 +192,8 @@ bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t bo
     return true;
 }
 
-bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times) {
+bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times,bool precreate) {
+    if (precreate && direct_4k_) return false;
     if (stage_!=Stage::Intent || !owned() || window_>=0) return false;
     if (times) times->window = {};
     if (prepared_<0) {
@@ -200,8 +201,9 @@ bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times) {
         stage_ = Stage::Ready;
         return true;
     }
-    const int flags = O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_4k_ ? O_DIRECT : 0);
-    window_ = openat(dir_,".",flags,0600);
+    pending_window_ = precreate;
+    window_ = precreate ? openat(dir_,"pending",O_WRONLY|O_CREAT|O_EXCL|flags,0600)
+                        : openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_4k_ ? O_DIRECT : 0),0600);
     auto reserve = [&] {
         if (direct_4k_) return direct_page(window_);
         ipc::Packet space(reserved_bytes_+overhead);
@@ -356,9 +358,17 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
                 return false;
             if (times) times->blocks_after = allocated_blocks(staged);
         }
-        // Unnamed data has no recovery authority until fully synced.
-        const auto path = "/proc/self/fd/"+std::to_string(staged);
-        if (linkat(AT_FDCWD,path.c_str(),dir_,"pending",AT_SYMLINK_FOLLOW)) return false;
+        if (pending_window_ && staged==window_) {
+            // The name may have been present for a whole window. Never
+            // promote an unrelated file or follow a replacement symlink.
+            struct stat held{},named{};
+            if (!regular(staged,held) || fstatat(dir_,"pending",&named,AT_SYMLINK_NOFOLLOW) ||
+                named.st_dev!=held.st_dev || named.st_ino!=held.st_ino) return false;
+            pending_window_ = false;
+        } else {
+            const auto path = "/proc/self/fd/"+std::to_string(staged);
+            if (linkat(AT_FDCWD,path.c_str(),dir_,"pending",AT_SYMLINK_FOLLOW)) return false;
+        }
         const int fd = staged;
         staged = -1;
         if (::close(fd)) return false;
