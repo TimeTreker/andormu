@@ -79,6 +79,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     }
     if (layout.checkpoint_direct_4k) h.add("checkpoint-direct-4k");
     if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
+    if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
         h.add(layout.checkpoint_reserve_bytes);
@@ -212,6 +213,16 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     return recover(options,dag,layout,run,rings,b,expires,pool,nullptr);
 }
 
+bool StreamCut::presync_directory(TakeoverTrace* trace) {
+    SyncTimes::Span span;
+    if (!standby || !file->presync_directory(trace ? &span : nullptr)) return false;
+    if (trace) {
+        trace->presync_begin = span.begin;
+        trace->presync_end = span.end;
+    }
+    return true;
+}
+
 bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLayout& layout,
                         RunId run,const Rings& rings,Exchange& pool) {
     if (!standby) return false;
@@ -222,6 +233,7 @@ bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLay
         trace->locked = times.locked;
         trace->syncing = times.syncing;
         trace->synced = times.synced;
+        trace->reused_directory_sync = times.reused;
         const auto& s = times.directory_span;
         trace->directory_activity = {s.cpu_ns,s.voluntary,s.involuntary};
     }

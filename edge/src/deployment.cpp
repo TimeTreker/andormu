@@ -34,6 +34,13 @@ Time now_us() {
     return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+ipc::Packet committed(RunId prior) {
+    ipc::wire::Writer w;
+    w.string("cpu-committed-1");
+    detail::put_run(w,prior);
+    return std::move(w.bytes);
+}
+
 ipc::Packet withdraw(RunId prior) {
     ipc::wire::Writer w;
     w.string("cpu-withdraw-1");
@@ -783,7 +790,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
-                            "restore_poll_us","checkpoint_io","interior_poll_us"});
+                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync"});
+        if (auto sync = doc["spec"]["standby_directory_sync"]) {
+            const auto policy = name(sync);
+            if (policy!="on_commit" && policy!="on_promotion")
+                return Diagnostic{Error::InvalidProgram,{},"unknown standby_directory_sync"};
+            layout.standby_presync = policy=="on_commit";
+        }
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
             if (policy!="buffered" && policy!="direct_4k" && policy!="precreate")
@@ -924,9 +937,10 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};
     }
 }
-Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& registry,
-                                   const ProcessLayout& layout,RunId run,Time windows,
-                                   const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& registry,
+                                       const ProcessLayout& layout,RunId run,Time windows,
+                                       const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout,
+                                       std::optional<detail::StreamCut>& cut) {
     if (hooks.takeover_trace) *hooks.takeover_trace = {};
     if (hooks.rejected_timing) hooks.rejected_timing->reset();
     if (hooks.commit_trace) *hooks.commit_trace = {};
@@ -956,7 +970,6 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
     try {
         detail::Exchange exchange(plan.banks,layout,codec,run,hooks.audit_receipts);
         if (hooks.audit_publications) exchange.audit_publications();
-        std::optional<detail::StreamCut> cut;
         const auto* hot = hooks.standby ? &*hooks.standby : nullptr;
         if (hooks.checkpoint && !cut.emplace().open(*hooks.checkpoint,dag,layout,run,plan.rings,
                                                     plan.boundary,plan.expires,exchange,hot))
@@ -1313,6 +1326,10 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
                 if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");
+                // A best-effort hint can only advance a directory barrier.
+                // If absent, the standby syncs as usual after promotion.
+                if (hooks.coverage && layout.standby_presync)
+                    hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
@@ -1335,6 +1352,14 @@ Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& regist
         return Diagnostic{Error::CallbackFailed,{},"stream hook failed"};
     }
 }
+
+Result<StreamReport> deploy_stream(const Dag& dag,const OperatorRegistry& registry,
+                                   const ProcessLayout& layout,RunId run,Time windows,
+                                   const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
+    std::optional<detail::StreamCut> cut;
+    return run_stream(dag,registry,layout,run,windows,codec,std::move(hooks),timeout,cut);
+}
+
 Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& registry,
                                    const ProcessLayout& layout,StreamFollower source,Time windows,
                                    const PayloadCodec& codec,StreamHooks hooks,milliseconds timeout) {
@@ -1357,21 +1382,34 @@ Result<StreamReport> follow_stream(const Dag& dag,const OperatorRegistry& regist
         if (getrandom(ids,sizeof(ids),0)!=sizeof(ids))
             return Diagnostic{Error::WorkerUnavailable,{},"standby identity unavailable"};
         const RunId run{ids[0],ids[1],prior.epoch+1,1};
+        std::optional<detail::StreamCut> cut;
         bool superseded = false;
         hooks.standby = StreamStandby{prior,std::move(packet),[&] {
             if (source.ready) source.ready(prior);
             if (source.alternating &&
                 source.offers.send_packet(hooks.standby->preview)!=ipc::Status::Ok) return false;
-            const auto status = receive();
+            const auto deadline = steady_clock::now()+timeout;
+            auto status = receive();
+            bool synced = true;
+            if (source.alternating && layout.standby_presync &&
+                status==ipc::Status::Ok && packet==committed(prior)) {
+                // Still wait for withdrawal or confirmed loss, even on I/O
+                // failure. A hint never grants the lease or restarts the timer.
+                synced = cut->presync_directory(hooks.takeover_trace);
+                const auto left = ceil<milliseconds>(deadline-steady_clock::now());
+                if (left<=0ms) return false;
+                status = source.offers.receive_packet(source.primary,packet,left);
+            }
             if (status==ipc::Status::Ok) {
                 if (source.alternating && packet!=withdraw(prior)) return false;
                 if (source.retired) source.retired(prior);
                 superseded = true;
                 return false;
             }
-            return status==ipc::Status::Lost && source.confirm_loss(prior);
+            return status==ipc::Status::Lost && source.confirm_loss(prior) && synced;
         }};
-        auto result = deploy_stream(dag,registry,layout,run,windows,codec,hooks,timeout);
+        auto result = run_stream(dag,registry,layout,run,windows,codec,hooks,timeout,cut);
+        cut.reset();
         if (!superseded) return result;
         // The previous preparation was cancelled at Ready, before lease
         // acquisition. All its threads and children have now been reaped.

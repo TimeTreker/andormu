@@ -21,6 +21,7 @@ struct ProcessLayout {
     Time interior_poll_us = 0; // dispatcher only, strictly after the rolling window boundary
     Time checkpoint_reserve_us = 0; // window prewrite offset from activation, zero follows intent immediately
     bool checkpoint_precreate = false; // reserve the private pending name before drain
+    bool standby_presync = false; // paired standby may sync after a matching committed notice
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -130,6 +131,8 @@ struct TakeoverTrace {
     // Inside verification. A checked envelope is not yet a validated cut.
     Time locked = 0, syncing = 0, synced = 0, loaded = 0;
     SyncActivity directory_activity{};
+    Time presync_begin = 0, presync_end = 0; // before confirmed loss, no lease
+    bool reused_directory_sync = false;
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

@@ -115,6 +115,12 @@ int main() {
     auto direct = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: direct_4k");
     CHECK(std::get<ProcessLayout>(direct).checkpoint_direct_4k);
     CHECK(!std::get<ProcessLayout>(direct).checkpoint_precreate);
+    CHECK(!std::get<ProcessLayout>(direct).standby_presync);
+    auto early = parse("{x: [io,cpu]}\n  standby_directory_sync: on_commit");
+    CHECK(std::get<ProcessLayout>(early).standby_presync);
+    auto late = parse("{x: [io,cpu]}\n  standby_directory_sync: on_promotion");
+    CHECK(!std::get<ProcessLayout>(late).standby_presync);
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  standby_directory_sync: off")));
     auto precreated = parse("{x: [io,cpu]}\n  checkpoint_io: precreate");
     CHECK(std::get<ProcessLayout>(precreated).checkpoint_precreate);
     CHECK(!std::get<ProcessLayout>(precreated).checkpoint_direct_4k);

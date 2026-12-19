@@ -362,6 +362,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         prewrites = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
         paths = defaultdict(list)
+        presyncs = defaultdict(list)
         exit_rows = defaultdict(list)
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
@@ -400,6 +401,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                          WINDOWS[tags.get("cut_mode", mode)])
                 if trace_slack:
                     paths[group].append((slack_path(row), stage == "resumed"))
+                    if "presync" in row:
+                        presyncs[group].append(row["presync"])
                 if exits:
                     exit_rows[group].append(exit_sample(row))
             if sync_threshold_us is not None:
@@ -476,6 +479,11 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok in rows),
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
+                # Nested inside observer + exit. Never add it to elapsed.
+                if early := presyncs.get((side, layout, version)):
+                    costs = [e["end_us"] - e["begin_us"] for e in early]
+                    report["slack"][-1]["presync"] = dict(observed=len(early), reused=sum(
+                        e["reused"] for e in early), median_us=median(costs), max_us=max(costs))
         if exits:
             report["exits"] = [dict(side=side, layout=layout, version=version, **exit_stats(rows))
                                for (side, layout, version), rows in sorted(exit_rows.items())]

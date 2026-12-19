@@ -394,6 +394,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.checkpoint_reserve_us = 50000;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.standby_presync = !groups.standby_presync;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_precreate = !groups.checkpoint_precreate;
     CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
@@ -594,6 +597,54 @@ void follow(bool replay) {
     }
 }
 
+// A Ready echo and a committed notice grant no execution rights. A
+// mismatched or repeated notice must be rejected even from the right pid.
+void invalid_notice(bool duplicate) {
+    Directory dir;
+    auto groups = layout;
+    groups.standby_presync = true;
+    auto [sender,receiver] = ipc::Channel::pair();
+    const auto parent = getpid();
+    const auto pid = fork();
+    CHECK(pid>=0);
+    if (!pid) {
+        receiver.close();
+        StreamHooks active;
+        ipc::Packet preview;
+        active.offer = [&](RunId run,const ipc::Packet& packet) {
+            CHECK(run==first && sender.send_packet(packet)==ipc::Status::Ok);
+            preview = packet;
+        };
+        active.retired = [&](Time,const DeploymentReport&) {
+            ipc::Packet echo;
+            CHECK(sender.receive_packet(parent,echo,std::chrono::seconds(1))==ipc::Status::Ok);
+            CHECK(echo==preview);
+            ipc::wire::Writer w;
+            w.string("cpu-committed-1");
+            detail::put_run(w,duplicate ? first : next);
+            CHECK(sender.send_packet(w.bytes)==ipc::Status::Ok);
+            if (duplicate) CHECK(sender.send_packet(w.bytes)==ipc::Status::Ok);
+            return true;
+        };
+        auto result = launch(dir,first,1,Mode::Normal,active,"counter-v1",groups);
+        CHECK(std::get<StreamReport>(result).timing_pass());
+        _exit(0);
+    }
+    sender.close();
+    StreamHooks hooks;
+    TakeoverTrace trace;
+    hooks.takeover_trace = &trace;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true};
+    bool confirmed = false;
+    auto result = follow_stream(dag,registry(Mode::Normal,dir),groups,
+        {std::move(receiver),pid,first,[&](RunId) { confirmed = true; return false; },{},true},
+        1,mock_codec(),hooks);
+    joined(pid);
+    CHECK(!confirmed && failed(result,Error::InvalidBoundary) && !trace.released && !trace.locked);
+    CHECK(bool(trace.presync_end)==duplicate && !trace.reused_directory_sync);
+    CHECK(ticks(dir)=="0\n1\n");
+}
+
 void late_grant() {
     Directory dir;
     CHECK(std::get<StreamReport>(launch(dir,first,1,Mode::Normal)).timing_pass());
@@ -732,6 +783,7 @@ void coverage_rotation(bool split) {
     Directory dir;
     auto groups = layout;
     const auto offset = dag.window_us-1;
+    groups.standby_presync = split;
     if (split) groups.checkpoint_reserve_us = offset;
     else groups.checkpoint_stage_us = offset;
     groups.checkpoint_planner_per_window = true;
@@ -905,6 +957,8 @@ int main(int argc,char** argv) {
         intent_failure();
         coverage_rotation(false);
         coverage_rotation(true);
+        invalid_notice(false);
+        invalid_notice(true);
         hot_standby(1000);
         advanced_boundary(4096);
         advanced_boundary(4096,true,true);

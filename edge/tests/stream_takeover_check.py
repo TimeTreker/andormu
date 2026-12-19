@@ -662,6 +662,38 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_trace(parse(self.sample, 0, 80), row + "\nreap_us 90 1100 310", "hot")
 
+    def test_presync(self):
+        rows = ("coverage_us 1 77000 0\ncoverage_us 2 77000 100\ncoverage_us 3 77000 100\n"
+                "reap_us 90 1100 310\npromotion_us 450 5 10 20 0 25\n")
+        early = "presync_us 10 540 1\n"
+        item = parse(self.sample, 0, 80)
+        validate_trace(item, rows + early, "paired")
+        self.assertTrue(item["presync"]["reused"])
+        header = dict(rounds=1, max_first_start_us=80, mode="paired", sha256={})
+        counts = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        def report(sample):
+            lines = map(json.dumps, (header, dict(sample, index=0, exit=0), counts))
+            return next(summarize(lines, trace_slack=True))["slack"][0]
+
+        metrics = report(item)
+        self.assertEqual(metrics["presync"], dict(observed=1, reused=1, median_us=530, max_us=530))
+        self.assertEqual(sum(x["median_us"] for x in metrics["elapsed"].values()), 3000-335)
+        for changed in (dict(reused=1), dict(end_us=541), dict(begin_us=False)):
+            with self.assertRaises(ValueError):
+                report(dict(item, presync={**item["presync"], **changed}))
+        fallback = parse(self.sample, 0, 80)
+        validate_trace(fallback, rows.replace("20 0 25", "20 140 25") + "presync_us 10 540 0", "paired")
+        self.assertFalse(fallback["presync"]["reused"])
+        for bad in (early*2, "presync_us 0 541 0", "presync_us 20 10 0", "presync_us -1 2 1",
+                    "presync_us 10 30 2", "presync_us 2 1", early + "promotion_thread 10 1 0"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), rows + bad, "paired")
+        for bad in (rows.replace("20 0 25", "20 2 25"), rows.split("promotion_us")[0]):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), bad + early, "paired")
+        with self.assertRaises(ValueError):
+            validate_trace(parse(self.sample, 0, 80), "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\npresync_us 3 4 1", "hot")
+
     def test_extended_coverage(self):
         for n, mode in ((5, "paired-five"), (6, "paired-six")):
             item = parse(self.sample, 0, 80)

@@ -605,6 +605,14 @@ int main(int argc,char** argv) {
                       << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
                       << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
             std::cerr << "promotion_thread " << trace.directory_activity << '\n';
+            if (trace.presync_begin) {
+                CHECK(paired && layout.standby_presync && sample->commit.durable<=trace.presync_begin);
+                CHECK(trace.presync_begin<=trace.presync_end && trace.presync_end<=noticed);
+                CHECK(!trace.reused_directory_sync || (trace.syncing && trace.syncing==trace.synced));
+                std::cerr << "presync_us " << trace.presync_begin-sample->commit.durable << ' '
+                          << trace.presync_end-sample->commit.durable << ' '
+                          << trace.reused_directory_sync << '\n';
+            } else CHECK(!trace.reused_directory_sync);
         }
         std::cout << "hot " << (ready ? at-ready : 0) << ' '
                   << elapsed(trace.released,trace.verified) << ' '

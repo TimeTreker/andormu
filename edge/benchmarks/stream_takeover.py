@@ -130,8 +130,8 @@ def check_activity(activity, elapsed_us):
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
-        if "promotion_activity" in result:
-            raise ValueError("thread activity without promotion")
+        if "promotion_activity" in result or "presync" in result:
+            raise ValueError("sync evidence without promotion")
         return  # Earlier probes and failures before the standby reached the guard.
     p = result["promotion"]
     if (result["result"] == "no_cut" or not isinstance(p, dict) or
@@ -139,6 +139,15 @@ def check_promotion(result, mode):
         raise ValueError("invalid promotion trace")
     check_activity(result.get("promotion_activity"), p["sync_us"])
     notice, gap, *parts = (p[k] for k in PROMOTION)
+    if "presync" in result:
+        early = result["presync"]
+        if (not mode.startswith("paired") or not isinstance(early, dict) or
+                set(early) != {"begin_us", "end_us", "reused"} or
+                type(early["begin_us"]) is not int or type(early["end_us"]) is not int or
+                type(early["reused"]) is not bool or
+                not 0 <= early["begin_us"] <= early["end_us"] <= result["observer_us"] + notice or
+                (early["reused"] and (p["sync_us"] != 0 or result.get("promotion_activity") is not None))):
+            raise ValueError("invalid standby directory presync")
     if ((mode == "hot") != (notice == -1) or notice > result["master_exit_us"] or gap < 0 or
             any(a == -1 and b != -1 for a, b in zip(parts, parts[1:])) or
             (parts[0] >= 0 and gap >= result["release_slack_us"])):
@@ -234,6 +243,11 @@ def validate_trace(result, stderr, mode):
                                                              after_master_us=at, code=code))
         if fields and fields[0] == "reap_us":
             exits.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "presync_us":
+            if "presync" in result or len(fields) != 4 or fields[3] not in ("0", "1"):
+                raise ValueError("invalid presync fields")
+            result["presync"] = dict(begin_us=int(fields[1]), end_us=int(fields[2]),
+                                     reused=fields[3] == "1")
         if fields and fields[0] == "promotion_thread":
             if "promotion_activity" in result or len(fields) != 4:
                 raise ValueError("invalid promotion activity fields")
@@ -246,8 +260,8 @@ def validate_trace(result, stderr, mode):
             failures.append(fields[1:])
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
-    if "promotion_activity" in result and not promotions:
-        raise ValueError("thread activity without promotion")
+    if ("promotion_activity" in result or "presync" in result) and not promotions:
+        raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
         if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1
                 or len(predecessors) > len(failures)):
