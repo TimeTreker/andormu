@@ -537,6 +537,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **同深度磁盘验收（T262）。** [两批接管记录](../review/stream-matched-storage-trials.jsonl)共 160 次中 62 次达到目标，6 次按时。复核 280 个配对位置，第四窗共同到达的 14 对中正文同步至少 2 ms 从 9 次降到 1 次，请求至收集至少 2 ms 从 0 次增加到 6 次。
 
+**半载控制输入归因（T263）。** [48 次记录](../review/stream-mailbox-misses.json)按回执摘要匹配原批次，核对控制缺输入和车辆状态错槽两项总数。定时等待半载下有 97 个控制实例首先追溯到车辆状态工作线程错槽。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
