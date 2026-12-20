@@ -116,6 +116,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.intent_poll_us);
         if (layout.pause_intent) h.add("pause-intent-poll");
         if (layout.hint_before_collect) h.add("intent-before-collect");
+        if (layout.hint_before_seal) h.add("intent-before-seal");
     }
     if (layout.restore_poll_us) {
         h.add("restore-poll-us");
@@ -551,7 +552,8 @@ ipc::Status receive_checkpoint(const ipc::Channel& channel,pid_t peer,ipc::Packe
 bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
                        RunId run,Time start,const BoundaryState& b,
                        const std::map<std::string,Time>& expires,const Exchange& pool,
-                       std::chrono::milliseconds timeout,CommitTrace* trace) {
+                       std::chrono::milliseconds timeout,CommitTrace* trace,
+                       const DurableFile::SealHint& hint) {
     using namespace std::chrono;
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
     if (trace) trace->collecting = now();
@@ -621,7 +623,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     if (trace) trace->saving = now();
     SyncTimes times;
     auto* sample = trace ? &times : nullptr;
-    const bool ok = implicit ? file->save_padded_window(w,sample) : file->save_window(w,sample);
+    const bool ok = implicit ? file->save_padded_window(w,sample) : file->save_window(w,sample,hint);
     if (!trace) return ok;
     if (ok) {
         trace->durable = now();

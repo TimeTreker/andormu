@@ -29,7 +29,7 @@ struct ProcessLayout {
     std::string stream_receipt_lane{}; // promote one source inside a completed batch
     Time receipt_poll_us = 0; // dispatcher only, from the selected lane's handoff
     std::set<std::string> interior_poll_lanes{}; // empty applies the floor to every interior release
-    Time intent_poll_us = 0; // wake the persistent Master planner after a committed cut
+    Time intent_poll_us = 0; // bounded wake hint for the persistent Master planner
     ReceiptWake receipt_wake = ReceiptWake::Locked;
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     bool deferred_pair = false; // two private mailboxes, signal in order after the second decision
@@ -44,6 +44,7 @@ struct ProcessLayout {
     bool release_mailbox_after_scheduler = false; // supervised independent source only
     bool hint_before_collect = false; // advisory only, before snapshot collection
     bool release_only_on_timer = false; // restrict after-scheduler release to confirmed no-signal handoffs
+    bool hint_before_seal = false; // only after a successful single-page body barrier
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

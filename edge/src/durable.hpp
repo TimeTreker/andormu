@@ -3,6 +3,7 @@
 #include "wire.hpp"
 
 #include <ctime>
+#include <functional>
 
 namespace andormu::edge::detail {
 inline bool boot_id(const std::string& value) {
@@ -76,7 +77,10 @@ public:
     static ipc::wire::Writer page_marker(RunId);
     bool reserve_marker(RunId);
     bool reserved() const { return window_>=0; }
-    bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
+    // Synchronous planner hint only. Never store it, run it on a buffered
+    // fallback, or acknowledge durability before the seal barrier.
+    using SealHint = std::function<void()>;
+    bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr,const SealHint& = {});
     // Append implicit zeros only within a private, pre-synced window.
     bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Only a metadata pin and a directory barrier. No image contents,
@@ -101,7 +105,7 @@ private:
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
     bool pin_image(int& slot);
-    bool seal_window(const ipc::wire::Writer&,SyncTimes*);
+    bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
     bool marker_window_ = false;
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);

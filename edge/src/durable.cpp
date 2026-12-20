@@ -262,7 +262,7 @@ bool DurableFile::reserve_marker(RunId run) {
     return true;
 }
 
-bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times) {
+bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times,const SealHint& hint) {
     if (times) *times = {};
     failed_ = true;
     if (!qualified() || !record.valid || record.bytes.size()!=direct_bytes-overhead ||
@@ -290,8 +290,12 @@ bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times) 
     if (times) times->body_begin = stamp();
     if (!transfer(window_,bytes.data()+seal+1,bytes.size()-seal-1,true)) return false;
     if (times) times->body_end = stamp();
-    if (!sync_file(window_,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr) ||
-        !current() || lseek(window_,seal,SEEK_SET)!=static_cast<off_t>(seal) ||
+    if (!sync_file(window_,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr))
+        return false;
+    // Still failed and unsealed. Revalidate the inode after the hint,
+    // including when the dispatcher was preempted during the notification.
+    if (hint) hint();
+    if (!current() || lseek(window_,seal,SEEK_SET)!=static_cast<off_t>(seal) ||
         !transfer(window_,bytes.data()+seal,1,true) ||
         !sync_file(window_,times ? &times->seal : nullptr,true,times ? &times->seal_span : nullptr) ||
         !current()) return false;
@@ -427,10 +431,10 @@ bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool def
     return true;
 }
 
-bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times) {
+bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times,const SealHint& hint) {
     if (stage_==Stage::Idle) return save(record,times);
     if (stage_!=Stage::Ready || !owned()) return false;
-    if (marker_window_ && record.bytes.size()==reserved_bytes_) return seal_window(record,times);
+    if (marker_window_ && record.bytes.size()==reserved_bytes_) return seal_window(record,times,hint);
     if ((direct_4k_ || marker_window_) && window_>=0 && record.bytes.size()!=reserved_bytes_) {
         if (!record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
         // Do not resize a marker or mix I/O modes. A non-fitting v1 record uses

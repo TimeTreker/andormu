@@ -116,8 +116,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.hint_before_seal && (!layout.checkpoint_sealed_4k || layout.hint_before_collect))
+        return Diagnostic{Error::InvalidProgram,{},"before_seal needs sealed_4k and a single hint phase"};
     if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
-        ((layout.pause_intent || layout.hint_before_collect) && !layout.intent_poll_us) ||
+        ((layout.pause_intent || layout.hint_before_collect || layout.hint_before_seal) && !layout.intent_poll_us) ||
         (layout.intent_poll_us && layout.checkpoint_planner_per_window))
         return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
@@ -1024,8 +1026,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto start = doc["spec"]["intent_poll_start"]) {
             const auto policy = name(start);
-            if (policy!="after_commit" && policy!="before_collect")
-                return Diagnostic{Error::InvalidProgram,{},"expected after_commit or before_collect for intent_poll_start"};
+            if (policy!="after_commit" && policy!="before_collect" && policy!="before_seal")
+                return Diagnostic{Error::InvalidProgram,{},"unknown intent_poll_start"};
+            layout.hint_before_seal = policy=="before_seal";
             layout.hint_before_collect = policy=="before_collect";
         }
         if (auto mode = doc["spec"]["intent_poll_mode"]) {
@@ -1610,17 +1613,18 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 // carries no job and cannot publish on a rejected save,
                 // failed observer or stop. Only take() installs the intent.
                 const bool hint = more && layout.intent_poll_us && (hooks.coverage || hooks.offer);
-                if (hint && layout.hint_before_collect)
-                    ahead.anticipate_intent(origin,frame.end_us,trace!=nullptr);
-                if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
+                auto wake_planner = [&] { ahead.anticipate_intent(origin,frame.end_us,trace!=nullptr); };
+                if (hint && layout.hint_before_collect) wake_planner();
+                detail::DurableFile::SealHint before_seal;
+                if (hint && layout.hint_before_seal) before_seal = std::ref(wake_planner);
+                if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace,before_seal))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");
                 // A best-effort hint can only advance a directory barrier.
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)
                     hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
-                if (hint && !layout.hint_before_collect)
-                    ahead.anticipate_intent(origin,frame.end_us,trace!=nullptr);
+                if (hint && !layout.hint_before_collect && !layout.hint_before_seal) wake_planner();
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};

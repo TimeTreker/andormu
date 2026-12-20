@@ -1233,13 +1233,18 @@ void reconcile() {
 }
 }  // namespace
 
-// A wake before collection cannot commit an intent past a veto. Exercise
+// An early wake cannot commit an intent past a veto. Exercise
 // the non-tracing path as well as the audited late-observer path above.
-static void early_hint_veto(bool stop) {
+static void early_hint_veto(bool stop,bool seal=false) {
     Directory dir;
     auto groups = layout;
     groups.intent_poll_us = 1000;
-    groups.hint_before_collect = true;
+    groups.hint_before_collect = !seal;
+    if (seal) {
+        groups.checkpoint_sealed_4k = true;
+        groups.checkpoint_reserve_bytes = 4096;
+        groups.hint_before_seal = true;
+    }
     StreamHooks hooks;
     unsigned offered = 0, retired = 0;
     hooks.offer = [&](RunId run,const ipc::Packet& preview) {
@@ -1258,10 +1263,53 @@ static void early_hint_veto(bool stop) {
     CHECK(retired==1 && offered==1 && ticks(dir)=="0\n1\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first && point->next_begin_us==dag.window_us);
+    if (seal) {
+        groups.hint_before_collect = true;
+        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidProgram));
+        groups.hint_before_collect = groups.hint_before_seal = false;
+        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
+        CHECK(ticks(dir)=="0\n1\n");
+    }
+}
+
+static void seal_hint_order() {
+    Directory dir;
+    auto groups = layout;
+    groups.checkpoint_sealed_4k = true;
+    groups.checkpoint_reserve_bytes = 4096;
+    groups.hint_before_seal = true;
+    groups.intent_poll_us = 1000;
+    StreamHooks hooks;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    hooks.offer = [](RunId,const ipc::Packet&) {};
+    Time body = 0, sealing = 0, saved = 0;
+    hooks.retired = [&](Time index,const DeploymentReport&) {
+        if (!index) {
+            body = trace.checkpoint_sync.file_end;
+            sealing = trace.checkpoint_sync.seal_begin;
+            saved = trace.durable;
+            CHECK(body && trace.checkpoint_sync.seal_end<=saved && !trace.intent_hint.issued);
+        } else {
+            const auto& hint = trace.intent_hint;
+            CHECK(index==1 && body<=hint.issued && hint.issued<=sealing);
+            CHECK(hint.issued<hint.until && hint.until<=hint.issued+groups.intent_poll_us);
+            CHECK(saved<=trace.intent_queued && trace.intent_queued<=trace.intent_started);
+        }
+        return true;
+    };
+    CHECK(std::get<StreamReport>(launch(dir,first,2,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
+    CHECK(ticks(dir)=="0\n1\n2\n3\n");
 }
 
 int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
+    if (argc==2 && std::string_view(argv[1])=="--seal") {
+        early_hint_veto(false,true);
+        early_hint_veto(true,true);
+        seal_hint_order();
+        return 0;
+    }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         check_thread_observation();
         stage_cycle();

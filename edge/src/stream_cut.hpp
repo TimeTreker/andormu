@@ -75,6 +75,6 @@ public:
     bool begin(RunId,SyncTimes* = nullptr);
     bool commit(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,Time,
                 const BoundaryState&,const std::map<std::string,Time>& expires,
-                const Exchange&,std::chrono::milliseconds timeout,CommitTrace*);
+                const Exchange&,std::chrono::milliseconds timeout,CommitTrace*,const DurableFile::SealHint&);
 };
 }  // namespace andormu::edge::detail

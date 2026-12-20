@@ -211,6 +211,13 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(intent+"1000")).intent_poll_us==1000);
     const auto when = intent+"300\n  intent_poll_start: ";
     CHECK(std::get<ProcessLayout>(parse(when+"before_collect")).hint_before_collect);
+    const std::string page = "\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: sealed_4k";
+    const auto seal = std::get<ProcessLayout>(parse(when+"before_seal"+page));
+    CHECK(seal.hint_before_seal && !seal.hint_before_collect && seal.intent_poll_us==300);
+    CHECK(std::holds_alternative<Diagnostic>(parse(when+"before_seal")));
+    CHECK(std::holds_alternative<Diagnostic>(parse(intent+"0\n  intent_poll_start: before_seal"+page)));
+    CHECK(std::holds_alternative<Diagnostic>(
+        parse(when+"before_seal"+page+"\n  checkpoint_planner: per_window")));
     CHECK(!std::get<ProcessLayout>(parse(when+"after_commit")).hint_before_collect);
     for (auto value : {"other","[]","null","true","before_collect\n  checkpoint_planner: per_window"})
         CHECK(std::holds_alternative<Diagnostic>(parse(when+value)));

@@ -346,7 +346,12 @@ void sealed_window() {
         writes = 0;
 #endif
         detail::SyncTimes times;
-        const bool ok = owner->save_window(cut,&times);
+        unsigned hints = 0;
+        const bool ok = owner->save_window(cut,&times,[&] {
+            CHECK(times.file_span.end && !times.seal_span.begin && !owner->owned());
+            ++hints;
+        });
+        CHECK(hints==unsigned(error==Fault::None || error==Fault::Trailer || error==Fault::SealSync));
         CHECK(ok==(error==Fault::None) && owner->owned()==ok);
 #ifdef EDGE_TEST_IO_ERRORS
         CHECK(armed==Fault::None);
@@ -372,19 +377,30 @@ void sealed_window() {
         CHECK(recovery->stage_next_intent(intent,size,nullptr,false));
         CHECK(!recovery->reserve_marker(anchor) && !recovery->owned());
     }
-    for (bool replace : {false,true}) {
+    enum class Replace { None, BeforeBody, BeforeSeal };
+    for (auto replace : {Replace::None,Replace::BeforeBody,Replace::BeforeSeal}) {
         Directory dir;
         auto owner = DurableFile::open(dir.path,true);
         CHECK(owner && owner->save(active) && owner->stage_next_intent(intent,size,nullptr,false));
         CHECK(owner->reserve_marker(anchor));
-        if (replace) {
-            std::filesystem::rename(dir.path+"/image",dir.path+"/moved");
-            std::ofstream(dir.path+"/image") << "other";
-            CHECK(!owner->save_window(cut) && !owner->owned());
+        if (replace!=Replace::None) {
+            auto swap_image = [&] {
+                std::filesystem::rename(dir.path+"/image",dir.path+"/moved");
+                std::ofstream(dir.path+"/image") << "other";
+            };
+            if (replace==Replace::BeforeBody) swap_image();
+            bool hinted = false;
+            CHECK(!owner->save_window(cut,nullptr,[&] {
+                CHECK(replace==Replace::BeforeSeal);
+                swap_image();
+                hinted = true;
+            }) && !owner->owned());
+            CHECK(hinted==(replace==Replace::BeforeSeal));
             CHECK(std::filesystem::file_size(dir.path+"/image")==5);
         } else {
             cut.bytes.push_back(1);
-            CHECK(owner->save_window(cut) && owner->load()==cut.bytes);
+            // The over-sized cut uses the ordinary buffered publication.
+            CHECK(owner->save_window(cut,nullptr,[]{ CHECK(false); }) && owner->load()==cut.bytes);
             CHECK(owner->save(intent) && owner->load()==intent.bytes);
             cut.bytes.pop_back();
         }
