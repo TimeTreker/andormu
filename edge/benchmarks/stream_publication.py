@@ -14,6 +14,28 @@ def percentiles(samples):
                 p99_us=values[(99*n-1)//100], p999_us=values[(999*n-1)//1000], max_us=values[-1])
 
 
+def receipt_wakes(rows, threshold):
+    """Split validated slow enqueues at the worker's pre-notify timestamp."""
+    totals = dict(coalesced=0, unobserved=0, acquired_before_notify=0)
+    before, after = [], []
+    for queued, notifying, acquired, _, first in rows:
+        if not first:
+            totals["coalesced"] += 1
+        elif notifying < 0:
+            totals["unobserved"] += 1
+        else:
+            # The dispatcher can already have taken the receipt before
+            # the worker gets CPU time to call notify_one.
+            split = min(notifying, acquired)
+            before.append(split - queued)
+            after.append(acquired - split)
+            totals["acquired_before_notify"] += int(acquired < notifying)
+    if before:
+        for key, values in (("before_us", before), ("after_us", after)):
+            totals[key] = dict(percentiles(values), at_least=sum(v >= threshold for v in values))
+    return totals
+
+
 def wake_interval(sample, commands, producer):
     """Return the real notification on the producer clock, or None for a due timer."""
     offset, command = commands[producer]
@@ -56,7 +78,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     if not nodes or len(set(nodes)) != len(nodes):
         raise ValueError("expected distinct producer names")
     counts = defaultdict(Counter)
-    slow = defaultdict(Counter)
+    slow = defaultdict(lambda: defaultdict(list))
     lock_counts = defaultdict(Counter)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
@@ -139,7 +161,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 costs["claim_to_publication"].append(published - sample["start"])
                 costs["planned_to_publication"].append(published - sample["planned"])
                 if acquired - queued >= queue_threshold_us:
-                    slow[key][DISPATCHER_ACTIVITY[state]] += 1
+                    slow[key][DISPATCHER_ACTIVITY[state]].append(sample["queue"])
                     if (relocking := sample.get("locks", {}).get("relocking")) is not None:
                         # Only control enqueues have a measured relock. Clip
                         # each interval to the queued part of this one check.
@@ -161,7 +183,11 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                                latency={k: percentiles(v) for k, v in intervals[key].items()}))
             if queue_threshold_us is not None:
                 groups[-1]["slow_queue"] = dict(threshold_us=queue_threshold_us,
-                                                 by_activity=dict(slow[key]))
+                                                 by_activity={k: len(v) for k, v in slow[key].items()})
+                if slow[key]:
+                    groups[-1]["slow_queue"]["receipt_wakes"] = {
+                        k: receipt_wakes(v, queue_threshold_us) for k, v in slow[key].items()
+                    }
                 if data.get("audit_locks"):
                     groups[-1]["slow_queue"]["relock"] = dict(lock_counts[key])
                     if control_segments[key]:

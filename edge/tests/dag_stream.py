@@ -383,11 +383,27 @@ with TemporaryDirectory() as tmp:
     for threshold, counts in ((7, {"timer": 2}), (8, {})):
         detail = stream_publication.verify(root, data, ["a"], queue_threshold_us=threshold)
         for item in detail["groups"]:
-            assert item["slow_queue"] == dict(threshold_us=threshold, by_activity=counts)
+            slow = item["slow_queue"]
+            assert slow["threshold_us"] == threshold and slow["by_activity"] == counts
+            if counts:
+                wakes = slow["receipt_wakes"]["timer"]
+                assert wakes["before_us"]["observed"] == wakes["after_us"]["observed"] == 2
+                assert wakes["before_us"]["max_us"] == 1 and wakes["after_us"]["max_us"] == 6
+                assert not wakes["after_us"]["at_least"]
+            else:
+                assert "receipt_wakes" not in slow
             for stage, duration in dict(claim_to_finish=9, claim_to_publication=59,
                                         planned_to_publication=60, queue_during_control=0,
                                         queue_outside_control=7).items():
                 assert item["latency"][stage]["p99_us"] == duration
+    # A missing pre-notify reading and a coalesced receipt contribute no
+    # durations. A late reading is clipped at acquisition, including ties.
+    wakes = stream_publication.receipt_wakes([(1, -1, 9, 1, 0), (1, -1, 9, 1, 1),
+                                              (1, 12, 9, 1, 1), (1, 9, 9, 1, 1),
+                                              (1, 1, 9, 1, 1)], 8)
+    assert wakes["unobserved"] == wakes["coalesced"] == wakes["acquired_before_notify"] == 1
+    assert wakes["before_us"]["observed"] == 3 and wakes["before_us"]["at_least"] == 2
+    assert wakes["after_us"]["at_least"] == 1 and wakes["after_us"]["p50_us"] == 0
     for invalid in (True, 0, -1, 1.5):
         try:
             stream_publication.verify(root, data, ["a"], queue_threshold_us=invalid)
