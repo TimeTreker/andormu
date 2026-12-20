@@ -486,6 +486,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if count < 1 or limit < 0 or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
+        rejections = []
         observed, events = 0, Counter()
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
@@ -654,6 +655,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
             groups.setdefault(key, Counter())[stage] += 1
+            if timing and "standby_reject" in row:
+                rejections.append(dict(index=i, group=key, stage=stage,
+                                       intent_slack_us=slack_path(row)["intent"], **row["standby_reject"]))
             at = stage
             if result == "no_cut":
                 at = primary_boundary(row, tags.get("cut_mode", mode))
@@ -679,6 +683,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 dict(target=depth, version=version, **counts)
                 for (depth, version), counts in sorted(paired_windows.items())]
         if timing:
+            if rejections:
+                report["standby_rejections"] = rejections
             if crossings:
                 report["crossed_barriers"] = dict(crossings)
             report["no_cut"] = results["no_cut"]

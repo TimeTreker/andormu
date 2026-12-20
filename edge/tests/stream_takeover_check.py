@@ -694,6 +694,38 @@ class Takeover(unittest.TestCase):
             self.assertNotIn("phases", stats)
             self.assertNotIn("crossed_directory", stats)
 
+    def test_standby_reject(self):
+        row = self.sample.replace("resumed 1000 80", "rejected 1000 1 -500")
+        log = ("reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+               "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n")
+        def reject(detail, sample=row):
+            item = parse(sample, 3, 80)
+            validate_trace(item, log + "standby_reject " + detail, "hot")
+            self.assertFalse(item["passed"])
+            return item["standby_reject"]
+        self.assertEqual(reject("activation 2"), dict(phase="activation", domain=2))
+        self.assertEqual(reject("timing 29 1 0")["first_observed_us"], 29)
+        self.assertEqual(reject("timing -1 3 2")["incomplete"], 2)
+        failed = dict(parse(row, 3, 80), index=0, exit=3)
+        validate_trace(failed, log + "standby_reject timing 12 2 1", "hot")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(rejected=1), passed=0, checks_pass=False)
+        report, = summarize(map(json.dumps, (header, failed, totals)), timing=True)
+        self.assertEqual(report["standby_rejections"], [
+            dict(index=0, group="single", stage="after_intent", intent_slack_us=335,
+                 phase="timing", first_observed_us=12, events=2, incomplete=1)])
+        failed["standby_reject"]["events"] = True
+        with self.assertRaises(ValueError):
+            list(summarize(map(json.dumps, (header, failed, totals))))
+        for invalid in ("activation 0", "activation 17", "activation 1 3", "timing -2 3 2",
+                        "timing 25 0 0", "timing 10 0 -1", "activation 1\nstandby_reject activation 2"):
+            with self.assertRaises(ValueError):
+                reject(invalid)
+        with self.assertRaises(ValueError):
+            reject("timing 10 1 1", row.replace("1000 1 -500", "665 1 -500").replace("3000", "2665"))
+        with self.assertRaises(ValueError):
+            validate_trace(parse(self.sample, 0, 80), log + "standby_reject activation 1", "hot")
+
     def test_standby_intent(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         marker = "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n"

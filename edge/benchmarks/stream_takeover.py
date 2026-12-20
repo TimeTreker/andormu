@@ -150,10 +150,32 @@ def check_standby_intent(result, gap):
     check_activity(marker["directory_activity"], end - start)
 
 
+def check_standby_reject(result, gap):
+    if "standby_reject" not in result:
+        return
+    detail = result["standby_reject"]
+    if (result["result"] != "rejected" or "standby_intent" not in result or
+            not isinstance(detail, dict) or result.get("reconciliations") != 1):
+        raise ValueError("unexpected standby rejection")
+    if detail.get("phase") == "activation":
+        domain = detail.get("domain")
+        if (set(detail) != {"phase", "domain"} or type(domain) is not int or
+                not 1 <= domain <= 16 or ("worker_exits" in result and domain > len(result["worker_exits"]))):
+            raise ValueError("invalid expired grant")
+    else:
+        fields = ("first_observed_us", "events", "incomplete")
+        if (detail.get("phase") != "timing" or set(detail) != {"phase", *fields} or
+                any(type(detail[k]) is not int for k in fields) or
+                detail["first_observed_us"] < -1 or min(detail["events"], detail["incomplete"]) < 0 or
+                not (detail["events"] or detail["incomplete"]) or
+                result["release_slack_us"] <= gap + result["verify_us"] + result["restore_us"] + result["intent_us"]):
+            raise ValueError("invalid rejected standby window")
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
-        if "promotion_activity" in result or "presync" in result or "standby_intent" in result:
+        if any(k in result for k in ("promotion_activity", "presync", "standby_intent", "standby_reject")):
             raise ValueError("sync evidence without promotion")
         return  # Earlier probes and failures before the standby reached the guard.
     p = result["promotion"]
@@ -179,6 +201,7 @@ def check_promotion(result, mode):
     if verify >= 0 and (min(parts) < 0 or sum(parts) > verify):
         raise ValueError("inconsistent promotion duration")
     check_standby_intent(result, gap)
+    check_standby_reject(result, gap)
     if result["result"] == "resumed" and (
             result["release_slack_us"] <= gap + verify + result["restore_us"] + result["intent_us"]):
         raise ValueError("activation expired during promotion")
@@ -278,6 +301,16 @@ def validate_trace(result, stderr, mode):
             result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "standby_reject":
+            if "standby_reject" in result:
+                raise ValueError("duplicate standby rejection")
+            if len(fields) == 3 and fields[1] == "activation":
+                result["standby_reject"] = dict(phase="activation", domain=int(fields[2]))
+            elif len(fields) == 5 and fields[1] == "timing":
+                result["standby_reject"] = dict(phase="timing", first_observed_us=int(fields[2]),
+                                                 events=int(fields[3]), incomplete=int(fields[4]))
+            else:
+                raise ValueError("invalid standby rejection")
         if fields and fields[0] == "standby_intent_us":
             if "standby_intent" in result or len(fields) != len(INTENT_OFFSETS) + 4:
                 raise ValueError("invalid standby intent fields")
@@ -289,7 +322,7 @@ def validate_trace(result, stderr, mode):
             failures.append(fields[1:])
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
-    if ("promotion_activity" in result or "presync" in result or "standby_intent" in result) and not promotions:
+    if any(k in result for k in ("promotion_activity", "presync", "standby_intent", "standby_reject")) and not promotions:
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
         if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1

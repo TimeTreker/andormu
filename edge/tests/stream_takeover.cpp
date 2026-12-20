@@ -515,6 +515,8 @@ int main(int argc,char** argv) {
         return committed && actual.previous==previous && actual.identity==hooks.checkpoint->identity &&
                actual.origin_us+start==at && actual.next_begin_us==start;
     };
+    std::optional<RuntimeReport> rejected_resume;
+    if (sample && hot) hooks.rejected_timing = &rejected_resume;
     Time delay = -1;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(index==primary_windows && frame.runtime.activation==at);
@@ -651,6 +653,31 @@ int main(int argc,char** argv) {
         return 0;
     }
     if (const auto* d = std::get_if<Diagnostic>(&result)) {
+        // Original outcome stays rejected even if the first callback ran.
+        if (sample && hot && trace.durable) {
+            if (d->code==Error::InvalidBoundary && d->detail=="recovery activation elapsed") {
+                CHECK(!rejected_resume && !d->task.empty());
+                std::cerr << "standby_reject activation " << d->task << '\n';
+            } else if (rejected_resume) {
+                CHECK(rejected_resume->activation==at && d->code==Error::CallbackFailed);
+                Time earliest = -1;
+                std::size_t events = 0, incomplete = 0;
+                for (const auto& item : rejected_resume->domains) {
+                    const auto& domain = item.second;
+                    CHECK(domain.drained && domain.stopped);
+                    for (const auto& entry : domain.timing) events += entry.second.size();
+                    for (const auto& entry : domain.records) {
+                        const auto& row = entry.second;
+                        incomplete += row.outcome!=CpuOutcome::Completed;
+                        if (!row.started) continue;
+                        CHECK(*row.started>=start);
+                        if (earliest<0 || *row.started-start<earliest) earliest = *row.started-start;
+                    }
+                }
+                CHECK(events || incomplete);
+                std::cerr << "standby_reject timing " << earliest << ' ' << events << ' ' << incomplete << '\n';
+            }
+        }
         std::cerr << "resume: " << d->detail << '\n';
         std::cout << "rejected " << slack << ' ' << calls << ' ' << remaining << '\n';
         return d->code==Error::InvalidBoundary || d->code==Error::CallbackFailed ? 3 : 1;
