@@ -714,6 +714,25 @@ class Takeover(unittest.TestCase):
                                ("0 1 334\nstandby_grant_us 0 1 334", None)):
             with self.assertRaises(ValueError):
                 grant(stamps, domain)
+        def checked(readings, rejected=False):
+            probe = self.sample
+            extra = ""
+            if rejected:
+                probe = probe.replace("resumed 1000 80", "rejected 1000 1 -500")
+                extra = "standby_reject activation 2\n"
+            record = parse(probe, 3 if rejected else 0, 80)
+            validate_trace(record, log + "standby_grant_us 1 10 324\nstandby_checks_us " +
+                           readings + "\n" + extra, "hot")
+            return record
+        self.assertEqual(checked("3 324 324 5")["standby_checks"]["slack_us"], [324, 324, 5])
+        self.assertEqual(checked("3 324 0", True)["standby_checks"]["domains"], 3)
+        for bad in ("2 324", "2 325 5", "3 324 5 10", "2 324 0", "0 324", "17 324",
+                    "1 324 5", "1 324\nstandby_checks_us 1 324"):
+            with self.assertRaises(ValueError):
+                checked(bad)
+        for bad in ("3 324 -5 -6", "2 324 1", "1 324"):
+            with self.assertRaises(ValueError):
+                checked(bad, True)
         sample = grant("1 10 324")
         header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
         totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
@@ -1090,6 +1109,12 @@ class Takeover(unittest.TestCase):
         row = parse(sample, 0, 80)
         validate_handoffs(row, trace, "hot")
         self.assertEqual(row["barriers"]["save"][0]["seal"]["elapsed_us"], 60)
+        body = "body_write_us 1 1 4\n"
+        validate_handoffs(row, trace + body, "hot")
+        for bad in (body + body, "body_write_us 2 1 4", "body_write_us 1 -1 3",
+                    "body_write_us 1 3 2", "body_write_us 1 3 6"):
+            with self.assertRaises(ValueError):
+                validate_handoffs(parse(sample, 0, 80), trace + bad, "hot")
         validate_trace(row, "reap_us 90 1100 310", "hot")
         header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
         totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
@@ -1099,6 +1124,8 @@ class Takeover(unittest.TestCase):
         costs, = report["save_latency"]
         self.assertEqual(costs["save"]["p99_us"], 200)
         self.assertEqual(costs["seal"]["at_least"], 1)
+        self.assertEqual(costs["body_write"]["p99_us"], 3)
+        self.assertEqual(costs["write_to_sync"]["p99_us"], 1)
         self.assertNotIn("directory", costs)
         self.assertEqual(crossed_barrier(dict(row, collecting_slack_us=450), "save"), "save_seal_sync")
         for bad in (trace.split("seal_sync_us")[0], trace + trace.splitlines()[-1],

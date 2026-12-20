@@ -282,9 +282,15 @@ bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times) 
         times->blocks_before = allocated_blocks(window_);
         times->written_bytes = direct_bytes-seal;
     }
-    if (lseek(window_,seal+1,SEEK_SET)!=static_cast<off_t>(seal+1) ||
-        !transfer(window_,bytes.data()+seal+1,bytes.size()-seal-1,true) ||
-        !sync_file(window_,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr) ||
+    if (lseek(window_,seal+1,SEEK_SET)!=static_cast<off_t>(seal+1)) return false;
+    auto stamp = [] {
+        using namespace std::chrono;
+        return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    };
+    if (times) times->body_begin = stamp();
+    if (!transfer(window_,bytes.data()+seal+1,bytes.size()-seal-1,true)) return false;
+    if (times) times->body_end = stamp();
+    if (!sync_file(window_,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr) ||
         !current() || lseek(window_,seal,SEEK_SET)!=static_cast<off_t>(seal) ||
         !transfer(window_,bytes.data()+seal,1,true) ||
         !sync_file(window_,times ? &times->seal : nullptr,true,times ? &times->seal_span : nullptr) ||

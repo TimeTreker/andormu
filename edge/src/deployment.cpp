@@ -1458,8 +1458,13 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm);
-            if (promoting && hooks.takeover_trace)
-                hooks.takeover_trace->first_check = frame.runtime.first_recovery_check_us;
+            if (promoting && hooks.takeover_trace) {
+                auto& trace = *hooks.takeover_trace;
+                trace.first_check = frame.runtime.first_recovery_check_us;
+                trace.domain_count = frame.runtime.domains.size();
+                for (const auto& [domain,report] : frame.runtime.domains)
+                    trace.domain_checks.at(domain-1) = report.recovery_check_us;
+            }
             if (refused) return *refused;
             if (frame.runtime.fault==SupervisionFault::ActivationElapsed)
                 return Diagnostic{Error::InvalidBoundary,std::to_string(frame.runtime.failed_domain),

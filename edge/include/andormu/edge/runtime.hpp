@@ -25,6 +25,7 @@ struct DomainReport {
     bool degraded = false;
     // Live peer send times on the local monotonic clock. Zero when absent.
     Time registered_us = 0, ready_sent_us = 0;
+    Time recovery_check_us = 0; // actual recovery Activate deadline check, including rejection
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling

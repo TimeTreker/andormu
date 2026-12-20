@@ -100,6 +100,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [第四窗提前预写](../applications/autodrive/processes-cycle-wide.yaml)只改第四次偏移至 42.5 ms，其他三次仍为 72.5 ms。独立建立检查点。对照[正文同步与授权记录](../review/STREAM_WIDER_PREWRITE.zh-CN.md)，不得据此省略正文同步或授权前的目录同步。
 
+封存页的 `barriers.save[].body` 为正文后缀写入的开始和结束，均从保存开始计微秒。包含重试，不包含前面的定位、后续 `fdatasync` 和封存字节写入。`stream_boundary.py --sync-threshold-us 2000` 单列 `before_body`、`body_write`、`write_to_sync`，旧记录不补零。
+
 [后移实验](../applications/autodrive/processes-cycle-later.yaml)使用 `[72500, 72500, 72500, 77500]`，[前移实验](../applications/autodrive/processes-cycle-earlier.yaml)将第四项改为 62500。两者只改变每四窗中的最后一个预写目标时刻，不改变任务时限、发布屏障和交接上限。
 
 [快照轮询示例](../applications/autodrive/processes-snapshot.yaml)在 Processes 中设置 `checkpoint_poll_us: 700`，范围 0 到 1,000 微秒且须小于最短窗口。默认 0 维持原阻塞接收。仅检查点流生效，非零值纳入恢复签名，调用方需重新编译。
@@ -121,6 +123,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 [规划线程短等待](../applications/autodrive/processes-page-pause.yaml)在同一时限内设置 `intent_poll_mode: pause`，要求 `intent_poll_us` 为正。在 x86-64 上执行处理器暂停指令，其他架构沿用线程让出。省略或指定 `yield` 维持原行为。该项可能增加并发 CPU 占用，写入恢复签名。轮询仍以提示撤销、原定轮询结束或激活时刻三者中最早者为止。到期后仍须重新持锁检查实际任务。没有提交、停止或观察回调否决时，提示本身不能触发发布。
 
 热备探针的 `standby_grant` 记录意图持久化至恢复检查返回的 `after_intent_us`、再至首域激活时限检查的 `guard_to_check_us` 和检查时的有符号余量 `first_check_slack_us`。末项不大于零时已过授权边界。读数取自实际检查，不能证明通道发送完成或所有域均已激活。未执行首域检查时没有该记录。`RuntimeReport` 和 `TakeoverTrace` 增加成员，使用这些头文件的调用方须一起重新编译。
+
+`standby_checks` 给出域总数及按发送顺序采集的检查余量 `slack_us`。余量不增加，首次非正值对应失败域，未尝试的域不填零。检查间隔包含前一次通道发送和两次检查之间的调度时间。这里只验证发送前的边界，不能用来推断对端实际启动。`DomainReport`、`TakeoverTrace` 和 `CommitTrace` 的调用方需要重新编译。
 
 主组提交检查点后，通知规划线程在互斥锁外短暂轮询，期间主动让出 CPU。以发出提示时刻加配置值和原下一窗边界中较早的时刻为限。提示到期后恢复阻塞，不能阻止之后的正常发布。只有观察回调成功、停止检查允许、工作进程准备命令发送成功并取出有效后继计划后，主线程才能提交发布工作。所有激活仍须完成目录同步。
 

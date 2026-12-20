@@ -23,6 +23,7 @@ struct SyncTimes {
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
     };
     Span file_span{},directory_span{},seal_span{};
+    Time body_begin = 0, body_end = 0; // sealed page suffix transfer only
     std::size_t written_bytes = 0;
     // Optional publication timestamps on the same clock as the barriers.
     Time closing = 0, renaming = 0, renamed = 0;

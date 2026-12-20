@@ -611,7 +611,13 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                 left = max(0, start + span["directory_end_us"] - ready)
                                 costs["intent_directory_after_ready"].append(min(left, marker[1]))
                     if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
-                        seal = row["barriers"]["save"][version-1]["seal"]["elapsed_us"]
+                        span = row["barriers"]["save"][version-1]
+                        if "body" in span:
+                            body = span["body"]
+                            costs["before_body"].append(body["begin_us"])
+                            costs["body_write"].append(body["end_us"] - body["begin_us"])
+                            costs["write_to_sync"].append(span["file_begin_us"] - body["end_us"])
+                        seal = span["seal"]["elapsed_us"]
                         seals[group].append(seal)
                         costs["seal"].append(seal)
                     else:
@@ -666,6 +672,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             groups.setdefault(key, Counter())[stage] += 1
             if timing and "standby_grant" in row:
                 grants.append(dict(index=i, group=key, stage=stage, **row["standby_grant"]))
+                if "standby_checks" in row:
+                    grants[-1]["domain_checks"] = row["standby_checks"]
             if timing and "standby_reject" in row:
                 rejections.append(dict(index=i, group=key, stage=stage,
                                        intent_slack_us=slack_path(row)["intent"], **row["standby_reject"]))

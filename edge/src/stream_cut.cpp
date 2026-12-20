@@ -618,7 +618,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
     trace->checkpoint_sync = {f.begin,f.end,d.begin,d.end,
                               {f.cpu_ns,f.voluntary,f.involuntary},
                               {d.cpu_ns,d.voluntary,d.involuntary},seal.begin,seal.end,
-                              {seal.cpu_ns,seal.voluntary,seal.involuntary}};
+                              {seal.cpu_ns,seal.voluntary,seal.involuntary},times.body_begin,times.body_end};
     return ok;
 }
 }  // namespace andormu::edge::detail

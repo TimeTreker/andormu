@@ -159,6 +159,9 @@ struct TakeoverTrace {
         SyncActivity directory_activity{};
     } intent{};
     Time guard_ready = 0, first_check = 0; // promotion guard exit and first Activate deadline test
+    // Placement accepts at most 16 domains, numbered in activation order.
+    std::array<Time,16> domain_checks{}; // zero for an unattempted grant
+    std::size_t domain_count = 0;
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {
@@ -195,6 +198,7 @@ struct CommitTrace {
         SyncActivity file_activity{},directory_activity{};
         Time seal_begin = 0, seal_end = 0; // file-only publication without a directory mutation
         SyncActivity seal_activity{};
+        Time body_begin = 0, body_end = 0; // sealed page suffix before its data barrier
     };
     Barriers checkpoint_sync{},intent_sync{};
     Time seal_sync_us = 0;

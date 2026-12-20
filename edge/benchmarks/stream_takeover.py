@@ -173,11 +173,13 @@ def check_standby_reject(result, gap):
 
 
 GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
-PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant", "standby_checks")
 
 
 def check_standby_grant(result, gap):
     if "standby_grant" not in result:
+        if "standby_checks" in result:
+            raise ValueError("domain checks without first grant")
         return
     grant = result["standby_grant"]
     if ("standby_intent" not in result or not isinstance(grant, dict) or set(grant) != set(GRANT_FIELDS)
@@ -193,6 +195,19 @@ def check_standby_grant(result, gap):
     expired = rejection.get("phase") == "activation" and rejection["domain"] == 1
     if (slack <= 0) != expired:
         raise ValueError("first grant and standby outcome disagree")
+    if "standby_checks" in result:
+        checks = result["standby_checks"]
+        if not isinstance(checks, dict) or set(checks) != {"domains", "slack_us"}:
+            raise ValueError("invalid standby checks")
+        count, values = checks["domains"], checks["slack_us"]
+        failed = rejection.get("domain") if rejection.get("phase") == "activation" else None
+        if (type(count) is not int or not 1 <= count <= 16 or
+                ("worker_exits" in result and count != len(result["worker_exits"])) or
+                not isinstance(values, list) or not 1 <= len(values) <= count or
+                len(values) != (failed or count) or any(type(t) is not int for t in values) or
+                values[0] != slack or any(a < b or a <= 0 for a, b in zip(values, values[1:])) or
+                (values[-1] <= 0) != bool(failed)):
+            raise ValueError("inconsistent domain activation checks")
 
 
 def check_promotion(result, mode):
@@ -325,6 +340,10 @@ def validate_trace(result, stderr, mode):
             result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "standby_checks_us":
+            if "standby_checks" in result or len(fields) < 3:
+                raise ValueError("invalid standby domain readings")
+            result["standby_checks"] = dict(domains=int(fields[1]), slack_us=list(map(int, fields[2:])))
         if fields and fields[0] == "standby_grant_us":
             if "standby_grant" in result or len(fields) != len(GRANT_FIELDS) + 1:
                 raise ValueError("invalid standby grant fields")
@@ -517,6 +536,11 @@ def validate_handoffs(result, stderr, mode):
                 spans[kind].append(dict(version=version, file_begin_us=a, file_end_us=b,
                                         directory_begin_us=c, directory_end_us=d))
     for line in stderr.splitlines():
+        if line.split()[:1] == ["body_write_us"]:
+            v, begin, end = map(int, line.split()[1:])
+            if not 1 <= v <= len(spans.get("save", [])) or "body" in spans["save"][v-1]:
+                raise ValueError("invalid sealed body version")
+            spans["save"][v-1]["body"] = dict(begin_us=begin, end_us=end)
         if line.split()[:1] == ["seal_sync_us"]:
             v, begin, end, elapsed, cpu, vs, ivs = map(int, line.split()[1:])
             if not 1 <= v <= len(spans.get("save", [])) or "seal" in spans["save"][v-1]:
@@ -560,6 +584,12 @@ def check_barriers(result, count):
             # Durations truncate the difference. Subtracting two timestamps
             # truncated independently can yield one additional microsecond.
             skipped = marker and a == b == -1 and file == 0
+            if "body" in span:
+                body = span["body"]
+                if ("seal" not in span or not isinstance(body, dict) or set(body) != {"begin_us", "end_us"}
+                        or any(type(t) is not int for t in body.values())
+                        or not 0 <= body["begin_us"] <= body["end_us"] <= a):
+                    raise ValueError("invalid sealed body transfer")
             if "seal" in span:
                 seal = span["seal"]
                 if (marker or (c, d, directory) != (-1, -1, 0) or not isinstance(seal, dict)

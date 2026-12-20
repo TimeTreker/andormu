@@ -671,6 +671,14 @@ void hot_standby(Time restore_poll_us=0) {
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(frame.runtime.activation==origin+index*dag.window_us);
         CHECK(frame.runtime.first_recovery_check_us==(index==1 ? trace.first_check : 0));
+        CHECK(trace.domain_count==frame.runtime.domains.size());
+        for (const auto& [id,domain] : frame.runtime.domains) {
+            const auto stamp = trace.domain_checks.at(id-1);
+            CHECK(domain.recovery_check_us==(index==1 ? stamp : 0));
+            CHECK(stamp>=trace.first_check && stamp<origin+dag.window_us);
+            if (id==1) CHECK(stamp==trace.first_check);
+            else CHECK(stamp>=trace.domain_checks[id-2]);
+        }
         CHECK(frame.remote_inputs.size()==2);
         for (const auto& link : frame.remote_inputs) CHECK(link.published && !link.late());
         return true;
@@ -1076,6 +1084,8 @@ void coverage_rotation(bool split) {
             if (split) {
                 const auto& spans = trace.checkpoint_sync;
                 CHECK(spans.file_begin && spans.file_end<=spans.seal_begin && spans.seal_end<=trace.durable);
+                CHECK(trace.saving<=spans.body_begin && spans.body_begin<=spans.body_end &&
+                      spans.body_end<=spans.file_begin);
                 CHECK(!spans.directory_begin && !trace.directory_sync_us && spans.seal_end>=spans.seal_begin);
             }
             CHECK(trace.stage_requested && trace.stage_requested<=trace.collecting);

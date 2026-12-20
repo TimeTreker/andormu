@@ -140,10 +140,13 @@ struct ExitTrace {
         SyncActivity file,directory;
         Time seal_begin = -1, seal_end = -1, seal_us = 0;
         SyncActivity seal{};
+        Time body_begin = -1, body_end = -1;
         void print(const char* label,Time version) const {
             std::cerr << label << ' ' << version << ' ' << file_begin << ' ' << file_end
                       << ' ' << directory_begin << ' ' << directory_end << '\n';
             std::cerr << label << "_thread " << version << ' ' << file << ' ' << directory << '\n';
+            if (body_begin>=0)
+                std::cerr << "body_write_us " << version << ' ' << body_begin << ' ' << body_end << '\n';
             if (seal_begin>=0)
                 std::cerr << "seal_sync_us " << version << ' ' << seal_begin << ' ' << seal_end << ' '
                           << seal_us << ' ' << seal << '\n';
@@ -153,10 +156,11 @@ struct ExitTrace {
     static Sync offsets(const CommitTrace::Barriers& b,Time start,Time end,bool marker,Time seal_us=0) {
         if (b.seal_begin) {
             CHECK(!marker && !b.directory_begin && !b.directory_end);
-            CHECK(start && start<=b.file_begin && b.file_begin<=b.file_end &&
+            CHECK(start && start<=b.body_begin && b.body_begin<=b.body_end && b.body_end<=b.file_begin);
+            CHECK(b.file_begin<=b.file_end &&
                   b.file_end<=b.seal_begin && b.seal_begin<=b.seal_end && b.seal_end<=end);
             return {b.file_begin-start,b.file_end-start,-1,-1,b.file_activity,{},
-                    b.seal_begin-start,b.seal_end-start,seal_us,b.seal_activity};
+                    b.seal_begin-start,b.seal_end-start,seal_us,b.seal_activity,b.body_begin-start,b.body_end-start};
         }
         CHECK(!b.seal_end && !seal_us);
         CHECK(start && start<=b.directory_begin && b.directory_begin<=b.directory_end &&
@@ -634,6 +638,18 @@ int main(int argc,char** argv) {
                     CHECK(trace.durable<=trace.guard_ready && trace.guard_ready<=trace.first_check);
                     std::cerr << "standby_grant_us " << trace.guard_ready-trace.durable << ' '
                               << trace.first_check-trace.guard_ready << ' ' << at-trace.first_check << '\n';
+                    CHECK(trace.domain_count && trace.domain_count<=trace.domain_checks.size());
+                    CHECK(trace.first_check==trace.domain_checks.front());
+                    std::cerr << "standby_checks_us " << trace.domain_count;
+                    Time prior = trace.first_check;
+                    for (std::size_t i=0; i<trace.domain_count; ++i) {
+                        const auto stamp = trace.domain_checks[i];
+                        if (!stamp) break;
+                        CHECK(stamp>=prior);
+                        std::cerr << ' ' << at-stamp;
+                        prior = stamp;
+                    }
+                    std::cerr << '\n';
                 }
             }
             if (trace.presync_begin) {
