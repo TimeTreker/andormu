@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
 from stream_takeover import main, parse, validate_trace, validate_handoffs
-from stream_boundary import latency_stats, elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
+from stream_boundary import restore_margins, latency_stats, elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
 
 
 class Takeover(unittest.TestCase):
@@ -639,6 +639,18 @@ class Takeover(unittest.TestCase):
         self.assertEqual(mixed["metrics"]["master_threads"]["observed"], 1)
         self.assertEqual(mixed["metrics"]["reap_us"]["observed"], 2)
 
+    def test_restore_margin_boundaries(self):
+        rows = [({}, False, None), (dict(collecting=50, verify=10), False, None)]
+        for us in (-1, 0, 1, 250, 251, 500, 501, 1000, 1001):
+            rows.append((dict(collecting=1500, restore=us), False, None))
+        groups = restore_margins(rows)
+        self.assertEqual({k: v["observed"] for k, v in groups.items()},
+                         {"expired": 2, "1_250": 2, "251_500": 2, "501_1000": 2, "over_1000": 1})
+        for stats in groups.values():
+            self.assertEqual(stats["traced"], 0)
+            self.assertNotIn("phases", stats)
+            self.assertNotIn("crossed_directory", stats)
+
     def test_standby_intent(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         marker = "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n"
@@ -651,6 +663,14 @@ class Takeover(unittest.TestCase):
                                 sync_threshold_us=60, trace_slack=True)
             path, = report["slack"]
             points = path["standby_intent"]
+            group = path["restore_margin_us"]["251_500"]
+            self.assertEqual((group["observed"], group["traced"], group["passed"]), (1, 1, 1))
+            self.assertEqual((group["entered_positive"], group["crossed_directory"],
+                              group["finished_positive"]), (1, 0, 1))
+            self.assertEqual(group["elapsed"]["master_exit"]["median_us"], 1100)
+            self.assertEqual(group["elapsed"]["worker_reap"]["median_us"], 310)
+            self.assertEqual(group["phases"]["rename"]["median_us"], 10)
+            self.assertEqual(group["phases"]["directory"]["median_us"], 70)
             self.assertEqual(points["directory_begin"]["median_us"], 410)
             self.assertEqual(points["directory_end"]["median_us"], 340)
             self.assertEqual(sum(x["median_us"] for x in path["elapsed"].values()), 3000 - 335)
@@ -660,6 +680,13 @@ class Takeover(unittest.TestCase):
             failure = dict(counts=dict(rejected=1), passed=0, checks_pass=False)
             failed, = summarize(map(json.dumps, (header, rejected, failure)), timing=True, trace_slack=True)
             details = failed["slack"][0]["standby_intent"]
+            self.assertEqual(failed["slack"][0]["restore_margin_us"]["1_250"]["crossed_directory"], 0)
+            # The directory ends at exactly the activation boundary.
+            end = dict(rejected, collecting_slack_us=2660, release_slack_us=660, remaining_us=-5)
+            report_end, = summarize(map(json.dumps, (header, end, failure)), trace_slack=True)
+            group = report_end["slack"][0]["restore_margin_us"]["1_250"]
+            self.assertEqual((group["entered_positive"], group["crossed_directory"],
+                              group["finished_positive"], group["passed"]), (1, 1, 0, 0))
             self.assertEqual(details["directory_begin"]["positive"], 0)
             self.assertEqual(details["directory_end"]["median_us"], -70)
             self.assertEqual(list(failed["crossed_barriers"].values()), [{"standby_intent_before_directory": 1}])
@@ -725,6 +752,8 @@ class Takeover(unittest.TestCase):
         self.assertEqual(target["elapsed"]["verify_remainder"]["median_us"], 5)
         self.assertEqual(target["elapsed"]["promotion_sync"]["median_us"], 140)
         self.assertNotIn("standby_intent", target)
+        self.assertEqual(target["restore_margin_us"]["251_500"]["traced"], 0)
+        self.assertNotIn("restore_margin_us", report({k: v for k, v in first.items() if k != "promotion"}))
         self.assertNotIn("verify", report({k: v for k, v in first.items() if k != "promotion"})["stages"])
         empty = report(dict(parse("no_cut", 3, 80), index=0, exit=3),
                        dict(counts=dict(no_cut=1), passed=0, checks_pass=False))

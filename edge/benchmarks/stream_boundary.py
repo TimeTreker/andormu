@@ -1,5 +1,6 @@
 """Locate the first observed boundary overrun in stream_takeover JSON Lines."""
 import argparse
+from bisect import bisect_left
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -355,9 +356,44 @@ def elapsed_stats(paths):
             name = "verify_remainder" if stage == "verify" else stage
             values[name].append(previous - remaining)
             previous = remaining
+    return duration_stats(values)
+
+
+def duration_stats(values):
     return {k: dict(observed=len(v), min_us=min(v), median_us=median(v),
                     p95_us=sorted(v)[(95 * len(v) - 1) // 100], max_us=max(v))
             for k, v in values.items()}
+
+
+def restore_margins(rows):
+    """Compare complete restore observations, including rejected and untraced intents."""
+    groups = defaultdict(list)
+    for path, passed, marker in rows:
+        if "restore" not in path:
+            continue
+        remaining = path["restore"]
+        band = bisect_left((0, 250, 500, 1000), remaining)
+        groups[band].append((path, passed, marker))
+    labels = ("expired", "1_250", "251_500", "501_1000", "over_1000")
+    result = {}
+    for band, samples in sorted(groups.items()):
+        paths = [path for path, _, _ in samples]
+        markers = [m for _, _, m in samples if m]
+        stats = dict(observed=len(paths), passed=sum(ok for _, ok, _ in samples),
+                     elapsed=elapsed_stats(paths), traced=len(markers))
+        if markers:
+            # Signed margins decrease along the path. Exactly zero is late.
+            # These phases are inside elapsed.intent, never additional costs.
+            stats.update(
+                entered_positive=sum(m["directory_begin"] > 0 for m in markers),
+                crossed_directory=sum(m["directory_begin"] > 0 >= m["directory_end"] for m in markers),
+                finished_positive=sum(m["directory_end"] > 0 for m in markers),
+                phases=duration_stats({
+                    "rename": [m["renaming"] - m["renamed"] for m in markers],
+                    "directory": [m["directory_begin"] - m["directory_end"] for m in markers],
+                }))
+        result[labels[band]] = stats
+    return result
 
 
 def exit_sample(row):
@@ -436,7 +472,6 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         handoff_sync = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
-        standby_slack = defaultdict(list)
         exit_rows = defaultdict(list)
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
@@ -476,15 +511,16 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                          WINDOWS[tags.get("cut_mode", mode)])
                 if trace_slack:
                     path = slack_path(row)
-                    paths[group].append((path, stage == "resumed"))
+                    points = None
                     if "standby_intent" in row:
                         # These points are inside the intent already charged
                         # in elapsed_stats. Keep them out of the main path.
                         marker = row["standby_intent"]
-                        standby_slack[group].append({
+                        points = {
                             key: path["restore"] - marker[key + "_us"]
                             for key in ("closing", "renaming", "renamed", "directory_begin", "directory_end")
-                        })
+                        }
+                    paths[group].append((path, stage == "resumed", points))
                     if "presync" in row:
                         presyncs[group].append(row["presync"])
                 if exits:
@@ -659,11 +695,13 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if trace_slack:
             report["slack"] = []
             for (side, layout, version), rows in sorted(paths.items()):
-                reached = [path for path, _ in rows if path]
+                reached = [path for path, _, _ in rows if path]
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
-                                            committed=len(reached), passed=sum(ok for _, ok in rows),
+                                            committed=len(reached), passed=sum(ok for _, ok, _ in rows),
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
-                if markers := standby_slack.get((side, layout, version)):
+                if margins := restore_margins(rows):
+                    report["slack"][-1]["restore_margin_us"] = margins
+                if markers := [m for _, _, m in rows if m]:
                     report["slack"][-1]["standby_intent"] = slack_stats(markers)
                 # Nested inside observer + exit. Never add it to elapsed.
                 if early := presyncs.get((side, layout, version)):

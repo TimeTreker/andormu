@@ -200,6 +200,8 @@ python3 benchmarks/stream_takeover.py build/test_stream_takeover \
 
 用 `--slack` 核对每组和目标窗的 `standby_intent`。从恢复完成时的余量逐一减去标记内各时刻的偏移，保留零和负数。`positive` 只计还有时间的样本。各时刻位于 `elapsed.intent` 内，不重复计入总耗时。
 
+同一输出的 `restore_margin_us` 只统计能算出恢复完成余量的尝试。按不大于 0、1–250、251–500、501–1000 和大于 1000 微秒分组。每组列出恢复数、按时接管数、各阶段实测耗时及有完整备组发布记录的次数 `traced`。仅对有记录者列出进入目录同步时仍有余量、在同步期间耗尽、完成同步时仍有余量的次数，分别为 `entered_positive`、`crossed_directory`、`finished_positive`。替换与同步耗时 `phases` 已包含在意图发布内。分组只用于定位耗时，不改变接管判断。
+
 Linux 探针在旧主请求退出前用 `getrusage(RUSAGE_SELF)` 采样，父进程用 `wait4` 回收该进程。提交后模拟退出时，旧主尚未回收工作进程。新增的 `exit_usage` 行记录前、后两组各八个累计值，依次为进程用户加系统 CPU 微秒、主动和非主动上下文切换数、轻微和主要缺页次数、输入和输出块计数、峰值 RSS（KiB）。这些值覆盖旧主及其规划线程，不能作为工作组用量。采样在原退出时间戳之前，观测成本计入回调。多线程 CPU 增量可能超过墙钟，峰值之差也不能解释为释放的内存量。仅在完整提交后提供，旧记录可整组缺省。
 
 [独立退出探针](../benchmarks/checkpoint_exit.cpp)用 `cmake --build build --target edge_checkpoint_exit` 构建，执行 `build/edge_checkpoint_exit build 40`。在单线程启动器中交错正逆顺序，每轮八次独立子进程退出，轮数为 2 至 120 的偶数。state 0 无存储、1 普通写入、2 匿名预留、3 另加延后回收标记。threaded 为 1 表示还有一个在条件变量上等待的辅助线程。均记录请求退出至 wait4 返回的墙钟微秒和进程 CPU 微秒增量、主动与非主动切换增量、块输出计数增量。需要支持匿名预留的私有测试目录。退出后对有文件的样本逐字节验证镜像。没有工作组和备组。[本轮记录](../review/stream-exit-baseline.txt)首列附构建名。
