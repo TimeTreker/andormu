@@ -130,6 +130,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [排空唤醒压力配置](../applications/autodrive/processes-page-drain.yaml)将预写安排在 100 ms 窗口结束前 1 微秒。仅当排空后的就绪请求不晚于预写起点时，`save_latency.after_forced_prewrite` 统计预写完成到开始收集状态的等待。已提前完成的准备和进行到一半才发出请求的预写均不计入此项。保留原时限，不能用这项压力配置代替正常接管测试。
 
+[67.5 ms 预写对照](../applications/autodrive/processes-page-lead.yaml)只把 72.5 ms 布局的预写提前 5 ms。`stream_boundary.py --sync-threshold-us 2000` 在有完整主组同步时间戳时输出 `intent_directory_after_ready`，逐次计算工作组 Ready 之后仍在进行的意图目录同步时长。备组接管新意图单独统计。见[对照结果](../review/STREAM_READY_SYNC.zh-CN.md)。
+
 写入、同步、文件身份校验失败时停止发布。最后一步被打断时，完整镜像可能已可见。新持有者须在租约内补做文件同步，再校验同次启动、配置、版本、校验和、预告及原时限。离线检查不授予执行权。该策略不用于 GPU 日志。探针以 `seal_sync_us` 单列第二次同步，文件同步字段仅计第一次，比较时使用完整保存时长。
 
 [分步预写实验](../applications/autodrive/processes-page-split.yaml)设置 `checkpoint_stage_us: 32500` 和 `checkpoint_reserve_us: 64500`。这两个时间都从本窗激活时刻起算。Master 规划线程先预写并同步下一窗匿名在途标记，再等到第二个时刻，预留并同步本窗匿名镜像。`checkpoint_reserve_bytes` 仍单独控制容量。

@@ -289,6 +289,22 @@ class Takeover(unittest.TestCase):
         item = attempt(save + marker)
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
+        # Directory sync spans 70..150 after the prior durable cut.
+        # Use measured duration even if truncated endpoints differ by 81.
+        for ready, remaining in ((40, 80), (70, 80), (120, 30), (150, 0), (180, 0)):
+            shifted = dict(item["handoffs"][0], ready_us=ready, intent_after_ready_us=max(0, 170-ready))
+            shifted_costs, = report(dict(item, handoffs=[shifted]))["save_latency"]
+            self.assertEqual(shifted_costs["intent_directory_after_ready"], latency_stats([remaining], 70))
+        rounded = attempt(save + marker.replace("30 110", "29 110"))
+        earlier = dict(rounded["handoffs"][0], ready_us=40, intent_after_ready_us=130)
+        duration, = report(dict(rounded, handoffs=[earlier]))["save_latency"]
+        self.assertEqual(duration["intent_directory_after_ready"], latency_stats([80], 70))
+        for wrong in (True, -1, 201):
+            with self.assertRaises(ValueError):
+                report(dict(item, handoffs=[dict(item["handoffs"][0], ready_us=wrong)]))
+        for wrong in (True, 49, 51, None):
+            with self.assertRaises(ValueError):
+                report(dict(item, handoffs=[dict(item["handoffs"][0], intent_after_ready_us=wrong)]))
         self.assertEqual(costs["request_to_guard"], latency_stats([520 + 100 + 200 + 200], 70))
         self.assertNotIn("after_forced_prewrite", costs)
         for at in (899, 900, 901):

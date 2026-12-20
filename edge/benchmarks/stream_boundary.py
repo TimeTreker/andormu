@@ -441,6 +441,20 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                     or sum(marker[:2]) > marker[2]):
                                 raise ValueError("inconsistent marker sync costs")
                             costs["intent_directory"].append(marker[1])
+                            if "barriers" in row:
+                                # The marker and Ready race from the prior
+                                # durable cut. Directory offsets alone are
+                                # relative to marker start. Cap the overlap
+                                # at the separately truncated sync duration.
+                                start, ready = h.get("intent_begin_us"), h.get("ready_us")
+                                after = h.get("intent_after_ready_us")
+                                if (type(start) is not int or type(ready) is not int or
+                                        min(start, ready) < 0 or max(start + marker[2], ready) > h["guard_us"] or
+                                        type(after) is not int or after != max(0, start + marker[2] - ready)):
+                                    raise ValueError("inconsistent marker and Ready interval")
+                                span = row["barriers"]["marker"][version-1]
+                                left = max(0, start + span["directory_end_us"] - ready)
+                                costs["intent_directory_after_ready"].append(min(left, marker[1]))
                     if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
                         seal = row["barriers"]["save"][version-1]["seal"]["elapsed_us"]
                         seals[group].append(seal)
