@@ -41,6 +41,21 @@ Release `11ce7ec`，本机 ext4 私有目录，100 ms CPU Mock 与 [startup 部�
 
 失联通知包含在旧主退出中，旧主 CPU 为进程用量差。终止的最后一窗没有下一次实际入队记录，不能据前几窗推断退出瞬间的规划线程状态。261 次到达备组意图目录同步，进入前已超时 3 次，在同步期间超时 116 次，同步后仍失败 28 次。没有一次备组目录同步达到 2 ms。下一步优先区分旧主退出时规划线程仍在轮询、已停等或未进入提示的情况。保持所有回收与授权检查。
 
+## 复核方法
+
+以下是正序批次的命令，在 Edge 根目录执行。反序交换两个进程配置的位置并使用新输出目录。故障点只涉及探针建立的临时测试进程组。
+
+```sh
+p=applications/autodrive
+out=$(mktemp -d build/park-review-XXXXXXXX)
+python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
+  "$p/dag.yaml" "$p/deployment-startup.yaml" "$p/mock.yaml" \
+  "$p/processes-page-hint-seal.yaml" \
+  --alternate-processes "$p/processes-page-hint-short.yaml" \
+  --directory "$out" --mode paired-layout --rounds 208 --max-first-start-us 1000 \
+  > "$out/park-a.jsonl" 2> "$out/park-a.err"
+```
+
 [两批原始记录](stream-planner-park-trials.jsonl)包含布局、探针哈希、全部失败和阶段耗时。以下命令完成复核并返回 3，表示计时未通过。
 
 ```sh

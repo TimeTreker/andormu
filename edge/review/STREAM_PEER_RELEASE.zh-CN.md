@@ -19,6 +19,22 @@
 
 零竞争 17/32，半载 7/32，满载 0/32。未通过的 72 次均保留原时限事件与退出码 3。
 
+## 复核方法
+
+以下为 peerslocks 正序批次的命令，在 Edge 根目录执行。反序交换两个进程配置的位置并使用新输出目录。每次重新运行均使用同一组可用 CPU。压力探针返回 3 代表计时未通过，保留原始目录用于复算。
+
+```sh
+p=applications/autodrive
+out=$(mktemp -d build/peer-review-XXXXXXXX)
+python3 -B benchmarks/stream_pressure.py build/edge_process_receipts \
+  "$p/dag.yaml" "$p/deployment.yaml" "$p/deployment.yaml" "$p/mock.yaml" \
+  "$p/processes-receipt-timer-brief.yaml" "$out/a" \
+  --processes-b "$p/processes-receipt-timer-peers.yaml" --windows 20 \
+  --cpus 12,13,14,15,16,17,18,19 --audit-locks
+python3 -B benchmarks/stream_impact.py "$out/a" control --peer vehicle_status
+python3 -B benchmarks/stream_publication.py "$out/a" vehicle_status imu gnss --queue-threshold-us 50
+```
+
 ## 发布和缺输入
 
 每行合并 4 次运行，40 窗组每行有 1,600 个车辆状态绑定，20 窗审计组为 800 个。未发、迟交、错槽均指车辆状态。迟交按最早消费时限去重。IMU、GNSS 两列是错槽数。斜线隔开正序与反序，最后两列为已发布实例完成至回执处理和发布的 P99，单位微秒。未采集用“—”表示。
