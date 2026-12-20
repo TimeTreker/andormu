@@ -371,6 +371,25 @@ class Takeover(unittest.TestCase):
             self.assertEqual(phases["intent_queue_hint_" + kind], latency_stats([10], 70))
             if kind == "active":
                 self.assertEqual(phases["hint_to_entry_us"], latency_stats([7], 70))
+        # Prior save lasts 200 us. Queue is 30 us later. Only 76..84 us
+        # after save start is a verified pre-seal hint interval.
+        sealed = ("image_bytes 1 333 4096 4096 4046 8 8\n"
+                  "save_sync_us 1 5 76 -1 -1\nseal_sync_us 1 84 164 80 5000 1 0\n")
+        base = trace.replace("200 70 80", "200 70 0")
+        for delay in (146, 150, 154):
+            captured = dict(parse("no_cut", 3, 80), index=0, exit=3)
+            validate_trace(captured, base, "follow")
+            event = f"intent_wake 2 2\nintent_hint_us 2 100 {delay} 12 -1\n"
+            validate_handoffs(captured, base + sealed + marker + event, "follow")
+            phases, = report(captured)["save_latency"]
+            self.assertEqual(phases["file_end_to_hint"], latency_stats([154-delay], 70))
+            self.assertEqual(phases["hint_to_seal_sync"], latency_stats([delay-146], 70))
+            for bad in (145, 155):
+                captured["handoffs"][0]["intent_hint"]["to_queue_us"] = bad
+                with self.assertRaisesRegex(ValueError, "seal interval"):
+                    report(captured)
+            with self.assertRaisesRegex(ValueError, "seal interval"):
+                attempt(save + marker + event)
         self.assertEqual(costs["intent_non_sync"], latency_stats([50], 70))
         joined, = report(item)["handoff_sync"]
         self.assertEqual(joined, dict(side="single", layout="a", version=1,

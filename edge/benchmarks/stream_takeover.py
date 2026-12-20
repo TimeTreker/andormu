@@ -469,7 +469,7 @@ INTENT_WAKES = ("locked", "unlocked", "polling")
 HINT_FIELDS = ("budget_us", "to_queue_us", "entered_us", "parked_us")
 
 
-def check_intent_hint(h):
+def check_intent_hint(h, save=None):
     hint = h.get("intent_hint")
     if (not isinstance(hint, dict) or set(hint) != set(HINT_FIELDS) or
             any(type(v) is not int or v >= 2**63 for v in hint.values()) or
@@ -483,10 +483,14 @@ def check_intent_hint(h):
         if polling or (queued, entered, parked) != (-1, -1, -1):
             raise ValueError("unexpected planner hint")
         return
-    # Negative relative offsets are valid before snapshot collection.
+    # A hint inside the prior cut is legal only in the measured gap
+    # between the body and seal barriers of that same validated page.
     issued = h["intent_begin_us"] - h["queue_to_intent_us"] - queued
+    if -h["prior_collect_us"] - h["prior_save_us"] < issued < 0:
+        offset = issued + h["prior_save_us"]
+        if not save or "seal" not in save or not save["file_end_us"] <= offset <= save["seal"]["begin_us"]:
+            raise ValueError("planner hint outside the seal interval")
     if (not 1 <= budget <= 1000 or queued < 0 or issued > h["prior_observer_us"] or
-            -h["prior_collect_us"] - h["prior_save_us"] < issued < 0 or
             issued + budget > h["prior_durable_slack_us"] or
             not -1 <= entered <= queued or
             (parked != -1 and (entered < 0 or not max(entered, budget) <= parked <= queued)) or
@@ -556,8 +560,8 @@ def validate_handoffs(result, stderr, mode):
                     position, *values = map(int, hints[i-2])
                     if position != i or len(values) != len(HINT_FIELDS):
                         raise ValueError("invalid planner hint version or size")
+                    # check_storage joins hints to the validated barrier trace.
                     timings[-1]["intent_hint"] = dict(zip(HINT_FIELDS, values))
-                    check_intent_hint(timings[-1])
     result["handoffs"] = timings
     storage = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["storage_us"]]
     if storage:
@@ -712,11 +716,14 @@ def check_storage(result, mode):
     history = result.get("handoffs", [])
     if not isinstance(history, list):
         raise ValueError("invalid handoff history")
-    if any(isinstance(h, dict) and "intent_hint" in h for h in history):
-        for h in history:
-            if not isinstance(h, dict):
-                raise ValueError("invalid planner handoff")
-            check_intent_hint(h)
+
+    def check_hints(saves=None):
+        if any(isinstance(h, dict) and "intent_hint" in h for h in history):
+            for i, h in enumerate(history):
+                if not isinstance(h, dict):
+                    raise ValueError("invalid planner handoff")
+                check_intent_hint(h, saves[i] if saves is not None else None)
+
     if any(isinstance(h, dict) and "intent_wake" in h for h in history):
         if any(not isinstance(h, dict) or h.get("intent_wake") not in INTENT_WAKES or
                type(h.get("queue_to_intent_us")) is not int or h["queue_to_intent_us"] < 0 for h in history):
@@ -726,6 +733,7 @@ def check_storage(result, mode):
     if "storage" not in result:
         if "barriers" in result or "images" in result:
             raise ValueError("checkpoint details without storage trace")
+        check_hints()
         return  # No completed prewrites or an older probe.
     expected = (result.get("failed_version", 1) - 1 if result["result"] == "no_cut"
                 else WINDOWS[mode])
@@ -752,6 +760,7 @@ def check_storage(result, mode):
         sealed = {s["version"] for s in result["barriers"]["save"] if "seal" in s}
     if "images" in result:
         check_images(result["images"], expected, sealed)
+    check_hints(result.get("barriers", {}).get("save"))
 
 
 def block_size(compare, alternate, mode):

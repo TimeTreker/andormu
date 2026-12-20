@@ -646,7 +646,17 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                 file_end = row["barriers"]["save"][version-1]["file_end_us"]
                                 if file_end >= 0:
                                     queued = start - h["queue_to_intent_us"]
-                                    costs["file_end_to_queue"].append(elapsed - file_end + queued)
+                                    gap = elapsed - file_end + queued
+                                    costs["file_end_to_queue"].append(gap)
+                                    # Use same-page timestamps only. A missing
+                                    # hint or a post-commit hint is not a zero.
+                                    save = row["barriers"]["save"][version-1]
+                                    if hint and hint["budget_us"] and "seal" in save:
+                                        offset = elapsed + queued - hint["to_queue_us"]
+                                        seal = save["seal"]["begin_us"]
+                                        if file_end <= offset <= seal:
+                                            costs["file_end_to_hint"].append(offset - file_end)
+                                            costs["hint_to_seal_sync"].append(seal - offset)
                                 span = row["barriers"]["marker"][version-1]
                                 left = max(0, start + span["directory_end_us"] - ready)
                                 costs["intent_directory_after_ready"].append(min(left, marker[1]))
