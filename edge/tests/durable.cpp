@@ -508,7 +508,9 @@ int main() {
         CHECK(span.voluntary>=0 && span.involuntary>=0);
     }
     CHECK(times.file_span.begin && times.file_span.begin<=times.file_span.end &&
-          times.file_span.end<=times.directory_span.begin && times.directory_span.begin<=times.directory_span.end);
+          times.file_span.end<=times.closing && times.closing<=times.renaming &&
+          times.renaming<=times.renamed && times.renamed<=times.directory_span.begin &&
+          times.directory_span.begin<=times.directory_span.end);
     auto standby = DurableFile::standby(inspect.path);
     detail::PromotionTimes promotion{1,2,3};
     CHECK(standby && !standby->owned() && !standby->promote(&promotion));

@@ -110,10 +110,20 @@ def primary_boundary(row, mode):
 
 def crossed_barrier(row, stage):
     """Refine the first exhausted save or marker, not every slow sync."""
+    if stage == "intent" and "standby_intent" in row:
+        remaining = (row["release_slack_us"] - row["promotion"]["release_gap_us"]
+                     - row["verify_us"] - row["restore_us"])
+        for stamp, phase in (("file_begin", "before_file"), ("file_end", "file_sync"),
+                             ("closing", "before_close"), ("renaming", "close"),
+                             ("renamed", "rename"), ("directory_begin", "before_directory"),
+                             ("directory_end", "directory_sync")):
+            if remaining <= row["standby_intent"][stamp + "_us"]:
+                return "standby_intent_" + phase
+        return "standby_intent_after_directory"
     if "barriers" not in row or stage not in ("save", "intent", "intent_and_ready"):
         return None
     if row["result"] != "no_cut" and stage != "save":
-        return None  # No spans for the promoted standby's marker.
+        return None  # Earlier probes omitted the standby marker.
     if stage == "save":
         prefix = "prior_" if row["result"] == "no_cut" else ""
         remaining = row[prefix + "collecting_slack_us"] - row[prefix + "collect_us"]
@@ -375,6 +385,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         activities = defaultdict(list)
         seals = defaultdict(list)
         latencies = defaultdict(lambda: defaultdict(list))
+        standby_latencies = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
         exit_rows = defaultdict(list)
@@ -420,6 +431,17 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 if exits:
                     exit_rows[group].append(exit_sample(row))
             if sync_threshold_us is not None:
+                if "standby_intent" in row:
+                    marker = row["standby_intent"]
+                    costs = standby_latencies[(row.get("side", "single"), row.get("layout", "a"))]
+                    costs["total"].append(row["intent_us"])
+                    # The optional file sync is included in before_close.
+                    costs["before_close"].append(marker["closing_us"])
+                    if marker["file_begin_us"] >= 0:
+                        costs["file"].append(marker["file_end_us"] - marker["file_begin_us"])
+                    costs["close"].append(marker["renaming_us"] - marker["closing_us"])
+                    costs["rename"].append(marker["renamed_us"] - marker["renaming_us"])
+                    costs["directory"].append(marker["directory_end_us"] - marker["directory_begin_us"])
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
@@ -533,6 +555,11 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 dict(side=side, layout=layout,
                      **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
                 for (side, layout), costs in sorted(latencies.items())]
+            if standby_latencies:
+                report["standby_intent_latency"] = [
+                    dict(side=side, layout=layout,
+                         **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
+                    for (side, layout), costs in sorted(standby_latencies.items())]
             report["checkpoint_sync"] = []
             for (side, layout, version, target), samples in sorted(syncs.items()):
                 stats = dict(side=side, layout=layout, version=version, target=target, saves=len(samples))

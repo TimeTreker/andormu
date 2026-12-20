@@ -192,6 +192,8 @@ python3 benchmarks/stream_takeover.py build/test_stream_takeover \
 
 `TakeoverTrace` 新增 `locked`、`syncing`、`synced`、`loaded`，对应取得租约、开始和结束目录同步、通过文件封装校验。未完成阶段为 0，加载成功后还要验证检查点内容和业务对账。变更公共结构后需重编译库和调用方。探针的 `promotion_us` 记录旧主请求退出至收到失联通知、回收结束至进入核验、非阻塞加锁、身份复核及 pending 清理、目录同步、读取和封装校验的耗时。未完成或不适用为 −1。失联通知耗时包含在旧主退出时间内，后四项包含在核验内，不能重复相加。
 
+`TakeoverTrace::intent` 记录备组完成状态恢复后发布在途标记的各个时刻，仅在完整发布成功后填写。调用方与库需同时重编。探针输出 `standby_intent_us`，用相对恢复完成的微秒数依次表示文件同步开始和结束、开始关闭、开始替换、替换完成、目录同步开始和结束，最后附目录同步线程的 CPU 纳秒数、主动及被动切换次数。已预写同步时文件起止均为 −1，线程活动缺失时最后三项均为 −1。`stream_boundary.py --timing --sync-threshold-us 2000` 区分备组发布与主组交接。`standby_intent_latency` 中 `before_close` 含区间内文件同步，`file` 只在实测时出现。旧记录缺项保持未知。
+
 Linux 探针在旧主请求退出前用 `getrusage(RUSAGE_SELF)` 采样，父进程用 `wait4` 回收该进程。提交后模拟退出时，旧主尚未回收工作进程。新增的 `exit_usage` 行记录前、后两组各八个累计值，依次为进程用户加系统 CPU 微秒、主动和非主动上下文切换数、轻微和主要缺页次数、输入和输出块计数、峰值 RSS（KiB）。这些值覆盖旧主及其规划线程，不能作为工作组用量。采样在原退出时间戳之前，观测成本计入回调。多线程 CPU 增量可能超过墙钟，峰值之差也不能解释为释放的内存量。仅在完整提交后提供，旧记录可整组缺省。
 
 [独立退出探针](../benchmarks/checkpoint_exit.cpp)用 `cmake --build build --target edge_checkpoint_exit` 构建，执行 `build/edge_checkpoint_exit build 40`。在单线程启动器中交错正逆顺序，每轮八次独立子进程退出，轮数为 2 至 120 的偶数。state 0 无存储、1 普通写入、2 匿名预留、3 另加延后回收标记。threaded 为 1 表示还有一个在条件变量上等待的辅助线程。均记录请求退出至 wait4 返回的墙钟微秒和进程 CPU 微秒增量、主动与非主动切换增量、块输出计数增量。需要支持匿名预留的私有测试目录。退出后对有文件的样本逐字节验证镜像。没有工作组和备组。[本轮记录](../review/stream-exit-baseline.txt)首列附构建名。

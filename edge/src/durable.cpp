@@ -442,6 +442,10 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
     // until a new owner has reopened and validated the actual committed image.
     failed_ = true;
     if (!qualified()) return false;
+    auto now = [] {
+        using namespace std::chrono;
+        return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    };
     if (staged>=0) {
         if (!synced) {
             const bool exact = staged==window_ && record.bytes.size()+zeros==reserved_bytes_;
@@ -474,6 +478,7 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         }
         const int fd = staged;
         staged = -1;
+        if (times) times->closing = now();
         if (::close(fd)) return false;
     } else {
         auto bytes = envelope(boot_,record);
@@ -487,10 +492,13 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         const bool written = transfer(fd,bytes,true) &&
             sync_file(fd,times ? &times->file : nullptr,false,times ? &times->file_span : nullptr);
         if (times && written) times->blocks_after = allocated_blocks(fd);
+        if (times) times->closing = now();
         if (::close(fd) || !written) return false;
     }
-    if (renameat(dir_,"pending",dir_,"image") ||
-        !sync_file(dir_,times ? &times->directory : nullptr,false,times ? &times->directory_span : nullptr))
+    if (times) times->renaming = now();
+    if (renameat(dir_,"pending",dir_,"image")) return false;
+    if (times) times->renamed = now();
+    if (!sync_file(dir_,times ? &times->directory : nullptr,false,times ? &times->directory_span : nullptr))
         return false;
     failed_ = false;
     return true;

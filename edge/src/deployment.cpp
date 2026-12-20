@@ -1255,9 +1255,16 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                     const auto restored = now_us();
                     if (trace) trace->restored = restored;
                     if (restored>=at) return reject(Error::InvalidBoundary,"standby boundary elapsed");
-                    if (!cut->begin(run))
+                    detail::SyncTimes times;
+                    if (!cut->begin(run,trace ? &times : nullptr))
                         return reject(Error::WorkerUnavailable,"standby intent not durable");
-                    if (trace) trace->durable = now_us();
+                    if (trace) {
+                        trace->durable = now_us();
+                        const auto& d = times.directory_span;
+                        trace->intent = {times.file_span.begin,times.file_span.end,times.closing,
+                                         times.renaming,times.renamed,d.begin,d.end,
+                                         {d.cpu_ns,d.voluntary,d.involuntary}};
+                    }
                 } else if (recovering) {
                     // Cold preparation may itself exhaust the original window.
                     // Keep the committed image intact until the Ready barrier.

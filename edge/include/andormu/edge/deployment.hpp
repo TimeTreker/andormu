@@ -138,6 +138,13 @@ struct TakeoverTrace {
     SyncActivity directory_activity{};
     Time presync_begin = 0, presync_end = 0; // before confirmed loss, no lease
     bool reused_directory_sync = false;
+    // Only a successfully published post-restore marker has these stamps.
+    // An already synced anonymous file has no in-interval file barrier.
+    struct Intent {
+        Time file_begin = 0, file_end = 0, closing = 0, renaming = 0, renamed = 0;
+        Time directory_begin = 0, directory_end = 0;
+        SyncActivity directory_activity{};
+    } intent{};
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

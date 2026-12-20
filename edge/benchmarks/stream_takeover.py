@@ -127,10 +127,33 @@ def check_activity(activity, elapsed_us):
         raise ValueError("inconsistent sync thread activity")
 
 
+INTENT_OFFSETS = ("file_begin_us", "file_end_us", "closing_us", "renaming_us", "renamed_us",
+                  "directory_begin_us", "directory_end_us")
+
+
+def check_standby_intent(result, gap):
+    """The standby's new marker starts after restore, never at primary commit."""
+    if "standby_intent" not in result:
+        return
+    marker = result["standby_intent"]
+    if (not isinstance(marker, dict) or set(marker) != {*INTENT_OFFSETS, "directory_activity"} or
+            any(type(marker[k]) is not int for k in INTENT_OFFSETS) or
+            any(type(result.get(k)) is not int for k in
+                ("verify_us", "restore_us", "release_slack_us", "intent_us"))):
+        raise ValueError("invalid standby intent offsets")
+    a, b, close, rename, renamed, start, end = (marker[k] for k in INTENT_OFFSETS)
+    if (not ((a == b == -1) or 0 <= a <= b <= close) or
+            not 0 <= close <= rename <= renamed <= start <= end <= result["intent_us"] or
+            min(result["verify_us"], result["restore_us"]) < 0 or
+            gap + result["verify_us"] + result["restore_us"] >= result["release_slack_us"]):
+        raise ValueError("inconsistent standby intent interval")
+    check_activity(marker["directory_activity"], end - start)
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
-        if "promotion_activity" in result or "presync" in result:
+        if "promotion_activity" in result or "presync" in result or "standby_intent" in result:
             raise ValueError("sync evidence without promotion")
         return  # Earlier probes and failures before the standby reached the guard.
     p = result["promotion"]
@@ -155,6 +178,7 @@ def check_promotion(result, mode):
     verify = result["verify_us"]
     if verify >= 0 and (min(parts) < 0 or sum(parts) > verify):
         raise ValueError("inconsistent promotion duration")
+    check_standby_intent(result, gap)
     if result["result"] == "resumed" and (
             result["release_slack_us"] <= gap + verify + result["restore_us"] + result["intent_us"]):
         raise ValueError("activation expired during promotion")
@@ -254,13 +278,18 @@ def validate_trace(result, stderr, mode):
             result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "standby_intent_us":
+            if "standby_intent" in result or len(fields) != len(INTENT_OFFSETS) + 4:
+                raise ValueError("invalid standby intent fields")
+            result["standby_intent"] = dict(zip(INTENT_OFFSETS, map(int, fields[1:-3])),
+                                             directory_activity=sync_activity(*map(int, fields[-3:])))
         if fields and fields[0] == "coverage_us":
             windows.append(tuple(map(int, fields[1:])))
         if fields and fields[0] == "cut_failure":
             failures.append(fields[1:])
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
-    if ("promotion_activity" in result or "presync" in result) and not promotions:
+    if ("promotion_activity" in result or "presync" in result or "standby_intent" in result) and not promotions:
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
         if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1

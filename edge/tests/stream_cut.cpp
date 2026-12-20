@@ -517,6 +517,7 @@ void hot_standby(Time restore_poll_us=0) {
     hooks.standby->preview = packet;
     CHECK(failed(try_resume(Mode::Reject),Error::CallbackFailed) && calls==2);
     CHECK(trace.verified>=trace.released && trace.released && !trace.restored && !trace.durable);
+    CHECK(!trace.intent.closing && !trace.intent.directory_end);
     CHECK(inspect_stream_checkpoint(dir.path) && ticks(dir)=="0\n1\n");
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(frame.runtime.activation==origin+index*dag.window_us);
@@ -529,6 +530,13 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
+    const auto& marker = trace.intent;
+    CHECK((!marker.file_begin && !marker.file_end) ||
+          (marker.file_begin>=trace.restored && marker.file_end>=marker.file_begin));
+    CHECK(marker.closing>=std::max(trace.restored,marker.file_end) &&
+          marker.closing<=marker.renaming && marker.renaming<=marker.renamed &&
+          marker.renamed<=marker.directory_begin && marker.directory_begin<=marker.directory_end &&
+          marker.directory_end<=trace.durable);
     CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&
           trace.synced>=trace.syncing && trace.loaded>=trace.synced && trace.verified>=trace.loaded);
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");

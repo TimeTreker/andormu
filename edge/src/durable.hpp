@@ -24,6 +24,8 @@ struct SyncTimes {
     };
     Span file_span{},directory_span{},seal_span{};
     std::size_t written_bytes = 0;
+    // Optional publication timestamps on the same clock as the barriers.
+    Time closing = 0, renaming = 0, renamed = 0;
     Time blocks_before = -1, blocks_after = -1; // fstat st_blocks, in 512-byte units
 };
 

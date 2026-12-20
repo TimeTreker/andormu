@@ -618,6 +618,15 @@ int main(int argc,char** argv) {
                       << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
                       << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
             std::cerr << "promotion_thread " << trace.directory_activity << '\n';
+            if (trace.durable) {
+                const auto& m = trace.intent;
+                CHECK(trace.restored && m.closing>=trace.restored && m.directory_end<=trace.durable);
+                std::cerr << "standby_intent_us";
+                for (auto stamp : {m.file_begin,m.file_end,m.closing,m.renaming,m.renamed,
+                                   m.directory_begin,m.directory_end})
+                    std::cerr << ' ' << elapsed(trace.restored,stamp);
+                std::cerr << ' ' << m.directory_activity << '\n';
+            }
             if (trace.presync_begin) {
                 CHECK(paired && layout.standby_presync && sample->commit.durable<=trace.presync_begin);
                 CHECK(trace.presync_begin<=trace.presync_end && trace.presync_end<=noticed);

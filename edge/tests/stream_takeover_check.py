@@ -572,6 +572,39 @@ class Takeover(unittest.TestCase):
         self.assertEqual(mixed["metrics"]["master_threads"]["observed"], 1)
         self.assertEqual(mixed["metrics"]["reap_us"]["observed"], 2)
 
+    def test_standby_intent(self):
+        trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        marker = "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n"
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        for file in (False, True):
+            first = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(first, trace + (marker.replace("-1 -1", "1 7") if file else marker), "hot")
+            report, = summarize(map(json.dumps, (header, first, totals)), timing=True, sync_threshold_us=60)
+            stats, = report["standby_intent_latency"]
+            self.assertEqual(stats["directory"]["p99_us"], 70)
+            self.assertEqual(stats["directory"]["at_least"], 1)
+            self.assertEqual(stats["close"]["max_us"], 10)
+            self.assertEqual(stats["rename"]["max_us"], 10)
+            self.assertEqual(stats.get("file", {}).get("max_us"), 6 if file else None)
+            for offset, phase in ((7, "file_sync" if file else "before_close"), (20, "close"),
+                                  (30, "rename"), (35, "before_directory"), (105, "directory_sync"),
+                                  (110, "after_directory")):
+                row = dict(first, release_slack_us=555 + offset)
+                self.assertEqual(crossed_barrier(row, "intent"), "standby_intent_" + phase)
+            for changed in (dict(intent_us=110.0), dict(release_slack_us=555, collecting_slack_us=2555)):
+                with self.assertRaisesRegex(ValueError, "standby intent"):
+                    list(summarize(map(json.dumps, (header, dict(first, **changed), totals))))
+            first["standby_intent"]["renamed_us"] = 36
+            with self.assertRaises(ValueError):
+                list(summarize(map(json.dumps, (header, first, totals))))
+        for bad in (marker, trace + marker * 2, trace + marker.replace("-1 -1", "-1 5"),
+                    trace + marker.replace("10 20", "21 20"), trace + marker.replace("105", "111"),
+                    trace + marker.replace("11034", "71000"), trace + marker.replace("2 1", "-2 1"),
+                    trace + marker.replace("2 1", "2")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), bad, "hot")
+
     def test_promotion(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         observed = parse(self.sample, 0, 80)
