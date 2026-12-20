@@ -130,6 +130,11 @@ int main() {
     for (auto invalid : {"-1","1001","x","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
+    const std::string intent = "{x: [io,cpu]}\n  intent_poll_us: ";
+    CHECK(std::get<ProcessLayout>(parse(intent+"1000")).intent_poll_us==1000);
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).intent_poll_us);
+    for (auto invalid : {"-1","1001","null","x","[]","20\n  checkpoint_planner: per_window"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(intent+invalid)));
     auto restored = parse("{x: [io,cpu]}\n  restore_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(restored).restore_poll_us==1000);
     for (auto invalid : {"-1","1001","x"})

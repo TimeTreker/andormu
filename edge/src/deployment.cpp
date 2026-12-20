@@ -9,6 +9,7 @@
 #include "stream_cut.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <csignal>
@@ -107,6 +108,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
     if (layout.interior_poll_us<0 || layout.interior_poll_us>1000 || layout.interior_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
+    if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
+        (layout.intent_poll_us && layout.checkpoint_planner_per_window))
+        return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"restore polling outside window"};
     if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
@@ -421,6 +425,7 @@ class Lookahead {
     std::unique_ptr<RetiredFrame> discard;
     bool staged = false;
     std::optional<StreamIntent> intent;
+    std::atomic<Time> intent_until{0}; // wake hint only, never carries a job
     bool published = false;
     steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
@@ -452,8 +457,20 @@ class Lookahead {
         try {
             std::unique_lock lock(mutex);
             for (;;) {
-                changed.wait(lock,[&]{return requested || intent || closing;});
+                changed.wait(lock,[&]{
+                    return requested || intent || closing || intent_until.load(std::memory_order_relaxed);
+                });
                 if (closing) return;
+                if (const auto until = intent_until.load(std::memory_order_relaxed)) {
+                    // The observer and stop check can still veto this handoff.
+                    // Only take() can install an actual publication under mutex.
+                    lock.unlock();
+                    while (intent_until.load(std::memory_order_relaxed) && now_us()<until)
+                        std::this_thread::yield();
+                    lock.lock();
+                    intent_until.store(0,std::memory_order_relaxed);
+                    continue;
+                }
                 if (intent) {
                     // Between take() and the next request() the planner is
                     // idle. Only this thread touches the durable file until
@@ -521,11 +538,23 @@ public:
         {
             std::lock_guard lock(mutex);
             closing = true;
+            intent_until.store(0,std::memory_order_relaxed);
         }
         changed.notify_one();
         thread.join();
     }
     bool await_reservation() { return await_storage(reserve_at); }
+    void anticipate_intent(Time origin,Time boundary) {
+        const auto now = now_us();
+        if (boundary>INT64_MAX-origin) return;
+        const auto deadline = origin+boundary;
+        if (deadline<=now) return;
+        {
+            std::lock_guard lock(mutex);
+            intent_until.store(now+std::min(layout.intent_poll_us,deadline-now),std::memory_order_relaxed);
+        }
+        changed.notify_one();
+    }
     bool await_intent() {
         std::unique_lock lock(mutex);
         changed.wait(lock,[&]{return !intent || fault;});
@@ -581,6 +610,7 @@ public:
             if (publish) {
                 if (requested || intent) throw std::logic_error("planner unavailable for intent");
                 published = false;
+                intent_until.store(0,std::memory_order_relaxed);
                 intent.emplace(*publish);
                 if (intent->trace) intent->trace->intent_queued = now_us();
                 ensure_thread();
@@ -832,7 +862,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes"});
+                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -853,6 +883,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
+        if (doc["spec"]["intent_poll_us"])
+            layout.intent_poll_us = number(doc["spec"],"intent_poll_us");
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
         if (auto planner = doc["spec"]["checkpoint_planner"]) {
@@ -1409,6 +1441,8 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)
                     hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
+                if (more && layout.intent_poll_us && (hooks.coverage || hooks.offer))
+                    ahead.anticipate_intent(origin,frame.end_us);
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};

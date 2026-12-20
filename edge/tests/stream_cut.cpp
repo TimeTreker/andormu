@@ -319,6 +319,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     }
     if (guarded) groups.checkpoint_poll_us = 700;
     groups.checkpoint_planner_per_window = guarded;
+    if (!guarded) groups.intent_poll_us = 300;
     ++groups.slots;
     const auto boundary = dag.window_us-groups.handoff_advance_us;
     auto run_window = [&](RunId id,const ProcessLayout& config,StreamHooks hooks={}) {
@@ -384,7 +385,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.handoff_advance_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.intent_poll_us = guarded ? 100 : 0;
+    CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
+    changed.intent_poll_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.stream_tiebreak_lanes = {"reader","writer"};
@@ -728,7 +733,13 @@ void uncertain() {
             CHECK(trace.intent_started && trace.intent_started<=trace.intent_durable);
         }
     };
-    CHECK(failed(launch(slow,first,2,Mode::Slow,hooks),Error::CallbackFailed));
+    auto warmed = layout;
+    warmed.intent_poll_us = 1; // a late observer must still use ordinary queued publication
+    hooks.retired = [](Time,const DeploymentReport&) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return true;
+    };
+    CHECK(failed(launch(slow,first,2,Mode::Slow,hooks,"counter-v1",warmed),Error::CallbackFailed));
     CHECK(offers==2);
     CHECK(trace.failure==CutFailure::Timing && trace.version==2 && trace.events);
     CHECK(rejected && rejected->domains.size()==2);
@@ -755,7 +766,7 @@ void uncertain() {
           trace.intent_sync.directory_end<=trace.intent_durable);
     CHECK(!trace.checkpoint_sync.file_begin && !trace.checkpoint_sync.directory_begin);
     CHECK(!inspect_stream_checkpoint(slow.path));
-    CHECK(failed(launch(slow,next,1,Mode::Normal),Error::InvalidBoundary));
+    CHECK(failed(launch(slow,next,1,Mode::Normal,{},"counter-v1",warmed),Error::InvalidBoundary));
 }
 
 // A timing rejection bypasses storage_ready(). A planner waiting for the
@@ -798,7 +809,9 @@ void intent_failure() {
         // Block both anonymous linkat and the ordinary O_EXCL path.
         return std::filesystem::create_directory(dir.path+"/pending");
     };
-    const auto result = launch(dir,first,3,Mode::Normal,hooks);
+    auto groups = layout;
+    groups.intent_poll_us = 1000;
+    const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
     CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
     CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);
     CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);

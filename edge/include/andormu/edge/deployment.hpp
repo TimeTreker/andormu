@@ -29,6 +29,7 @@ struct ProcessLayout {
     std::string stream_receipt_lane{}; // promote one source inside a completed batch
     Time receipt_poll_us = 0; // dispatcher only, from the selected lane's handoff
     std::set<std::string> interior_poll_lanes{}; // empty applies the floor to every interior release
+    Time intent_poll_us = 0; // wake the persistent Master planner after a committed cut
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
