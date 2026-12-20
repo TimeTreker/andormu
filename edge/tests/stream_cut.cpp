@@ -1235,7 +1235,7 @@ void reconcile() {
 
 // An early wake cannot commit an intent past a veto. Exercise
 // the non-tracing path as well as the audited late-observer path above.
-static void early_hint_veto(bool stop,bool seal=false) {
+static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
     Directory dir;
     auto groups = layout;
     groups.intent_poll_us = 1000;
@@ -1244,6 +1244,7 @@ static void early_hint_veto(bool stop,bool seal=false) {
         groups.checkpoint_sealed_4k = true;
         groups.checkpoint_reserve_bytes = 4096;
         groups.hint_before_seal = true;
+        groups.prelink_intent = prelink;
     }
     StreamHooks hooks;
     unsigned offered = 0, retired = 0;
@@ -1266,18 +1267,23 @@ static void early_hint_veto(bool stop,bool seal=false) {
     if (seal) {
         groups.hint_before_collect = true;
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidProgram));
-        groups.hint_before_collect = groups.hint_before_seal = false;
+        groups.hint_before_collect = false;
+        groups.prelink_intent = !prelink;
+        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
+        groups.prelink_intent = prelink;
+        groups.hint_before_seal = false;
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
         CHECK(ticks(dir)=="0\n1\n");
     }
 }
 
-static void seal_hint_order() {
+static void seal_hint_order(bool prelink) {
     Directory dir;
     auto groups = layout;
     groups.checkpoint_sealed_4k = true;
     groups.checkpoint_reserve_bytes = 4096;
     groups.hint_before_seal = true;
+    groups.prelink_intent = prelink;
     groups.intent_poll_us = 1000;
     StreamHooks hooks;
     CommitTrace trace;
@@ -1307,7 +1313,10 @@ int main(int argc,char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--seal") {
         early_hint_veto(false,true);
         early_hint_veto(true,true);
-        seal_hint_order();
+        early_hint_veto(false,true,true);
+        early_hint_veto(true,true,true);
+        seal_hint_order(false);
+        seal_hint_order(true);
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {

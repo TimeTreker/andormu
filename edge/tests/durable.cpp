@@ -407,6 +407,87 @@ void sealed_window() {
     }
 }
 
+void linked_intent() {
+    using detail::DurableFile;
+    constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
+    auto successor = anchor;
+    ++successor.version;
+    const auto active = DurableFile::page_marker(anchor), intent = DurableFile::page_marker(successor);
+    enum class Case { Publish, Oversize, Collision, Replace, Mutate, Lost, Promote, DirectorySync };
+    for (auto test : {Case::Publish,Case::Oversize,Case::Collision,Case::Replace,Case::Mutate,
+                      Case::Lost,Case::Promote,Case::DirectorySync}) {
+#ifndef EDGE_TEST_IO_ERRORS
+        if (test==Case::DirectorySync) continue;
+#endif
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active) && owner->stage_next_intent(intent,size,nullptr,false));
+        const auto pending = dir.path+"/pending";
+        const int probe = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+        if (probe>=0) CHECK(!close(probe));
+        if (test==Case::Collision) {
+            std::ofstream(pending) << "prior";
+            if (owner->reserve_marker(anchor,true)) {
+                // No O_TMPFILE support. There was nothing to prelink.
+                CHECK(probe<0);
+                CHECK(std::filesystem::file_size(pending)==5);
+                continue;
+            }
+            CHECK(!owner->owned() && std::filesystem::file_size(pending)==5);
+            continue;
+        }
+        CHECK(owner->reserve_marker(anchor,true));
+        const bool linked = std::filesystem::exists(pending);
+        CHECK(linked==(probe>=0));
+        CHECK(owner->load()==active.bytes);
+        ipc::wire::Writer body;
+        body.string("cpu-cut-3");
+        body.bytes.resize(size+(test==Case::Oversize),17);
+        CHECK(owner->save_window(body) && owner->load()==body.bytes);
+        CHECK(std::filesystem::exists(pending)==(linked && test!=Case::Oversize));
+        if (test==Case::Lost || test==Case::Promote) {
+            auto watch = DurableFile::standby(dir.path);
+            CHECK(watch && watch->presync_directory() && !watch->owned());
+            owner.reset();
+            if (test==Case::Promote) {
+                detail::PromotionTimes times;
+                CHECK(watch->promote(&times) && (!linked || (!times.reused && times.directory_span.begin)));
+                CHECK(watch->load()==body.bytes);
+            } else {
+                auto recovered = DurableFile::open(dir.path,false);
+                CHECK(recovered && recovered->load()==body.bytes);
+            }
+            CHECK(!std::filesystem::exists(pending));
+            continue;
+        }
+        if (test==Case::Replace || test==Case::Mutate) {
+            if (!linked) continue;
+            if (test==Case::Replace) {
+                std::filesystem::rename(pending,dir.path+"/moved");
+                std::filesystem::copy_file(dir.path+"/moved",pending);
+            } else {
+                std::ofstream stream(pending,std::ios::in|std::ios::out);
+                stream.put('X');
+                CHECK(stream.good());
+            }
+            CHECK(!owner->save(intent) && !owner->owned());
+            owner.reset();
+            auto recovered = DurableFile::open(dir.path,false);
+            CHECK(recovered && recovered->load()==body.bytes);
+            continue;
+        }
+#ifdef EDGE_TEST_IO_ERRORS
+        if (test==Case::DirectorySync) {
+            armed = Fault::DirSync;
+            CHECK(!owner->save(intent) && armed==Fault::None && !owner->owned());
+            continue;
+        }
+#endif
+        CHECK(!owner->save(active) && owner->save(intent) && owner->load()==intent.bytes);
+        CHECK(!std::filesystem::exists(pending));
+    }
+}
+
 void early_directory_sync() {
     using detail::DurableFile;
     ipc::wire::Writer first,next;
@@ -551,6 +632,7 @@ int main() {
     direct_window();
     precreated_window();
     sealed_window();
+    linked_intent();
     failed_reclaim();
     early_directory_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})

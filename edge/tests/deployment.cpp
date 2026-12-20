@@ -260,6 +260,13 @@ int main() {
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  standby_directory_sync: off")));
     auto sealed = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: sealed_4k");
     CHECK(std::get<ProcessLayout>(sealed).checkpoint_sealed_4k);
+    const auto linking = "{x: [io,cpu]}"+page+"\n  intent_link: ";
+    CHECK(std::get<ProcessLayout>(parse(linking+"reserve")).prelink_intent);
+    CHECK(!std::get<ProcessLayout>(parse(linking+"publish")).prelink_intent);
+    CHECK(!std::get<ProcessLayout>(sealed).prelink_intent);
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  intent_link: reserve")));
+    for (const auto* invalid : {"null","true","[]","early"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(linking+invalid)));
     CHECK(!std::get<ProcessLayout>(sealed).checkpoint_precreate);
     auto precreated = parse("{x: [io,cpu]}\n  checkpoint_io: precreate");
     CHECK(std::get<ProcessLayout>(precreated).checkpoint_precreate);

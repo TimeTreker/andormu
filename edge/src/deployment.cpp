@@ -116,6 +116,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.prelink_intent && !layout.checkpoint_sealed_4k)
+        return Diagnostic{Error::InvalidProgram,{},"early intent linking requires sealed_4k"};
     if (layout.hint_before_seal && (!layout.checkpoint_sealed_4k || layout.hint_before_collect))
         return Diagnostic{Error::InvalidProgram,{},"before_seal needs sealed_4k and a single hint phase"};
     if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
@@ -963,7 +965,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
-                            "receipt_mailbox_release",
+                            "receipt_mailbox_release","intent_link",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -971,6 +973,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (policy!="on_commit" && policy!="on_promotion")
                 return Diagnostic{Error::InvalidProgram,{},"unknown standby_directory_sync"};
             layout.standby_presync = policy=="on_commit";
+        }
+        if (auto link = doc["spec"]["intent_link"]) {
+            const auto policy = name(link);
+            if (policy!="publish" && policy!="reserve")
+                return Diagnostic{Error::InvalidProgram,{},"unknown intent_link"};
+            layout.prelink_intent = policy=="reserve";
         }
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);

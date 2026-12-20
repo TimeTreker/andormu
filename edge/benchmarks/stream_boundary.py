@@ -439,8 +439,16 @@ def exit_sample(row):
                                   "reap_us", "release_slack_us")}
     for field, value in row.get("master_footprint", {}).items():
         sample["master_" + field] = value
+    # Loss notification is nested inside wait4. Neither it nor the
+    # process-wide rusage delta is an additional wall-clock interval.
+    notice = row.get("promotion", {}).get("loss_notice_us", -1)
+    if notice >= 0:
+        sample["master_to_notice_us"] = notice
+        sample["notice_to_reap_us"] = row["master_exit_us"] - notice
     if pair := row.get("exit_usage"):
-        sample["master_cpu_us"] = pair["after"]["cpu_us"] - pair["before"]["cpu_us"]
+        for key in ("cpu_us", "voluntary", "involuntary", "minor_faults", "major_faults",
+                    "input_blocks", "output_blocks"):
+            sample["master_" + key] = pair["after"][key] - pair["before"][key]
     if workers := row.get("worker_exits"):
         first, last = workers[0]["after_master_us"], workers[-1]["after_master_us"]
         sample.update(first_worker_us=first, remaining_workers_us=last-first,

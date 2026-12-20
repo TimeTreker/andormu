@@ -45,6 +45,7 @@ struct ProcessLayout {
     bool hint_before_collect = false; // advisory only, before snapshot collection
     bool release_only_on_timer = false; // restrict after-scheduler release to confirmed no-signal handoffs
     bool hint_before_seal = false; // only after a successful single-page body barrier
+    bool prelink_intent = false; // incumbent sealed pages only, never publish before the grant
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

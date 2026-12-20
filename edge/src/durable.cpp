@@ -244,7 +244,29 @@ ipc::wire::Writer DurableFile::page_marker(RunId run) {
     return w;
 }
 
-bool DurableFile::reserve_marker(RunId run) {
+bool DurableFile::same_pending(int fd) const {
+    struct stat held{},named{};
+    return regular(fd,held) && !fstatat(dir_,"pending",&named,AT_SYMLINK_NOFOLLOW) &&
+           named.st_dev==held.st_dev && named.st_ino==held.st_ino;
+}
+
+bool DurableFile::verify_pending_intent(const ipc::wire::Writer& record) const {
+    // A name could have changed while the previous window was running.
+    // Recheck both identity and every byte before the publishing rename.
+    if (!same_pending(prepared_)) return false;
+    ipc::Packet bytes(direct_bytes);
+    const int fd = openat(dir_,"pending",O_RDONLY|flags);
+    if (fd<0) return false;
+    struct stat held{},named{};
+    const bool ok = regular(prepared_,held) && regular(fd,named) &&
+                    held.st_dev==named.st_dev && held.st_ino==named.st_ino &&
+                    named.st_ctim.tv_sec==pending_change_.tv_sec &&
+                    named.st_ctim.tv_nsec==pending_change_.tv_nsec &&
+                    named.st_size==static_cast<off_t>(bytes.size()) && transfer(fd,bytes,false);
+    return !::close(fd) && ok && bytes==envelope(boot_,record) && same_pending(prepared_);
+}
+
+bool DurableFile::reserve_marker(RunId run,bool prelink) {
     if (!run.valid() || run.version==UINT64_MAX || stage_!=Stage::Intent || !owned() ||
         direct_4k_ || window_>=0 || reserved_bytes_!=direct_bytes-overhead) return false;
     auto next = run;
@@ -256,6 +278,14 @@ bool DurableFile::reserve_marker(RunId run) {
     ipc::Packet bytes(direct_bytes);
     if (window_<0 || !regular(window_,st) || st.st_size!=static_cast<off_t>(bytes.size()) ||
         !transfer(window_,bytes,false) || bytes!=envelope(boot_,page_marker(run))) return false;
+    // The old image remains authoritative. A crash leaves at most the
+    // ordinary uncommitted name, cleaned under the recovery lease.
+    if (prelink && prepared_>=0) {
+        struct stat staged{};
+        if (!link_pending(prepared_,dir_) || !regular(prepared_,staged)) return false;
+        pending_change_ = staged.st_ctim;
+        pending_intent_ = true;
+    }
     marker_window_ = true;
     stage_ = Stage::Ready;
     failed_ = false;
@@ -437,6 +467,19 @@ bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times,c
     if (marker_window_ && record.bytes.size()==reserved_bytes_) return seal_window(record,times,hint);
     if ((direct_4k_ || marker_window_) && window_>=0 && record.bytes.size()!=reserved_bytes_) {
         if (!record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
+        if (pending_intent_) {
+            // The full checkpoint needs the pending name. Discard only our
+            // own prewrite, then recreate the exact marker on the normal
+            // synchronous path after the checkpoint and observer checks.
+            if (!same_pending(prepared_) || unlinkat(dir_,"pending",0)) {
+                failed_ = true;
+                return false;
+            }
+            const int fd = prepared_;
+            prepared_ = -1;
+            pending_intent_ = false;
+            if (::close(fd)) { failed_ = true; return false; }
+        }
         // Do not resize a marker or mix I/O modes. A non-fitting v1 record uses
         // the full buffered pending-file path, never a truncated payload.
         const int fd = window_;
@@ -491,10 +534,11 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
         if (pending_window_ && staged==window_) {
             // The name may have been present for a whole window. Never
             // promote an unrelated file or follow a replacement symlink.
-            struct stat held{},named{};
-            if (!regular(staged,held) || fstatat(dir_,"pending",&named,AT_SYMLINK_NOFOLLOW) ||
-                named.st_dev!=held.st_dev || named.st_ino!=held.st_ino) return false;
+            if (!same_pending(staged)) return false;
             pending_window_ = false;
+        } else if (pending_intent_ && staged==prepared_) {
+            if (!synced || !verify_pending_intent(record)) return false;
+            pending_intent_ = false;
         } else if (!link_pending(staged,dir_)) return false;
         const int fd = staged;
         staged = -1;

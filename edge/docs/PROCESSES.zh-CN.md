@@ -126,6 +126,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [before_seal](../applications/autodrive/processes-page-hint-seal.yaml) 只允许在 `sealed_4k`、常驻规划线程和正的 `intent_poll_us` 下使用。正文同步成功后、封存字节写入前提示一次。超长记录退回普通写入路径时不提示。提示不产生任务，不改变原截止时刻。封存前重新检查文件身份，写入和同步封存字节后再次核对。失败仍封锁执行。成功后继续执行原有的观察、停止检查和准备流程，未命中轮询时正常通知。此策略单独计入恢复签名。
 
+[意图提前链接](../applications/autodrive/processes-page-hint-prelink.yaml)是单页模式下的实验选项。默认 `intent_link: publish` 在获得发布许可后创建 `pending` 名称。选择 `reserve` 时，持有租约的主组同步下一窗的匿名意图并核验当前页后，提前为该意图创建 `pending`。该名称不具备恢复或授权效力。只有收到发布许可后才核对描述符、文件身份、变更时间和全部内容，随后关闭、原子替换并同步父目录。遇到名称冲突或核验失败则停止。超长检查点需要临时名称时先核对并移除自己的预写，再走完整同步写入。无法使用匿名文件时沿用同步写入。此选项计入恢复签名。
+
+备组没有提前链接权限。故障后仍只读取 `image`。取得独占租约后清理任何遗留的 `pending`，清理后必须重新同步目录，即使备组此前已经同步过。停止和观察拒绝也可能留下未提交的名称。
+
 `CommitTrace::intent_hint` 保存提示发出、截止、规划线程进入和到期重新等待的时刻，按入队时可见的状态记录，未观察到的时刻为 0。探针的 `intent_hint_us` 按版本给出预算、从发出到入队、进入和重新等待的微秒数，缺失间隔写为 −1。入队时仍在轮询路径上不保证线程当时在 CPU 上运行。
 
 [规划线程短等待](../applications/autodrive/processes-page-pause.yaml)在同一时限内设置 `intent_poll_mode: pause`，要求 `intent_poll_us` 为正。在 x86-64 上执行处理器暂停指令，其他架构沿用线程让出。省略或指定 `yield` 维持原行为。该项可能增加并发 CPU 占用，写入恢复签名。轮询仍以提示撤销、原定轮询结束或激活时刻三者中最早者为止。到期后仍须重新持锁检查实际任务。没有提交、停止或观察回调否决时，提示本身不能触发发布。

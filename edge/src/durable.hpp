@@ -75,7 +75,9 @@ public:
     // A fresh 4 KiB in-flight marker can be sealed exactly once. Never
     // overwrite an existing cut. The marker name is durable before execution.
     static ipc::wire::Writer page_marker(RunId);
-    bool reserve_marker(RunId);
+    // Optional early link of the next marker. Recovery still discards
+    // pending and only the original owner can publish this descriptor.
+    bool reserve_marker(RunId,bool prelink=false);
     bool reserved() const { return window_>=0; }
     // Synchronous planner hint only. Never store it, run it on a buffered
     // fallback, or acknowledge durability before the seal barrier.
@@ -106,7 +108,9 @@ private:
     bool qualified() const;
     bool pin_image(int& slot);
     bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
-    bool marker_window_ = false;
+    bool marker_window_ = false, pending_intent_ = false;
+    bool same_pending(int fd) const;
+    bool verify_pending_intent(const ipc::wire::Writer&) const;
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);
     std::optional<std::uint64_t> volume_;
@@ -121,7 +125,7 @@ private:
     int retired_ = -1;
     int retired_checkpoint_ = -1;
     int synchronized_image_ = -1;
-    timespec image_change_{}, directory_change_{};
+    timespec image_change_{}, directory_change_{}, pending_change_{};
     enum class Stage { Idle, Intent, Ready };
     Stage stage_ = Stage::Idle;
     bool direct_4k_ = false, pending_window_ = false;

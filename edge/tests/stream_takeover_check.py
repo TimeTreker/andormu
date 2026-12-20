@@ -690,6 +690,17 @@ class Takeover(unittest.TestCase):
         for key, value in (("master_elapsed_us", 80), ("master_cpu_us", 560), ("first_worker_us", 220),
                            ("remaining_workers_us", 80), ("group_empty_us", 10)):
             self.assertEqual(group["metrics"][key]["median"], value)
+        self.assertEqual(group["metrics"]["master_minor_faults"]["median"], 2)
+        self.assertEqual(group["metrics"]["master_voluntary"]["median"], 1)
+        self.assertNotIn("master_to_notice_us", group["metrics"])
+        for notice in (-1, 0, 600, 1100):
+            stage, observed = exit_sample(dict(row, promotion={"loss_notice_us": notice}))
+            self.assertEqual(stage, "remaining")
+            if notice < 0:
+                self.assertNotIn("notice_to_reap_us", observed)
+            else:
+                self.assertEqual(observed["master_to_notice_us"], notice)
+                self.assertEqual(observed["notice_to_reap_us"], 1100-notice)
         for flag in (0, 1, None, False):
             with self.assertRaises(ValueError):
                 read(flag)
