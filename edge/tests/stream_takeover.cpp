@@ -626,6 +626,20 @@ int main(int argc,char** argv) {
                       << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
                       << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
             std::cerr << "promotion_thread " << trace.directory_activity << '\n';
+            if (trace.restored) {
+                CHECK(trace.domain_count && trace.domain_count<=trace.restore_sent.size());
+                std::cerr << "standby_restore_us " << trace.domain_count;
+                Time prior = trace.verified;
+                for (const auto* stamps : {&trace.restore_sent,&trace.restore_acked}) {
+                    for (std::size_t i=0; i<trace.domain_count; ++i) {
+                        const auto stamp = stamps->at(i);
+                        CHECK(prior<=stamp && stamp<=trace.restored);
+                        std::cerr << ' ' << stamp-trace.verified;
+                        prior = stamp;
+                    }
+                }
+                std::cerr << '\n';
+            }
             if (trace.durable) {
                 const auto& m = trace.intent;
                 CHECK(trace.restored && m.closing>=trace.restored && m.directory_end<=trace.durable);

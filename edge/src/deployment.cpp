@@ -1428,7 +1428,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                     if (released>=at || !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
                         return reject(Error::InvalidBoundary,"standby release or checkpoint rejected");
                     if (trace) trace->verified = now_us();
-                    if (!cut->distribute(frame,links,run,timeout))
+                    if (!cut->distribute(frame,links,run,timeout,trace))
                         return reject(Error::CallbackFailed,"standby operator restore rejected");
                     const auto restored = now_us();
                     if (trace) trace->restored = restored;

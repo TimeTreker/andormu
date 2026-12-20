@@ -497,6 +497,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         handoff_sync = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
+        restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
@@ -546,6 +547,15 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                             for key in ("closing", "renaming", "renamed", "directory_begin", "directory_end")
                         }
                     paths[group].append((path, stage == "resumed", points))
+                    if "standby_restore" in row:
+                        # Ordered observations at the supervisor, inside restore.
+                        stamps = row["standby_restore"]
+                        sent, acked = stamps["sent_us"], stamps["acked_us"]
+                        parts = restores[group]
+                        parts["send"].append(sent[-1])
+                        parts["first_ack"].append(acked[0] - sent[-1])
+                        parts["remaining_acks"].append(acked[-1] - acked[0])
+                        parts["return"].append(row["restore_us"] - acked[-1])
                     if "presync" in row:
                         presyncs[group].append(row["presync"])
                 if exits:
@@ -750,6 +760,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok, _ in rows),
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
+                if details := restores.get((side, layout, version)):
+                    report["slack"][-1]["standby_restore"] = duration_stats(details)
                 if margins := restore_margins(rows, exit_rows.get((side, layout, version))):
                     report["slack"][-1]["restore_margin_us"] = margins
                 if markers := [m for _, _, m in rows if m]:

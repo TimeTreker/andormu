@@ -669,6 +669,7 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(failed(try_resume(Mode::Reject),Error::CallbackFailed) && calls==2);
     CHECK(trace.verified>=trace.released && trace.released && !trace.restored && !trace.durable);
     CHECK(!trace.intent.closing && !trace.intent.directory_end);
+    CHECK(trace.restore_sent.front()>=trace.verified && !trace.restore_acked.front());
     CHECK(!trace.guard_ready && !trace.first_check);
     CHECK(inspect_stream_checkpoint(dir.path) && ticks(dir)=="0\n1\n");
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
@@ -691,6 +692,17 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
+    Time previous = trace.verified;
+    for (const auto* stamps : {&trace.restore_sent,&trace.restore_acked}) {
+        for (std::size_t i=0; i<stamps->size(); ++i) {
+            const auto stamp = stamps->at(i);
+            if (i>=trace.domain_count) CHECK(!stamp);
+            else {
+                CHECK(previous<=stamp && stamp<=trace.restored);
+                previous = stamp;
+            }
+        }
+    }
     CHECK(trace.durable<=trace.guard_ready && trace.guard_ready<=trace.first_check &&
           trace.first_check<origin+dag.window_us);
     const auto& marker = trace.intent;

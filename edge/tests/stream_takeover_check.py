@@ -694,6 +694,31 @@ class Takeover(unittest.TestCase):
             self.assertNotIn("phases", stats)
             self.assertNotIn("crossed_directory", stats)
 
+    def test_standby_restore(self):
+        log = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        def restore(raw):
+            item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(item, log + "standby_restore_us " + raw + "\n", "hot")
+            return item
+        row = restore("3 10 10 20 25 25 350")
+        self.assertEqual(row["standby_restore"]["acked_us"], [25, 25, 350])
+        for bad in ("", "2 1 2 3", "1 1 2 3 4", "1 -1 0", "2 10 9 20 30", "2 10 20 19 25",
+                    "2 10 20 25 24", "1 0 351", "1 0 1\nstandby_restore_us 1 1 2", "17" + " 1"*34):
+            with self.assertRaises(ValueError):
+                restore(bad)
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        def replay():
+            return list(summarize(map(json.dumps, (header, row, totals)), trace_slack=True))
+        report, = replay()
+        details = report["slack"][0]["standby_restore"]
+        self.assertEqual({k: v["median_us"] for k, v in details.items()},
+                         {"send": 20, "first_ack": 5, "remaining_acks": 325, "return": 0})
+        self.assertEqual(report["slack"][0]["elapsed"]["restore"]["median_us"], 350)
+        row["standby_restore"]["sent_us"][0] = True
+        with self.assertRaises(ValueError):
+            replay()
+
     def test_standby_grant(self):
         log = ("reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
                "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n")

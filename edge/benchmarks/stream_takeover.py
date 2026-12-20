@@ -173,7 +173,7 @@ def check_standby_reject(result, gap):
 
 
 GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
-PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant", "standby_checks")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
 
 
 def check_standby_grant(result, gap):
@@ -210,6 +210,24 @@ def check_standby_grant(result, gap):
             raise ValueError("inconsistent domain activation checks")
 
 
+def check_standby_restore(result):
+    if "standby_restore" not in result:
+        return
+    stamps = result["standby_restore"]
+    if (not isinstance(stamps, dict) or set(stamps) != {"sent_us", "acked_us"} or
+            any(not isinstance(v, list) for v in stamps.values()) or
+            any(type(result.get(k)) is not int for k in ("verify_us", "restore_us"))):
+        raise ValueError("invalid standby restore fields")
+    sends, acks = stamps["sent_us"], stamps["acked_us"]
+    offsets = sends + acks
+    if (not 1 <= len(sends) == len(acks) <= 16 or
+            ("worker_exits" in result and len(sends) != len(result["worker_exits"])) or
+            ("standby_checks" in result and len(sends) != result["standby_checks"]["domains"]) or
+            any(type(x) is not int for x in offsets) or offsets != sorted(offsets) or
+            offsets[0] < 0 or offsets[-1] > result["restore_us"] or result["verify_us"] < 0):
+        raise ValueError("inconsistent standby restore offsets")
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
@@ -241,6 +259,7 @@ def check_promotion(result, mode):
     check_standby_intent(result, gap)
     check_standby_reject(result, gap)
     check_standby_grant(result, gap)
+    check_standby_restore(result)
     if result["result"] == "resumed" and (
             result["release_slack_us"] <= gap + verify + result["restore_us"] + result["intent_us"]):
         raise ValueError("activation expired during promotion")
@@ -340,6 +359,13 @@ def validate_trace(result, stderr, mode):
             result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "standby_restore_us":
+            if "standby_restore" in result or len(fields) < 4:
+                raise ValueError("invalid standby restore readings")
+            count, *offsets = map(int, fields[1:])
+            if not 1 <= count <= 16 or len(offsets) != 2 * count:
+                raise ValueError("invalid standby restore count")
+            result["standby_restore"] = dict(sent_us=offsets[:count], acked_us=offsets[count:])
         if fields and fields[0] == "standby_checks_us":
             if "standby_checks" in result or len(fields) < 3:
                 raise ValueError("invalid standby domain readings")

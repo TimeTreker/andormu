@@ -423,13 +423,14 @@ bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
 }
 
 bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::Channel>& links,
-                           RunId run,std::chrono::milliseconds timeout) const {
+                           RunId run,std::chrono::milliseconds timeout,TakeoverTrace* trace) const {
     using namespace std::chrono;
     if (standby || !file->owned() || frames.size()!=links.size()) return false;
     const auto deadline = steady_clock::now()+timeout;
     for (std::size_t i=0; i<links.size(); ++i) {
         const auto* packet = frames.at(frame.names.at(i+1)).packet(run);
         if (!packet || links[i].send_packet(*packet)!=ipc::Status::Ok) return false;
+        if (trace) trace->restore_sent.at(i) = now_us();
     }
     ipc::Packet ack;
     for (std::size_t i=0; i<links.size(); ++i) {
@@ -443,6 +444,7 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
                                restore_poll_us) :
             links[i].receive_packet(peer,ack,left);
         if (status!=ipc::Status::Ok || ack.size()!=1 || ack.front()!=5) return false;
+        if (trace) trace->restore_acked.at(i) = now_us();
     }
     return true;
 }
@@ -479,7 +481,9 @@ static ipc::wire::Writer intent(RunId run,bool sealed) {
 }
 
 bool StreamCut::stage_intent(RunId run) {
-    if (!standby || !file->prewrite(intent(run,sealed))) return false;
+    if (!standby || standby_intent) return false;
+    standby_intent.emplace(run,intent(run,sealed));
+    if (!file->prewrite(standby_intent->second)) return false;
     for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
@@ -501,6 +505,14 @@ bool StreamCut::reserve_window(RunId run,StageTimes* times) {
 bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
+    // Reuse the exact prewritten marker once, after promotion. DurableFile
+    // still compares every byte and enforces ownership and directory sync.
+    if (standby_intent) {
+        if (standby || !(standby_intent->first==run) ||
+            !file->save(standby_intent->second,times,defer_checkpoint_reclaim)) return false;
+        standby_intent.reset();
+        return true;
+    }
     return file->save(intent(run,sealed),times,defer_checkpoint_reclaim);
 }
 

@@ -163,6 +163,8 @@ struct TakeoverTrace {
     // Placement accepts at most 16 domains, numbered in activation order.
     std::array<Time,16> domain_checks{}; // zero for an unattempted grant
     std::size_t domain_count = 0;
+    // Supervisor observations in domain order, including partial restore attempts.
+    std::array<Time,16> restore_sent{}, restore_acked{};
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

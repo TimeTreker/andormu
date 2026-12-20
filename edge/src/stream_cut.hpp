@@ -37,6 +37,7 @@ class StreamCut {
     std::size_t body_bytes = DurableFile::window_bytes;
     Time poll_us = 0, restore_poll_us = 0;
     ipc::Packet load_buffer;
+    std::optional<std::pair<RunId,ipc::wire::Writer>> standby_intent;
     bool standby = false;
     // An exact wire prefix per carried generation. Build once while the
     // primary runs, then compare against the leased image in canonical order.
@@ -64,7 +65,7 @@ public:
     bool restore(const ipc::Channel&,pid_t,RunId,const OperatorRegistry::Nodes&,
                  std::chrono::milliseconds) const;
     bool distribute(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,
-                    std::chrono::milliseconds) const;
+                    std::chrono::milliseconds,TakeoverTrace*) const;
     bool prepare(const std::string& process,const OperatorRegistry::Nodes&) const;
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool stage_intent(RunId);
