@@ -166,6 +166,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
         layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
+    if (layout.receipt_post_spin_us<0 || layout.receipt_post_spin_us>1000 ||
+        layout.receipt_post_spin_us>=shortest || (layout.receipt_post_spin_us && layout.stream_receipt_lane.empty()))
+        return Diagnostic{Error::InvalidProgram,{},"receipt post spin needs a lane and 0..1000 us inside the window"};
     if (layout.poll_other_cpu && !layout.poll_after_claim)
         return Diagnostic{Error::InvalidProgram,{},"different CPU polling requires a claim"};
     if (layout.poll_after_claim && !layout.receipt_poll_us)
@@ -821,6 +824,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.timed_pair = layout.timed_pair;
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
+        rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.poll_after_claim = layout.poll_after_claim;
         rotation.polling.poll_other_cpu = layout.poll_other_cpu;
         rotation.polling.receipt_wake = layout.receipt_wake;
@@ -937,7 +941,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us","receipt_poll_start",
+                            "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -964,6 +968,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["receipt_timer_lead_us"])
             layout.receipt_timer_lead_us = number(doc["spec"],"receipt_timer_lead_us");
+        if (doc["spec"]["receipt_post_spin_us"])
+            layout.receipt_post_spin_us = number(doc["spec"],"receipt_post_spin_us");
         if (doc["spec"]["receipt_poll_us"])
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (auto start = doc["spec"]["receipt_poll_start"]) {

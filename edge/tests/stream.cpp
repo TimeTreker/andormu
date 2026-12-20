@@ -440,6 +440,12 @@ void exercise(Fault f) {
                     CHECK(q.posting>=0 && q.posting<=q.queued);
                     if (auto it = frame.handoffs.find(link.producer); it!=frame.handoffs.end()) {
                         const auto& h = it->second;
+                        const auto& u = h.control_unlock;
+                        if (q.activity==DispatcherActivity::Control) {
+                            CHECK(u.begin>=0 && u.begin<=u.releasing && u.releasing<=u.released);
+                            CHECK(u.released<=u.end && u.end+frame.begin_us<=trace.checking);
+                            CHECK(u.releasing+frame.begin_us<=q.queued);
+                        } else CHECK(u.begin==-1);
                         if (q.first) {
                             CHECK(h.receipt_notifying>=q.queued-frame.begin_us);
                             CHECK(h.receipt_notified>=h.receipt_notifying);
@@ -671,6 +677,14 @@ int main() {
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
                 const auto& p = sample.receipt_poll;
                 CHECK(p.selected==(domain==1));
+                const auto& post = sample.receipt_post;
+                using Post = OpeningHandoff::ReceiptPost::Path;
+                if (p.selected && advanced.receipt_post_spin_us) {
+                    CHECK(post.path!=Post::Inactive && post.budget_us==advanced.receipt_post_spin_us);
+                    CHECK(post.begin>=*r.started-frame.begin_us && post.until<=post.begin+post.budget_us);
+                    CHECK(r.finished && post.begin<=*r.finished-frame.begin_us);
+                    if (post.path==Post::Blocking) CHECK(*r.finished-frame.begin_us>=post.until);
+                } else CHECK(post.path==Post::Inactive && post.begin==-1 && post.until==-1);
                 if (!p.selected) {
                     CHECK(!p.count && !p.skipped && p.claim_cpu==-1 && p.dispatch_cpu==-1);
                     continue;
@@ -705,6 +719,7 @@ int main() {
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(timed.completed==14 && timed.timing_pass());
     advanced.poll_other_cpu = true;
+    advanced.receipt_post_spin_us = 8;
     const auto placed = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(placed.completed==14 && placed.timing_pass());
@@ -712,6 +727,7 @@ int main() {
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));
     advanced.poll_other_cpu = false;
+    advanced.receipt_post_spin_us = 0;
     advanced.receipt_poll_us = 0;
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),

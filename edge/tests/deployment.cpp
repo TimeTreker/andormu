@@ -130,6 +130,12 @@ int main() {
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
     CHECK(priority.receipt_wake==ReceiptWake::Locked && !priority.poll_after_claim);
+    const auto spin = preferred+"io\n  receipt_post_spin_us: ";
+    CHECK(std::get<ProcessLayout>(parse(spin+"8")).receipt_post_spin_us==8);
+    CHECK(!std::get<ProcessLayout>(parse(spin+"0")).receipt_post_spin_us);
+    for (auto bad : {"-1","1001","0.5","[]","null"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(spin+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_post_spin_us: 5")));
     const auto poll_start = preferred+"io\n  receipt_poll_us: 100\n  receipt_poll_start: ";
     CHECK(std::get<ProcessLayout>(parse(poll_start+"claimed")).poll_after_claim);
     CHECK(!std::get<ProcessLayout>(parse(poll_start+"dispatch")).poll_after_claim);

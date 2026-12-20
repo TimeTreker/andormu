@@ -33,6 +33,7 @@ struct Rotation {
     std::vector<std::string> wake_pair{};
     std::string receipt_lane{};
     Time receipt_poll_us = 0;
+    Time receipt_post_spin_us = 0;
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
     ReceiptWake receipt_wake = ReceiptWake::Locked;

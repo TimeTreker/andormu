@@ -40,6 +40,7 @@ struct ProcessLayout {
     bool poll_after_claim = false; // same dispatch deadline, require a worker claim before spinning
     bool poll_other_cpu = false; // only with a known claim CPU distinct from the dispatcher
     bool unlock_intent_notify = false; // release the planner mutex before notifying a queued intent
+    Time receipt_post_spin_us = 0; // selected worker only, bounded by the current slot finish
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

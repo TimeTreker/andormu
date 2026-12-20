@@ -126,6 +126,18 @@ struct OpeningHandoff {
         bool other_cpu = false;
         std::size_t cpu_skips = 0; // same CPU or missing placement, after a matching claim
     } receipt_poll{};
+    // Full lock audit, selected worker only. No retry for a rejected claim.
+    struct ReceiptPost {
+        enum class Path { Inactive, Immediate, Retry, Blocking };
+        Path path = Path::Inactive;
+        Time budget_us = 0, begin = -1, until = -1;
+    } receipt_post{};
+    // Dispatcher lock release preceding a control-path enqueue. Read after
+    // drain. The outer interval includes thread counter sampling.
+    struct ControlUnlock {
+        Time begin = -1, releasing = -1, released = -1, end = -1;
+        Activity activity{};
+    } control_unlock{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.

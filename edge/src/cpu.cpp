@@ -174,6 +174,7 @@ struct LocalScheduler::Impl {
     Time interior_poll_us = 0;
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
+    Time receipt_post_spin_us = 0;
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
     // Single selected worker. Published by receipt_claim, unchanged until
@@ -413,6 +414,7 @@ struct LocalScheduler::Impl {
                 if (lane!=lanes.end()) {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
+                    receipt_post_spin_us = rotation->receipt_post_spin_us;
                     poll_after_claim = rotation->poll_after_claim;
                     poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
@@ -812,7 +814,33 @@ struct LocalScheduler::Impl {
             bool wake = false;
             {
                 const Time posting = audit_locks ? now() : -1;
-                Lock post(inline_receipts ? commit : mutex);
+                Lock post(inline_receipts ? commit : mutex,std::defer_lock);
+                if (receipt_post_spin_us && &lane==receipt_lane && receipt.started) {
+                    // Only retry acquisition. Completion is still measured
+                    // under the original mutex, including any blocking wait.
+                    using Path = OpeningHandoff::ReceiptPost::Path;
+                    const auto wall = Steady::now();
+                    const auto until = std::min(wall+Micros(receipt_post_spin_us),
+                                                release_time(cmd->slot->finish,wall));
+                    auto path = Path::Immediate;
+                    if (!post.try_lock()) {
+                        path = Path::Retry;
+                        while (Steady::now()<until) {
+                            if (post.try_lock()) break;
+                            pause_worker();
+                        }
+                        if (!post) {
+                            path = Path::Blocking;
+                            post.lock();
+                        }
+                    }
+                    if (audit_locks && audit_dispatch && handoffs) {
+                        auto& sample = handoffs[cmd->record-report.records.data()].receipt_post;
+                        sample = {path,receipt_post_spin_us,
+                                  std::chrono::duration_cast<Micros>(wall-epoch).count(),
+                                  std::chrono::duration_cast<Micros>(until-epoch).count()};
+                    }
+                } else post.lock();
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
                 if (inline_receipts) {
@@ -1181,13 +1209,20 @@ struct LocalScheduler::Impl {
             const auto acquired = samples && !receipts.empty() ? now() : -1;
             Time relocking = -1;
             OpeningHandoff::Activity relock;
+            OpeningHandoff::ControlUnlock unlock;
             if (!stopping && hooks.supervise) {
                 if (samples) activity = DispatcherActivity::Control;
                 const bool tracing = handoffs && next<commands.size() &&
                                      (audit_dispatch || commands[next].slot->start==plan.boundary().at);
                 std::optional<Steady::time_point> deadline;
                 auto supervise = [&] {
-                    lock.unlock();
+                    if (audit_locks && audit_dispatch && handoffs && in_flight) {
+                        measure_opening(unlock.begin,unlock.end,unlock.activity,[&] {
+                            unlock.releasing = now()-plan.boundary().at;
+                            lock.unlock();
+                            unlock.released = now()-plan.boundary().at;
+                        });
+                    } else lock.unlock();
                     deadline = hooks.supervise();
                     if (audit_locks && in_flight) {
                         Time begin,end;
@@ -1223,6 +1258,10 @@ struct LocalScheduler::Impl {
                         trace.relocking = observer_return;
                     if (audit_locks && trace.activity==DispatcherActivity::Control) {
                         trace.relocking = relocking;
+                        if (audit_dispatch && handoffs) {
+                            const auto index = lane->receipt->command->record-report.records.data();
+                            handoffs[index].control_unlock = unlock;
+                        }
                         if (relock.voluntary<=INT32_MAX && relock.involuntary<=INT32_MAX) {
                             trace.relock_cpu_ns = relock.cpu_ns;
                             trace.relock_voluntary = static_cast<std::int32_t>(relock.voluntary);

@@ -529,6 +529,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.receipt_wake = ReceiptWake::Unlocked;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.receipt_post_spin_us = 8;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.poll_after_claim = true;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed.poll_other_cpu = true;
