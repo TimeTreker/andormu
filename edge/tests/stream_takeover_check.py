@@ -289,6 +289,28 @@ class Takeover(unittest.TestCase):
         item = attempt(save + marker)
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
+        self.assertEqual(costs["intent_queue"], latency_stats([10], 70))
+        self.assertEqual(costs["intent_non_sync"], latency_stats([50], 70))
+        joined, = report(item)["handoff_sync"]
+        self.assertEqual(joined, dict(side="single", layout="a", version=1,
+                                     prewrite_bucket="at_least", prewrite=latency_stats([100], 70),
+                                     file=latency_stats([70], 70), directory=latency_stats([80], 70)))
+        for value, bucket in ((69, "below"), (70, "at_least")):
+            phase = dict(item["storage"][0], intent_sync_us=value)
+            sample, = report(dict(item, storage=[phase]))["handoff_sync"]
+            self.assertEqual(sample["prewrite_bucket"], bucket)
+        for update in (dict(queue_to_intent_us=11), dict(prepare_us=True),
+                       dict(prior_observer_us=-1), dict(observer_to_intent_us=0),
+                       dict(observer_to_intent_us=35.0), dict(sent_to_queue_us=None),
+                       dict(ready_us=29, intent_after_ready_us=141)):
+            with self.assertRaises(ValueError):
+                report(dict(item, handoffs=[dict(item["handoffs"][0], **update)]))
+        incomplete = item["handoffs"][0].copy()
+        del incomplete["intent_file_sync_us"], incomplete["intent_directory_sync_us"]
+        with self.assertRaises(ValueError):
+            probe = dict(item, handoffs=[incomplete])
+            del probe["barriers"]
+            report(probe)
         # Directory sync spans 70..150 after the prior durable cut.
         # Use measured duration even if truncated endpoints differ by 81.
         for ready, remaining in ((40, 80), (70, 80), (120, 30), (150, 0), (180, 0)):
@@ -429,6 +451,8 @@ class Takeover(unittest.TestCase):
         self.assertEqual(costs["wait_to_collect"]["observed"], 3)
         self.assertEqual(costs["request_to_guard"]["observed"], 2)
         self.assertNotIn("intent_directory", costs)
+        self.assertNotIn("intent_queue", costs)
+        self.assertNotIn("handoff_sync", mixed)
         self.assertEqual(costs["request_to_durable"],
                          dict(observed=3, p50_us=530, p95_us=1330, p99_us=1330,
                               max_us=1330, at_least=2))
@@ -890,7 +914,9 @@ class Takeover(unittest.TestCase):
         header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
         totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
         rows = map(json.dumps, (header, dict(row, index=0, exit=0), totals))
-        costs, = next(summarize(rows, sync_threshold_us=60))["save_latency"]
+        report = next(summarize(rows, sync_threshold_us=60))
+        self.assertNotIn("handoff_sync", report)  # No successor marker after a target cut.
+        costs, = report["save_latency"]
         self.assertEqual(costs["save"]["p99_us"], 200)
         self.assertEqual(costs["seal"]["at_least"], 1)
         self.assertNotIn("directory", costs)

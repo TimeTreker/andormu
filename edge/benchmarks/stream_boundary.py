@@ -198,6 +198,20 @@ def activity_stats(samples, threshold):
     return stats
 
 
+def intent_queue(h):
+    """Check that planner queuing covers the suffix before marker work starts."""
+    phases = ("prior_observer_us", "observer_to_prepare_us", "prepare_us",
+              "sent_to_queue_us", "queue_to_intent_us")
+    start, ready = h.get("intent_begin_us"), h.get("ready_us")
+    if (any(type(h.get(key)) is not int or h[key] < 0 for key in phases) or
+            type(start) is not int or type(ready) is not int or
+            start != sum(h[key] for key in phases) or start - h["queue_to_intent_us"] > ready or
+            type(h.get("observer_to_intent_us")) is not int or
+            h["observer_to_intent_us"] != start - h["prior_observer_us"]):
+        raise ValueError("inconsistent planner intent queue")
+    return h["queue_to_intent_us"]
+
+
 def prewrite_sample(row, version, target):
     """Join a completed prewrite to its own save, using checked version order."""
     if "storage" not in row:
@@ -386,6 +400,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         seals = defaultdict(list)
         latencies = defaultdict(lambda: defaultdict(list))
         standby_latencies = defaultdict(lambda: defaultdict(list))
+        handoff_sync = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
         standby_slack = defaultdict(list)
@@ -464,15 +479,19 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     # The next in-flight marker belongs to the rolling
                     # handoff only. Neither the target save nor standby
                     # promotion measures this directory barrier.
-                    if not target:
-                        h = row["handoffs"][version-1]
-                        if "intent_directory_sync_us" in h or "intent_file_sync_us" in h:
+                    h = None if target else row["handoffs"][version-1]
+                    if h is not None:
+                        if any(k in h for k in ("intent_directory_sync_us", "intent_file_sync_us",
+                                                "queue_to_intent_us", "sent_to_queue_us", "prepare_us",
+                                                "observer_to_prepare_us")):
                             marker = [h.get(k) for k in ("intent_file_sync_us",
                                                         "intent_directory_sync_us", "intent_us")]
                             if (any(type(t) is not int or t < 0 for t in marker)
                                     or sum(marker[:2]) > marker[2]):
                                 raise ValueError("inconsistent marker sync costs")
                             costs["intent_directory"].append(marker[1])
+                            costs["intent_queue"].append(intent_queue(h))
+                            costs["intent_non_sync"].append(marker[2] - sum(marker[:2]))
                             if "barriers" in row:
                                 # The marker and Ready race from the prior
                                 # durable cut. Directory offsets alone are
@@ -511,8 +530,16 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         if wait >= prep["stage_us"] + lead:
                             costs["after_forced_prewrite"].append(lead)
                         costs["request_to_durable"].append(wait + collect + elapsed)
-                        if not target:
-                            guard = row["handoffs"][version-1]["guard_us"]
+                        if h is not None:
+                            if "intent_directory_sync_us" in h:
+                                # The marker belongs to the successor, but its anonymous
+                                # file was staged by this window before the save.
+                                bucket = "at_least" if prep["intent_sync_us"] >= sync_threshold_us else "below"
+                                joined = handoff_sync[group[:3] + (bucket,)]
+                                joined["prewrite"].append(prep["intent_sync_us"])
+                                joined["file"].append(file)
+                                joined["directory"].append(h["intent_directory_sync_us"])
+                            guard = h["guard_us"]
                             costs["request_to_guard"].append(wait + collect + elapsed + guard)
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
@@ -565,6 +592,11 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 dict(side=side, layout=layout,
                      **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
                 for (side, layout), costs in sorted(latencies.items())]
+            if handoff_sync:
+                report["handoff_sync"] = [
+                    dict(side=side, layout=layout, version=version, prewrite_bucket=bucket,
+                         **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
+                    for (side, layout, version, bucket), costs in sorted(handoff_sync.items())]
             if standby_latencies:
                 report["standby_intent_latency"] = [
                     dict(side=side, layout=layout,
