@@ -388,6 +388,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         standby_latencies = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
         presyncs = defaultdict(list)
+        standby_slack = defaultdict(list)
         exit_rows = defaultdict(list)
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
@@ -425,7 +426,16 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 group = (row.get("side", "single"), row.get("layout", "a"),
                          WINDOWS[tags.get("cut_mode", mode)])
                 if trace_slack:
-                    paths[group].append((slack_path(row), stage == "resumed"))
+                    path = slack_path(row)
+                    paths[group].append((path, stage == "resumed"))
+                    if "standby_intent" in row:
+                        # These points are inside the intent already charged
+                        # in elapsed_stats. Keep them out of the main path.
+                        marker = row["standby_intent"]
+                        standby_slack[group].append({
+                            key: path["restore"] - marker[key + "_us"]
+                            for key in ("closing", "renaming", "renamed", "directory_begin", "directory_end")
+                        })
                     if "presync" in row:
                         presyncs[group].append(row["presync"])
                 if exits:
@@ -581,6 +591,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok in rows),
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
+                if markers := standby_slack.get((side, layout, version)):
+                    report["slack"][-1]["standby_intent"] = slack_stats(markers)
                 # Nested inside observer + exit. Never add it to elapsed.
                 if early := presyncs.get((side, layout, version)):
                     costs = [e["end_us"] - e["begin_us"] for e in early]

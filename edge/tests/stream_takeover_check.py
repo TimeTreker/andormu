@@ -580,7 +580,22 @@ class Takeover(unittest.TestCase):
         for file in (False, True):
             first = dict(parse(self.sample, 0, 80), index=0, exit=0)
             validate_trace(first, trace + (marker.replace("-1 -1", "1 7") if file else marker), "hot")
-            report, = summarize(map(json.dumps, (header, first, totals)), timing=True, sync_threshold_us=60)
+            report, = summarize(map(json.dumps, (header, first, totals)), timing=True,
+                                sync_threshold_us=60, trace_slack=True)
+            path, = report["slack"]
+            points = path["standby_intent"]
+            self.assertEqual(points["directory_begin"]["median_us"], 410)
+            self.assertEqual(points["directory_end"]["median_us"], 340)
+            self.assertEqual(sum(x["median_us"] for x in path["elapsed"].values()), 3000 - 335)
+            rejected = dict(first, result="rejected", passed=False, exit=3, collecting_slack_us=2590,
+                            release_slack_us=590, reconciliations=1, remaining_us=-75)
+            del rejected["first_start_us"]
+            failure = dict(counts=dict(rejected=1), passed=0, checks_pass=False)
+            failed, = summarize(map(json.dumps, (header, rejected, failure)), timing=True, trace_slack=True)
+            details = failed["slack"][0]["standby_intent"]
+            self.assertEqual(details["directory_begin"]["positive"], 0)
+            self.assertEqual(details["directory_end"]["median_us"], -70)
+            self.assertEqual(list(failed["crossed_barriers"].values()), [{"standby_intent_before_directory": 1}])
             stats, = report["standby_intent_latency"]
             self.assertEqual(stats["directory"]["p99_us"], 70)
             self.assertEqual(stats["directory"]["at_least"], 1)
@@ -642,6 +657,7 @@ class Takeover(unittest.TestCase):
         self.assertEqual(sum(s["median_us"] for s in target["elapsed"].values()), 3000-335)
         self.assertEqual(target["elapsed"]["verify_remainder"]["median_us"], 5)
         self.assertEqual(target["elapsed"]["promotion_sync"]["median_us"], 140)
+        self.assertNotIn("standby_intent", target)
         self.assertNotIn("verify", report({k: v for k, v in first.items() if k != "promotion"})["stages"])
         empty = report(dict(parse("no_cut", 3, 80), index=0, exit=3),
                        dict(counts=dict(no_cut=1), passed=0, checks_pass=False))
