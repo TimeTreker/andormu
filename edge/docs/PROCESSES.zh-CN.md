@@ -225,6 +225,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 对相同启动预算的一组节点执行 `python3 -B benchmarks/stream_handoff.py DIRECTORY 500 imu vehicle_status --consumer control --later`。工具先核对原始回执与分组，再检查窗内错槽。每条记录的判定界限为计划偏移加提供的启动上限。先检查前一命令返回是否已经越界（区分同批与较早时刻），随后检查本次监督开始、监督返回、决策、信箱交付和工作线程领取。监督开始之前还可能有休眠、收取回执和等待锁。记录区间只标识首次可见越界点，不能据此断言是哪种阻塞。消费者列按首次缺输入链的根节点计数，同一个错槽可以影响多个消费者。不带 `--later` 仍分析窗首。
 
+要核对同一进程中两个源节点的同刻释放，使用 `python3 -B benchmarks/stream_handoff.py DIRECTORY 500 imu vehicle_status --coincident`。需要 `--audit-dispatch` 或 `--audit-waits` 的原始回执。工具按同一运行、窗口、进程及计划偏移统计，保留非相邻计数，只有相邻命令才核对共享通知及首项通知期间跨过启动上限的次数。`missed` 只计同刻样本中各自错槽的次数。`either_missed` 包含 `both_missed`，每对最多计一次。只报错槽的审计无法还原此分母。
+
 启用等待采样时，`--later` 将 `before_check` 按最后一次等待细分。没有等待记作 `no_wait`。返回后才到时限记作 `after_wait`。返回时已越界分别记作 `timeout_crossed`、`wake_crossed` 或 `poll_crossed`。这三项包含重新持锁前的竞争，不能直接用作内核定时器超时或 CPU 抢占的计数。新增字段后需要重新编译。
 
 运行 `python3 -B benchmarks/stream_activity.py DIRECTORY 500` 复核开启上述选项的完整 ABBA 原始回执。按负载、部署、域和操作统计全部区间，另列开始早于 500、完成时已到或超过 500 微秒的区间。阈值仅作观察。每次操作只计一次，多个后续错槽可关联同一区间。统计中 `measured` 列出取得完整读数的次数，`voluntary`、`involuntary` 和 `either` 统计出现相应切换的区间数。采样本身会增加系统调用，计数读取与 CPU 时钟读取也非原子操作。不能从一次切换推断整个间隔都在等待。

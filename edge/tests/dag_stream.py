@@ -692,6 +692,32 @@ with TemporaryDirectory() as tmp:
             series["runs"].append(dict(later_run, load=load, deployment=label))
         assert len(pressure.summarize(location, series)) == 6
         series.update(groups=pressure.summarize(location, series), inputs={})
+        pairs = handoff.verify(location, series, ["a", "z"], 20, coincident=True)["coincident"]
+        assert [r["index"] for r in pairs] == list(range(12))
+        assert all(r["same_start"] == r["adjacent"] == 1 and not r["crossed_in_first_signal"]
+                   and not r["joined"] and not r["either_missed"] for r in pairs)
+        for names in (["a"], ["a", "a"], ["a", "unknown"], ["a", "z"]):
+            try:
+                handoff.verify(location, series, names, 6, coincident=True)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid pair accepted")
+        log = []
+        pressure.parse(shared, False, 1, {}, 0, 0, handoffs=True, command_log=log)
+        stats = handoff.coincident_counts(log, ["a", "z"], 20)
+        assert stats["joined"] == 1 and not stats["crossed_in_first_signal"]
+        # The second command misses during a solo notification. Both
+        # commands miss at the next common release in the same window.
+        earlier = dict(ordered["handoffs"]["z/0"])
+        skipped = dict(rank=1, window=0, domain=1, claimed_us=-1, decision_us=8)
+        log = [("z/0", 0, False, earlier), ("a/0", 0, True, skipped),
+               ("a/1", 20, True, dict(skipped, rank=2, decision_us=26,
+                                       notifying_us=-1, notified_us=-1)),
+               ("z/1", 20, True, dict(skipped, rank=3, decision_us=27))]
+        stats = handoff.coincident_counts(log, ["z", "a"], 6)
+        assert stats["both_missed"] == stats["crossed_in_first_signal"] == 1
+        assert stats["either_missed"] == 2 and stats["missed"] == {"a": 2, "z": 1}
         later = handoff.verify(location, series, ["a"], 2, later=True)["later_misses"]
         assert len(later) == 6
         for result in later:

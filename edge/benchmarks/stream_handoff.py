@@ -144,13 +144,68 @@ def later_crossings(runs, nodes, limit_us, consumer=None):
     return _groups(totals, stages, impact, consumer)
 
 
-def verify(directory, data, nodes, limit_us, consumer=None, *, later=False):
-    if later and not data.get("audit_dispatch"):
+def coincident_counts(log, nodes, limit_us):
+    """Count equal releases within a domain once, in actual dispatch order."""
+    if len(nodes) != 2 or len(set(nodes)) != 2 or type(limit_us) is not int or limit_us <= 0:
+        raise ValueError("expected two distinct nodes and a positive common start limit")
+    releases = defaultdict(dict)
+    for task, offset, missed, entry in log:
+        node = task.rsplit("/", 1)[0]
+        if node not in nodes:
+            continue
+        release = releases[entry["window"], entry["domain"], offset]
+        if node in release:
+            raise ValueError("ambiguous simultaneous release")
+        release[node] = task, missed, entry
+    counts = Counter(same_start=0, adjacent=0, joined=0, either_missed=0, both_missed=0,
+                     crossed_in_first_signal=0)
+    misses = dict.fromkeys(nodes, 0)
+    for (_, _, offset), release in releases.items():
+        if len(release) != 2:
+            continue
+        counts["same_start"] += 1
+        threshold = offset + limit_us
+        for node, (_, missed, entry) in release.items():
+            claim = entry["claimed_us"]
+            if claim >= 0:
+                if (claim >= threshold) != missed or entry["decision_us"] >= threshold:
+                    raise ValueError("claim disagrees with common start limit")
+            elif missed and entry["decision_us"] < threshold:
+                raise ValueError("dispatcher miss disagrees with common start limit")
+            misses[node] += int(missed)
+        (_, a, first), (second_id, b, second) = sorted(release.values(), key=lambda row: row[2]["rank"])
+        counts["either_missed"] += int(a or b)
+        counts["both_missed"] += int(a and b)
+        if first["rank"] + 1 != second["rank"]:
+            continue
+        counts["adjacent"] += 1
+        counts["joined"] += int(first.get("shared_with") == second_id)
+        if 0 <= first["notifying_us"] < threshold <= first["notified_us"]:
+            counts["crossed_in_first_signal"] += 1
+    return dict(counts, missed=misses)
+
+
+def verify(directory, data, nodes, limit_us, consumer=None, *, later=False, coincident=False):
+    if coincident and (later or consumer is not None):
+        raise ValueError("coincident audit counts releases without consumer attribution")
+    if (later or coincident) and not data.get("audit_dispatch"):
         raise ValueError("missing full dispatch audit")
     if not data.get("audit_handoffs"):
         raise ValueError("missing handoff audit")
-    if summarize(directory, data) != data["groups"]:
+    pairs = []
+
+    def observe(index, log):
+        run = data["runs"][index]
+        pairs.append(dict(index=index, load=run["load"], deployment=run["deployment"],
+                          **coincident_counts(log, nodes, limit_us)))
+
+    if summarize(directory, data, on_dispatch=observe if coincident else None) != data["groups"]:
         raise ValueError("changed aggregate")
+    if coincident:
+        if not any(r["same_start"] for r in pairs):
+            raise ValueError("no coincident releases in the same domain")
+        return dict(limit_us=limit_us, inputs=data["inputs"],
+                    coincident=sorted(pairs, key=lambda r: r["index"]))
     if consumer is not None and not all(consumer in g["nodes"] for g in data["groups"]):
         raise ValueError("unknown consumer")
     if later:
@@ -167,7 +222,9 @@ if __name__ == "__main__":
     parser.add_argument("nodes", nargs="+")
     parser.add_argument("--consumer", help="count first-missing chains rooted in these misses")
     parser.add_argument("--later", action="store_true", help="classify only misses after the opening")
+    parser.add_argument("--coincident", action="store_true",
+                        help="compare two nodes at equal releases in the same process")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
     print(json.dumps(verify(args.directory, batch, args.nodes, args.limit_us, args.consumer,
-                            later=args.later), indent=2))
+                            later=args.later, coincident=args.coincident), indent=2))

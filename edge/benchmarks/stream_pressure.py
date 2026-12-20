@@ -269,7 +269,7 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False):
+          waits=False, command_log=None):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
@@ -444,6 +444,10 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         ordered[i+1][2] < sent):
                     raise ValueError("missing shared notification partner")
                 commands[key]["shared_with"] = ordered[i+1][-1]
+            if command_log is not None:
+                # A replay can inspect successful interior handoffs without
+                # persisting every dispatch in the normal results file.
+                command_log.append((key, offset, outcomes[key].missed, commands[key]))
             if offset:
                 # Preserve the separate boundary-only series used by the
                 # opening audits. Keep later details only for missed slots.
@@ -498,7 +502,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     return result
 
 
-def summarize(root, data, *, with_contract=False):
+def summarize(root, data, *, with_contract=False, on_dispatch=None):
     """Recheck the original receipts, merging samples rather than averaging percentiles."""
     expected = {}
     groups = []
@@ -550,9 +554,11 @@ def summarize(root, data, *, with_contract=False):
             raw = (root / f"{i:02d}-{load}-{label}.txt").read_bytes()
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
+            log = [] if on_dispatch is not None else None
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
-                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity, dispatch=dispatch, waits=waits)
+                            bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
+                            dispatch=dispatch, waits=waits, command_log=log)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -590,6 +596,8 @@ def summarize(root, data, *, with_contract=False):
             for key, value in run["total"].items():
                 if value != checked["total"][key]:
                     raise ValueError("changed run totals")
+            if on_dispatch is not None:
+                on_dispatch(i, log)
         total = metrics([r for rows in nodes.values() for r in rows])
         if audit:
             total["remote"] = dict(remote)

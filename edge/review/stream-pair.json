@@ -7197,7 +7197,24 @@
                 "claim": 2
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "worker_miss": 7,
+              "dispatcher_miss": 5
+            },
+            "vehicle_status": {
+              "worker_miss": 6
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1588
+            },
+            "vehicle_status": {
+              "published": 2458
+            }
+          }
         },
         {
           "load": 0,
@@ -7394,7 +7411,23 @@
               "crossings": {},
               "consumers": {}
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "worker_miss": 1
+            },
+            "vehicle_status": {
+              "worker_miss": 2
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1599
+            },
+            "vehicle_status": {
+              "published": 2462
+            }
+          }
         },
         {
           "load": 4,
@@ -7664,7 +7697,26 @@
                 "before_check": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 26,
+              "worker_miss": 25,
+              "other_absent": 2
+            },
+            "vehicle_status": {
+              "worker_miss": 25,
+              "dispatcher_miss": 3
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1547
+            },
+            "vehicle_status": {
+              "published": 2436
+            }
+          }
         },
         {
           "load": 4,
@@ -7929,7 +7981,25 @@
                 "before_check": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "worker_miss": 20,
+              "dispatcher_miss": 12
+            },
+            "vehicle_status": {
+              "worker_miss": 22,
+              "dispatcher_miss": 3
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1568
+            },
+            "vehicle_status": {
+              "published": 2439
+            }
+          }
         },
         {
           "load": 8,
@@ -8262,7 +8332,38 @@
                 "same_release": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "worker_miss": 1,
+              "dispatcher_miss": 40,
+              "other_absent": 15,
+              "late_publish": 4
+            },
+            "vehicle_status": {
+              "other_absent": 24,
+              "dispatcher_miss": 30,
+              "late_publish": 2
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1544,
+              "late": 4,
+              "queued_us": 0,
+              "dispatch_us": 9102,
+              "late_handoff": 4,
+              "late_after_signal": 4
+            },
+            "vehicle_status": {
+              "published": 2410,
+              "late": 2,
+              "queued_us": 0,
+              "dispatch_us": 3268,
+              "late_handoff": 2,
+              "late_after_signal": 2
+            }
+          }
         },
         {
           "load": 8,
@@ -8558,7 +8659,39 @@
                 "before_check": 19
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "late_publish": 6,
+              "other_absent": 30,
+              "dispatcher_miss": 15
+            },
+            "vehicle_status": {
+              "late_publish": 13,
+              "other_absent": 53,
+              "dispatcher_miss": 31
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1555,
+              "late": 6,
+              "queued_us": 0,
+              "dispatch_us": 9894,
+              "late_handoff": 5,
+              "late_after_signal": 5,
+              "late_after_dispatch": 1
+            },
+            "vehicle_status": {
+              "published": 2380,
+              "late": 13,
+              "queued_us": 0,
+              "dispatch_us": 16289,
+              "late_handoff": 8,
+              "late_coalesced": 8,
+              "late_after_dispatch": 5
+            }
+          }
         }
       ]
     },
@@ -8930,7 +9063,20 @@
               "crossings": {},
               "consumers": {}
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "worker_miss": 1
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1599
+            },
+            "vehicle_status": {
+              "published": 2464
+            }
+          }
         },
         {
           "load": 0,
@@ -9159,7 +9305,23 @@
                 "same_release": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 1
+            },
+            "vehicle_status": {
+              "dispatcher_miss": 3
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1599
+            },
+            "vehicle_status": {
+              "published": 2461
+            }
+          }
         },
         {
           "load": 4,
@@ -9408,7 +9570,26 @@
                 "before_check": 10
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 7,
+              "worker_miss": 7
+            },
+            "vehicle_status": {
+              "worker_miss": 3,
+              "dispatcher_miss": 3,
+              "other_absent": 3
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1586
+            },
+            "vehicle_status": {
+              "published": 2455
+            }
+          }
         },
         {
           "load": 4,
@@ -9579,7 +9760,21 @@
               "crossings": {},
               "consumers": {}
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 1,
+              "worker_miss": 6
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1593
+            },
+            "vehicle_status": {
+              "published": 2464
+            }
+          }
         },
         {
           "load": 8,
@@ -9909,7 +10104,40 @@
                 "same_release": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 17,
+              "late_publish": 8,
+              "other_absent": 11
+            },
+            "vehicle_status": {
+              "dispatcher_miss": 15,
+              "late_publish": 14,
+              "other_absent": 20
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1572,
+              "late": 8,
+              "queued_us": 0,
+              "dispatch_us": 14770,
+              "late_handoff": 8,
+              "late_coalesced": 2,
+              "late_after_signal": 6
+            },
+            "vehicle_status": {
+              "published": 2429,
+              "late": 14,
+              "queued_us": 0,
+              "dispatch_us": 22763,
+              "late_after_dispatch": 3,
+              "late_handoff": 11,
+              "late_after_signal": 5,
+              "late_coalesced": 6
+            }
+          }
         },
         {
           "load": 8,
@@ -10259,7 +10487,41 @@
                 "same_release": 1
               }
             }
-          ]
+          ],
+          "producer_timing": {
+            "imu": {
+              "dispatcher_miss": 27,
+              "late_publish": 8,
+              "other_absent": 17,
+              "worker_miss": 1
+            },
+            "vehicle_status": {
+              "dispatcher_miss": 12,
+              "late_publish": 5,
+              "other_absent": 18
+            }
+          },
+          "receipt_queue": {
+            "imu": {
+              "published": 1555,
+              "late": 8,
+              "queued_us": 1,
+              "dispatch_us": 15124,
+              "late_handoff": 7,
+              "late_after_signal": 7,
+              "late_after_dispatch": 1
+            },
+            "vehicle_status": {
+              "published": 2434,
+              "late": 5,
+              "queued_us": 0,
+              "dispatch_us": 8652,
+              "late_observer": 2,
+              "late_coalesced": 2,
+              "late_handoff": 3,
+              "late_after_signal": 3
+            }
+          }
         }
       ]
     }
