@@ -181,7 +181,7 @@ void snapshot_encoding() {
     CHECK(reader.receive_packet(getpid(),bytes,std::chrono::milliseconds(0))==ipc::Status::Timeout);
 }
 
-void pair_identity() {
+void pair_identity(bool timer) {
     Directory dir;
     Dag sources{{"pair@1",{
         {"left","io",100000,0,40000,60000,"Value",SourceClock{1,1},{}},
@@ -189,7 +189,8 @@ void pair_identity() {
         {{"left","source"},{"right","source"}},200000};
     ProcessLayout groups{"pair@1",{{"io","one"},{"imu","one"}},4,64};
     groups.stream_wake_pair = {"io","imu"};
-    groups.deferred_pair = true;
+    groups.deferred_pair = !timer;
+    groups.timed_pair = timer;
     OperatorRegistry ops;
     CHECK(!ops.add("source",{{},"Value"},[](const PeriodicTask&) {
         return std::make_unique<BindingProbe>(true,true);
@@ -197,11 +198,19 @@ void pair_identity() {
     StreamHooks hooks;
     hooks.checkpoint = StreamCheckpoint{dir.path,"pair-v1"};
     hooks.audit_dispatch = true;
-    hooks.retired = [](Time index,const DeploymentReport& frame) {
+    hooks.retired = [timer](Time index,const DeploymentReport& frame) {
         CHECK(!index && frame.handoffs.size()==4);
         for (auto tick : {"0","1"}) {
             const auto& a = frame.handoffs.at(std::string("left/")+tick);
             const auto& b = frame.handoffs.at(std::string("right/")+tick);
+            if (timer) {
+                for (const auto* t : {&a,&b}) {
+                    CHECK(!t->deferred_wake && t->dispatched>=0);
+                    if (t->notifying==-3) CHECK(*tick=='1' && t->notified==-3);
+                    else CHECK(t->notifying>=t->dispatched && t->notified>=t->notifying);
+                }
+                continue;
+            }
             CHECK(a.deferred_wake && !b.deferred_wake);
             CHECK(b.dispatched<=a.notifying && a.notified<=b.notifying);
         }
@@ -210,8 +219,14 @@ void pair_identity() {
     auto report = deploy_stream(sources,ops,groups,first,1,mock_codec(),hooks);
     CHECK(std::get<StreamReport>(report).timing_pass());
     groups.deferred_pair = false;
+    groups.timed_pair = false;
     hooks.checkpoint->resume = true;
     CHECK(failed(deploy_stream(sources,ops,groups,next,1,mock_codec(),hooks),Error::InvalidBoundary));
+    groups.deferred_pair = timer;
+    groups.timed_pair = !timer;
+    CHECK(failed(deploy_stream(sources,ops,groups,next,1,mock_codec(),hooks),Error::InvalidBoundary));
+    groups.deferred_pair = groups.timed_pair = true;
+    CHECK(failed(deploy_stream(sources,ops,groups,next,1,mock_codec(),hooks),Error::InvalidProgram));
     CHECK(inspect_stream_checkpoint(dir.path));
 }
 
@@ -1119,7 +1134,8 @@ int main(int argc,char** argv) {
     snapshot_poll();
     snapshot_encoding();
     snapshot_lifetime();
-    pair_identity();
+    pair_identity(false);
+    pair_identity(true);
     takeover();
     hot_standby();
     expired_promotion();

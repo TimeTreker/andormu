@@ -208,6 +208,57 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     }
 }
 
+// A fast singleton interrupts the next pair's timer. A cancelled peer
+// must neither claim its slot nor strand either worker on a stale hint.
+void timed_sources(bool audit,bool different_limit) {
+    TemplateGraph sources{"timers@1",{
+        {"fast","one",60000,0,30000,50000,"Value",SourceClock{1,1},{}},
+        {"slow","two",120000,0,different_limit ? 40000 : 30000,50000,"Value",SourceClock{1,1},{}}}};
+    auto graph = std::get<Graph>(expand(sources,{0,300000}));
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram program;
+    for (const auto& task : graph.tasks) {
+        program.cpu_lanes.insert(task.lane);
+        program.callbacks.emplace(task.id,[](const CpuCall& call){
+            CHECK(call.started_us>=call.slot.start && call.slot.task.id!="slow/1");
+            return 1;
+        });
+    }
+    detail::CpuRotation rotation;
+    rotation.polling.wake_pair = {"two","one"};
+    rotation.polling.timed_pair = true;
+    OpeningHandoff traces[8];
+    if (audit) {
+        rotation.polling.handoffs = traces;
+        rotation.polling.handoff_capacity = 8;
+        rotation.polling.audit_dispatch = true;
+    }
+    CHECK(!rotation.team.start(sources));
+    LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
+    CpuHooks hooks;
+    hooks.arm = [] { return std::chrono::steady_clock::now()+30ms; };
+    hooks.supervise = [] { return std::chrono::steady_clock::time_point::max(); };
+    hooks.terminal = [](const CpuRecord&){return true;};
+    CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
+    CHECK(scheduler.cancel("slow/1"));
+    auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    CHECK(report.records.size()==8);
+    for (std::size_t i=0; i<8; ++i) {
+        const auto& r = report.records[i];
+        if (i==4) {
+            CHECK(r.outcome==CpuOutcome::Cancelled && !r.dispatched && !r.started);
+            continue;
+        }
+        CHECK(r.outcome==CpuOutcome::Completed && r.dispatched && r.started && *r.started>=*r.dispatched);
+        if (!audit) continue;
+        const auto& t = traces[i];
+        CHECK(!t.deferred_wake && t.dispatched>=0);
+        if (t.notified==-3) {
+            CHECK(!different_limit && (i==3 || i==6 || i==7) && t.notifying==-3);
+        } else CHECK(t.notifying>=t.dispatched && t.notified>=t.notifying);
+    }
+}
+
 void cancel_early() {
     TemplateGraph sources{"cancel@1",{
         {"pulse","io",80000,0,40000,60000,"Value",SourceClock{1,1},{}}}};
@@ -476,6 +527,9 @@ int main() {
     handoff(true,true);
     handoff(true,true,20000);
     cancel_early();
+    timed_sources(false,false);
+    timed_sources(true,false);
+    timed_sources(true,true);
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);

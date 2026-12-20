@@ -103,9 +103,15 @@ int main() {
     CHECK(!std::get<ProcessLayout>(parse(pair+"[cpu,io]")).deferred_pair);
     CHECK(!std::get<ProcessLayout>(parse(paired+"shared")).deferred_pair);
     CHECK(std::get<ProcessLayout>(parse(paired+"deferred")).deferred_pair);
+    auto timers = std::get<ProcessLayout>(parse(paired+"timer\n  stream_receipt_lane: io"));
+    CHECK(timers.timed_pair && !timers.deferred_pair);
+    CHECK(!std::get<ProcessLayout>(parse(paired+"shared")).timed_pair);
+    for (auto mode : {"timer","unlocked"})
+        CHECK(std::holds_alternative<Diagnostic>(
+            parse(paired+"timer\n  stream_receipt_lane: cpu\n  stream_receipt_wake: "+mode)));
     for (auto bad : {"other","null","false","[shared]","deferred\n  stream_receipt_lane: io\n  stream_receipt_wake: timer"})
         CHECK(std::holds_alternative<Diagnostic>(parse(paired+bad)));
-    for (auto mode : {"shared","deferred"})
+    for (auto mode : {"shared","deferred","timer"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  stream_wake_pair_mode: ")+mode)));
     for (auto invalid : {"[]","[io,io]","[io,missing]","[io]","[cpu,io,cpu]","null","cpu"})

@@ -191,6 +191,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [双邮箱示例](../applications/autodrive/processes-receipt-deferred.yaml)在已有 `stream_wake_pair` 的基础上指定 `stream_wake_pair_mode: deferred`。省略模式或写 `shared` 使用[共享通知](../applications/autodrive/processes-receipt-shared.yaml)。模式须与合法的源通道对一起配置。两种模式都只推迟同一时刻、开始上限相同、顺序相邻的两项之间的通知，不改变调度顺序、监督检查、准入、执行预算或发布权限。两条通道不能同时使用优先源的锁外或定时唤醒。
 
+[双定时示例](../applications/autodrive/processes-receipt-dual.yaml)可将 `stream_wake_pair_mode` 设为 `timer`。两个源通道各用自己的邮箱，按同一单调时钟阻塞到预约时刻。仅对窗内同一预约、同一开始上限且实际派发顺序相邻的两条命令生效。每条都需通过监督并得到单独授权。仅当邮箱中仍登记着本条命令的到期等待时省去通知。窗首、单项、已撤销等待和等待其他命令时都正常通知。取消一项不影响另一项。可指定其中一条为回执优先源，该通道的 `stream_receipt_wake` 须为默认的 `locked`。不叠加提前唤醒或工作线程轮询。三种配对模式的恢复签名互不兼容。直接构造 `ProcessLayout` 时 `timed_pair` 和 `deferred_pair` 互斥，调用方须重编译。
+
 `deferred` 为每个通道保留自己的邮箱、锁和条件变量。第二条授权写入后，按派发顺序逐一通知。第二条未获授权时仍唤醒第一条。接收者只凭锁内授权执行，可早于通知返回。模式变化导致原恢复签名不匹配，调用方须重编。派发采样中，只有两个独立授权都成功、第一条通知延到第二条派发之后的情况会在第一条的通知返回时刻后写入 `deferred`。离线校验同一窗口和域、相邻序号、同刻预约及两个通知的先后。保留各自的通知区间。
 
 [发布优先级](../applications/autodrive/processes-receipt.yaml)可独立指定 `stream_receipt_lane: chassis_io`。必须是已分配且全部任务均为无输入源的通道。仅对监督下运行的滚动进程生效。调度器按原入队顺序收取回执，处理超时事件后，在同一批终态通知中把此通道的成功任务前移。只能越过与其计划开始时刻相同的连续成功记录。不会越过失败、取消或其它时刻，也不会等它凑齐一批。每条通知仍先发布该记录再发送进度。最终报告保持原顺序。

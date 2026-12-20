@@ -62,6 +62,7 @@ struct Command {
     std::size_t poll_rank = 0;
     std::string_view issue_detail{};
     bool pair_next = false;
+    bool pair_timer = false;
     bool poll_release = false;
 
     // Only borrow literals, slot fields or record fields. They outlive
@@ -135,6 +136,7 @@ struct Lane {
     }
     Command* pending = nullptr;
     const Command* timed_wait = nullptr; // protected by mailbox, never a grant
+    bool has_pair_timer = false;
     std::optional<Time> claimed;
     bool closed = false;
     // Immutable assignment order for worker setup and wake hints.
@@ -472,12 +474,21 @@ struct LocalScheduler::Impl {
             if (a!=lanes.end() && b!=lanes.end() && a!=b) {
                 for (std::size_t i=1; i<commands.size(); ++i) {
                     auto& first = commands[i-1];
-                    const auto& second = commands[i];
+                    auto& second = commands[i];
                     if (!((first.lane==&a->second && second.lane==&b->second) ||
                           (first.lane==&b->second && second.lane==&a->second))) continue;
                     if (first.slot->start!=second.slot->start ||
                         first.slot->cpu_start_limit()!=second.slot->cpu_start_limit() ||
                         !first.slot->task.source || !second.slot->task.source) continue;
+                    if (rotation->timed_pair) {
+                        // Independent mailboxes. A singleton on either lane must
+                        // keep its ordinary signal, even between two pairs.
+                        if (first.slot->start>plan.boundary().at) {
+                            first.pair_timer = second.pair_timer = true;
+                            first.lane->has_pair_timer = second.lane->has_pair_timer = true;
+                        }
+                        continue;
+                    }
                     first.pair_next = true;
                     if (!rotation->deferred_pair)
                         a->second.wake_gate = b->second.wake_gate = &a->second;
@@ -562,7 +573,8 @@ struct LocalScheduler::Impl {
     }
 
     bool timer_lane(const Lane& lane) const {
-        return receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && !worker_hints() && !lane.wake_gate;
+        return lane.has_pair_timer ||
+               (receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && !worker_hints() && !lane.wake_gate);
     }
 
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
@@ -571,16 +583,21 @@ struct LocalScheduler::Impl {
         if ((worker_hints() || !lane.simultaneous.empty() || timer_lane(lane)) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
         if (timer_lane(lane)) {
+            const Time lead = lane.has_pair_timer ? 0 : receipt_timer_lead_us;
             while (!ready() && hint<lane.slots.size()) {
                 const auto* cmd = lane.slots[hint];
+                if (lane.has_pair_timer && !cmd->pair_timer) {
+                    ++hint;
+                    continue;
+                }
                 const auto at = cmd->slot->start;
                 const auto wall = Steady::now();
                 const auto due = release_time(at,wall);
                 // A cap is only an intermediate clock check. On expiry of
                 // the actual hint, park for a signal instead of polling or
                 // arming a second timer at the release.
-                const auto wake = receipt_timer_lead_us && due-wall<std::chrono::seconds(60)
-                                  ? std::max(epoch,due-Micros(receipt_timer_lead_us)) : due;
+                const auto wake = lead && due-wall<std::chrono::seconds(60)
+                                  ? std::max(epoch,due-Micros(lead)) : due;
                 if (at==plan.boundary().at || wall>=wake) {
                     ++hint;
                     continue;

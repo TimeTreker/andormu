@@ -169,8 +169,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
                 return Diagnostic{Error::InvalidProgram,t.path,"receipt priority requires a source lane"};
     }
     const auto& pair = layout.stream_wake_pair;
-    if (layout.deferred_pair && pair.empty())
-        return Diagnostic{Error::InvalidProgram,{},"deferred wake requires a source pair"};
+    if ((layout.deferred_pair || layout.timed_pair) && pair.empty())
+        return Diagnostic{Error::InvalidProgram,{},"wake mode requires a source pair"};
+    if (layout.deferred_pair && layout.timed_pair)
+        return Diagnostic{Error::InvalidProgram,{},"conflicting wake pair modes"};
     if (!pair.empty()) {
         if (pair.size()!=2 || pair[0]==pair[1] || !lanes.count(pair[0]) || !lanes.count(pair[1]) ||
             layout.processes.at(pair[0])!=layout.processes.at(pair[1]) ||
@@ -778,6 +780,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         rotation.polling.wake_pair = layout.stream_wake_pair;
         rotation.polling.deferred_pair = layout.deferred_pair;
+        rotation.polling.timed_pair = layout.timed_pair;
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_wake = layout.receipt_wake;
@@ -961,9 +964,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto mode = doc["spec"]["stream_wake_pair_mode"]) {
             const auto policy = name(mode);
-            if (layout.stream_wake_pair.empty() || (policy!="shared" && policy!="deferred"))
-                return Diagnostic{Error::InvalidProgram,{},"expected shared or deferred with stream_wake_pair"};
+            if (layout.stream_wake_pair.empty() || (policy!="shared" && policy!="deferred" && policy!="timer"))
+                return Diagnostic{Error::InvalidProgram,{},"expected shared, deferred or timer with stream_wake_pair"};
             layout.deferred_pair = policy=="deferred";
+            layout.timed_pair = policy=="timer";
         }
         if (auto lanes = doc["spec"]["interior_poll_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())

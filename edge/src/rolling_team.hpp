@@ -35,6 +35,7 @@ struct Rotation {
     ReceiptWake receipt_wake = ReceiptWake::Locked;
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     bool deferred_pair = false; // two private mailboxes, signal in order after the second decision
+    bool timed_pair = false; // independent blocking timers for matched interior slots
 };
 class WindowTeam {
     struct Worker {
