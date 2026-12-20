@@ -210,12 +210,13 @@ void snapshot_lifetime() {
         bool checked = false;
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
             if (!index) {
+                CHECK(trace.successor_prepared && trace.successor_prepared<=trace.stage_started);
                 CHECK(trace.stage_started>=frame.runtime.activation+groups.checkpoint_stage_us);
                 CHECK(trace.stage_reserving>=frame.runtime.activation+groups.checkpoint_reserve_us);
                 CHECK(trace.stage_started<=trace.stage_reserving && trace.stage_reserving<=trace.stage_finished);
                 CHECK(trace.stage_finished<=trace.collecting);
                 checked = true;
-            } else CHECK(!trace.stage_started && !trace.stage_reserving);
+            } else CHECK(!trace.stage_started && !trace.stage_reserving && !trace.successor_prepared);
             return true;
         };
         auto result = deploy_stream(graph,ops,groups,first,2,mock_codec(),hooks);
@@ -879,6 +880,7 @@ void coverage_rotation(bool split) {
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
+            CHECK(trace.successor_prepared && trace.successor_prepared<=trace.stage_started);
             CHECK((split ? trace.stage_reserving : trace.stage_started)>=frame.runtime.activation+step);
             CHECK(trace.stage_started>=frame.runtime.activation);
             CHECK(trace.stage_started<=trace.stage_reserving && trace.stage_reserving<=trace.stage_finished);

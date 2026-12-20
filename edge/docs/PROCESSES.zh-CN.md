@@ -126,6 +126,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [72.5 ms 预写](../applications/autodrive/processes-page-margin.yaml)保持备组在收到提交提示时提前同步目录。[推迟备组同步的对照](../applications/autodrive/processes-page-promotion.yaml)仅将这一步放到接管后。两者的主组仍须在授权前完成意图文件持久化、替换和目录同步。复核时 `save_latency.intent_directory` 单列后继意图的目录同步，`request_to_guard` 逐窗累加规划等待、收集、保存及到达授权检查点的时间。两项只统计已观察到的后继交接，包含接管失败前的交接。注入退出时没有下一次主组交接，不能拿目标窗的保存或备组的目录同步来补。
 
+设置 `checkpoint_stage_us` 或 `checkpoint_reserve_us` 时，规划线程在分区和内存池准备后立即校验下一窗的 Master 计划，再等待预写时刻。提前排空仍可唤醒预写，未通过存储检查不得收集状态。规划线程只保存静默的通道副本和计划，执行许可仍由原激活检查决定。跟踪开启时 `CommitTrace.successor_prepared` 记录后继校验成功的单调时钟时刻，末窗为零。未安排预写或预留时刻时保留原顺序。
+
 写入、同步、文件身份校验失败时停止发布。最后一步被打断时，完整镜像可能已可见。新持有者须在租约内补做文件同步，再校验同次启动、配置、版本、校验和、预告及原时限。离线检查不授予执行权。该策略不用于 GPU 日志。探针以 `seal_sync_us` 单列第二次同步，文件同步字段仅计第一次，比较时使用完整保存时长。
 
 [分步预写实验](../applications/autodrive/processes-page-split.yaml)设置 `checkpoint_stage_us: 32500` 和 `checkpoint_reserve_us: 64500`。这两个时间都从本窗激活时刻起算。Master 规划线程先预写并同步下一窗匿名在途标记，再等到第二个时刻，预留并同步本窗匿名镜像。`checkpoint_reserve_bytes` 仍单独控制容量。

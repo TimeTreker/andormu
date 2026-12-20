@@ -477,16 +477,21 @@ class Lookahead {
                 auto next = partition(dag,layout,plan.horizon(dag,layout),routes,&plan,local);
                 if (std::holds_alternative<std::vector<Slice>>(next))
                     exchange.prepare_next(plan.rings,plan.required);
-                // Keep ordinary planning and workers on their own schedule.
-                // An early drain or shutdown interrupts the storage wait.
-                if (!await_storage(storage_at)) return;
-                // Only prepares storage. The Master waits for this
-                // generation before publishing anything under the lease.
-                const bool ok = !stage || stage();
-                if (ok && check) {
+                auto validate = [&] {
+                    if (!check) return;
                     if (auto* slices = std::get_if<std::vector<Slice>>(&next))
                         if (auto issue = check(*slices)) next = std::move(*issue);
-                }
+                };
+                // Prepare the inert successor while waiting for a scheduled
+                // prewrite. It holds silent duplicates only. Never send Load
+                // or publish intent here, even when the current drain is late.
+                const bool scheduled = storage_at!=steady_clock::time_point{};
+                if (scheduled) validate();
+                if (!await_storage(storage_at)) return;
+                // A successor diagnostic still belongs to take(). The
+                // incumbent needs its own storage to commit the current cut.
+                const bool ok = !stage || stage();
+                if (ok && !scheduled) validate();
                 lock.lock();
                 staged = ok;
                 pending.emplace(std::move(next));
@@ -1123,7 +1128,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
         // Outlive the planner even when timing rejection skips storage_ready().
         // Publish measurements to the caller only after the planner joins.
         struct Preparation {
-            Time start = 0, reserving = 0, end = 0;
+            Time start = 0, reserving = 0, end = 0, prepared = 0;
             detail::StageTimes sync;
         } preparation;
         Lookahead ahead(dag,layout,plan,exchange);
@@ -1172,8 +1177,9 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
             const bool promoting = hot && !total.windows;
             auto plan_next = [&](Time timeline) {
                 std::function<bool()> storage;
-                if (cut) storage = [&cut,run,&preparation,&ahead,trace=bool(hooks.commit_trace)] {
-                    if (trace) preparation = {};
+                const bool trace = cut && hooks.commit_trace;
+                if (trace) preparation = {};
+                if (cut) storage = [&cut,run,&preparation,&ahead,trace] {
                     if (run.version==UINT64_MAX) return true; // successor check reports overflow
                     auto* times = trace ? &preparation.sync : nullptr;
                     if (trace) preparation.start = now_us();
@@ -1184,7 +1190,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                     return ok;
                 };
                 ahead.request(timeline,frame.begin_us,std::move(storage),
-                    [&make_domains,&successor,run](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
+                    [&make_domains,&successor,&preparation,run,trace](std::vector<Slice>& parts) -> std::optional<Diagnostic> {
                         if (run.version==UINT64_MAX) return Diagnostic{Error::Overflow,{},"stream version"};
                         auto next = run;
                         ++next.version;
@@ -1193,6 +1199,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                         successor = std::make_unique<detail::StreamMaster>();
                         if (!successor->prepare(next,std::move(domains)))
                             return Diagnostic{Error::PlanMismatch,{},"invalid successor domains"};
+                        if (trace) preparation.prepared = now_us();
                         return {};
                     },std::move(previous));
             };
@@ -1359,6 +1366,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                     if (!ahead.storage_ready())
                         return reject(CutFailure::Staging,"stream cut staging failed");
                     if (trace) {
+                        trace->successor_prepared = preparation.prepared;
                         trace->stage_started = preparation.start;
                         trace->stage_reserving = preparation.reserving;
                         trace->stage_finished = preparation.end;

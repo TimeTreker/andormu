@@ -183,6 +183,7 @@ struct CommitTrace {
     };
     Image image{};
     Time stage_reserving = 0; // absolute steady-clock us at start of the window prewrite
+    Time successor_prepared = 0; // Master validation complete, before any scheduled storage wait
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

@@ -527,6 +527,8 @@ T230 · [车辆状态](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)组合方案满
 
 T231 · [72.5 ms 预写对照](../applications/autodrive/processes-page-margin.yaml)增加 5 ms 规划余量。另以[接管时同步](../applications/autodrive/processes-page-promotion.yaml)检查推迟备组目录同步的代价。
 
+T232 · 检查点流将后继进程计划的验证移到预写等待前。只准备静默通道副本及计划，不提前发送 Load、更新意图或恢复执行。
+
 ## 剩余工作
 
 1. [回执与发布](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)满载组合方案控制缺输入合计从 775 降到 525，回执 P99 分别由 56、37 升至 107、60 微秒。单独核对轮询收益及调度线程在交接阶段的等待。此前[联合唤醒](../review/STREAM_PAIR.zh-CN.md)主对照满载 0/8 严格通过。车辆状态迟交端口从 7 增至 27，未发布从 84 增至 119。继续追踪 19 个监督前迟交端口中有回执排队的 14 个，以及 73 个未因错槽而缺失的端口。前轮[传感器对照](../review/STREAM_SENSORS.zh-CN.md)满载 0/32 严格通过。相同交接点下，排序后车辆状态错槽从 38 降到 3，IMU 从 16 增至 48。继续分离等待返回、重新持锁和同刻通知耗时，复核控制缺输入及发布迟到。保留[前轮分时与默认布局](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)和[原始压力对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)。
