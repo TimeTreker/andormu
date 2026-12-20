@@ -126,7 +126,7 @@ void handoff(bool priority,bool ranked=false,Time phase=0) {
 }
 
 enum class SecondPermit { Grant, Revoke, Stop };
-enum class Wake { Paired, PriorityPair, Unlocked, Timer, Early, Deferred };
+enum class Wake { Paired, PriorityPair, Unlocked, Timer, Early, Deferred, Peers };
 void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Paired) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
@@ -147,7 +147,8 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
         if (mode==Wake::Unlocked) rotation.polling.receipt_wake = ReceiptWake::Unlocked;
         if (mode==Wake::Timer || mode==Wake::Early) rotation.polling.receipt_wake = ReceiptWake::Timer;
         if (mode==Wake::Early) rotation.polling.receipt_timer_lead_us = 1000;
-        rotation.polling.receipt_lane = "one";
+        rotation.polling.receipt_lane = mode==Wake::Peers ? "two" : "one";
+        rotation.polling.release_source_peers = mode==Wake::Peers;
         rotation.polling.receipt_poll_us = 40;
     }
     rotation.polling.handoffs = traces;
@@ -176,6 +177,14 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
     CHECK(traces[0].unlocked_wake==(mode==Wake::Unlocked));
     CHECK(!traces[1].unlocked_wake);
+    CHECK(traces[1].mailbox_releasing==-1);
+    for (auto i : {0,2}) {
+        const auto& h = traces[i];
+        if (mode==Wake::Peers && h.dispatched>=0) {
+            CHECK(h.dispatched<=h.mailbox_releasing && h.mailbox_releasing<=h.notifying);
+            CHECK(report.records[i].started && *report.records[i].started>=h.mailbox_releasing);
+        } else CHECK(h.mailbox_releasing==-1);
+    }
     const bool deferred = mode==Wake::Deferred && !different_limit && permit==SecondPermit::Grant;
     CHECK(traces[0].deferred_wake==deferred && !traces[1].deferred_wake && !traces[2].deferred_wake);
     if (deferred) {
@@ -563,7 +572,7 @@ int main() {
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
     wake_pair(SecondPermit::Grant,true,Wake::Deferred);
-    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer,Wake::Early,Wake::Deferred}) {
+    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer,Wake::Early,Wake::Deferred,Wake::Peers}) {
         wake_pair(SecondPermit::Stop,false,mode);
         wake_pair(SecondPermit::Revoke,false,mode);
         wake_pair(SecondPermit::Grant,false,mode);

@@ -115,6 +115,8 @@ int main(int argc,char** argv) {
                                               << ' ' << e.activity.cpu_ns << ' ' << e.activity.voluntary
                                               << ' ' << e.activity.involuntary;
                                 }
+                                if (locks && !h.receipt_poll.selected && h.mailbox_releasing>=0)
+                                    std::cout << " peer_release " << h.mailbox_releasing;
                                 if (locks && h.receipt_poll.selected) {
                                     const auto& p = h.receipt_poll;
                                     std::cout << " poll " << p.dispatch_cpu << ' ' << p.claim_cpu << ' '

@@ -781,6 +781,19 @@ for bad in (b"22 26 27 1 0 0", b"26 23 27 1 0 0", b"23 26 25 1 0 0", b"23 26 29 
         pass
     else:
         raise AssertionError("invalid worker execution accepted")
+peer_row = tagged.replace(b"-3 -3 receipt 28 45 100", b"23 24 receipt 28 45 100 peer_release 23")
+peer_log = []
+pressure.parse(peer_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=peer_log)
+assert peer_log[0][3]["peer_releasing_us"] == 23
+for bad in (peer_row.replace(b"peer_release 23", b"peer_release 22"),
+            peer_row.replace(b"peer_release 23", b"peer_release 24"),
+            peer_row.replace(b"23 24 receipt", b"-3 -3 receipt")):
+    try:
+        pressure.parse(bad, False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid peer release accepted")
 poll_row = tagged.replace(b"100 19", b"100 poll 12 14 100 1 1 2 24 123 28 1 12 15 19")
 poll_log = []
 pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=poll_log)

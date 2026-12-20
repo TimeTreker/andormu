@@ -561,6 +561,14 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             executions[key] = worker_execution(events[1:7], start, finish, begin)
                             commands[key]["execution"] = executions[key]
                             events = events[7:]
+                        if events[:1] == ["peer_release"]:
+                            if len(events) < 2 or events[2:3] == ["poll"]:
+                                raise ValueError("invalid peer grant")
+                            release = int(events[1])
+                            if not 0 <= sent <= release <= min(signal, claim):
+                                raise ValueError("invalid peer mailbox release")
+                            commands[key]["peer_releasing_us"] = release
+                            events = events[2:]
                         if events[:1] == ["poll"]:
                             commands[key]["receipt_poll"] = receipt_poll(events[1:13], sent, claim)
                             events = events[13:]

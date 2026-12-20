@@ -743,6 +743,8 @@ T322 · [同刻预约和提前唤醒对照](../review/STREAM_PEER.zh-CN.md)计�
 
 T323 · [工作线程执行采样](PROCESSES.zh-CN.md)在完整锁审计下记录回调前后、投递前时刻、线程 CPU 和上下文切换。未发布的根实例也保留执行区间。Release 的 `stream`、`dag_stream`、`stream_takeover_check` 均通过。默认关闭。
 
+T324 · 新增[同进程其他源的邮箱释放顺序](../applications/autodrive/processes-receipt-timer-peers.yaml)，只影响独立的源命令。Release 5 项专项通过，含撤销下一条许可、停止和恢复签名不匹配。默认继续立即开放，待正反序对照。
+
 ## 剩余工作
 
 1. [车辆状态、同刻 IMU 与 GNSS](../review/STREAM_PEER.zh-CN.md)仍有半载发布退化及满载控制缺输入。半载核对 114 次工作线程错槽的领取等待，满载核对与 GNSS 同刻的 37 个错槽根实例。补充工作线程开始到完成之间的 CPU 时间及被动切换，结合 `--audit-locks` 核对回执投递、派发器重新持锁和首次缺输入。对照原定时方案和 40 微秒组，分别复查低采样与关闭采样的结果。保留全部迟交和未发布记录。

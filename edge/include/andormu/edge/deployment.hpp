@@ -46,6 +46,7 @@ struct ProcessLayout {
     bool release_only_on_timer = false; // restrict after-scheduler release to confirmed no-signal handoffs
     bool hint_before_seal = false; // only after a successful single-page body barrier
     bool prelink_intent = false; // incumbent sealed pages only, never publish before the grant
+    bool release_source_peers = false; // independent grants in the receipt source's process
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

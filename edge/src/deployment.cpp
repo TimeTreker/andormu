@@ -182,6 +182,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"unknown receipt wake policy"};
     if (layout.receipt_wake!=ReceiptWake::Locked && layout.stream_receipt_lane.empty())
         return Diagnostic{Error::InvalidProgram,{},"wake policy requires a receipt lane"};
+    if (layout.release_source_peers && layout.stream_receipt_lane.empty())
+        return Diagnostic{Error::InvalidProgram,{},"peer release requires a receipt lane"};
     if (layout.release_only_on_timer &&
         (!layout.release_mailbox_after_scheduler || layout.receipt_wake!=ReceiptWake::Timer))
         return Diagnostic{Error::InvalidProgram,{},"conditional mailbox release requires a receipt timer"};
@@ -848,6 +850,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.release_mailbox_after_scheduler = layout.release_mailbox_after_scheduler;
         rotation.polling.release_only_on_timer = layout.release_only_on_timer;
+        rotation.polling.release_source_peers = layout.release_source_peers;
         rotation.polling.poll_after_claim = layout.poll_after_claim;
         rotation.polling.poll_other_cpu = layout.poll_other_cpu;
         rotation.polling.receipt_wake = layout.receipt_wake;
@@ -965,7 +968,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
-                            "receipt_mailbox_release","intent_link",
+                            "receipt_mailbox_release","peer_mailbox_release","intent_link",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -990,6 +993,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["stream_receipt_lane"])
             layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
+        if (auto release = doc["spec"]["peer_mailbox_release"]) {
+            const auto policy = name(release);
+            if (policy!="immediate" && policy!="after_scheduler")
+                return Diagnostic{Error::InvalidProgram,{},"unknown peer_mailbox_release"};
+            layout.release_source_peers = policy=="after_scheduler";
+        }
         if (auto release = doc["spec"]["receipt_mailbox_release"]) {
             const auto policy = name(release);
             layout.release_only_on_timer = policy=="after_scheduler_if_timed";

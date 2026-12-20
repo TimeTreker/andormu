@@ -177,6 +177,7 @@ struct LocalScheduler::Impl {
     Time receipt_post_spin_us = 0;
     bool release_mailbox_after_scheduler = false;
     bool release_only_on_timer = false;
+    bool release_source_peers = false;
     OpeningHandoff::DispatchInterval dispatch_interval{};
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
@@ -424,6 +425,7 @@ struct LocalScheduler::Impl {
                     receipt_post_spin_us = rotation->receipt_post_spin_us;
                     release_mailbox_after_scheduler = rotation->release_mailbox_after_scheduler;
                     release_only_on_timer = rotation->release_only_on_timer;
+                    release_source_peers = rotation->release_source_peers;
                     poll_after_claim = rotation->poll_after_claim;
                     poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
@@ -997,7 +999,7 @@ struct LocalScheduler::Impl {
     }
 
     // A supervised dispatch grants at most one command per check. Keep the
-    // selected independent inbox closed until the next control unlock.
+    // independent inbox closed until the next control unlock.
     struct MailboxRelease {
         Lock inbox;
         Lane* signal = nullptr;
@@ -1082,8 +1084,12 @@ struct LocalScheduler::Impl {
                 if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
                 // Decide under the mailbox lock, using exactly the same
                 // waiter identity as the notification fallback below.
-                if (release && &lane==receipt_lane && (!release_only_on_timer || timed) &&
-                    !deferred && !cmd.pair_next && !lane.wake_gate) {
+                // Peer callbacks can post before the dispatcher returns
+                // from notify_one. Exclude shared and paired handoffs.
+                const bool delay_inbox = &lane==receipt_lane
+                    ? release_mailbox_after_scheduler && (!release_only_on_timer || timed)
+                    : release_source_peers && s.task.source && s.task.inputs.empty() && !cmd.pair_timer;
+                if (release && delay_inbox && !deferred && !cmd.pair_next && !lane.wake_gate) {
                     release->inbox = std::move(inbox);
                     release->sample = sample;
                     release->signal = timed ? nullptr : &lane;
@@ -1423,14 +1429,16 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const bool second = deferred!=nullptr;
-            dispatch_due(lock,permit_until,release_mailbox_after_scheduler && hooks.supervise ? &release : nullptr);
+            const bool can_defer = release_mailbox_after_scheduler || release_source_peers;
+            dispatch_due(lock,permit_until,can_defer && hooks.supervise ? &release : nullptr);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // With a priority source outstanding, let the next supervision
             // call provide the unlock. An extra unlock/relock here can park
             // the dispatcher behind both returning workers before that check.
             // The active slot keeps the loop alive. No new grant, timing
             // observation or collection can precede the unlocked check.
-            if (receipt_lane && receipt_lane->active && hooks.supervise && !stopping) continue;
+            // Never reacquire the scheduler mutex with a peer inbox held.
+            if (release.inbox || (receipt_lane && receipt_lane->active && hooks.supervise && !stopping)) continue;
             // Give receipt, stop and cancellation callers a turn between batches.
             if (samples) activity = DispatcherActivity::Handoff;
             lock.unlock();

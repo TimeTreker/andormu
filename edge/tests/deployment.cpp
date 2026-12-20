@@ -130,6 +130,13 @@ int main() {
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
     CHECK(priority.receipt_wake==ReceiptWake::Locked && !priority.poll_after_claim);
+    const auto peers = preferred+"io\n  peer_mailbox_release: ";
+    CHECK(!priority.release_source_peers);
+    CHECK(std::get<ProcessLayout>(parse(peers+"after_scheduler")).release_source_peers);
+    CHECK(!std::get<ProcessLayout>(parse(peers+"immediate")).release_source_peers);
+    for (auto bad : {"after_scheduler_if_timed","true","null","[]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(peers+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  peer_mailbox_release: after_scheduler")));
     const auto release = preferred+"io\n  receipt_mailbox_release: ";
     CHECK(!std::get<ProcessLayout>(parse(release+"immediate")).release_mailbox_after_scheduler);
     CHECK(std::get<ProcessLayout>(parse(release+"after_scheduler")).release_mailbox_after_scheduler);
