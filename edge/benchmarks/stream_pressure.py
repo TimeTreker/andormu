@@ -348,7 +348,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             (control != -1 and (decision < planned-begin or not checked <= control <= decision)) or
                             (claim < 0 and (sent, signal, returned) != (-1, -1, -1)) or
                             (claim >= 0 and (control < 0 or not decision <= sent <= claim or
-                                             not sent <= signal <= returned < 2**63))):
+                                             not ((signal, returned) == (-2, -2) or
+                                                  sent <= signal <= returned < 2**63)))):
                         raise ValueError(f"invalid handoff trace {line}")
                     checking = control
                     commands[key] = dict(window=index, domain=domain, rank=rank, checked_us=control, decision_us=decision,
@@ -432,10 +433,17 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     missed_dispatches = {}
     for burst in bursts.values():
         previous = previous_plan = 0
-        for i, (rank, offset, checking, decision, returned, key) in enumerate(sorted(burst)):
+        ordered = sorted(burst)
+        for i, (rank, offset, checking, decision, returned, key) in enumerate(ordered):
             if (rank != i or offset < previous_plan or decision < previous or
                     (checking != -1 and checking < previous)):
                 raise ValueError("inconsistent handoff order")
+            sent = commands[key]["dispatched_us"]
+            if returned == -2:
+                if (i + 1 == len(ordered) or ordered[i+1][1] != offset or ordered[i+1][4] < 0 or
+                        ordered[i+1][2] < sent):
+                    raise ValueError("missing shared notification partner")
+                commands[key]["shared_with"] = ordered[i+1][-1]
             if offset:
                 # Preserve the separate boundary-only series used by the
                 # opening audits. Keep later details only for missed slots.
@@ -446,7 +454,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     missed_dispatches[key] = dict(sample, offset_us=offset, previous_us=previous,
                                                   simultaneous=i > 0 and previous_plan == offset)
             previous_plan = offset
-            previous = max(decision, returned)
+            previous = max(decision, sent, returned)
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
     if openings:
         contract = {k: (*v, owners[k]) for k, v in contract.items()}

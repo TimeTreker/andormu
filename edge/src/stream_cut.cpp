@@ -56,6 +56,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.planner_spacing_us);
     }
     if (layout.earliest_start_limit) h.add("stream-order-start-limit");
+    if (!layout.stream_wake_pair.empty()) {
+        h.add("stream-wake-pair");
+        for (const auto& lane : layout.stream_wake_pair) h.add(lane);
+    }
     if (!layout.stream_tiebreak_lanes.empty()) {
         h.add("stream-tiebreak-lanes");
         h.add(layout.stream_tiebreak_lanes.size());

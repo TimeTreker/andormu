@@ -24,6 +24,7 @@ struct ProcessLayout {
     bool standby_presync = false; // paired standby may sync after a matching committed notice
     bool checkpoint_sealed_4k = false; // seal one fresh in-flight page after drain
     std::vector<std::string> stream_tiebreak_lanes{}; // ordered subset, equal start and limit only
+    std::vector<std::string> stream_wake_pair{}; // adjacent source lanes in one process
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

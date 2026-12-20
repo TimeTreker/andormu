@@ -61,6 +61,7 @@ struct Command {
     std::size_t group = SIZE_MAX;
     std::size_t poll_rank = 0;
     std::string_view issue_detail{};
+    bool pair_next = false;
 
     // Only borrow literals, slot fields or record fields. They outlive
     // all workers. Never borrow the text of a temporary resolver error.
@@ -123,6 +124,14 @@ struct Lane {
     // the scheduler mutex first. Workers never hold both at once.
     std::mutex inbox;
     std::condition_variable ready;
+    // Paired blocking workers share only the wait mutex and condition.
+    // Each still owns a distinct pending command and claim.
+    Lane* wake_gate = nullptr;
+    std::mutex& mailbox() { return wake_gate ? wake_gate->inbox : inbox; }
+    void signal() {
+        if (wake_gate) wake_gate->ready.notify_all();
+        else ready.notify_one();
+    }
     Command* pending = nullptr;
     std::optional<Time> claimed;
     bool closed = false;
@@ -197,6 +206,8 @@ struct LocalScheduler::Impl {
     std::bitset<1024> busy_cpus;
     std::size_t ready_workers = 0;
     std::size_t next = 0; // Ordered dispatch cursor, protected by mutex.
+    Command* deferred = nullptr; // dispatcher only, at most one adjacent decision
+    OpeningHandoff* deferred_sample = nullptr;
 
     Impl(Graph g, Plan p, CpuProgram registry, CpuClock mode)
         : graph(std::move(g)), plan(std::move(p)), program(std::move(registry)),
@@ -429,6 +440,22 @@ struct LocalScheduler::Impl {
             commands.back().lane->slots.push_back(&commands.back());
             if (rotation) commands.back().storage = std::make_shared<std::any>();
         }
+        if (rotation && observers.remote && rotation->wake_pair.size()==2 && !worker_hints()) {
+            auto a = lanes.find(rotation->wake_pair[0]), b = lanes.find(rotation->wake_pair[1]);
+            if (a!=lanes.end() && b!=lanes.end() && a!=b) {
+                for (std::size_t i=1; i<commands.size(); ++i) {
+                    auto& first = commands[i-1];
+                    const auto& second = commands[i];
+                    if (!((first.lane==&a->second && second.lane==&b->second) ||
+                          (first.lane==&b->second && second.lane==&a->second))) continue;
+                    if (first.slot->start!=second.slot->start ||
+                        first.slot->cpu_start_limit()!=second.slot->cpu_start_limit() ||
+                        !first.slot->task.source || !second.slot->task.source) continue;
+                    first.pair_next = true;
+                    a->second.wake_gate = b->second.wake_gate = &a->second;
+                }
+            }
+        }
         const auto offset = rotation ? rotation->ticket : 0;
         if (commands.size()>SIZE_MAX-offset) return Diagnostic{Error::Overflow,{},"poll ticket"};
         if (const auto* wait = waiting; wait && worker_hints() &&
@@ -588,7 +615,7 @@ struct LocalScheduler::Impl {
             // The dispatcher can be suspended beyond the hint. Block for a
             // command instead of polling again for this same reservation.
         }
-        lane.ready.wait(lock,ready);
+        (lane.wake_gate ? lane.wake_gate->ready : lane.ready).wait(lock,ready);
     }
 
     Command* await_reservation(Lane& lane,Lock& lock,std::size_t previous) {
@@ -640,7 +667,7 @@ struct LocalScheduler::Impl {
     void receive(Lane& lane,bool pooled) {
         std::size_t hint = 0;
         for (;;) {
-            Lock lock(direct ? mutex : lane.inbox);
+            Lock lock(direct ? mutex : lane.mailbox());
             Command* cmd = nullptr;
             if (direct) {
                 try {
@@ -805,12 +832,29 @@ struct LocalScheduler::Impl {
         return cmd.freeze();
     }
 
+    void wake(Lane& lane,OpeningHandoff* sample) {
+        if (sample && audit_activity) {
+            measure_opening(sample->notifying,sample->notified,sample->notification,
+                            [&]{ lane.signal(); });
+        } else {
+            if (sample) sample->notifying = now()-plan.boundary().at;
+            lane.signal();
+            if (sample) sample->notified = now()-plan.boundary().at;
+        }
+    }
+
+    void flush_wake() {
+        if (!deferred) return;
+        wake(*deferred->lane,deferred_sample);
+        deferred = nullptr;
+    }
+
     bool dispatch(Command& cmd,Steady::time_point permit_until) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
         auto& state = *cmd.state;
         Lane& lane = *cmd.lane;
-        Lock inbox(lane.inbox,std::defer_lock);
+        Lock inbox(lane.mailbox(),std::defer_lock);
         Lock publication(commit,std::defer_lock);
         if (inline_receipts) {
             inbox.lock();
@@ -869,13 +913,16 @@ struct LocalScheduler::Impl {
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
                 if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
-                if (sample && audit_activity) {
-                    measure_opening(sample->notifying,sample->notified,sample->notification,
-                                    [&]{ lane.ready.notify_one(); });
+                // Defer only the signal. Keep the ordinary supervision, lease,
+                // cancellation and receipt checks between the two decisions.
+                if (cmd.pair_next) {
+                    deferred = &cmd;
+                    deferred_sample = sample;
                 } else {
-                    if (sample) sample->notifying = now()-s.start;
-                    lane.ready.notify_one();
-                    if (sample) sample->notified = now()-s.start;
+                    if (deferred_sample && deferred)
+                        deferred_sample->notifying = deferred_sample->notified = -2;
+                    deferred = nullptr;
+                    wake(lane,sample);
                 }
                 return true;
             }
@@ -919,7 +966,7 @@ struct LocalScheduler::Impl {
         if (!direct) {
             for (auto& [name,lane] : lanes) {
                 if (!worker_hints() && lane.simultaneous.empty()) continue;
-                Lock inbox(lane.inbox);
+                Lock inbox(lane.mailbox());
                 lane.armed = true;
                 inbox.unlock();
                 lane.ready.notify_one();
@@ -979,7 +1026,7 @@ struct LocalScheduler::Impl {
                     auto& cmd = *lane.active;
                     Time observed = at;
                     if (!cmd.record->started && at>=cmd.slot->cpu_start_limit()) {
-                        Lock inbox(lane.inbox);
+                        Lock inbox(lane.mailbox());
                         observed = detail::observe_claim(*cmd.slot,*cmd.record,lane.claimed,at);
                     }
                     due = std::min(due,detail::observe_timing(*cmd.slot,*cmd.record,outputs,
@@ -994,6 +1041,7 @@ struct LocalScheduler::Impl {
                 if (clock==CpuClock::Steady && due!=std::numeric_limits<Time>::max())
                     check_at = std::min(check_at,release_time(due,Steady::now()));
             }
+            if (stopping || !notifications.empty() || !events.empty()) flush_wake();
             if (!notifications.empty() || !events.empty()) {
                 if (hooks.terminal || !events.empty()) {
                     if (samples) activity = DispatcherActivity::Observer;
@@ -1057,7 +1105,9 @@ struct LocalScheduler::Impl {
                 else wait_release(lock,cmd.slot->start,check_at,dispatch_wait);
                 continue;
             }
+            const bool second = deferred!=nullptr;
             dispatch_due(permit_until);
+            if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // Give receipt, stop and cancellation callers a turn between batches.
             if (samples) activity = DispatcherActivity::Handoff;
             lock.unlock();
@@ -1071,11 +1121,11 @@ struct LocalScheduler::Impl {
         if (direct) changed.notify_all();
         terminal_changed.notify_all();
         for (auto& item : lanes) {
-            Lock inbox(item.second.inbox);
+            Lock inbox(item.second.mailbox());
             item.second.closed = true;
             item.second.decided.store(std::numeric_limits<std::size_t>::max(),std::memory_order_relaxed);
             inbox.unlock();
-            item.second.ready.notify_one();
+            item.second.signal();
         }
         lock.unlock();
         if (team) team->drain();

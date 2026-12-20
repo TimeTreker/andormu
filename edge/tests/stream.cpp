@@ -112,6 +112,51 @@ void handoff(bool priority,bool ranked=false) {
     }
 }
 
+void wake_pair(bool revoke,bool different_limit=false) {
+    TemplateGraph sources{"pair@1",{
+        {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
+        {"slow","two",160000,0,different_limit ? 50000 : 40000,60000,"Value",SourceClock{1,1},{}}}};
+    auto graph = std::get<Graph>(expand(sources,{0,160000}));
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram program;
+    for (const auto& task : graph.tasks) {
+        program.cpu_lanes.insert(task.lane);
+        program.callbacks.emplace(task.id,[](const CpuCall&){return 1;});
+    }
+    detail::CpuRotation rotation;
+    OpeningHandoff traces[3];
+    rotation.polling.wake_pair = {"two","one"};
+    rotation.polling.handoffs = traces;
+    rotation.polling.handoff_capacity = 3;
+    rotation.polling.audit_dispatch = true;
+    CHECK(!rotation.team.start(sources));
+    LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
+    CpuHooks hooks;
+    hooks.arm = [] { return std::chrono::steady_clock::now()+30ms; };
+    unsigned checks = 0;
+    hooks.supervise = [&]() -> std::optional<std::chrono::steady_clock::time_point> {
+        if (++checks==2 && revoke) return {};
+        return std::chrono::steady_clock::time_point::max();
+    };
+    hooks.terminal = [](const CpuRecord&){return true;};
+    CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
+    auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    CHECK(checks>=2 && report.supervision_stopped==revoke);
+    CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
+    if (revoke) {
+        // Loss of the second permit must wake the already authorized first lane.
+        CHECK(traces[0].notified>=traces[0].dispatched && traces[1].dispatched<0);
+        CHECK(!report.records[1].started && !report.records[2].started);
+    } else {
+        CHECK(report.records[1].outcome==CpuOutcome::Completed);
+        CHECK(report.records[2].outcome==CpuOutcome::Completed);
+        CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
+        CHECK((traces[0].notified==-2)==!different_limit);
+        CHECK(traces[1].notifying>=traces[1].dispatched);
+        CHECK(traces[2].notifying>=traces[2].dispatched); // unpaired second tick
+    }
+}
+
 void capacity() {
     // Independently count ticks in half-open intervals over all relative
     // phases of the period and the window, including shifted restarts.
@@ -286,6 +331,9 @@ int main() {
     handoff(false);
     handoff(true);
     handoff(true,true);
+    wake_pair(false);
+    wake_pair(true);
+    wake_pair(false,true);
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;
@@ -295,6 +343,10 @@ int main() {
     // Same-process history uses the same backing pool without crossing IPC.
     auto local = layout;
     local.processes["cpu"] = "a";
+    local.stream_wake_pair = {"io","cpu"}; // A consumer cannot join a source pair.
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),local,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    local.stream_wake_pair.clear();
     StreamHooks audit;
     audit.audit_bindings = true;
     audit.retired = [](Time index,const DeploymentReport& frame) {

@@ -96,6 +96,13 @@ int main() {
     for (auto invalid : {"other","[]","true","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  checkpoint_planner: ")+invalid)));
+    const std::string pair = "{x: [io,cpu]}\n  stream_wake_pair: ";
+    CHECK(std::get<ProcessLayout>(parse(pair+"[cpu,io]")).stream_wake_pair==
+          std::vector<std::string>({"cpu","io"}));
+    for (auto invalid : {"[]","[io,io]","[io,missing]","[io]","[cpu,io,cpu]","null","cpu"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(pair+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(
+        parse("{x: [io], y: [cpu]}\n  stream_wake_pair: [io,cpu]")));
     const std::string ranked = "{x: [io,cpu]}\n  stream_order: start_limit\n  stream_tiebreak_lanes: ";
     const auto ordered = std::get<ProcessLayout>(parse(ranked+"[cpu,io]"));
     CHECK(ordered.stream_tiebreak_lanes==std::vector<std::string>({"cpu","io"}));

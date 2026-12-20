@@ -505,6 +505,8 @@ T219 · [传感器与等待对照](../review/STREAM_SENSORS.zh-CN.md)在普通�
 
 T220 · 离线复核可直接输出完整保存 P50、P95、P99。八批已归档试验的分位与计数复算一致。 本轮完整回归 Release 69/69、ASan+UBSan 69/69、CUDA 85/85。分位统计扩展后，三构建另各复测 stream_takeover_check 通过，含 31 个离线用例。未执行机器或设备复位、断电或正式发布。
 
+T221 · [联合唤醒试验](../applications/autodrive/processes-pair.yaml)保留原时钟、通道和每次监督。默认关闭，单独回归第二次许可撤销和无配对的后续采样。
+
 ## 剩余工作
 
 1. [传感器对照](../review/STREAM_SENSORS.zh-CN.md)满载 0/32 严格通过。相同交接点下，排序后车辆状态错槽从 38 降到 3，IMU 从 16 增至 48。继续分离等待返回、重新持锁和同刻通知耗时，复核控制缺输入及发布迟到。保留[前轮分时与默认布局](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)和[原始压力对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)。

@@ -528,6 +528,17 @@ with TemporaryDirectory() as tmp:
 burst = (b"0 a/0 1 0 12 0 0 0 0 0 15 1 -5 -1 0 0 1 1 7 8 9 10 11 0\n"
          b"0 z/0 1 0 3 0 0 0 0 0 8 1 -5 -1 0 0 1 0 1 2 3 4 6 0\n")
 ordered = pressure.parse(burst, False, 1, {}, 0, 0, handoffs=True)
+shared = burst.replace(b"3 4 6 0", b"3 -2 -2 0")
+paired = pressure.parse(shared, False, 1, {}, 0, 0, handoffs=True)
+assert paired["handoffs"]["z/0"]["shared_with"] == "a/0"
+for invalid in (shared.replace(b"9 10 11", b"9 -2 -2"), shared.replace(b"3 -2 -2", b"3 -2 4"),
+                shared.replace(b"1 7 8", b"1 2 8"), shared.splitlines()[1]):
+    try:
+        pressure.parse(invalid, False, 1, {}, 0, 0, handoffs=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid shared notification accepted")
 assert ordered["handoffs"]["a/0"]["rank"] == 1
 assert ordered["handoffs"]["z/0"] == dict(window=0, domain=1, rank=0, checked_us=1, decision_us=2, dispatched_us=3,
                                           notifying_us=4, notified_us=6, claimed_us=3)

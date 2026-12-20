@@ -140,6 +140,16 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    const auto& pair = layout.stream_wake_pair;
+    if (!pair.empty()) {
+        if (pair.size()!=2 || pair[0]==pair[1] || !lanes.count(pair[0]) || !lanes.count(pair[1]) ||
+            layout.processes.at(pair[0])!=layout.processes.at(pair[1]) ||
+            (dag.graph.cpu.adaptive_wait && dag.graph.cpu.adaptive_wait->max_polling_workers))
+            return Diagnostic{Error::InvalidProgram,{},"wake pair needs two blocking lanes in one process"};
+        for (const auto& t : dag.graph.tasks)
+            if ((t.lane==pair[0] || t.lane==pair[1]) && (!t.source || !t.inputs.empty()))
+                return Diagnostic{Error::InvalidProgram,t.path,"wake pair requires source lanes"};
+    }
     if (!layout.earliest_start_limit && !layout.stream_tiebreak_lanes.empty())
         return Diagnostic{Error::InvalidProgram,{},"stream_tiebreak_lanes requires start_limit"};
     for (const auto& lane : layout.stream_tiebreak_lanes)
@@ -687,6 +697,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.interior_poll_us = layout.interior_poll_us;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
+        rotation.polling.wake_pair = layout.stream_wake_pair;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
             rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
@@ -796,7 +807,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
+                            "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -842,6 +853,11 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (key!="task_id" && key!="start_limit")
                 return Diagnostic{Error::InvalidProgram,{},"unknown stream_order"};
             layout.earliest_start_limit = key=="start_limit";
+        }
+        if (auto lanes = doc["spec"]["stream_wake_pair"]) {
+            if (!lanes.IsSequence() || lanes.size()!=2)
+                return Diagnostic{Error::InvalidProgram,{},"expected two source lanes"};
+            for (const auto& lane : lanes) layout.stream_wake_pair.push_back(name(lane));
         }
         if (auto lanes = doc["spec"]["stream_tiebreak_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())

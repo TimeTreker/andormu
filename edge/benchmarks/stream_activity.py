@@ -31,7 +31,7 @@ def intervals(runs, threshold_us):
             for phase, start, end in (("supervision", "checking_us", "checked_us"),
                                       ("notification", "notifying_us", "notified_us")):
                 begin, finish = row[start], row[end]
-                if begin == -1:
+                if begin < 0:
                     continue
                 key = run["load"], run["deployment"], row["domain"], phase
                 sample = finish - begin, row[phase]
@@ -56,7 +56,7 @@ def before_checks(runs, threshold_us):
             burst = row["window"], row["domain"]
             begin = cursors[burst]
             end = row["checking_us"]
-            cursors[burst] = max(row["decision_us"], row["notified_us"])
+            cursors[burst] = max(row["decision_us"], row["notified_us"], row["dispatched_us"])
             if end == -1:
                 continue
             if end < begin:

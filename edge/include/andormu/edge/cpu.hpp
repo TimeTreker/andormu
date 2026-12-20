@@ -82,6 +82,8 @@ struct OpeningTrace {
 struct OpeningHandoff {
     std::size_t rank = 0; // zero-based order within this domain
     Time checked = -1, decision = -1;
+    // -2 for both notification times means the next rank carries
+    // the shared signal. A rejected partner forces an individual signal.
     Time dispatched = -1, notifying = -1, notified = -1;
     // Optional per-thread measurements. Keep missing values distinct from
     // a successful interval without a context switch.
