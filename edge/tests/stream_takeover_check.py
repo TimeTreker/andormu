@@ -199,6 +199,22 @@ class Takeover(unittest.TestCase):
             dict(target=4, committed={"b_only": 2}, passed={"b_only": 2}),
             dict(target=5, committed={"a_only": 2}, passed={"neither": 2}),
             dict(target=6, committed={"both": 2}, passed={"both": 2})])
+        def compare():
+            report, = summarize(map(json.dumps, [header, *rows, total]), trace_slack=True)
+            return report.get("paired_restores")
+        self.assertIsNone(compare())  # Legacy observations are not zero duration.
+        for row in rows:
+            if row["result"] == "no_cut":
+                continue
+            row["promotion"] = dict(loss_notice_us=100, release_gap_us=5, lock_us=10,
+                                    identity_us=20, sync_us=140, load_us=25)
+            row["standby_restore"] = dict(sent_us=[10], acked_us=[20 if row["layout"] == "a" else 30])
+        groups = {g["target"]: g for g in compare()}
+        self.assertEqual(groups[3], dict(target=3, traced={"a_only": 2}))
+        self.assertEqual(groups[4], dict(target=4, traced={"b_only": 2}))
+        self.assertEqual(groups[6]["total"], {"tie": 2})
+        self.assertEqual(groups[6]["first_ack"], {"a_faster": 2})
+        self.assertEqual(groups[6]["return"], {"b_faster": 2})
 
     def test_paired_handoffs(self):
         from stream_takeover import trial

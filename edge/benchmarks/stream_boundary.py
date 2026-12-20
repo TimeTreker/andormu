@@ -373,6 +373,26 @@ def duration_stats(values):
             for k, v in values.items()}
 
 
+def restore_parts(row):
+    """Supervisor observations in receive order, nested inside restore."""
+    stamps = row["standby_restore"]
+    sent, acked = stamps["sent_us"], stamps["acked_us"]
+    return {"send": sent[-1], "first_ack": acked[0] - sent[-1],
+            "remaining_acks": acked[-1] - acked[0], "return": row["restore_us"] - acked[-1]}
+
+
+def compare_restores(pairs, depth, a, b):
+    # Keep single-sided and missing observations out of paired durations.
+    group = pairs[depth]
+    left, right = "standby_restore" in a, "standby_restore" in b
+    group["traced"][pair_outcome(left, right)] += 1
+    if left and right:
+        x, y = restore_parts(a), restore_parts(b)
+        x["total"], y["total"] = a["restore_us"], b["restore_us"]
+        for key in x:
+            group[key]["a_faster" if x[key] < y[key] else "b_faster" if x[key] > y[key] else "tie"] += 1
+
+
 def restore_margins(rows, exits=None):
     """Compare complete restore observations, including rejected and untraced intents."""
     groups = defaultdict(list)
@@ -504,6 +524,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         crossings = defaultdict(Counter)
         pair = {}
         paired_windows = defaultdict(lambda: defaultdict(Counter))
+        paired_restores = defaultdict(lambda: defaultdict(Counter))
         comparisons = defaultdict(lambda: {"committed": Counter(), "passed": Counter()})
         passed = 0
         for i in range(count):
@@ -548,14 +569,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         }
                     paths[group].append((path, stage == "resumed", points))
                     if "standby_restore" in row:
-                        # Ordered observations at the supervisor, inside restore.
-                        stamps = row["standby_restore"]
-                        sent, acked = stamps["sent_us"], stamps["acked_us"]
-                        parts = restores[group]
-                        parts["send"].append(sent[-1])
-                        parts["first_ack"].append(acked[0] - sent[-1])
-                        parts["remaining_acks"].append(acked[-1] - acked[0])
-                        parts["return"].append(row["restore_us"] - acked[-1])
+                        for phase, cost in restore_parts(row).items():
+                            restores[group][phase].append(cost)
                     if "presync" in row:
                         presyncs[group].append(row["presync"])
                 if exits:
@@ -673,6 +688,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     counts = comparisons[depth]
                     if sync_threshold_us is not None:
                         compare_handoffs(paired_windows, depth, pair["a"][2], pair["b"][2], sync_threshold_us)
+                    if trace_slack:
+                        compare_restores(paired_restores, depth, pair["a"][2], pair["b"][2])
                     for j, field in enumerate(("committed", "passed")):
                         a, b = pair["a"][j], pair["b"][j]
                         counts[field][pair_outcome(a, b)] += 1
@@ -707,6 +724,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                       passed=passed, stages=groups, failed_primary=primary)
         if comparisons:
             report["layout_pairs"] = [dict(target=k, **counts) for k, counts in sorted(comparisons.items())]
+        if restores and paired_restores:
+            report["paired_restores"] = [dict(target=depth, **counts)
+                                         for depth, counts in sorted(paired_restores.items())]
         if paired_windows:
             report["paired_handoffs"] = [
                 dict(target=depth, version=version, **counts)
