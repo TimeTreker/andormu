@@ -35,6 +35,7 @@ struct Rotation {
     Time receipt_poll_us = 0;
     Time receipt_post_spin_us = 0;
     bool release_mailbox_after_scheduler = false;
+    bool release_only_on_timer = false;
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
     ReceiptWake receipt_wake = ReceiptWake::Locked;

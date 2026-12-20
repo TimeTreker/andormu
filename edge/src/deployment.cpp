@@ -178,6 +178,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"unknown receipt wake policy"};
     if (layout.receipt_wake!=ReceiptWake::Locked && layout.stream_receipt_lane.empty())
         return Diagnostic{Error::InvalidProgram,{},"wake policy requires a receipt lane"};
+    if (layout.release_only_on_timer &&
+        (!layout.release_mailbox_after_scheduler || layout.receipt_wake!=ReceiptWake::Timer))
+        return Diagnostic{Error::InvalidProgram,{},"conditional mailbox release requires a receipt timer"};
     if (layout.release_mailbox_after_scheduler &&
         (layout.stream_receipt_lane.empty() || layout.receipt_wake==ReceiptWake::Unlocked))
         return Diagnostic{Error::InvalidProgram,{},"late mailbox release needs a locked or timed receipt lane"};
@@ -840,6 +843,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.release_mailbox_after_scheduler = layout.release_mailbox_after_scheduler;
+        rotation.polling.release_only_on_timer = layout.release_only_on_timer;
         rotation.polling.poll_after_claim = layout.poll_after_claim;
         rotation.polling.poll_other_cpu = layout.poll_other_cpu;
         rotation.polling.receipt_wake = layout.receipt_wake;
@@ -978,8 +982,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
         if (auto release = doc["spec"]["receipt_mailbox_release"]) {
             const auto policy = name(release);
-            if (policy=="after_scheduler") layout.release_mailbox_after_scheduler = true;
-            else if (policy!="immediate")
+            layout.release_only_on_timer = policy=="after_scheduler_if_timed";
+            layout.release_mailbox_after_scheduler = policy=="after_scheduler" || layout.release_only_on_timer;
+            if (!layout.release_mailbox_after_scheduler && policy!="immediate")
                 return Diagnostic{Error::InvalidProgram,{},"unknown receipt_mailbox_release"};
         }
         if (auto wake = doc["spec"]["stream_receipt_wake"]) {

@@ -43,6 +43,7 @@ struct ProcessLayout {
     Time receipt_post_spin_us = 0; // selected worker only, bounded by the current slot finish
     bool release_mailbox_after_scheduler = false; // supervised independent source only
     bool hint_before_collect = false; // advisory only, before snapshot collection
+    bool release_only_on_timer = false; // restrict after-scheduler release to confirmed no-signal handoffs
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

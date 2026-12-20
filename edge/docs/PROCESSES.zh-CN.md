@@ -241,6 +241,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [定时邮箱](../applications/autodrive/processes-receipt-timer-gated.yaml)和[独立通知](../applications/autodrive/processes-receipt-split-gated.yaml)可设 `receipt_mailbox_release: after_scheduler`。默认为 `immediate`。选定的 `stream_receipt_lane` 必须是独立源，不能参与双通道唤醒或使用 `stream_receipt_wake: unlocked`。监督许可复核、输入冻结和在途登记仍在交接之前。选择此项时，派发器在下一次监督检查前先释放调度锁，再开放已授权的邮箱，仍按原规则通知工作线程。已经授权的命令不可撤回，领取仍受原时限约束。该选项计入恢复签名，使用新结构的调用方需重编。
 
+[按等待者选择](../applications/autodrive/processes-receipt-timer-matched.yaml)使用 `receipt_mailbox_release: after_scheduler_if_timed`，仅允许 `stream_receipt_wake: timer`。持有邮箱锁时确认工作线程正等待本次命令且预约已到，才先释放调度锁。首条、尚未登记、提前醒来或正在等待其他命令时沿用 `immediate` 并正常通知。两种释放策略不能混用检查点。
+
 完整锁采样中，`mailbox` 表示调度锁已释放、邮箱即将开放时的读数。`interval` 包围处于定时等待或执行终态与计时回调的派发线程，包含重新持锁时间。上下文切换次数对应整个区间，无法单独定位到回执入队之后。
 
 联合锁和派发审计下，启用重试且已启动的优先命令在 `poll` 后追加 `post`，依次为首次成功、重试成功或回退阻塞的路径编号（1 至 3）、配置上限、尝试起点与截止时刻。槽已过期时截止可以早于起点。监督检查路径入队的命令另有 `unlock`，记录外层测量起点、调用解锁前、解锁返回、测量终点，以及外层线程 CPU 纳秒和两类切换次数。原始时刻相对生产者所在窗口。离线按窗口还原到逻辑时间，`queue_during_unlock` 与 `queue_after_unlock_before_check` 均截取与实际排队的重叠。后者包含测量开销。此项使用交接审计区，在线回执仍为原长度。

@@ -682,7 +682,8 @@ int main() {
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
                 const auto& p = sample.receipt_poll;
                 CHECK(p.selected==(domain==1));
-                if (p.selected && advanced.release_mailbox_after_scheduler) {
+                if (p.selected && advanced.release_mailbox_after_scheduler &&
+                    (!advanced.release_only_on_timer || sample.notified==-3)) {
                     CHECK(sample.mailbox_releasing>=sample.dispatched);
                     CHECK(sample.mailbox_releasing<=*r.started-frame.begin_us);
                     CHECK(sample.notifying==-3 || sample.notifying>=sample.mailbox_releasing);
@@ -728,7 +729,14 @@ int main() {
     const auto timed = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(timed.completed==14 && timed.timing_pass());
+    advanced.release_only_on_timer = true;
+    CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
     advanced.release_mailbox_after_scheduler = true;
+    const auto matched = std::get<StreamReport>(
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
+    CHECK(matched.completed==14 && matched.timing_pass());
+    advanced.release_only_on_timer = false;
     for (auto wake : {ReceiptWake::Locked,ReceiptWake::Timer}) {
         advanced.receipt_wake = wake;
         advanced.receipt_timer_lead_us = 0;

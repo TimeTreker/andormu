@@ -133,6 +133,12 @@ int main() {
     const auto release = preferred+"io\n  receipt_mailbox_release: ";
     CHECK(!std::get<ProcessLayout>(parse(release+"immediate")).release_mailbox_after_scheduler);
     CHECK(std::get<ProcessLayout>(parse(release+"after_scheduler")).release_mailbox_after_scheduler);
+    const auto matched = release+"after_scheduler_if_timed";
+    const auto conditional = std::get<ProcessLayout>(parse(matched+"\n  stream_receipt_wake: timer"));
+    CHECK(conditional.release_mailbox_after_scheduler && conditional.release_only_on_timer);
+    CHECK(!std::get<ProcessLayout>(parse(release+"after_scheduler\n  stream_receipt_wake: timer")).release_only_on_timer);
+    CHECK(std::holds_alternative<Diagnostic>(parse(matched)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(matched+"\n  stream_receipt_wake: unlocked")));
     for (auto mode : {"unknown","[]","false","null","after_scheduler\n  stream_receipt_wake: unlocked"})
         CHECK(std::holds_alternative<Diagnostic>(parse(release+mode)));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_mailbox_release: after_scheduler")));

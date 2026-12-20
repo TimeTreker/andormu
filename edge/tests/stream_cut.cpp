@@ -533,6 +533,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.release_mailbox_after_scheduler = true;
+    if (guarded) {
+        changed.release_only_on_timer = true;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.release_only_on_timer = false;
+    }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.receipt_post_spin_us = 8;

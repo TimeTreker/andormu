@@ -176,6 +176,7 @@ struct LocalScheduler::Impl {
     Time receipt_poll_us = 0;
     Time receipt_post_spin_us = 0;
     bool release_mailbox_after_scheduler = false;
+    bool release_only_on_timer = false;
     OpeningHandoff::DispatchInterval dispatch_interval{};
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
@@ -422,6 +423,7 @@ struct LocalScheduler::Impl {
                     receipt_poll_us = rotation->receipt_poll_us;
                     receipt_post_spin_us = rotation->receipt_post_spin_us;
                     release_mailbox_after_scheduler = rotation->release_mailbox_after_scheduler;
+                    release_only_on_timer = rotation->release_only_on_timer;
                     poll_after_claim = rotation->poll_after_claim;
                     poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
@@ -1070,7 +1072,10 @@ struct LocalScheduler::Impl {
                 const bool timed = lane.timed_wait==&cmd;
                 if (inline_receipts) publication.unlock();
                 if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
-                if (release && &lane==receipt_lane && !deferred && !cmd.pair_next && !lane.wake_gate) {
+                // Decide under the mailbox lock, using exactly the same
+                // waiter identity as the notification fallback below.
+                if (release && &lane==receipt_lane && (!release_only_on_timer || timed) &&
+                    !deferred && !cmd.pair_next && !lane.wake_gate) {
                     release->inbox = std::move(inbox);
                     release->sample = sample;
                     release->signal = timed ? nullptr : &lane;
