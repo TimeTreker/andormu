@@ -86,6 +86,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_receipt_lane);
         h.add(layout.receipt_poll_us);
         if (layout.poll_after_claim) h.add("receipt-poll-after-claim");
+        if (layout.poll_other_cpu) h.add("receipt-poll-different-cpu");
         if (layout.receipt_wake==ReceiptWake::Unlocked) h.add("unlocked-receipt-wake");
         if (layout.receipt_wake==ReceiptWake::Timer) h.add("timed-receipt-wake");
         if (layout.receipt_timer_lead_us) {

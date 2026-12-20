@@ -673,6 +673,9 @@ int main() {
                 }
                 CHECK(p.after_claim==advanced.poll_after_claim && p.budget_us==1000);
                 CHECK(!p.skipped || p.after_claim);
+                CHECK(p.other_cpu==advanced.poll_other_cpu && (!p.cpu_skips || p.other_cpu));
+                if (p.other_cpu && p.count)
+                    CHECK(p.begin_cpu>=0 && p.claim_cpu>=0 && p.begin_cpu!=p.claim_cpu);
                 using Exit = OpeningHandoff::ReceiptPoll::Exit;
                 if (p.count) {
                     CHECK(p.exit!=Exit::None && p.begin>=sample.dispatched && p.begin<=p.until);
@@ -697,7 +700,14 @@ int main() {
     const auto timed = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(timed.completed==14 && timed.timing_pass());
+    advanced.poll_other_cpu = true;
+    const auto placed = std::get<StreamReport>(
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
+    CHECK(placed.completed==14 && placed.timing_pass());
     advanced.poll_after_claim = false;
+    CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    advanced.poll_other_cpu = false;
     advanced.receipt_poll_us = 0;
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),

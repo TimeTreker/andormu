@@ -175,6 +175,10 @@ struct LocalScheduler::Impl {
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
     bool poll_after_claim = false;
+    bool poll_other_cpu = false;
+    // Single selected worker. Published by receipt_claim, unchanged until
+    // the dispatcher collects that command and authorizes another one.
+    int receipt_claim_cpu = -1;
     // A hint, never authorization. Commands are stable and unique per run.
     std::atomic<const Command*> receipt_claim{nullptr};
     ReceiptWake receipt_wake = ReceiptWake::Locked;
@@ -410,6 +414,7 @@ struct LocalScheduler::Impl {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
                     poll_after_claim = rotation->poll_after_claim;
+                    poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
                     receipt_timer_lead_us = rotation->receipt_timer_lead_us;
                 }
@@ -778,9 +783,13 @@ struct LocalScheduler::Impl {
             const Time start = now();
             lane.claimed = start;
             if (&lane==receipt_lane) {
-                if (audit_locks && audit_dispatch && handoffs) sample_for(*cmd).claim_cpu = current_cpu();
-                if (poll_after_claim && start<cmd->slot->cpu_start_limit())
+                const bool trace = audit_locks && audit_dispatch && handoffs;
+                const int cpu = poll_other_cpu || trace ? current_cpu() : -1;
+                if (trace) sample_for(*cmd).claim_cpu = cpu;
+                if (poll_after_claim && start<cmd->slot->cpu_start_limit()) {
+                    if (poll_other_cpu) receipt_claim_cpu = cpu;
                     receipt_claim.store(cmd,std::memory_order_release);
+                }
             }
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->cpu_start_limit()) receipt.started = start;
@@ -1006,6 +1015,7 @@ struct LocalScheduler::Impl {
                     p.selected = true;
                     p.budget_us = receipt_poll_us;
                     p.after_claim = poll_after_claim;
+                    p.other_cpu = poll_other_cpu;
                     p.dispatch_cpu = current_cpu();
                 }
                 lane.pending = &cmd;
@@ -1124,6 +1134,13 @@ struct LocalScheduler::Impl {
             if (trace) ++trace->skipped;
             return false;
         }
+        // Compare with the dispatcher's CPU at this attempt, including
+        // retries after migration. An unknown placement never enables spin.
+        const int cpu = poll_other_cpu ? current_cpu() : -1;
+        if (poll_other_cpu && (cpu<0 || receipt_claim_cpu<0 || cpu==receipt_claim_cpu)) {
+            if (trace) ++trace->cpu_skips;
+            return false;
+        }
         const auto wall = Steady::now();
         const auto budget = release_time(*active->record->dispatched,wall)+Micros(receipt_poll_us);
         const auto release = next<commands.size() ? release_time(commands[next].slot->start,wall)
@@ -1134,7 +1151,7 @@ struct LocalScheduler::Impl {
             ++trace->count;
             trace->begin = std::chrono::duration_cast<Micros>(wall-epoch).count();
             trace->until = std::chrono::duration_cast<Micros>(until-epoch).count();
-            trace->begin_cpu = current_cpu();
+            trace->begin_cpu = poll_other_cpu ? cpu : current_cpu();
         }
         interrupt_poll.store(false,std::memory_order_relaxed);
         if (samples) activity = DispatcherActivity::Poll;

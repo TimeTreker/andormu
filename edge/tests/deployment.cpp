@@ -133,6 +133,10 @@ int main() {
     const auto poll_start = preferred+"io\n  receipt_poll_us: 100\n  receipt_poll_start: ";
     CHECK(std::get<ProcessLayout>(parse(poll_start+"claimed")).poll_after_claim);
     CHECK(!std::get<ProcessLayout>(parse(poll_start+"dispatch")).poll_after_claim);
+    const auto other = std::get<ProcessLayout>(parse(poll_start+"different_cpu"));
+    CHECK(other.poll_after_claim && other.poll_other_cpu);
+    CHECK(!std::get<ProcessLayout>(parse(poll_start+"claimed")).poll_other_cpu);
+    CHECK(std::holds_alternative<Diagnostic>(parse(preferred+"io\n  receipt_poll_start: different_cpu")));
     for (auto invalid : {"null","ready","false","[claimed]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(poll_start+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(preferred+"io\n  receipt_poll_start: claimed")));

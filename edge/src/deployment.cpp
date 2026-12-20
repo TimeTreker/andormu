@@ -166,6 +166,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
         layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
+    if (layout.poll_other_cpu && !layout.poll_after_claim)
+        return Diagnostic{Error::InvalidProgram,{},"different CPU polling requires a claim"};
     if (layout.poll_after_claim && !layout.receipt_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"claimed polling needs a positive receipt_poll_us"};
     if (layout.receipt_wake!=ReceiptWake::Locked && layout.receipt_wake!=ReceiptWake::Unlocked &&
@@ -809,6 +811,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.poll_after_claim = layout.poll_after_claim;
+        rotation.polling.poll_other_cpu = layout.poll_other_cpu;
         rotation.polling.receipt_wake = layout.receipt_wake;
         rotation.polling.receipt_timer_lead_us = layout.receipt_timer_lead_us;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
@@ -954,9 +957,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (auto start = doc["spec"]["receipt_poll_start"]) {
             const auto policy = name(start);
-            if (policy!="dispatch" && policy!="claimed")
-                return Diagnostic{Error::InvalidProgram,{},"expected dispatch or claimed for receipt_poll_start"};
-            layout.poll_after_claim = policy=="claimed";
+            if (policy!="dispatch" && policy!="claimed" && policy!="different_cpu")
+                return Diagnostic{Error::InvalidProgram,{},"expected dispatch, claimed or different_cpu for receipt_poll_start"};
+            layout.poll_other_cpu = policy=="different_cpu";
+            layout.poll_after_claim = policy!="dispatch";
         }
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");

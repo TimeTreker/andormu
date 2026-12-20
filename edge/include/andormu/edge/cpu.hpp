@@ -123,6 +123,8 @@ struct OpeningHandoff {
         Time budget_us = 0, begin = -1, until = -1, end = -1;
         std::size_t skipped = 0, count = 0;
         Exit exit = Exit::None;
+        bool other_cpu = false;
+        std::size_t cpu_skips = 0; // same CPU or missing placement, after a matching claim
     } receipt_poll{};
 };
 
