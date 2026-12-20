@@ -172,6 +172,14 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).receipt_wake==ReceiptWake::Unlocked);
     CHECK(std::get<ProcessLayout>(parse(wake+"timer")).receipt_wake==ReceiptWake::Timer);
     CHECK(!std::get<ProcessLayout>(parse(wake+"timer")).receipt_timer_lead_us);
+    const std::string peer_timer = "\n  stream_peer_timer_lane: ";
+    CHECK(std::get<ProcessLayout>(parse(wake+"timer"+peer_timer+"cpu")).stream_peer_timer_lane=="cpu");
+    for (auto bad : {"io","oops","[]","null","cpu\n  peer_mailbox_release: after_scheduler"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+"timer"+peer_timer+bad)));
+    for (auto mode : {"locked","unlocked"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+mode+peer_timer+"cpu")));
+    CHECK(std::holds_alternative<Diagnostic>(parse(
+        "{a: [io], b: [cpu]}\n  stream_receipt_lane: io\n  stream_receipt_wake: timer"+peer_timer+"cpu")));
     const std::string lead = "timer\n  receipt_timer_lead_us: ";
     CHECK(std::get<ProcessLayout>(parse(wake+lead+"1000")).receipt_timer_lead_us==1000);
     for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000"})

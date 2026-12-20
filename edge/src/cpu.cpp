@@ -498,6 +498,26 @@ struct LocalScheduler::Impl {
                     commands[first].poll_release = true;
             }
         }
+        if (receipt_lane && receipt_wake==ReceiptWake::Timer && !rotation->peer_timer_lane.empty() &&
+            !worker_hints()) {
+            // Merge the two lane schedules once. Equal start limits and adjacency
+            // are unnecessary: the timers never share a grant or a mailbox.
+            auto peer = lanes.find(rotation->peer_timer_lane);
+            if (peer!=lanes.end()) {
+                const auto& slots = receipt_lane->slots;
+                auto next = slots.begin();
+                for (auto* cmd : peer->second.slots) {
+                    const auto at = cmd->slot->start;
+                    if (at<=plan.boundary().at) continue;
+                    while (next!=slots.end() && (*next)->slot->start<at) ++next;
+                    if (next==slots.end()) break;
+                    if ((*next)->slot->start==at) {
+                        cmd->pair_timer = true;
+                        peer->second.has_pair_timer = true;
+                    }
+                }
+            }
+        }
         if (rotation && observers.remote && rotation->wake_pair.size()==2 && !worker_hints()) {
             auto a = lanes.find(rotation->wake_pair[0]), b = lanes.find(rotation->wake_pair[1]);
             if (a!=lanes.end() && b!=lanes.end() && a!=b) {

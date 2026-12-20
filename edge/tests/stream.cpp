@@ -219,7 +219,7 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
 
 // A fast singleton interrupts the next pair's timer. A cancelled peer
 // must neither claim its slot nor strand either worker on a stale hint.
-void timed_sources(bool audit,bool different_limit) {
+void timed_sources(bool audit,bool different_limit,bool peer = false) {
     TemplateGraph sources{"timers@1",{
         {"fast","one",60000,0,30000,50000,"Value",SourceClock{1,1},{}},
         {"slow","two",120000,0,different_limit ? 40000 : 30000,50000,"Value",SourceClock{1,1},{}}}};
@@ -234,8 +234,14 @@ void timed_sources(bool audit,bool different_limit) {
         });
     }
     detail::CpuRotation rotation;
-    rotation.polling.wake_pair = {"two","one"};
-    rotation.polling.timed_pair = true;
+    if (peer) {
+        rotation.polling.receipt_lane = "two";
+        rotation.polling.receipt_wake = ReceiptWake::Timer;
+        rotation.polling.peer_timer_lane = "one";
+    } else {
+        rotation.polling.wake_pair = {"two","one"};
+        rotation.polling.timed_pair = true;
+    }
     rotation.polling.interior_poll_us = 100;
     rotation.polling.interior_poll_single = true;
     rotation.polling.interior_poll_lanes = {"one"};
@@ -267,7 +273,7 @@ void timed_sources(bool audit,bool different_limit) {
         const auto& t = traces[i];
         CHECK(!t.deferred_wake && t.dispatched>=0);
         if (t.notified==-3) {
-            CHECK(!different_limit && (i==3 || i==6 || i==7) && t.notifying==-3);
+            CHECK((peer || !different_limit) && (i==3 || i==6 || i==7) && t.notifying==-3);
         } else CHECK(t.notifying>=t.dispatched && t.notified>=t.notifying);
     }
 }
@@ -568,6 +574,8 @@ int main() {
     timed_sources(false,false);
     timed_sources(true,false);
     timed_sources(true,true);
+    timed_sources(true,true,true);
+    timed_sources(false,false,true);
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);

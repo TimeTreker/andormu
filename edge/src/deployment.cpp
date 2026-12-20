@@ -203,6 +203,16 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
             if (t.lane==layout.stream_receipt_lane && (!t.source || !t.inputs.empty()))
                 return Diagnostic{Error::InvalidProgram,t.path,"receipt priority requires a source lane"};
     }
+    const auto& peer = layout.stream_peer_timer_lane;
+    if (!peer.empty()) {
+        if (layout.receipt_wake!=ReceiptWake::Timer || !lanes.count(peer) ||
+            peer==layout.stream_receipt_lane || layout.release_source_peers ||
+            layout.processes.at(peer)!=layout.processes.at(layout.stream_receipt_lane))
+            return Diagnostic{Error::InvalidProgram,{},"peer timer needs another independent source in the receipt process"};
+        for (const auto& t : dag.graph.tasks)
+            if (t.lane==peer && (!t.source || !t.inputs.empty()))
+                return Diagnostic{Error::InvalidProgram,t.path,"peer timer requires a source lane"};
+    }
     const auto& pair = layout.stream_wake_pair;
     if ((layout.deferred_pair || layout.timed_pair) && pair.empty())
         return Diagnostic{Error::InvalidProgram,{},"wake mode requires a source pair"};
@@ -213,6 +223,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
             layout.processes.at(pair[0])!=layout.processes.at(pair[1]) ||
             (dag.graph.cpu.adaptive_wait && dag.graph.cpu.adaptive_wait->max_polling_workers))
             return Diagnostic{Error::InvalidProgram,{},"wake pair needs two blocking lanes in one process"};
+        if (pair[0]==peer || pair[1]==peer)
+            return Diagnostic{Error::InvalidProgram,{},"peer timer conflicts with a wake pair"};
         if ((layout.receipt_wake!=ReceiptWake::Locked || layout.release_mailbox_after_scheduler) &&
             (pair[0]==layout.stream_receipt_lane || pair[1]==layout.stream_receipt_lane))
             return Diagnostic{Error::InvalidProgram,{},"wake policy requires an independent receipt lane"};
@@ -846,6 +858,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.deferred_pair = layout.deferred_pair;
         rotation.polling.timed_pair = layout.timed_pair;
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
+        rotation.polling.peer_timer_lane = layout.stream_peer_timer_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.release_mailbox_after_scheduler = layout.release_mailbox_after_scheduler;
@@ -968,7 +981,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
-                            "receipt_mailbox_release","peer_mailbox_release","intent_link",
+                            "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -993,6 +1006,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["stream_receipt_lane"])
             layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
+        if (doc["spec"]["stream_peer_timer_lane"])
+            layout.stream_peer_timer_lane = name(doc["spec"]["stream_peer_timer_lane"]);
         if (auto release = doc["spec"]["peer_mailbox_release"]) {
             const auto policy = name(release);
             if (policy!="immediate" && policy!="after_scheduler")

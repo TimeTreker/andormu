@@ -251,6 +251,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [其他源的邮箱释放](../applications/autodrive/processes-receipt-timer-peers.yaml)通过 `peer_mailbox_release: after_scheduler` 开启，默认 `immediate`。需要指定 `stream_receipt_lane`。只在该通道存在的本地窗口内，对同进程其他无输入源的独立交接生效。先在原有锁和监督许可下冻结并登记，再释放调度锁，开放邮箱并通知。之后才做下一次监督检查。该策略不改变优先通道自身的释放设置，共用邮箱和配对交接仍走原路径。开启完整锁审计时，`peer_release` 记录窗内开放邮箱前的时刻，介于派发与领取之间且不晚于通知开始。该策略参与恢复签名，调用方需重编。
 
+[同刻源定时等待](../applications/autodrive/processes-receipt-timer-coincident.yaml)可在 `stream_receipt_wake: timer` 下用 `stream_peer_timer_lane` 指定同一进程内另一条独立的无输入源通道。不能加入唤醒对或叠加 `peer_mailbox_release: after_scheduler`。按计划合并两个通道的预约时刻，仅在窗内同刻预约时为该源设置独立等待，允许不同开始上限和非相邻命令。提前量只适用于回执优先源。每项独立复核监督和取消。单项、窗首和等待者不匹配时照常通知。默认省略，指定后参与恢复签名。调用方需重新编译。
+
 完整锁采样中，`mailbox` 表示调度锁已释放、邮箱即将开放时的读数。`interval` 包围处于定时等待或执行终态与计时回调的派发线程，包含重新持锁时间。上下文切换次数对应整个区间，无法单独定位到回执入队之后。
 
 联合锁和派发审计下，启用重试且已启动的优先命令在 `poll` 后追加 `post`，依次为首次成功、重试成功或回退阻塞的路径编号（1 至 3）、配置上限、尝试起点与截止时刻。槽已过期时截止可以早于起点。监督检查路径入队的命令另有 `unlock`，记录外层测量起点、调用解锁前、解锁返回、测量终点，以及外层线程 CPU 纳秒和两类切换次数。原始时刻相对生产者所在窗口。离线按窗口还原到逻辑时间，`queue_during_unlock` 与 `queue_after_unlock_before_check` 均截取与实际排队的重叠。后者包含测量开销。此项使用交接审计区，在线回执仍为原长度。

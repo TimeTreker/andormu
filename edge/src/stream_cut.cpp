@@ -88,6 +88,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         if (layout.release_mailbox_after_scheduler) h.add("receipt-mailbox-after-scheduler");
         if (layout.release_only_on_timer) h.add("receipt-mailbox-timed-only");
         if (layout.release_source_peers) h.add("source-peer-after-scheduler");
+        if (!layout.stream_peer_timer_lane.empty()) {
+            h.add("coincident-peer-timer");
+            h.add(layout.stream_peer_timer_lane);
+        }
         if (layout.receipt_post_spin_us) {
             h.add("receipt-post-spin-us");
             h.add(layout.receipt_post_spin_us);

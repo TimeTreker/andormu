@@ -47,6 +47,7 @@ struct ProcessLayout {
     bool hint_before_seal = false; // only after a successful single-page body barrier
     bool prelink_intent = false; // incumbent sealed pages only, never publish before the grant
     bool release_source_peers = false; // independent grants in the receipt source's process
+    std::string stream_peer_timer_lane{}; // independent timer only at matching receipt reservations
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
