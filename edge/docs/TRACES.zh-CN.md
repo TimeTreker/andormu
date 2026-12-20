@@ -495,6 +495,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **优先源配对通知（T241）。** `stream` 核对共同许可、拒绝和撤销，以及配对通知返回不晚于下一次监督开始。未开启优先源或独立唤醒时沿用原路径。
 
+**[通知顺序对照](../review/STREAM_RECEIPT_LOCKS.zh-CN.md)（T242）。** 原始回执和输入哈希复核 72 次。四批同布局重载对照，锁外通知让迟交从 12 增到 67。撤回 T241 的调度改动。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
