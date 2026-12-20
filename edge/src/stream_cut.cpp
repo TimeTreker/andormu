@@ -104,6 +104,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.interior_poll_lanes.size());
         for (const auto& lane : layout.interior_poll_lanes) h.add(lane);
     }
+    if (layout.unlock_intent_notify) h.add("unlock-intent-notify");
     if (layout.intent_poll_us) {
         h.add("intent-poll-us");
         h.add(layout.intent_poll_us);

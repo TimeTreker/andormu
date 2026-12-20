@@ -418,11 +418,17 @@ def validate_trace(result, stderr, mode):
         result["overlap_us"] = [r[2] for r in windows[1:]]
 
 
+INTENT_WAKES = ("locked", "unlocked", "polling")
+
+
 def validate_handoffs(result, stderr, mode):
     """Check every rolling primary grant against its preceding durable cut."""
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
     cuts = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["primary_cut_us"]]
     work = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_work_us"]]
+    wakes = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_wake"]]
+    if wakes and len(wakes) != len(work):
+        raise ValueError("incomplete planner wake trace")
     last = WINDOWS[mode]
     if result["result"] == "no_cut":
         # A failure before drain might not have any completed observations.
@@ -458,6 +464,11 @@ def validate_handoffs(result, stderr, mode):
                 raise ValueError("checkpoint and failure records disagree")
             timings[-1].update(stages, prior_observer_us=observer, observer_to_intent_us=start-observer)
             if work:
+                if wakes:
+                    position, path = map(int, wakes[i-2])
+                    if position != i or not 0 <= path < len(INTENT_WAKES):
+                        raise ValueError("invalid planner wake")
+                    timings[-1]["intent_wake"] = INTENT_WAKES[path]
                 current, preparing, sent, queued, marker_file, marker_dir = map(int, work[i-2])
                 if (current != i or not observer <= preparing <= sent <= queued <= min(start, ready)
                         or min(marker_file, marker_dir) < 0 or marker_file + marker_dir > durable-start):
@@ -605,6 +616,13 @@ def check_images(images, count, sealed):
 
 
 def check_storage(result, mode):
+    history = result.get("handoffs", [])
+    if not isinstance(history, list):
+        raise ValueError("invalid handoff history")
+    if any(isinstance(h, dict) and "intent_wake" in h for h in history):
+        if any(not isinstance(h, dict) or h.get("intent_wake") not in INTENT_WAKES or
+               type(h.get("queue_to_intent_us")) is not int or h["queue_to_intent_us"] < 0 for h in history):
+            raise ValueError("invalid planner wake trace")
     if "sync_activity" in result and "barriers" not in result:
         raise ValueError("thread activity without barriers")
     if "storage" not in result:

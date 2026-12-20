@@ -39,6 +39,7 @@ struct ProcessLayout {
     bool pause_intent = false; // bounded planner hint, use processor pause where available
     bool poll_after_claim = false; // same dispatch deadline, require a worker claim before spinning
     bool poll_other_cpu = false; // only with a known claim CPU distinct from the dispatcher
+    bool unlock_intent_notify = false; // release the planner mutex before notifying a queued intent
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -180,6 +181,8 @@ struct CommitTrace {
     // asynchronous markers have a queue timestamp. Sync costs are durations.
     Time preparing = 0, prepare_sent = 0, intent_queued = 0;
     Time intent_file_sync_us = 0, intent_directory_sync_us = 0;
+    enum class IntentWake { Locked, Unlocked, Polling };
+    IntentWake intent_wake = IntentWake::Locked; // valid only for a queued intent
     // Planner prewrites and the drain's wait for the successor. The two
     // sync durations are included in [stage_started,stage_finished].
     Time stage_started = 0, stage_finished = 0, stage_requested = 0;

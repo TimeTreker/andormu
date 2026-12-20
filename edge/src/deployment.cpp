@@ -671,7 +671,18 @@ public:
                 // its clock expires concurrently. All other planners,
                 // including a hinted but still parked one, need a signal.
                 intent_until.store(0,std::memory_order_relaxed);
-                if (!polling_intent) changed.notify_one();
+                const bool notify = !polling_intent;
+                if (auto* trace = intent->trace) {
+                    using Wake = CommitTrace::IntentWake;
+                    trace->intent_wake = !notify ? Wake::Polling :
+                                         layout.unlock_intent_notify ? Wake::Unlocked : Wake::Locked;
+                }
+                if (notify) {
+                    // The job and its predicate are already visible under
+                    // mutex. Do not touch planner-owned state after unlock.
+                    if (layout.unlock_intent_notify) lock.unlock();
+                    changed.notify_one();
+                }
             }
         }
         return next;
@@ -927,7 +938,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start",
-                            "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode",
+                            "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
@@ -972,6 +983,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["intent_poll_us"])
             layout.intent_poll_us = number(doc["spec"],"intent_poll_us");
+        if (auto wake = doc["spec"]["intent_wake"]) {
+            const auto policy = name(wake);
+            if (policy!="locked" && policy!="unlocked")
+                return Diagnostic{Error::InvalidProgram,{},"expected locked or unlocked for intent_wake"};
+            layout.unlock_intent_notify = policy=="unlocked";
+        }
         if (auto mode = doc["spec"]["intent_poll_mode"]) {
             const auto policy = name(mode);
             if (policy!="yield" && policy!="pause")

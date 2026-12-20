@@ -492,6 +492,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.handoff_advance_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.unlock_intent_notify = true;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.pause_intent = true;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
@@ -872,6 +875,7 @@ void uncertain() {
     };
     auto warmed = layout;
     warmed.pause_intent = true;
+    warmed.unlock_intent_notify = true;
     warmed.intent_poll_us = 1; // a late observer must still use ordinary queued publication
     hooks.retired = [](Time,const DeploymentReport&) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -917,6 +921,7 @@ void cancel_reservation(bool warmed) {
     groups.checkpoint_reserve_us = dag.window_us-1;
     if (warmed) groups.intent_poll_us = 1000;
     groups.pause_intent = warmed;
+    groups.unlock_intent_notify = warmed;
     std::optional<RuntimeReport> rejected;
     StreamHooks hooks;
     hooks.rejected_timing = &rejected;
@@ -928,6 +933,7 @@ void cancel_reservation(bool warmed) {
         CHECK(run.version==offers && !packet.empty());
         if (offers==2) {
             CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
+            CHECK(trace.intent_wake!=CommitTrace::IntentWake::Locked);
             CHECK(trace.intent_started<=trace.intent_sync.directory_begin);
             CHECK(trace.intent_sync.directory_end>=trace.intent_sync.directory_begin);
             CHECK(trace.intent_sync.directory_end<=trace.intent_durable && !trace.grant_slack_us);
@@ -965,6 +971,7 @@ void intent_failure() {
     };
     auto groups = layout;
     groups.intent_poll_us = 1000;
+    groups.unlock_intent_notify = true;
     const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
     CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
     CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);

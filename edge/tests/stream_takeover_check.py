@@ -1169,6 +1169,13 @@ class Takeover(unittest.TestCase):
         self.assertEqual([r["prepare_us"] for r in item["handoffs"]], [0, 1])
         self.assertEqual([r["queue_to_intent_us"] for r in item["handoffs"]], [0, 1])
         self.assertEqual([r["intent_directory_sync_us"] for r in item["handoffs"]], [350, 300])
+        wakes = "intent_wake 2 1\nintent_wake 3 2\n"
+        validate_handoffs(item, wakes + work + cuts + first + second, "paired")
+        self.assertEqual([r["intent_wake"] for r in item["handoffs"]], ["unlocked", "polling"])
+        for bad in (wakes.split("\n", 1)[1], wakes+wakes, wakes.replace("3 2", "2 2"),
+                    wakes.replace("2 1", "2 -1"), wakes.replace("3 2", "3 3")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad + work + cuts + first + second, "paired")
         stage = "".join(f"storage_us {i} 7000 1000 10 400 2400\n" for i in (1, 2, 3))
         validate_handoffs(item, stage + work + cuts + first + second, "paired")
         self.assertEqual(len(item["storage"]), 3)

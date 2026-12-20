@@ -126,6 +126,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 规划线程在同一把互斥锁下登记和清除实际轮询状态。主线程先在锁内放入发布任务，再结束提示。仅对已登记的轮询省去重复通知，因为工作线程在重新持锁后必然检查停止和待发布任务。提示已发送但线程还未进入轮询、轮询已结束或未启用提示时，仍发送普通通知。
 
+[先解锁再通知](../applications/autodrive/processes-page-unlock.yaml)设置 `intent_wake: unlocked`。任务和提示仍在锁内更新，只把已入队任务的唤醒移到解锁后。默认 `locked`。若规划线程正在轮询则两侧都不重复通知。配置写入恢复签名。`handoffs[].intent_wake` 记录实际路径 `locked`、`unlocked` 或 `polling`，可按路径复核等待。它不区分线程是否已被系统调度。
+
 对磁盘接管记录运行 `python3 -B benchmarks/stream_boundary.py CAPTURE --slack`。各组 `stages` 保留到达时余量，`elapsed` 统计两次采样之间的耗时，单位为微秒。P95 取从小到大第 ⌈0.95 × 样本数⌉ 项。`verify_remainder` 从整段验证中扣除锁、身份、同步、加载。未观测到的完成时刻无耗时样本，后续阶段样本数可能更少。点位差包含观测开销。
 
 同一二进制比较两份进程配置时，在 `benchmarks/stream_takeover.py` 使用 `--mode paired-layout --alternate-processes B.yaml`，位置参数提供 A，不传 `--binary-b`。每 16 次尝试覆盖 8 对，第 3 至 6 窗各测一次 AB 和 BA。每一对相邻执行，两次使用独立检查点和相同目标窗。批内旋转首个目标窗。复算输出 `layout_pairs`，逐目标列出两边都成功、仅 A、仅 B、两边都失败的非零对数。`committed` 核对目标提交，`passed` 还要求原时钟恢复并按时首次启动。未提交也保留在分母中。旧版 `paired-depth` 仍按原顺序复算。

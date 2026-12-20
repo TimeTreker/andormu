@@ -124,6 +124,7 @@ struct ExitTrace {
         Time slack, start, durable, ready, guard, grant;
         Time available, collect, save, file, directory, observer;
         Time preparing, sent, queued, intent_file, intent_directory;
+        CommitTrace::IntentWake wake;
     };
     Handoff handoffs[capacity-1]{};
     struct Storage {
@@ -183,7 +184,7 @@ struct ExitTrace {
                                prior_boundary-prior.collecting,prior.saving-prior.collecting,
                                base-prior.saving,prior.file_sync_us,prior.directory_sync_us,
                                observed-base,c.preparing-base,c.prepare_sent-base,c.intent_queued-base,
-                               c.intent_file_sync_us,c.intent_directory_sync_us};
+                               c.intent_file_sync_us,c.intent_directory_sync_us,c.intent_wake};
     }
     void report(Time last) const {
         for (Time i=0; i<stored; ++i) {
@@ -205,6 +206,7 @@ struct ExitTrace {
                       << h.save << ' ' << h.file << ' ' << h.directory << ' ' << h.observer << '\n';
             std::cerr << "handoff_us " << v << ' ' << h.slack << ' ' << h.start << ' '
                       << h.durable << ' ' << h.ready << ' ' << h.guard << ' ' << h.grant << '\n';
+            std::cerr << "intent_wake " << v << ' ' << int(h.wake) << '\n';
             std::cerr << "intent_work_us " << v << ' ' << h.preparing << ' ' << h.sent << ' '
                       << h.queued << ' ' << h.intent_file << ' ' << h.intent_directory << '\n';
         }

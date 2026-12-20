@@ -189,6 +189,12 @@ int main() {
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
     const std::string intent = "{x: [io,cpu]}\n  intent_poll_us: ";
     CHECK(std::get<ProcessLayout>(parse(intent+"1000")).intent_poll_us==1000);
+    const auto notify = intent+"300\n  intent_wake: ";
+    CHECK(std::get<ProcessLayout>(parse(notify+"unlocked")).unlock_intent_notify);
+    CHECK(!std::get<ProcessLayout>(parse(notify+"locked")).unlock_intent_notify);
+    CHECK(!std::get<ProcessLayout>(parse(intent+"300")).unlock_intent_notify);
+    for (auto bad : {"null","true","timer","[locked]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(notify+bad)));
     const auto mode = intent+"300\n  intent_poll_mode: ";
     CHECK(std::get<ProcessLayout>(parse(mode+"pause")).pause_intent);
     CHECK(!std::get<ProcessLayout>(parse(mode+"yield")).pause_intent);
