@@ -81,6 +81,7 @@ Exchange::Exchange(const Routes& routes,const ProcessLayout& layout,const Payloa
 Exchange::~Exchange() = default;
 
 void Exchange::restrict_to(const std::string& writer) {
+    if (restore) throw std::logic_error("cannot reassign a standby pool");
     staged.clear();
     ready = false;
     if (!banks.empty()) {
@@ -100,13 +101,14 @@ void Exchange::restrict_to(const std::string& writer) {
 // dependency horizon plus all releases in the next window. Older generation
 // tags remain visible until a successful replacement, never as a fallback.
 void Exchange::rotate(const Rings& rings,const Outputs& required) {
+    if (restore) throw std::logic_error("cannot rotate a standby pool");
     if (banks.empty()) banks.swap(slots);
     prepare_next(rings,required);
     activate_next();
 }
 
 void Exchange::prepare_next(const Rings& rings,const Outputs& required) {
-    if (ready) throw std::logic_error("pool index already staged");
+    if (ready || restore) throw std::logic_error("pool index unavailable for staging");
     // Reclaim the retired index here, off the handoff path. Only copy
     // descriptors from the fixed, permission-restricted banks. Neither
     // active slots nor the bytes or generation tags in cells are accessed.
@@ -176,23 +178,62 @@ bool Exchange::append_checkpoint(ipc::wire::Writer& w,const std::string& id,Time
     return w.valid;
 }
 
+bool Exchange::prepare_restore(const Outputs& carry) {
+    if (ready || restore || !staged.empty() || carry.size()>slots.size()) return false;
+    std::set<std::string> writers;
+    std::vector<Seed> targets;
+    targets.reserve(carry.size());
+    for (const auto& [id,prior] : carry) {
+        const auto it = slots.find(id);
+        if (it==slots.end() || !it->second.write) return false;
+        const auto& entry = it->second;
+        const auto& expected = entry.route.expected;
+        if (expected.type!=prior.type || expected.finish!=prior.finish ||
+            expected.stamp.sampled!=prior.stamp.sampled ||
+            expected.stamp.clock_epoch!=prior.stamp.clock_epoch ||
+            expected.stamp.calibration!=prior.stamp.calibration) return false;
+        writers.insert(entry.route.writer);
+        targets.push_back({it->first,entry.write,entry.generation});
+    }
+    // No image access or payload writes here. Children already inherited
+    // their own mappings. Future rotations copy only read-only entries.
+    restore.emplace(std::move(targets));
+    seeded = 0;
+    for (auto* index : {&slots,&banks})
+        for (auto& item : *index) item.second.write = nullptr;
+    for (auto& [name,pool] : pools)
+        if (!writers.count(name)) pool->drop_writer();
+    return true;
+}
+
 bool Exchange::seed(const std::string& id,Time at,ipc::wire::Blob bytes) {
-    const auto& slot = slots.at(id);
-    auto* cell = slot.write;
+    Cell* cell;
+    std::uint64_t generation;
+    if (restore) {
+        if (seeded>=restore->size() || (*restore)[seeded].id!=id) return false;
+        const auto& target = (*restore)[seeded];
+        cell = target.cell;
+        generation = target.generation;
+    } else {
+        const auto& slot = slots.at(id);
+        cell = slot.write;
+        generation = slot.generation;
+    }
     if (!cell || cell->committed.load() || !bytes.data || !bytes.size || bytes.size>capacity || at<0)
         return false;
     std::memcpy(static_cast<void*>(cell+1),bytes.data,bytes.size);
     cell->length = bytes.size;
     cell->at = at;
-    cell->committed.store(slot.generation,std::memory_order_release);
+    cell->committed.store(generation,std::memory_order_release);
+    if (restore) ++seeded;
     return true;
 }
 
-void Exchange::seal_restore() {
-    if (ready) throw std::logic_error("cannot seal during rotation");
+bool Exchange::seal_restore() {
+    if (!restore || seeded!=restore->size()) return false;
     for (auto& pool : pools) pool.second->drop_writer();
-    for (auto* index : {&slots,&banks,&staged})
-        for (auto& item : *index) item.second.write = nullptr;
+    restore.reset();
+    return true;
 }
 
 bool Exchange::publish(const CpuRecord& r,Time activation) {

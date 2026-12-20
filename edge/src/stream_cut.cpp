@@ -261,7 +261,7 @@ bool StreamCut::promote(const StreamHooks& hooks,const Dag& dag,const ProcessLay
     std::map<std::string,Time> expires;
     if (!recover(*hooks.checkpoint,dag,layout,run,rings,actual,expires,pool,&*hooks.standby,trace))
         return false;
-    pool.seal_restore();
+    if (!pool.seal_restore()) return false;
     standby = false;
     return true;
 }

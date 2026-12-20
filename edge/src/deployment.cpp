@@ -1168,7 +1168,11 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 boundary = plan.boundary;
                 expires = plan.expires;
             }
-            if (!total.windows) exchange.rotate(plan.rings,plan.required);
+            if (!total.windows) {
+                exchange.rotate(plan.rings,plan.required);
+                if (hot && !exchange.prepare_restore(carry))
+                    return Diagnostic{Error::InvalidBoundary,{},"invalid standby carry index"};
+            }
             if (plan.audit) {
                 frame.remote_inputs = std::exchange(plan.inputs,{});
                 if (plan.bindings) frame.local_inputs = std::exchange(plan.local_inputs,{});

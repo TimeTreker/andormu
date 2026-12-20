@@ -164,6 +164,41 @@ void permissions() {
     CHECK(!restore.append_checkpoint(small,r.task,101) && !small.valid);
     restore.rotate(ring,{{"sensor/1",expected}});
     CHECK(!restore.append_checkpoint(w,"sensor/1",200));
+
+    // A standby may seed only the exact carried generations, in wire
+    // order. No worker or later bank rotation regains the Master's writer.
+    routes.emplace("other/0",detail::Route{"c",{"b"},expected});
+    ring.emplace("other",detail::Ring{"c",150000,150000,1});
+    detail::Exchange hot(routes,layout,codec,{5,1,1,1});
+    const detail::Outputs required{{"sensor/1",expected},{"other/0",expected}};
+    hot.rotate(ring,required);
+    CHECK(!hot.seal_restore() && !hot.prepare_restore({{"sensor/0",expected}}));
+    auto changed = expected;
+    ++changed.stamp.calibration;
+    CHECK(!hot.prepare_restore({{"sensor/1",changed}}));
+    CHECK(hot.prepare_restore({{"sensor/1",expected}}) && !hot.prepare_restore({}));
+    CHECK(!hot.seed("other/0",101,borrowed) && !hot.seal_restore());
+    try { hot.prepare_next(ring,required); CHECK(false); } catch (const std::logic_error&) {}
+    try { hot.restrict_to("a"); CHECK(false); } catch (const std::logic_error&) {}
+    r.task = "sensor/1";
+    CHECK(!hot.publish(r,1) && !hot.seed(r.task,101,{nullptr,1}));
+    CHECK(hot.seed(r.task,101,borrowed) && !hot.seed(r.task,101,borrowed));
+    CHECK(hot.seal_restore() && !hot.seal_restore() && hot.published(r.task)==101);
+    hot.rotate(ring,{{"sensor/2",expected},{"other/1",expected}});
+    for (const auto* name : {"sensor/2","other/1"}) {
+        r.task = name;
+        CHECK(!hot.publish(r,1) && !hot.seed(name,102,borrowed));
+    }
+    detail::Exchange ordered(routes,layout,codec,{7,1,1,1});
+    ordered.rotate(ring,required);
+    CHECK(ordered.prepare_restore(required) && !ordered.seed("sensor/1",101,borrowed));
+    CHECK(ordered.seed("other/0",101,borrowed) && !ordered.seal_restore());
+    CHECK(!ordered.seed("other/0",101,borrowed) && ordered.seed("sensor/1",101,borrowed));
+    CHECK(ordered.seal_restore() && ordered.published("other/0")==101);
+    detail::Exchange empty(routes,layout,codec,{6,1,1,1});
+    empty.rotate(ring,required);
+    CHECK(empty.prepare_restore({}) && empty.seal_restore());
+    CHECK(!empty.seed("sensor/1",101,borrowed));
 }
 }  // namespace
 int main() {

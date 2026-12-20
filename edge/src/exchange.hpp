@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <string_view>
 
 namespace andormu::edge::ipc::wire { struct Writer; struct Blob; }
 
@@ -50,6 +51,11 @@ class Exchange final : public CpuExchange {
     std::map<std::string,Entry> slots;
     std::map<std::string,Entry> banks;
     std::map<std::string,Entry> staged;
+    // Before Ready, narrow the standby Master's write access to the
+    // advertised carry. The first live index owns these names until seal.
+    struct Seed { std::string_view id; Cell* cell; std::uint64_t generation; };
+    std::optional<std::vector<Seed>> restore;
+    std::size_t seeded = 0;
     bool ready = false;
     std::optional<std::pair<Time,Time>> check;
     std::optional<ReceiptTrace> receipt;
@@ -68,7 +74,8 @@ public:
     // while every worker is blocked before activation.
     bool append_checkpoint(ipc::wire::Writer&,const std::string&,Time boundary) const;
     bool seed(const std::string&,Time,ipc::wire::Blob);
-    void seal_restore();
+    bool prepare_restore(const Outputs& carry);
+    bool seal_restore();
     // Enabled before fork. Each dispatcher updates only its private copy.
     void audit_publications() { check.emplace(); }
     std::pair<Time,Time>* control_check() { return check ? &*check : nullptr; }
