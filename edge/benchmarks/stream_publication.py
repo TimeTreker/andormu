@@ -14,6 +14,25 @@ def percentiles(samples):
                 p99_us=values[(99*n-1)//100], p999_us=values[(999*n-1)//1000], max_us=values[-1])
 
 
+def absent_timing(sample, commands, producer):
+    """Intersect a started, unpublished callback with its own wake signal."""
+    offset, command = commands[producer]
+    begin = sample["planned"] - offset
+    if begin + command["claimed_us"] != sample["start"]:
+        raise ValueError("inconsistent unpublished claim")
+    if "shared_with" in command:
+        other, partner = commands[command["shared_with"]]
+        if other != offset or any(partner[k] != command[k] for k in ("domain", "window")):
+            raise ValueError("inconsistent shared wake")
+        command = partner
+    start, finish = sample["start"], sample["finish"]
+    signal, returned = command["notifying_us"], command["notified_us"]
+    if not 0 <= signal <= returned or not 0 <= start <= finish:
+        raise ValueError("invalid unpublished handoff")
+    overlap = max(0, min(finish, begin + returned) - max(start, begin + signal))
+    return finish - start, overlap
+
+
 def verify(root, data, nodes, *, queue_threshold_us=None):
     if queue_threshold_us is not None and (type(queue_threshold_us) is not int or queue_threshold_us <= 0):
         raise ValueError("expected a positive queue threshold")
@@ -25,7 +44,14 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
+    dispatch = data.get("audit_dispatch") and queue_threshold_us is not None
+    pending = {}
+
+    def handoffs(index, log):
+        pending[index] = {task: (offset, cmd) for task, offset, _, cmd in log}
+
     def observe(index, publications):
+        commands = pending.pop(index) if dispatch else None
         run = data["runs"][index]
         for producer, sample in publications.items():
             node = producer.rsplit("/", 1)[0]
@@ -37,6 +63,12 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             published = sample["published"]
             if published < 0:
                 total["absent"] += 1
+                if dispatch and sample["start"] >= 0:
+                    duration, overlap = absent_timing(sample, commands, producer)
+                    total["absent_started"] += 1
+                    total["absent_signal_threshold"] += int(overlap >= queue_threshold_us)
+                    intervals[key]["absent_claim_to_finish"].append(duration)
+                    intervals[key]["absent_during_signal"].append(overlap)
                 continue
             total["published"] += 1
             total["late"] += int(published > sample["deadline"])
@@ -93,7 +125,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                         segments["after_check"].append(max(0, relocking - max(queued, checked)))
                         segments["relock"].append(acquired - max(queued, relocking))
 
-    if summarize(root, data, on_publication=observe) != data["groups"]:
+    if summarize(root, data, on_dispatch=handoffs if dispatch else None, on_publication=observe) != data["groups"]:
         raise ValueError("changed aggregate")
     groups = []
     for group in data["groups"]:

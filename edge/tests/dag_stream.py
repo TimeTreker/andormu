@@ -665,6 +665,23 @@ ordered = pressure.parse(burst, False, 1, {}, 0, 0, handoffs=True)
 shared = burst.replace(b"3 4 6 0", b"3 -2 -2 0")
 paired = pressure.parse(shared, False, 1, {}, 0, 0, handoffs=True)
 assert paired["handoffs"]["z/0"]["shared_with"] == "a/0"
+# Unpublished callbacks can have claimed before their own notification
+# or the partner signal. Clip both endpoints on the same window clock.
+unpublished = dict(planned=100, start=103, finish=110)
+def absent_signal(rows, sample=unpublished):
+    return stream_publication.absent_timing(sample, {k: (0, v) for k, v in rows.items()}, "z/0")
+assert absent_signal(ordered["handoffs"]) == (7, 2)
+assert absent_signal(paired["handoffs"]) == (7, 0)
+assert absent_signal(paired["handoffs"], dict(unpublished, finish=115)) == (12, 1)
+other = paired["handoffs"]
+for invalid in (dict(other, **{"a/0": dict(other["a/0"], domain=2)}),
+                dict(other, **{"z/0": dict(other["z/0"], claimed_us=9)})):
+    try:
+        absent_signal(invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("inconsistent unpublished handoff accepted")
 for invalid in (shared.replace(b"9 10 11", b"9 -2 -2"), shared.replace(b"3 -2 -2", b"3 -2 4"),
                 shared.replace(b"1 7 8", b"1 2 8"), shared.splitlines()[1]):
     try:
