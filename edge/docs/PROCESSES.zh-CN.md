@@ -98,6 +98,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 `checkpoint_stage_cycle_us` 接受非空正整数序列，与 `checkpoint_stage_us` 互斥。每个偏移都须不小于规划延迟、小于最短窗口，若另设非零 `checkpoint_reserve_us`，还须小于该值。序列从第一个逻辑窗口开始循环，索引为窗起点除以 `window_us` 的向上取整值对序列长度取余。提前排空不重用上一项。换代或备组接管从已验证边界继续，序列长度、顺序和全部偏移计入恢复签名。沿用单值配置的激活、提前排空、关闭和同步规则。调用方须重编译。
 
+[第四窗提前预写](../applications/autodrive/processes-cycle-wide.yaml)只改第四次偏移至 42.5 ms，其他三次仍为 72.5 ms。独立建立检查点。对照[正文同步与授权记录](../review/STREAM_WIDER_PREWRITE.zh-CN.md)，不得据此省略正文同步或授权前的目录同步。
+
 [后移实验](../applications/autodrive/processes-cycle-later.yaml)使用 `[72500, 72500, 72500, 77500]`，[前移实验](../applications/autodrive/processes-cycle-earlier.yaml)将第四项改为 62500。两者只改变每四窗中的最后一个预写目标时刻，不改变任务时限、发布屏障和交接上限。
 
 [快照轮询示例](../applications/autodrive/processes-snapshot.yaml)在 Processes 中设置 `checkpoint_poll_us: 700`，范围 0 到 1,000 微秒且须小于最短窗口。默认 0 维持原阻塞接收。仅检查点流生效，非零值纳入恢复签名，调用方需重新编译。
