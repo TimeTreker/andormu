@@ -117,7 +117,7 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
     if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
-        (layout.pause_intent && !layout.intent_poll_us) ||
+        ((layout.pause_intent || layout.hint_before_collect) && !layout.intent_poll_us) ||
         (layout.intent_poll_us && layout.checkpoint_planner_per_window))
         return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
@@ -471,6 +471,7 @@ class Lookahead {
     std::optional<StreamIntent> intent;
     std::atomic<Time> intent_until{0}; // wake hint only, never carries a job
     bool polling_intent = false; // under mutex, planner cannot park until it checks intent
+    CommitTrace::IntentHint hint{}; // under mutex, never writes into a caller's trace
     bool published = false;
     steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
@@ -510,6 +511,7 @@ class Lookahead {
                     // The observer and stop check can still veto this handoff.
                     // Only take() can install an actual publication under mutex.
                     polling_intent = true;
+                    if (hint.issued) hint.entered = now_us();
                     lock.unlock();
                     while (intent_until.load(std::memory_order_relaxed) && now_us()<until) {
                         if (layout.pause_intent) detail::pause_worker();
@@ -519,7 +521,10 @@ class Lookahead {
                     polling_intent = false;
                     intent_until.store(0,std::memory_order_relaxed);
                     if (closing) return;
-                    if (!intent) continue;
+                    if (!intent) {
+                        if (hint.issued) hint.parked = now_us();
+                        continue;
+                    }
                 }
                 if (intent) {
                     // Between take() and the next request() the planner is
@@ -599,14 +604,16 @@ public:
         return cut.release_retired() && await_storage(storage_at);
     }
     bool await_reservation() { return await_storage(reserve_at); }
-    void anticipate_intent(Time origin,Time boundary) {
+    void anticipate_intent(Time origin,Time boundary,bool trace) {
         const auto now = now_us();
         if (boundary>INT64_MAX-origin) return;
         const auto deadline = origin+boundary;
         if (deadline<=now) return;
         {
             std::lock_guard lock(mutex);
-            intent_until.store(now+std::min(layout.intent_poll_us,deadline-now),std::memory_order_relaxed);
+            const auto until = now+std::min(layout.intent_poll_us,deadline-now);
+            if (trace) hint = {now,until};
+            intent_until.store(until,std::memory_order_relaxed);
         }
         changed.notify_one();
     }
@@ -670,7 +677,11 @@ public:
                 if (requested || intent) throw std::logic_error("planner unavailable for intent");
                 published = false;
                 intent.emplace(*publish);
-                if (intent->trace) intent->trace->intent_queued = now_us();
+                if (intent->trace) {
+                    intent->trace->intent_queued = now_us();
+                    intent->trace->intent_hint = hint;
+                }
+                hint = {};
                 ensure_thread();
                 // End the hint only once the job is in place. An active
                 // poller must reacquire this mutex and inspect it even if
@@ -947,7 +958,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
                             "receipt_mailbox_release",
-                            "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake",
+                            "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
@@ -1005,6 +1016,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (policy!="locked" && policy!="unlocked")
                 return Diagnostic{Error::InvalidProgram,{},"expected locked or unlocked for intent_wake"};
             layout.unlock_intent_notify = policy=="unlocked";
+        }
+        if (auto start = doc["spec"]["intent_poll_start"]) {
+            const auto policy = name(start);
+            if (policy!="after_commit" && policy!="before_collect")
+                return Diagnostic{Error::InvalidProgram,{},"expected after_commit or before_collect for intent_poll_start"};
+            layout.hint_before_collect = policy=="before_collect";
         }
         if (auto mode = doc["spec"]["intent_poll_mode"]) {
             const auto policy = name(mode);
@@ -1584,6 +1601,12 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 // but no planning request. Its guard already joined the
                 // publication, so no further jobs can reach this thread.
                 if (!more && layout.checkpoint_planner_per_window) ahead.stop();
+                // The planner has already staged the successor. A hint
+                // carries no job and cannot publish on a rejected save,
+                // failed observer or stop. Only take() installs the intent.
+                const bool hint = more && layout.intent_poll_us && (hooks.coverage || hooks.offer);
+                if (hint && layout.hint_before_collect)
+                    ahead.anticipate_intent(origin,frame.end_us,trace!=nullptr);
                 if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");
@@ -1591,8 +1614,8 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)
                     hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
-                if (more && layout.intent_poll_us && (hooks.coverage || hooks.offer))
-                    ahead.anticipate_intent(origin,frame.end_us);
+                if (hint && !layout.hint_before_collect)
+                    ahead.anticipate_intent(origin,frame.end_us,trace!=nullptr);
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};

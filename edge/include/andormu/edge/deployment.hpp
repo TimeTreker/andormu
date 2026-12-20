@@ -42,6 +42,7 @@ struct ProcessLayout {
     bool unlock_intent_notify = false; // release the planner mutex before notifying a queued intent
     Time receipt_post_spin_us = 0; // selected worker only, bounded by the current slot finish
     bool release_mailbox_after_scheduler = false; // supervised independent source only
+    bool hint_before_collect = false; // advisory only, before snapshot collection
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -215,6 +216,10 @@ struct CommitTrace {
     Image image{};
     Time stage_reserving = 0; // absolute steady-clock us at start of the window prewrite
     Time successor_prepared = 0; // Master validation complete, before any scheduled storage wait
+    // Copied under the planner mutex at enqueue. Zero means unobserved.
+    struct IntentHint {
+        Time issued = 0, until = 0, entered = 0, parked = 0;
+    } intent_hint{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

@@ -122,6 +122,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [意图预唤醒](../applications/autodrive/processes-page-intent.yaml)设置 `intent_poll_us: 300`。仅用于有后继窗且启用预告或双热备覆盖的检查点流。取值为 0 至 1,000 微秒且须小于最短窗。非零时须使用常驻规划线程，并计入恢复签名。变更 `ProcessLayout` 后需重新编译调用方。
 
+`intent_poll_start` 默认为 [after_commit](../applications/autodrive/processes-page-hint-commit.yaml)，也可选择 [before_collect](../applications/autodrive/processes-page-hint-collect.yaml)。后者要求正的 `intent_poll_us`，在预写成功后、收集快照前仅发一次提示，提交后不续期。慢磁盘可能耗尽提示区间，规划线程回到原有条件等待。提示不携带任务、租约或授权。上一窗完成持久化、观察和停止检查且下一窗准备命令发送成功后才允许入队。两种配置的恢复签名不同。
+
+`CommitTrace::intent_hint` 保存提示发出、截止、规划线程进入和到期重新等待的时刻，按入队时可见的状态记录，未观察到的时刻为 0。探针的 `intent_hint_us` 按版本给出预算、从发出到入队、进入和重新等待的微秒数，缺失间隔写为 −1。入队时仍在轮询路径上不保证线程当时在 CPU 上运行。
+
 [规划线程短等待](../applications/autodrive/processes-page-pause.yaml)在同一时限内设置 `intent_poll_mode: pause`，要求 `intent_poll_us` 为正。在 x86-64 上执行处理器暂停指令，其他架构沿用线程让出。省略或指定 `yield` 维持原行为。该项可能增加并发 CPU 占用，写入恢复签名。轮询仍以提示撤销、原定轮询结束或激活时刻三者中最早者为止。到期后仍须重新持锁检查实际任务。没有提交、停止或观察回调否决时，提示本身不能触发发布。
 
 热备探针的 `standby_grant` 记录意图持久化至恢复检查返回的 `after_intent_us`、再至首域激活时限检查的 `guard_to_check_us` 和检查时的有符号余量 `first_check_slack_us`。末项不大于零时已过授权边界。读数取自实际检查，不能证明通道发送完成或所有域均已激活。未执行首域检查时没有该记录。`RuntimeReport` 和 `TakeoverTrace` 增加成员，使用这些头文件的调用方须一起重新编译。

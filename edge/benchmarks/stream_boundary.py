@@ -620,6 +620,15 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                             costs["intent_queue"].append(intent_queue(h))
                             if "intent_wake" in h:
                                 costs["intent_queue_" + h["intent_wake"]].append(h["queue_to_intent_us"])
+                            if hint := h.get("intent_hint"):
+                                if not hint["budget_us"]:
+                                    reason = "unarmed"
+                                elif hint["entered_us"] < 0:
+                                    reason = "unseen"
+                                else:
+                                    costs["hint_to_entry_us"].append(hint["entered_us"])
+                                    reason = "parked" if hint["parked_us"] >= 0 else "active"
+                                costs["intent_queue_hint_" + reason].append(h["queue_to_intent_us"])
                             costs["intent_non_sync"].append(marker[2] - sum(marker[:2]))
                             if "barriers" in row:
                                 # The marker and Ready race from the prior

@@ -203,6 +203,12 @@ int main() {
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
     const std::string intent = "{x: [io,cpu]}\n  intent_poll_us: ";
     CHECK(std::get<ProcessLayout>(parse(intent+"1000")).intent_poll_us==1000);
+    const auto when = intent+"300\n  intent_poll_start: ";
+    CHECK(std::get<ProcessLayout>(parse(when+"before_collect")).hint_before_collect);
+    CHECK(!std::get<ProcessLayout>(parse(when+"after_commit")).hint_before_collect);
+    for (auto value : {"other","[]","null","true","before_collect\n  checkpoint_planner: per_window"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(when+value)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  intent_poll_start: before_collect")));
     const auto notify = intent+"300\n  intent_wake: ";
     CHECK(std::get<ProcessLayout>(parse(notify+"unlocked")).unlock_intent_notify);
     CHECK(!std::get<ProcessLayout>(parse(notify+"locked")).unlock_intent_notify);

@@ -498,6 +498,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.pause_intent = true;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
+    changed.hint_before_collect = true;
+    CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
+    changed = groups;
     changed.intent_poll_us = guarded ? 100 : 0;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
@@ -903,6 +906,7 @@ void uncertain() {
     warmed.pause_intent = true;
     warmed.unlock_intent_notify = true;
     warmed.intent_poll_us = 1; // a late observer must still use ordinary queued publication
+    warmed.hint_before_collect = true;
     hooks.retired = [](Time,const DeploymentReport&) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         return true;
@@ -928,6 +932,11 @@ void uncertain() {
     CHECK(trace.intent_started && trace.intent_durable>=trace.intent_started && trace.ready);
     CHECK(trace.preparing && trace.preparing<=trace.prepare_sent && trace.prepare_sent<=trace.intent_queued);
     CHECK(trace.intent_queued<=trace.intent_started && trace.intent_queued<=trace.ready);
+    const auto& hint = trace.intent_hint;
+    CHECK(hint.issued && hint.issued+1==hint.until && hint.until<=trace.intent_queued);
+    CHECK(!hint.entered || (hint.issued<=hint.entered && hint.entered<=trace.intent_queued));
+    CHECK(!hint.parked || (hint.entered && hint.parked>=std::max(hint.entered,hint.until) &&
+                          hint.parked<=trace.intent_queued));
     CHECK(trace.intent_file_sync_us+trace.intent_directory_sync_us<=trace.intent_durable-trace.intent_started);
     CHECK(trace.intent_sync.directory_begin>=trace.intent_started &&
           trace.intent_sync.directory_begin<=trace.intent_sync.directory_end &&
@@ -1219,12 +1228,41 @@ void reconcile() {
 }
 }  // namespace
 
+// A wake before collection cannot commit an intent past a veto. Exercise
+// the non-tracing path as well as the audited late-observer path above.
+static void early_hint_veto(bool stop) {
+    Directory dir;
+    auto groups = layout;
+    groups.intent_poll_us = 1000;
+    groups.hint_before_collect = true;
+    StreamHooks hooks;
+    unsigned offered = 0, retired = 0;
+    hooks.offer = [&](RunId run,const ipc::Packet& preview) {
+        CHECK(run==first && !preview.empty());
+        ++offered;
+    };
+    hooks.retired = [&](Time index,const DeploymentReport&) {
+        CHECK(index==0);
+        ++retired;
+        return stop;
+    };
+    hooks.stop = [&] { return stop && retired!=0; };
+    auto result = launch(dir,first,2,Mode::Normal,hooks,"counter-v1",groups);
+    if (stop) CHECK(std::get<StreamReport>(result).requested_stop);
+    else CHECK(failed(result,Error::CallbackFailed));
+    CHECK(retired==1 && offered==1 && ticks(dir)=="0\n1\n");
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==first && point->next_begin_us==dag.window_us);
+}
+
 int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         check_thread_observation();
         stage_cycle();
         intent_failure();
+        early_hint_veto(false);
+        early_hint_veto(true);
         coverage_rotation(false);
         coverage_rotation(true);
         invalid_notice(false);

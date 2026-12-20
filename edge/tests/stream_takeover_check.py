@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
-from stream_takeover import main, parse, validate_trace, validate_handoffs
+from stream_takeover import check_storage, main, parse, validate_trace, validate_handoffs
 from stream_boundary import restore_margins, latency_stats, elapsed_stats, check_coverage, boundary, crossed_barrier, primary_boundary, summarize
 
 
@@ -1240,6 +1240,22 @@ class Takeover(unittest.TestCase):
         wakes = "intent_wake 2 1\nintent_wake 3 2\n"
         validate_handoffs(item, wakes + work + cuts + first + second, "paired")
         self.assertEqual([r["intent_wake"] for r in item["handoffs"]], ["unlocked", "polling"])
+        hints = "intent_hint_us 2 20 30 3 22\nintent_hint_us 3 250 190 20 -1\n"
+        tail = wakes + work + cuts + first + second
+        validate_handoffs(item, hints + tail, "paired")
+        self.assertEqual(item["handoffs"][1]["intent_hint"]["entered_us"], 20)
+        for bad in (hints + hints, hints.split("\n", 1)[0]+"\n", hints.replace("us 2", "us 3"),
+                    hints.replace("3 22", "3 19"), hints.replace("3 22", "-1 22"),
+                    hints.replace("3 22", "31 31"), hints.replace("3 22", "3 -1"),
+                    hints.replace("20 -1", "-1 -1"), hints.replace("250", "1001"),
+                    hints.replace("250", "1000"), hints.replace("190", "90")):
+            with self.assertRaises(ValueError):
+                validate_handoffs(item, bad + tail, "paired")
+        for idle in ("0 -1 -1 -1", "30 10 -1 -1"):
+            validate_handoffs(item, hints.replace("20 30 3 22", idle) + tail, "paired")
+        item["handoffs"][0]["intent_hint"]["budget_us"] = True
+        with self.assertRaises(ValueError):
+            check_storage(item, "paired")
         for bad in (wakes.split("\n", 1)[1], wakes+wakes, wakes.replace("3 2", "2 2"),
                     wakes.replace("2 1", "2 -1"), wakes.replace("3 2", "3 3")):
             with self.assertRaises(ValueError):

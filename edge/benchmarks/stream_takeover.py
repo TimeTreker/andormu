@@ -466,12 +466,43 @@ def validate_trace(result, stderr, mode):
 INTENT_WAKES = ("locked", "unlocked", "polling")
 
 
+HINT_FIELDS = ("budget_us", "to_queue_us", "entered_us", "parked_us")
+
+
+def check_intent_hint(h):
+    hint = h.get("intent_hint")
+    if (not isinstance(hint, dict) or set(hint) != set(HINT_FIELDS) or
+            any(type(v) is not int or v >= 2**63 for v in hint.values()) or
+            h.get("intent_wake") not in INTENT_WAKES or
+            any(type(h.get(k)) is not int for k in ("intent_begin_us", "queue_to_intent_us",
+                "prior_observer_us", "prior_durable_slack_us", "prior_collect_us", "prior_save_us"))):
+        raise ValueError("invalid planner hint")
+    budget, queued, entered, parked = (hint[k] for k in HINT_FIELDS)
+    polling = h["intent_wake"] == "polling"
+    if budget == 0:
+        if polling or (queued, entered, parked) != (-1, -1, -1):
+            raise ValueError("unexpected planner hint")
+        return
+    # Negative relative offsets are valid before snapshot collection.
+    issued = h["intent_begin_us"] - h["queue_to_intent_us"] - queued
+    if (not 1 <= budget <= 1000 or queued < 0 or issued > h["prior_observer_us"] or
+            -h["prior_collect_us"] - h["prior_save_us"] < issued < 0 or
+            issued + budget > h["prior_durable_slack_us"] or
+            not -1 <= entered <= queued or
+            (parked != -1 and (entered < 0 or not max(entered, budget) <= parked <= queued)) or
+            polling != (entered >= 0 and parked == -1)):
+        raise ValueError("inconsistent planner hint")
+
+
 def validate_handoffs(result, stderr, mode):
     """Check every rolling primary grant against its preceding durable cut."""
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
     cuts = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["primary_cut_us"]]
     work = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_work_us"]]
     wakes = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_wake"]]
+    hints = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_hint_us"]]
+    if hints and len(hints) != len(wakes):
+        raise ValueError("incomplete planner hints")
     if wakes and len(wakes) != len(work):
         raise ValueError("incomplete planner wake trace")
     last = WINDOWS[mode]
@@ -521,6 +552,12 @@ def validate_handoffs(result, stderr, mode):
                 timings[-1].update(observer_to_prepare_us=preparing-observer, prepare_us=sent-preparing,
                                    sent_to_queue_us=queued-sent, queue_to_intent_us=start-queued,
                                    intent_file_sync_us=marker_file, intent_directory_sync_us=marker_dir)
+                if hints:
+                    position, *values = map(int, hints[i-2])
+                    if position != i or len(values) != len(HINT_FIELDS):
+                        raise ValueError("invalid planner hint version or size")
+                    timings[-1]["intent_hint"] = dict(zip(HINT_FIELDS, values))
+                    check_intent_hint(timings[-1])
     result["handoffs"] = timings
     storage = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["storage_us"]]
     if storage:
@@ -675,6 +712,11 @@ def check_storage(result, mode):
     history = result.get("handoffs", [])
     if not isinstance(history, list):
         raise ValueError("invalid handoff history")
+    if any(isinstance(h, dict) and "intent_hint" in h for h in history):
+        for h in history:
+            if not isinstance(h, dict):
+                raise ValueError("invalid planner handoff")
+            check_intent_hint(h)
     if any(isinstance(h, dict) and "intent_wake" in h for h in history):
         if any(not isinstance(h, dict) or h.get("intent_wake") not in INTENT_WAKES or
                type(h.get("queue_to_intent_us")) is not int or h["queue_to_intent_us"] < 0 for h in history):

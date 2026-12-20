@@ -629,6 +629,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **调度锁与邮箱的释放顺序（T308）。** `stream` 覆盖独立通知、预约定时、重试及跨窗采样。`deployment` 和 `stream_cut` 拒绝冲突配置及恢复签名不符。`dag_stream` 检查释放、领取、排队和线程计时。四项专项通过。
 
+**收集前唤醒与失败封锁（T309）。** `stream_coverage` 单独验证观察者否决和主动停止后，上一检查点仍可核验，第二窗无执行。`stream_cut` 检查恢复签名、慢观察者与原时限，`deployment` 拒绝无预算或临时线程。39 项解析测试通过。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

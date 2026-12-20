@@ -125,6 +125,7 @@ struct ExitTrace {
         Time available, collect, save, file, directory, observer;
         Time preparing, sent, queued, intent_file, intent_directory;
         CommitTrace::IntentWake wake;
+        Time budget, to_queue, entered, parked;
     };
     Handoff handoffs[capacity-1]{};
     struct Storage {
@@ -183,12 +184,23 @@ struct ExitTrace {
               c.intent_file_sync_us+c.intent_directory_sync_us<=c.intent_durable-c.intent_started);
         const auto slack = prior_boundary-base;
         markers[version-2] = offsets(c.intent_sync,c.intent_started,c.intent_durable,true);
+        const auto& hint = c.intent_hint;
+        auto offset = [&](Time stamp) { return stamp ? stamp-hint.issued : -1; };
+        if (hint.issued) {
+            CHECK(hint.issued<hint.until && hint.until<=prior_boundary && hint.issued<=observed);
+            CHECK(!hint.entered || (hint.issued<=hint.entered && hint.entered<=c.intent_queued));
+            CHECK(!hint.parked || (hint.entered && hint.parked>=std::max(hint.entered,hint.until) &&
+                                   hint.parked<=c.intent_queued));
+        }
+        CHECK((hint.entered && !hint.parked)==(c.intent_wake==CommitTrace::IntentWake::Polling));
         handoffs[version-2] = {slack,c.intent_started-base,c.intent_durable-base,c.ready-base,
                                slack-*c.grant_slack_us,*c.grant_slack_us,
                                prior_boundary-prior.collecting,prior.saving-prior.collecting,
                                base-prior.saving,prior.file_sync_us,prior.directory_sync_us,
                                observed-base,c.preparing-base,c.prepare_sent-base,c.intent_queued-base,
-                               c.intent_file_sync_us,c.intent_directory_sync_us,c.intent_wake};
+                               c.intent_file_sync_us,c.intent_directory_sync_us,c.intent_wake,
+                               hint.until-hint.issued,hint.issued ? offset(c.intent_queued) : -1,
+                               offset(hint.entered),offset(hint.parked)};
     }
     void report(Time last) const {
         for (Time i=0; i<stored; ++i) {
@@ -211,6 +223,8 @@ struct ExitTrace {
             std::cerr << "handoff_us " << v << ' ' << h.slack << ' ' << h.start << ' '
                       << h.durable << ' ' << h.ready << ' ' << h.guard << ' ' << h.grant << '\n';
             std::cerr << "intent_wake " << v << ' ' << int(h.wake) << '\n';
+            std::cerr << "intent_hint_us " << v << ' ' << h.budget << ' ' << h.to_queue
+                      << ' ' << h.entered << ' ' << h.parked << '\n';
             std::cerr << "intent_work_us " << v << ' ' << h.preparing << ' ' << h.sent << ' '
                       << h.queued << ' ' << h.intent_file << ' ' << h.intent_directory << '\n';
         }
