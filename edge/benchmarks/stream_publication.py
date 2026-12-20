@@ -18,20 +18,32 @@ def receipt_wakes(rows, threshold):
     """Split validated slow enqueues at the worker's pre-notify timestamp."""
     totals = dict(coalesced=0, unobserved=0, acquired_before_notify=0)
     before, after = [], []
-    for queued, notifying, acquired, _, first in rows:
+    duration, during, remaining = [], [], []
+    for queued, notifying, acquired, _, first, *signal in rows:
         if not first:
             totals["coalesced"] += 1
-        elif notifying < 0:
+        elif notifying < 0 and not signal:
             totals["unobserved"] += 1
         else:
+            if signal:
+                # The live cell may predate the worker's first timestamp.
+                if notifying < 0:
+                    totals["recovered"] = totals.get("recovered", 0) + 1
+                notifying, returned = signal
+                duration.append(returned - notifying)
+                during.append(min(acquired, returned) - min(acquired, notifying))
+                remaining.append(max(0, acquired - returned))
+                totals.setdefault("acquired_before_return", 0)
+                totals["acquired_before_return"] += int(acquired < returned)
             # The dispatcher can already have taken the receipt before
             # the worker gets CPU time to call notify_one.
             split = min(notifying, acquired)
             before.append(split - queued)
             after.append(acquired - split)
             totals["acquired_before_notify"] += int(acquired < notifying)
-    if before:
-        for key, values in (("before_us", before), ("after_us", after)):
+    for key, values in (("before_us", before), ("after_us", after), ("signal_us", duration),
+                        ("during_us", during), ("remaining_us", remaining)):
+        if values:
             totals[key] = dict(percentiles(values), at_least=sum(v >= threshold for v in values))
     return totals
 
@@ -161,7 +173,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 costs["claim_to_publication"].append(published - sample["start"])
                 costs["planned_to_publication"].append(published - sample["planned"])
                 if acquired - queued >= queue_threshold_us:
-                    slow[key][DISPATCHER_ACTIVITY[state]].append(sample["queue"])
+                    slow[key][DISPATCHER_ACTIVITY[state]].append(sample["queue"] + sample.get("worker_signal", ()))
                     if (relocking := sample.get("locks", {}).get("relocking")) is not None:
                         # Only control enqueues have a measured relock. Clip
                         # each interval to the queued part of this one check.

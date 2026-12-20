@@ -404,6 +404,22 @@ with TemporaryDirectory() as tmp:
     assert wakes["unobserved"] == wakes["coalesced"] == wakes["acquired_before_notify"] == 1
     assert wakes["before_us"]["observed"] == 3 and wakes["before_us"]["at_least"] == 2
     assert wakes["after_us"]["at_least"] == 1 and wakes["after_us"]["p50_us"] == 0
+    # Full audits read both stamps after drain. Preserve a worker returning
+    # after collection, a tie, a missing live reading and a coalesced peer.
+    wakes = stream_publication.receipt_wakes([(1, 2, 9, 1, 1, 2, 12), (1, 2, 9, 1, 1, 2, 9),
+                                              (1, -1, 9, 1, 1, 11, 12), (1, 2, 9, 1, 1, 2, 3),
+                                              (1, -1, 9, 1, 0, -1, -1)], 6)
+    assert wakes["coalesced"] == wakes["recovered"] == wakes["acquired_before_notify"] == 1
+    assert wakes["acquired_before_return"] == 2 and wakes["unobserved"] == 0
+    assert wakes["signal_us"]["max_us"] == 10 and wakes["during_us"]["max_us"] == 7
+    assert wakes["remaining_us"]["at_least"] == 1 and wakes["remaining_us"]["max_us"] == 6
+    for row, first in (((10, 14), 1), ((13, 14), 1), ((-1, -1), 1), ((12, 14), 0)):
+        try:
+            pressure.worker_signal(row, (11, 12 if first else -1, 18, 1, first))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid drained notification accepted")
     for invalid in (True, 0, -1, 1.5):
         try:
             stream_publication.verify(root, data, ["a"], queue_threshold_us=invalid)
@@ -718,6 +734,17 @@ timed_row = (b"0 z/0 1 0 3 0 0 0 0 20 28 1 -5 -1 0 0 1 "
 timed_log = []
 pressure.parse(timed_row, False, 1, {}, 0, 0, dispatch=True, command_log=timed_log)
 assert timed_log[0][3]["timer_wake"] and timed_log[0][3]["notification"] is None
+tagged = timed_row.replace(b"-3 -3 19", b"-3 -3 receipt 28 45 100 19")
+signal_log = []
+pressure.parse(tagged, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=signal_log)
+assert signal_log[0][3]["receipt_notified_us"] == 45 and signal_log[0][3]["interior_floor_us"] == 100
+for bad in (b"-1 44 0", b"27 47 0", b"45 44 1", b"28 45 1001", b"28 45 -1"):
+    try:
+        pressure.parse(tagged.replace(b"28 45 100", bad), False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid signal tag accepted")
 # An interior pair is classified by actual grant order, not argument order.
 # Count a late claim only once, even when both claims miss.
 for first_timer, second_timer, kind in ((False, False, "neither"), (True, False, "first"),

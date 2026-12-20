@@ -107,6 +107,8 @@ int main(int argc,char** argv) {
                                 std::cout << ' ' << h.rank << ' ' << h.checked << ' ' << h.decision
                                           << ' ' << h.dispatched << ' ' << h.notifying << ' ' << h.notified;
                                 if (h.deferred_wake) std::cout << " deferred";
+                                if (locks) std::cout << " receipt " << h.receipt_notifying << ' '
+                                                     << h.receipt_notified << ' ' << h.interior_floor_us;
                                 if (activity) {
                                     std::cout << ' ' << h.checking;
                                     for (const auto& a : {h.supervision,h.notification})

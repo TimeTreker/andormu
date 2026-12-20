@@ -153,7 +153,18 @@ def lock_interval(row, queue, stages, timeline, published):
                 activity=thread_activity(reading, relocking, queue[2]))
 
 
-def receipt_queue(ids, times, traces, queues, samples=None, locks=None):
+def worker_signal(row, queue):
+    """Check the producer's post-drain signal against its immutable live receipt."""
+    queued, observed, _, _, first = queue
+    if not first:
+        if row != (-1, -1):
+            raise ValueError("signal on coalesced receipt")
+    elif row[0] < queued or observed not in (-1, row[0]):
+        raise ValueError("inconsistent worker notification")
+    return row
+
+
+def receipt_queue(ids, times, traces, queues, samples=None, locks=None, signals=None):
     """Classify late ports by dispatcher activity at the producer's enqueue."""
     lock_rows = {}
     activity = DISPATCHER_ACTIVITY
@@ -194,6 +205,10 @@ def receipt_queue(ids, times, traces, queues, samples=None, locks=None):
                     (acquired >= checked if activity[state] == "control" else acquired <= checking) and
                     (notifying == -1 or (first and queued <= notifying <= encoding))):
                 raise ValueError(f"invalid receipt queue for {producer}")
+            if signals:
+                signal = worker_signal(signals[producer], row)
+                if samples is not None:
+                    samples[producer]["worker_signal"] = signal
             stats = counts[producer.rsplit("/", 1)[0]]
             stats["published"] += 1
             if published <= latest:
@@ -349,6 +364,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     traces = {}
     queues = {}
     lock_rows = {} if locks else None
+    signals = {}
     local, missing_ports = {}, {}
     times = {}
     by_node = defaultdict(list)
@@ -424,6 +440,21 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     if events[:1] == ["deferred"]:
                         events.pop(0)
                         commands[key]["deferred_wake"] = True
+                    if events[:1] == ["receipt"]:
+                        if not (locks and dispatch) or len(events) < 4:
+                            raise ValueError("unexpected worker signal")
+                        sending, sent_at, floor = map(int, events[1:4])
+                        events = events[4:]
+                        if not 0 <= floor <= 1000 or (floor and planned == begin):
+                            raise ValueError("invalid interior lead")
+                        if (sending, sent_at) == (-1, -1):
+                            signals[key] = (-1, -1)
+                        elif not 0 <= finish <= begin + sending <= begin + sent_at < 2**63:
+                            raise ValueError("invalid worker signal")
+                        else:
+                            signals[key] = (begin + sending, begin + sent_at)
+                        commands[key].update(receipt_notifying_us=sending, receipt_notified_us=sent_at,
+                                             interior_floor_us=floor)
                     if signal == -3:
                         commands[key]["timer_wake"] = True
                     if activity:
@@ -503,6 +534,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             ids[key] = required
         windows.add(index)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
+    if signals and signals.keys() != commands.keys():
+        raise ValueError("incomplete worker signals")
     missed_dispatches = {}
     for burst in bursts.values():
         previous = previous_plan = 0
@@ -513,6 +546,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                 raise ValueError("inconsistent handoff order")
             command = commands[key]
             sent = command["dispatched_us"]
+            if command.get("interior_floor_us") and i and offset == previous_plan:
+                raise ValueError("repeated interior lead")
             if command.get("deferred_wake"):
                 # Two independent signals after two successful decisions.
                 # Keep each real signal on its recipient, advancing the
@@ -581,7 +616,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
-    queue = receipt_queue(ids, times, traces, queues, publications, lock_rows) if receipts else None
+    queue = receipt_queue(ids, times, traces, queues, publications, lock_rows, signals) if receipts else None
     chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
     expected.update(contract)
     if pooled is not None:
