@@ -163,7 +163,10 @@ def coincident_counts(log, nodes, limit_us):
             raise ValueError("ambiguous simultaneous release")
         release[node] = task, missed, entry
     counts = Counter(same_start=0, adjacent=0, joined=0, either_missed=0, both_missed=0,
-                     crossed_in_first_signal=0)
+                     crossed_in_first_signal=0, interior_grants=0)
+    timer_modes = ("neither", "first", "second", "both")
+    for mode in timer_modes:
+        counts[f"timer_{mode}"] = counts[f"missed_timer_{mode}"] = 0
     misses = dict.fromkeys(nodes, 0)
     for (_, _, offset), release in releases.items():
         if len(release) != 2:
@@ -184,6 +187,13 @@ def coincident_counts(log, nodes, limit_us):
         if first["rank"] + 1 != second["rank"]:
             continue
         counts["adjacent"] += 1
+        # A denied permit or a window opening cannot be a timer fallback.
+        if offset > 0 and first["claimed_us"] >= 0 and second["claimed_us"] >= 0:
+            counts["interior_grants"] += 1
+            mask = int(bool(first.get("timer_wake"))) + 2 * int(bool(second.get("timer_wake")))
+            kind = timer_modes[mask]
+            counts[f"timer_{kind}"] += 1
+            counts[f"missed_timer_{kind}"] += int(a or b)
         counts["joined"] += int(first.get("shared_with") == second_id)
         if first.get("deferred_wake") and first.get("deferred_past") == second_id:
             counts["deferred"] += 1

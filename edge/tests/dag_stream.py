@@ -702,6 +702,23 @@ timed_row = (b"0 z/0 1 0 3 0 0 0 0 20 28 1 -5 -1 0 0 1 "
 timed_log = []
 pressure.parse(timed_row, False, 1, {}, 0, 0, dispatch=True, command_log=timed_log)
 assert timed_log[0][3]["timer_wake"] and timed_log[0][3]["notification"] is None
+# An interior pair is classified by actual grant order, not argument order.
+# Count a late claim only once, even when both claims miss.
+for first_timer, second_timer, kind in ((False, False, "neither"), (True, False, "first"),
+                                        (False, True, "second"), (True, True, "both")):
+    def observation(rank, timer):
+        signal = -3 if timer else 24 + rank
+        return dict(timed_log[0][3], rank=rank, timer_wake=timer, notifying_us=signal,
+                    notified_us=signal, claimed_us=28)
+    log = [("z/0", 20, True, observation(0, first_timer)),
+           ("a/0", 20, True, observation(1, second_timer))]
+    stats = handoff.coincident_counts(log, ["a", "z"], 8)
+    assert stats["interior_grants"] == stats[f"timer_{kind}"] == stats[f"missed_timer_{kind}"] == 1
+    denied = dict(log[1][3], claimed_us=-1, decision_us=28, timer_wake=False,
+                  notifying_us=-1, notified_us=-1)
+    log[1] = ("a/0", 20, True, denied)
+    assert handoff.coincident_counts(log, ["a", "z"], 8)["interior_grants"] == 0
+assert handoff.coincident_counts(pair_log, ["a", "z"], 20)["interior_grants"] == 0
 for bad in (timed_row.replace(b"-3 -3", b"-3 -1"), timed_row.replace(b"-1 -1 -1", b"0 0 0"),
             timed_row.replace(b"0 20 28", b"0 0 28")):
     try:

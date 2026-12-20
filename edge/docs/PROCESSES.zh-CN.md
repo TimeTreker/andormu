@@ -281,6 +281,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 要核对同一进程中两个源节点的同刻释放，使用 `python3 -B benchmarks/stream_handoff.py DIRECTORY 500 imu vehicle_status --coincident`。需要 `--audit-dispatch` 或 `--audit-waits` 的原始回执。工具按同一运行、窗口、进程及计划偏移统计，保留非相邻计数，只有相邻命令才核对共享通知及首项通知期间跨过启动上限的次数。`missed` 只计同刻样本中各自错槽的次数。`either_missed` 包含 `both_missed`，每对最多计一次。只报错槽的审计无法还原此分母。
 
+`interior_grants` 只计同刻相邻、窗内、双方都收到命令的任务对。按实际派发顺序，`timer_first`、`timer_second`、`timer_both`、`timer_neither` 分别统计只省去第一条通知、只省去第二条、两条均省去、两条均未用定时唤醒的次数。对应的 `missed_timer_*` 统计其中至少一个工作线程领取超时的对数。共享通知也可能属于 `timer_neither`。拒绝和窗首不计入这四组，仍计入同刻总数。
+
 首项已交接、第二项拒绝时，通知可能在第二次决策后才执行。审计只在同一进程、同刻、相邻、第二项没有交接且通知完整落在第二次决策之后时接受这个顺序。首项的实际通知时刻保留，第二项的 `flushed_us` 约束后面的检查。仍须逐项监督。
 
 用 `python3 -B benchmarks/stream_publication.py DIRECTORY vehicle_status imu` 核对回执审计。每个被绑定的生产者实例在每次运行中只计一次，取所有消费端最早的发布上限。未发布单列，不以零替代。对已发布实例，queue 统计回执排队至调度器接收，receipt 统计记录完成至收取回执，notification 统计回执收取至开始编码，encoding 统计编码至发布，publication 统计记录完成至发布。完成时刻由工作线程取得调度器锁后记录。各项分位数用各自样本计算，不得相加。
