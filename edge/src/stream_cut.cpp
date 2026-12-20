@@ -105,6 +105,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.intent_poll_us) {
         h.add("intent-poll-us");
         h.add(layout.intent_poll_us);
+        if (layout.pause_intent) h.add("pause-intent-poll");
     }
     if (layout.restore_poll_us) {
         h.add("restore-poll-us");

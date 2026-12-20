@@ -3,8 +3,20 @@
 #include "andormu/edge/cpu.hpp"
 #include <algorithm>
 #include <atomic>
+#include <thread>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace andormu::edge::detail {
+
+inline void pause_worker() {
+#if defined(__x86_64__) || defined(_M_X64)
+    _mm_pause();
+#else
+    std::this_thread::yield();
+#endif
+}
 
 // Receipt collection serializes writers under commit (local) or mutex
 // (observed). The mode is only a hint to timers, never a dispatch permit.

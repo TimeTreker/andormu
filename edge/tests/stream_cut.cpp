@@ -492,6 +492,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.handoff_advance_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.pause_intent = true;
+    CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
+    changed = groups;
     changed.intent_poll_us = guarded ? 100 : 0;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
@@ -859,6 +862,7 @@ void uncertain() {
         }
     };
     auto warmed = layout;
+    warmed.pause_intent = true;
     warmed.intent_poll_us = 1; // a late observer must still use ordinary queued publication
     hooks.retired = [](Time,const DeploymentReport&) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -903,6 +907,7 @@ void cancel_reservation(bool warmed) {
     groups.checkpoint_stage_us = 40000;
     groups.checkpoint_reserve_us = dag.window_us-1;
     if (warmed) groups.intent_poll_us = 1000;
+    groups.pause_intent = warmed;
     std::optional<RuntimeReport> rejected;
     StreamHooks hooks;
     hooks.rejected_timing = &rejected;

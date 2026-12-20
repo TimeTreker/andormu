@@ -19,9 +19,6 @@
 #include <system_error>
 #include <thread>
 #include <tuple>
-#if defined(__x86_64__) || defined(_M_X64)
-#include <emmintrin.h>
-#endif
 
 namespace andormu::edge {
 namespace {
@@ -30,13 +27,7 @@ using Micros = std::chrono::microseconds;
 using Lock = std::unique_lock<std::mutex>;
 enum class State { Pending, Cancelled, HandedOff, Terminal };
 
-void pause_worker() {
-#if defined(__x86_64__) || defined(_M_X64)
-    _mm_pause();
-#else
-    std::this_thread::yield();
-#endif
-}
+using detail::pause_worker;
 
 struct Lane;
 struct Port {

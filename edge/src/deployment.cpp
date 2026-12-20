@@ -6,6 +6,7 @@
 #include "validated_stamps.hpp"
 #include "worker_window.hpp"
 #include "rolling_team.hpp"
+#include "cpu_wait.hpp"
 #include "stream_cut.hpp"
 
 #include <algorithm>
@@ -116,6 +117,7 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
     if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
+        (layout.pause_intent && !layout.intent_poll_us) ||
         (layout.intent_poll_us && layout.checkpoint_planner_per_window))
         return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
@@ -499,8 +501,10 @@ class Lookahead {
                     // Only take() can install an actual publication under mutex.
                     polling_intent = true;
                     lock.unlock();
-                    while (intent_until.load(std::memory_order_relaxed) && now_us()<until)
-                        std::this_thread::yield();
+                    while (intent_until.load(std::memory_order_relaxed) && now_us()<until) {
+                        if (layout.pause_intent) detail::pause_worker();
+                        else std::this_thread::yield();
+                    }
                     lock.lock();
                     polling_intent = false;
                     intent_until.store(0,std::memory_order_relaxed);
@@ -916,7 +920,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","interior_poll_scope","intent_poll_us",
+                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
@@ -954,6 +958,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["intent_poll_us"])
             layout.intent_poll_us = number(doc["spec"],"intent_poll_us");
+        if (auto mode = doc["spec"]["intent_poll_mode"]) {
+            const auto policy = name(mode);
+            if (policy!="yield" && policy!="pause")
+                return Diagnostic{Error::InvalidProgram,{},"expected yield or pause for intent_poll_mode"};
+            layout.pause_intent = policy=="pause";
+        }
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
         if (auto planner = doc["spec"]["checkpoint_planner"]) {
