@@ -1210,7 +1210,31 @@ with TemporaryDirectory() as tmp:
     assert all(r["instances"] == r["consumers"] == 2 and r["max_consumers"] == 1
                and r["root"] == "a" and r["outcome"] == "worker_miss" for r in impacts)
     assert not stream_impact.verify(root, data, "a")["groups"]
+    # The missing chain crosses a window and must use the root's time.
+    observed = stream_impact.verify(root, data, "c", peer="b")
+    assert observed["peer"] == "b" and observed["groups"] == impacts
+    assert len(observed["reservations"]) == 18
+    for row in observed["reservations"]:
+        assert row["planned"] == 2
+        assert row["reservation"] == ("self" if row["root"] == "b" else "other")
+        if row["root"] == "a":
+            assert row["instances"] == row["consumers"] == 2
+            assert row["outcomes"] == {"worker_miss": 2}
+        else:
+            assert not row["instances"] and not row["consumers"] and not row["outcomes"]
+    try:
+        stream_impact.verify(root, data, "c", peer="unknown")
+    except ValueError as e:
+        assert "unknown peer" in str(e)
+    else:
+        raise AssertionError("unknown peer accepted")
     sample = dict(load=0, deployment="a", missing_bindings={"c/0": links["c/0"], "c/1": links["c/0"]})
+    split = stream_impact.reservations([sample, sample],
+        {"a/0": (10,), "a/1": (110,), "b/0": (10,), "c/0": (20,), "c/1": (120,)}, "c", "b")
+    same, = [r for r in split if r["reservation"] == "same"]
+    assert same["root"] == "a" and same["planned"] == same["instances"] == 2
+    assert same["consumers"] == 4 and same["max_consumers"] == 2
+    assert same["outcomes"] == {"worker_miss": 2}
     assert stream_impact.impact([sample, sample], "c") == [
         dict(load=0, deployment="a", root="a", outcome="worker_miss",
              instances=2, consumers=4, max_consumers=2)]
