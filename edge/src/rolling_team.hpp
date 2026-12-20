@@ -23,7 +23,7 @@ struct Rotation {
     OpeningHandoff* handoffs = nullptr;
     std::size_t handoff_capacity = 0;
     bool audit_activity = false;
-    bool audit_dispatch = false;
+    bool audit_dispatch = false, audit_locks = false;
     Time interior_poll_us = 0;
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
     std::map<std::string,std::size_t> tiebreak_ranks{}; // built once before planning

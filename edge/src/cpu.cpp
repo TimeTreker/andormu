@@ -198,7 +198,7 @@ struct LocalScheduler::Impl {
     OpeningTrace* opening = nullptr;
     OpeningHandoff* handoffs = nullptr;
     Time last_checked = -1, last_checking = -1;
-    bool audit_activity = false, audit_dispatch = false;
+    bool audit_activity = false, audit_dispatch = false, audit_locks = false;
     OpeningHandoff::Activity last_supervision{};
     OpeningHandoff::Wait prior_wait{};
     DispatcherActivity activity = DispatcherActivity::Handoff;
@@ -407,6 +407,7 @@ struct LocalScheduler::Impl {
         }
         if (rotation && rotation->receipt_trace && observers.remote) {
             receipt_trace = rotation->receipt_trace;
+            audit_locks = rotation->audit_locks;
             samples = std::make_unique<ReceiptSample[]>(ordered.size());
         }
         // Keep the report and its storage cells in canonical order. Only
@@ -722,6 +723,7 @@ struct LocalScheduler::Impl {
             }
             bool wake = false;
             {
+                const Time posting = audit_locks ? now() : -1;
                 Lock post(inline_receipts ? commit : mutex);
                 if (receipt.started) receipt.finished = now();
                 lane.receipt.emplace(std::move(receipt));
@@ -754,6 +756,7 @@ struct LocalScheduler::Impl {
                     receipts.push_back(&lane);
                     if (samples) {
                         auto& trace = sample_for(*cmd).trace;
+                        trace.posting = posting;
                         trace.first = wake;
                         trace.activity = activity;
                         trace.queued = now();
@@ -1024,6 +1027,8 @@ struct LocalScheduler::Impl {
             auto check_at = Steady::time_point::max();
             auto permit_until = check_at;
             const auto acquired = samples && !receipts.empty() ? now() : -1;
+            Time relocking = -1;
+            OpeningHandoff::Activity relock;
             if (!stopping && hooks.supervise) {
                 if (samples) activity = DispatcherActivity::Control;
                 const bool tracing = handoffs && next<commands.size() &&
@@ -1032,7 +1037,11 @@ struct LocalScheduler::Impl {
                 auto supervise = [&] {
                     lock.unlock();
                     deadline = hooks.supervise();
-                    lock.lock();
+                    if (audit_locks && in_flight) {
+                        Time begin,end;
+                        relocking = now();
+                        measure_opening(begin,end,relock,[&]{lock.lock();});
+                    } else lock.lock();
                 };
                 if (tracing && audit_activity)
                     measure_opening(last_checking,last_checked,last_supervision,supervise);
@@ -1055,6 +1064,14 @@ struct LocalScheduler::Impl {
                 if (samples && lane->receipt) {
                     auto& trace = sample_for(*lane->receipt->command).trace;
                     trace.acquired = trace.activity==DispatcherActivity::Control ? after_check : acquired;
+                    if (audit_locks && trace.activity==DispatcherActivity::Control) {
+                        trace.relocking = relocking;
+                        if (relock.voluntary<=INT32_MAX && relock.involuntary<=INT32_MAX) {
+                            trace.relock_cpu_ns = relock.cpu_ns;
+                            trace.relock_voluntary = static_cast<std::int32_t>(relock.voluntary);
+                            trace.relock_involuntary = static_cast<std::int32_t>(relock.involuntary);
+                        }
+                    }
                 }
                 if (!lane->receipt || !collect(*lane))
                     return Diagnostic{Error::Invariant,{},"unmatched CPU receipt"};

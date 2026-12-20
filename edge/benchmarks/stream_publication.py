@@ -21,6 +21,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
         raise ValueError("expected distinct producer names")
     counts = defaultdict(Counter)
     slow = defaultdict(Counter)
+    lock_counts = defaultdict(Counter)
     intervals = defaultdict(lambda: defaultdict(list))
 
     def observe(index, publications):
@@ -47,12 +48,35 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             costs["notification"].append(encoding - retired)
             costs["encoding"].append(published - encoding)
             costs["publication"].append(published - finish)
+            if "locks" in sample:
+                lock = sample["locks"]
+                costs["claim_to_post"].append(lock["posting"] - sample["start"])
+                costs["worker_post"].append(finish - lock["posting"])
+                if "relocking" in lock:
+                    # The dispatcher may already be trying to acquire the
+                    # lock when this worker posts. Attribute only overlap.
+                    delay = acquired - lock["relocking"]
+                    shared = min(delay, acquired - queued)
+                    costs["control_relock"].append(delay)
+                    costs["queue_during_relock"].append(shared)
+                    if queue_threshold_us is not None and shared >= queue_threshold_us:
+                        counts_for_lock = lock_counts[key]
+                        counts_for_lock["slow"] += 1
+                        activity = lock["activity"]
+                        if activity is not None:
+                            counts_for_lock["measured"] += 1
+                            for kind in ("voluntary", "involuntary"):
+                                counts_for_lock[kind] += int(activity[kind] > 0)
+                            counts_for_lock["cpu_ns"] += activity["cpu_ns"]
+                            counts_for_lock["elapsed_us"] += delay
             if queue_threshold_us is not None:
                 # A control check may finish before a worker posts, but the
                 # dispatcher has not yet reacquired the mutex. Only count
                 # the intersection with the observed check as overlap.
                 overlap = max(0, min(checked, acquired) - max(checking, queued))
                 costs["queue_during_control"].append(overlap)
+                if "locks" in sample:
+                    costs["queue_before_control"].append(max(0, min(acquired, checking) - queued))
                 costs["queue_outside_control"].append(acquired - queued - overlap)
                 costs["claim_to_finish"].append(finish - sample["start"])
                 costs["claim_to_publication"].append(published - sample["start"])
@@ -73,6 +97,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             if queue_threshold_us is not None:
                 groups[-1]["slow_queue"] = dict(threshold_us=queue_threshold_us,
                                                  by_activity=dict(slow[key]))
+                if data.get("audit_locks"):
+                    groups[-1]["slow_queue"]["relock"] = dict(lock_counts[key])
     return dict(inputs=data["inputs"], groups=groups)
 
 

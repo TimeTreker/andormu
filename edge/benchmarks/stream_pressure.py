@@ -135,8 +135,27 @@ def publication_stages(ids, times, traces):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
-def receipt_queue(ids, times, traces, queues, samples=None):
+def lock_interval(row, queue, stages, timeline, published):
+    posting, relocking, *reading = row
+    if published < 0:
+        if row != (-1,)*5:
+            raise ValueError("lock trace on absent publication")
+        return None
+    if not 0 <= timeline.start <= posting <= timeline.finish:
+        raise ValueError("invalid worker post")
+    if queue[3] != DISPATCHER_ACTIVITY.index("control"):
+        if row[1:] != (-1,)*4:
+            raise ValueError("relock outside control")
+        return dict(posting=posting)
+    if not stages[1] <= relocking <= queue[2] or max(reading[1:]) >= 2**31:
+        raise ValueError("invalid dispatcher relock")
+    return dict(posting=posting, relocking=relocking,
+                activity=thread_activity(reading, relocking, queue[2]))
+
+
+def receipt_queue(ids, times, traces, queues, samples=None, locks=None):
     """Classify late ports by dispatcher activity at the producer's enqueue."""
+    lock_rows = {}
     activity = DISPATCHER_ACTIVITY
     seen = {}
     counts = defaultdict(Counter)
@@ -146,6 +165,11 @@ def receipt_queue(ids, times, traces, queues, samples=None):
             if row != seen.setdefault(producer, row):
                 raise ValueError(f"conflicting receipt queue for {producer}")
             published = times[consumer].publications[port]
+            if locks is not None:
+                raw = locks[consumer, port]
+                if raw != lock_rows.setdefault(producer, raw):
+                    raise ValueError("conflicting lock trace")
+                detail = lock_interval(raw, row, traces[consumer, port], times[producer], published)
             if samples is not None:
                 # Keep one immutable timing sample per bound producer. Its
                 # consumers may impose different publication limits.
@@ -154,6 +178,8 @@ def receipt_queue(ids, times, traces, queues, samples=None):
                                              planned=ids[producer][0], start=times[producer].start,
                                              finish=times[producer].finish, stages=traces[consumer, port],
                                              queue=row)
+                    if locks is not None:
+                        samples[producer]["locks"] = detail
                 else:
                     samples[producer]["deadline"] = min(samples[producer]["deadline"], latest)
             if published < 0:
@@ -252,6 +278,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
         mode = "--stream-activity" if args.audit_activity else "--stream-handoffs"
     if args.audit_dispatch:
         mode = "--stream-waits" if args.audit_waits else "--stream-dispatch"
+    if args.audit_locks:
+        mode = "--stream-locks"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
     start = time.monotonic()
@@ -264,7 +292,8 @@ def measure(args, binary, deployment, processes, count, output, expected):
                  schedule=args.audit_schedule, timeline=args.audit_timeline,
                  stages=args.audit_publication, receipts=args.audit_receipts,
                  bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
-                 activity=args.audit_activity, dispatch=args.audit_dispatch, waits=args.audit_waits)
+                 activity=args.audit_activity, dispatch=args.audit_dispatch, waits=args.audit_waits,
+                 locks=args.audit_locks)
 
 
 def thread_activity(values, begin, end):
@@ -280,7 +309,7 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False, command_log=None, publications=None):
+          waits=False, command_log=None, publications=None, locks=False):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
@@ -289,12 +318,13 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     bindings = bindings or openings
     snapshots, owners = {}, {}
     misses = defaultdict(dict)
-    receipts = receipts or bindings
+    receipts = receipts or bindings or locks
     stages = stages or receipts
     timeline = timeline or stages
     schedule = schedule or timeline
     traces = {}
     queues = {}
+    lock_rows = {} if locks else None
     local, missing_ports = {}, {}
     times = {}
     by_node = defaultdict(list)
@@ -320,7 +350,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         if schedule:
             begin, planned = map(int, events[:2])
             events = events[2:]
-            width = 13 if receipts else 8 if stages else 4 if timeline else 3
+            width = 18 if locks else 13 if receipts else 8 if stages else 4 if timeline else 3
             if (begin < 0 or not begin <= planned < 2**63 or starts.setdefault(index, begin) != begin or
                     len(events) < width*required + int(timeline)):
                 raise ValueError(f"invalid reservation {line}")
@@ -425,6 +455,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         traces[key, port] = tuple(map(int, events[i+4:i+8]))
                     if receipts:
                         queues[key, port] = tuple(map(int, events[i+8:i+13]))
+                    if locks:
+                        lock_rows[key, port] = tuple(map(int, events[i+13:i+18]))
             events = events[width*required:]
             if timeline:
                 if (not LIMITS.issuperset(events) or len(events) != len(set(events)) or
@@ -498,7 +530,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
-    queue = receipt_queue(ids, times, traces, queues, publications) if receipts else None
+    queue = receipt_queue(ids, times, traces, queues, publications, lock_rows) if receipts else None
     chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
     expected.update(contract)
     if pooled is not None:
@@ -547,6 +579,9 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
     activity = data.get("audit_activity", False)
     dispatch = data.get("audit_dispatch", False)
     waits = data.get("audit_waits", False)
+    locks = data.get("audit_locks", False)
+    if type(locks) is not bool or (locks and not receipts):
+        raise ValueError("lock audit requires receipt traces")
     if waits and not dispatch:
         raise ValueError("wait audit requires full dispatch")
     if dispatch and not activity:
@@ -584,7 +619,7 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
                             bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
-                            dispatch=dispatch, waits=waits, command_log=log, publications=samples)
+                            dispatch=dispatch, waits=waits, command_log=log, publications=samples, locks=locks)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -680,6 +715,8 @@ def main():
                    help="include opening times, dispatch order, mailbox handoff and signal return")
     p.add_argument("--audit-activity", action="store_true",
                    help="include handoffs with dispatcher thread CPU and context switch deltas")
+    p.add_argument("--audit-locks", action="store_true",
+                   help="include waits, worker post and dispatcher relock times and switch counters")
     p.add_argument("--audit-waits", action="store_true",
                    help="include the last dispatcher wait preceding each later decision")
     p.add_argument("--audit-dispatch", action="store_true",
@@ -688,6 +725,7 @@ def main():
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    args.audit_waits = args.audit_waits or args.audit_locks
     args.audit_dispatch = args.audit_dispatch or args.audit_waits
     args.audit_activity = args.audit_activity or args.audit_dispatch
     args.audit_handoffs = args.audit_handoffs or args.audit_activity
@@ -754,6 +792,8 @@ def main():
         data["audit_dispatch"] = True
     if args.audit_waits:
         data["audit_waits"] = True
+    if args.audit_locks:
+        data["audit_locks"] = True
     data["groups"] = summarize(args.output, data)
     (args.output / "results.json").write_text(json.dumps(data, indent=2) + "\n")
     return 3 if any(run["exit"] for run in runs) else 0

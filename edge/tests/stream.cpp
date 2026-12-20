@@ -250,7 +250,8 @@ void exercise(Fault f) {
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
-    hooks.audit_receipts = true;
+    hooks.audit_locks = f==Fault::Drop;
+    hooks.audit_receipts = !hooks.audit_locks;
     hooks.audit_bindings = true;
     hooks.audit_dispatch = f==Fault::Drop;
     hooks.audit_activity = !hooks.audit_dispatch;
@@ -309,6 +310,12 @@ void exercise(Fault f) {
                 const auto& trace = *link.trace;
                 const auto& q = *link.receipt;
                 CHECK(q.queued>=0 && q.queued<=q.acquired && q.acquired<=trace.retired);
+                if (hooks.audit_locks) CHECK(q.posting>=0 && q.posting<=q.queued);
+                else CHECK(q.posting==-1);
+                if (hooks.audit_locks && q.activity==DispatcherActivity::Control)
+                    CHECK(trace.checked<=q.relocking && q.relocking<=q.acquired);
+                else CHECK(q.relocking==-1 && q.relock_cpu_ns==-1 &&
+                           q.relock_voluntary==-1 && q.relock_involuntary==-1);
                 CHECK(q.notifying==-1 || (q.first && q.queued<=q.notifying &&
                                            q.notifying<=trace.encoding));
                 if (q.activity==DispatcherActivity::Control) CHECK(q.acquired>=trace.checked);

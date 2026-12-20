@@ -693,7 +693,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
                   const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs,
-                  std::size_t capacity,bool audit_activity,bool audit_dispatch) {
+                  std::size_t capacity,bool audit_activity,bool audit_dispatch,bool audit_locks) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -709,6 +709,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.handoffs = handoffs;
         rotation.polling.audit_activity = audit_activity;
         rotation.polling.audit_dispatch = audit_dispatch;
+        rotation.polling.audit_locks = audit_locks;
         rotation.polling.interior_poll_us = layout.interior_poll_us;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
@@ -1009,6 +1010,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
     if ((hooks.standby || hooks.offer || hooks.coverage) && !hooks.checkpoint)
         return Diagnostic{Error::InvalidProgram,{},"standby requires a durable stream"};
     if (auto d = plan.configure(dag,layout)) return *d;
+    if (hooks.audit_locks) hooks.audit_receipts = true;
     if (hooks.audit_receipts) {
         // One extra cache line after each payload. Include alignment in
         // the existing conservative 64 MiB pool bound.
@@ -1089,7 +1091,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                                           openings.data() ? &openings.data()[owner.domain-1].sample : nullptr,
                                           handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr,
                                           trace_commands ? offsets.at(owner.domain)-offsets.at(owner.domain-1) : 0,
-                                          hooks.audit_activity,hooks.audit_dispatch)); }
+                                          hooks.audit_activity,hooks.audit_dispatch,hooks.audit_locks)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);

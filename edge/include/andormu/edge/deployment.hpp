@@ -213,6 +213,7 @@ struct StreamHooks {
     bool audit_handoffs = false; // includes opening audit and per-command mailbox notification
     bool audit_activity = false; // includes handoffs, thread CPU and switch counts
     bool audit_dispatch = false; // extend activity audit to every release in the window
+    bool audit_locks = false; // includes receipts, worker post and supervision relock activity
 };
 struct StreamReport {
     Time windows = 0;

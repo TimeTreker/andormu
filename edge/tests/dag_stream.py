@@ -408,6 +408,28 @@ with TemporaryDirectory() as tmp:
             assert group["latency"]["queue_during_control"]["p99_us"] == overlap
             assert group["latency"]["queue_outside_control"]["p99_us"] == 36 - posted - overlap
 
+    data["audit_locks"] = True
+    locked = control.replace(b"36 4 0", b"36 4 0 7 31 1010 1 0")
+    for i, run in enumerate(data["runs"]):
+        (root / f"{i:02d}-{run['load']}-{run['deployment']}.txt").write_bytes(locked)
+        run.update(pressure.parse(locked, False, 2, {}, 3, 0, locks=True))
+    data["groups"] = pressure.summarize(root, data)
+    for group in stream_publication.verify(root, data, ["a"], queue_threshold_us=4)["groups"]:
+        assert group["slow_queue"]["relock"] == dict(slow=2, measured=2, voluntary=2,
+                                                     involuntary=0, cpu_ns=2020, elapsed_us=10)
+        for stage, duration in dict(claim_to_post=6, worker_post=3, control_relock=5,
+                                    queue_during_relock=4).items():
+            assert group["latency"][stage]["p99_us"] == duration
+    for bad in (b"0 31 1010 1 0", b"11 31 1010 1 0", b"7 29 1010 1 0", b"7 37 1010 1 0",
+                b"7 31 6000 1 0", b"7 31 -1 1 0", b"7 31 1010 2147483648 0", b"8 31 1010 1 0"):
+        try:
+            pressure.parse(locked.replace(b"7 31 1010 1 0", bad, 1), False, 2, {}, 3, 0, locks=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid or inconsistent receipt lock interval")
+    pressure.parse(locked.replace(b"1010 1 0", b"-1 -1 -1"), False, 2, {}, 3, 0, locks=True)
+
 empty_queue = absent.rstrip() + b" -1 -1 -1 -1 -1\n"
 absent_samples = {}
 assert not pressure.parse(empty_queue, False, 2, {}, 3, 0, receipts=True,

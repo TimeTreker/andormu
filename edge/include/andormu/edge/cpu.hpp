@@ -4,6 +4,7 @@
 #include "inputs.hpp"
 #include <any>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <set>
@@ -68,6 +69,10 @@ struct ReceiptTrace {
     Time queued = -1, notifying = -1, acquired = -1;
     DispatcherActivity activity = DispatcherActivity::Handoff;
     bool first = false; // transition from an empty queue
+    // Optional lock audit, in the same logical clock. Relock activity
+    // belongs to the dispatcher and may be shared by several receipts.
+    Time posting = -1, relocking = -1, relock_cpu_ns = -1;
+    std::int32_t relock_voluntary = -1, relock_involuntary = -1;
 };
 
 // One dispatcher per supervised window. Absolute steady-clock microseconds.
