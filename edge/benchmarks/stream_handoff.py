@@ -50,13 +50,13 @@ def crossings(runs, nodes, limit_us, consumer=None):
                 # concurrent claim separate from the serial dispatcher path.
                 before = earlier
                 for step in ("checked", "decision", "dispatched", "notifying", "notified"):
+                    if step == "notifying" and earlier is None and entry.get("flushed_us", -1) >= limit_us:
+                        earlier = ("previous_notifying" if entry["flushing_us"] >= limit_us
+                                   else "previous_notified")
                     if "deferred_past" in entry and step.startswith("notif"):
                         continue
                     if earlier is None and entry[step + "_us"] >= limit_us:
                         earlier = "previous_" + step
-                if earlier is None and entry.get("flushed_us", -1) >= limit_us:
-                    earlier = ("previous_notifying" if entry["flushing_us"] >= limit_us
-                               else "previous_notified")
                 if node not in nodes:
                     continue
                 key = run["load"], run["deployment"], node
@@ -185,6 +185,8 @@ def coincident_counts(log, nodes, limit_us):
             continue
         counts["adjacent"] += 1
         counts["joined"] += int(first.get("shared_with") == second_id)
+        if first.get("deferred_wake") and first.get("deferred_past") == second_id:
+            counts["deferred"] += 1
         if 0 <= first["notifying_us"] < threshold <= first["notified_us"]:
             counts["crossed_in_first_signal"] += 1
     return dict(counts, missed=misses)

@@ -126,7 +126,7 @@ void handoff(bool priority,bool ranked=false,Time phase=0) {
 }
 
 enum class SecondPermit { Grant, Revoke, Stop };
-enum class Wake { Paired, PriorityPair, Unlocked, Timer, Early };
+enum class Wake { Paired, PriorityPair, Unlocked, Timer, Early, Deferred };
 void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Paired) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
@@ -140,7 +140,9 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     }
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
-    if (mode==Wake::Paired || mode==Wake::PriorityPair) rotation.polling.wake_pair = {"two","one"};
+    if (mode==Wake::Paired || mode==Wake::PriorityPair || mode==Wake::Deferred)
+        rotation.polling.wake_pair = {"two","one"};
+    rotation.polling.deferred_pair = mode==Wake::Deferred;
     if (mode!=Wake::Paired) {
         if (mode==Wake::Unlocked) rotation.polling.receipt_wake = ReceiptWake::Unlocked;
         if (mode==Wake::Timer || mode==Wake::Early) rotation.polling.receipt_wake = ReceiptWake::Timer;
@@ -174,6 +176,13 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
     CHECK(traces[0].unlocked_wake==(mode==Wake::Unlocked));
     CHECK(!traces[1].unlocked_wake);
+    const bool deferred = mode==Wake::Deferred && !different_limit && permit==SecondPermit::Grant;
+    CHECK(traces[0].deferred_wake==deferred && !traces[1].deferred_wake && !traces[2].deferred_wake);
+    if (deferred) {
+        CHECK(traces[0].dispatched<=traces[1].checking);
+        CHECK(traces[1].dispatched<=traces[0].notifying);
+        CHECK(traces[0].notifying<=traces[0].notified && traces[0].notified<=traces[1].notifying);
+    }
     CHECK(traces[2].unlocked_wake==(mode==Wake::Unlocked && permit==SecondPermit::Grant));
     if (permit!=SecondPermit::Grant) {
         // Loss of the second permit must wake the already authorized first lane.
@@ -185,7 +194,7 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
         CHECK(report.records[2].dispatched && *report.records[2].dispatched>=80000);
         CHECK(report.records[2].started && *report.records[2].started>=*report.records[2].dispatched);
         CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
-        CHECK((traces[0].notified==-2)==(!different_limit && !rotation.polling.wake_pair.empty()));
+        CHECK((traces[0].notified==-2)==(!deferred && !different_limit && !rotation.polling.wake_pair.empty()));
         if (mode==Wake::Unlocked || mode==Wake::Timer || mode==Wake::Early) {
             CHECK(traces[0].notifying>=traces[0].dispatched);
             CHECK(traces[0].notified<=traces[1].checking);
@@ -470,7 +479,8 @@ int main() {
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
-    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer,Wake::Early}) {
+    wake_pair(SecondPermit::Grant,true,Wake::Deferred);
+    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer,Wake::Early,Wake::Deferred}) {
         wake_pair(SecondPermit::Stop,false,mode);
         wake_pair(SecondPermit::Revoke,false,mode);
         wake_pair(SecondPermit::Grant,false,mode);

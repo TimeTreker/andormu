@@ -99,6 +99,15 @@ int main() {
     const std::string pair = "{x: [io,cpu]}\n  stream_wake_pair: ";
     CHECK(std::get<ProcessLayout>(parse(pair+"[cpu,io]")).stream_wake_pair==
           std::vector<std::string>({"cpu","io"}));
+    const std::string paired = pair+"[io,cpu]\n  stream_wake_pair_mode: ";
+    CHECK(!std::get<ProcessLayout>(parse(pair+"[cpu,io]")).deferred_pair);
+    CHECK(!std::get<ProcessLayout>(parse(paired+"shared")).deferred_pair);
+    CHECK(std::get<ProcessLayout>(parse(paired+"deferred")).deferred_pair);
+    for (auto bad : {"other","null","false","[shared]","deferred\n  stream_receipt_lane: io\n  stream_receipt_wake: timer"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(paired+bad)));
+    for (auto mode : {"shared","deferred"})
+        CHECK(std::holds_alternative<Diagnostic>(
+            parse(std::string("{x: [io,cpu]}\n  stream_wake_pair_mode: ")+mode)));
     for (auto invalid : {"[]","[io,io]","[io,missing]","[io]","[cpu,io,cpu]","null","cpu"})
         CHECK(std::holds_alternative<Diagnostic>(parse(pair+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(

@@ -59,6 +59,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (!layout.stream_wake_pair.empty()) {
         h.add("stream-wake-pair");
         for (const auto& lane : layout.stream_wake_pair) h.add(lane);
+        if (layout.deferred_pair) h.add("deferred-pair-signals");
     }
     if (!layout.stream_tiebreak_lanes.empty()) {
         h.add("stream-tiebreak-lanes");

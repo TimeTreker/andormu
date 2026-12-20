@@ -479,7 +479,8 @@ struct LocalScheduler::Impl {
                         first.slot->cpu_start_limit()!=second.slot->cpu_start_limit() ||
                         !first.slot->task.source || !second.slot->task.source) continue;
                     first.pair_next = true;
-                    a->second.wake_gate = b->second.wake_gate = &a->second;
+                    if (!rotation->deferred_pair)
+                        a->second.wake_gate = b->second.wake_gate = &a->second;
                 }
             }
         }
@@ -985,9 +986,15 @@ struct LocalScheduler::Impl {
                     deferred = &cmd;
                     deferred_sample = sample;
                 } else {
-                    if (deferred_sample && deferred)
-                        deferred_sample->notifying = deferred_sample->notified = -2;
-                    deferred = nullptr;
+                    if (deferred && !lane.wake_gate) {
+                        // Both grants are visible. The first worker has its
+                        // own condition and cannot rely on the second wake.
+                        if (deferred_sample) deferred_sample->deferred_wake = true;
+                        flush_wake();
+                    } else if (deferred) {
+                        if (deferred_sample) deferred_sample->notifying = deferred_sample->notified = -2;
+                        deferred = nullptr;
+                    }
                     if (receipt_wake==ReceiptWake::Unlocked && &lane==receipt_lane && !lane.wake_gate) {
                         // The grant and mailbox are final. A worker may post
                         // while notify_one returns, but only this dispatcher

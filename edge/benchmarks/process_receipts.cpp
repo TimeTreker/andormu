@@ -106,6 +106,7 @@ int main(int argc,char** argv) {
                                 const auto& h = frame.handoffs.at(name);
                                 std::cout << ' ' << h.rank << ' ' << h.checked << ' ' << h.decision
                                           << ' ' << h.dispatched << ' ' << h.notifying << ' ' << h.notified;
+                                if (h.deferred_wake) std::cout << " deferred";
                                 if (activity) {
                                     std::cout << ' ' << h.checking;
                                     for (const auto& a : {h.supervision,h.notification})

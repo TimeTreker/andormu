@@ -421,6 +421,9 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     commands[key] = dict(window=index, domain=domain, rank=rank, checked_us=control, decision_us=decision,
                                          dispatched_us=sent, notifying_us=signal, notified_us=returned,
                                          claimed_us=claim)
+                    if events[:1] == ["deferred"]:
+                        events.pop(0)
+                        commands[key]["deferred_wake"] = True
                     if signal == -3:
                         commands[key]["timer_wake"] = True
                     if activity:
@@ -510,12 +513,29 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                 raise ValueError("inconsistent handoff order")
             command = commands[key]
             sent = command["dispatched_us"]
-            if returned == -2:
+            if command.get("deferred_wake"):
+                # Two independent signals after two successful decisions.
+                # Keep each real signal on its recipient, advancing the
+                # serial cursor only once the second decision has occurred.
+                if (sent < 0 or i+1 == len(ordered) or "flushed_us" in command or
+                        (i and ordered[i-1][4] == -2)):
+                    raise ValueError("missing deferred notification partner")
+                _, other_offset, check, _, _, other = ordered[i+1]
+                partner = commands[other]
+                signal = command["notifying_us"]
+                if (offset != other_offset or check < sent or partner.get("deferred_wake") or
+                        not 0 <= partner["dispatched_us"] <= signal <= returned <= partner["notifying_us"]):
+                    raise ValueError("invalid deferred notification order")
+                command["deferred_past"] = other
+                partner.update(flushing_us=signal, flushed_us=returned)
+                returned = -1
+            elif returned == -2:
                 if (i + 1 == len(ordered) or ordered[i+1][1] != offset or ordered[i+1][4] < 0 or
                         ordered[i+1][2] < sent):
                     raise ValueError("missing shared notification partner")
                 commands[key]["shared_with"] = ordered[i+1][-1]
-            elif returned >= 0 and i+1 < len(ordered) and (not i or ordered[i-1][4] != -2):
+            elif (returned >= 0 and i+1 < len(ordered) and "flushed_us" not in command and
+                  (not i or ordered[i-1][4] != -2)):
                 # If the second permit is denied the dispatcher flushes the
                 # first wake *after* the second decision. Keep the actual
                 # signal on its recipient but advance the cursor only then.

@@ -161,6 +161,7 @@ for sig in (signal.SIGINT, signal.SIGTERM):
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(sampler.parent))
 import stream_pressure as pressure
+import stream_handoff as handoff
 
 expected = {}
 schedule = b"0 a/0 1 0 5 0 0 0 0 0\n1 b/0 1 0 6 1 0 0 100 100 in a/0 99\n"
@@ -671,6 +672,27 @@ unpublished = dict(planned=100, start=103, finish=110)
 def absent_signal(rows, sample=unpublished):
     return stream_publication.absent_timing(sample, {k: (0, v) for k, v in rows.items()}, "z/0")
 assert absent_signal(ordered["handoffs"]) == (7, 2)
+# A deferred signal stays with its original recipient. Its return must
+# precede the partner's own signal, even with equal microsecond stamps.
+deferred = burst.replace(b"3 4 6 0", b"3 9 10 deferred 0")
+pair_log = []
+independent = pressure.parse(deferred, False, 1, {}, 0, 0, handoffs=True, command_log=pair_log)
+assert independent["handoffs"]["z/0"]["deferred_past"] == "a/0"
+assert independent["handoffs"]["a/0"]["flushed_us"] == 10
+assert absent_signal(independent["handoffs"]) == (7, 1)
+assert handoff.coincident_counts(pair_log, ["z", "a"], 20)["deferred"] == 1
+for bad in (deferred.splitlines()[1], deferred.replace(b"9 10 deferred", b"8 10 deferred"),
+            deferred.replace(b"9 10 deferred", b"9 11 deferred"),
+            deferred.replace(b"9 10 11 0", b"9 10 11 deferred 0"),
+            deferred.replace(b"9 10 deferred", b"-2 -2 deferred"),
+            deferred.replace(b"1 7 8 9", b"1 2 8 9"),
+            deferred.replace(b"9 10 11 0", b"-1 -1 -1 0")):
+    try:
+        pressure.parse(bad, False, 1, {}, 0, 0, handoffs=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid private pair accepted")
 assert absent_signal(paired["handoffs"]) == (7, 0)
 assert absent_signal(paired["handoffs"], dict(unpublished, finish=115)) == (12, 1)
 # A due timer has no notification interval. It is only valid after
@@ -726,7 +748,6 @@ handoff_rows = opening_rows(chain, [samples[0]+b" 0 3 3 3 4 5", samples[1],
 reported = pressure.parse(handoff_rows, False, 2, {}, 3, 0, handoffs=True)["handoffs"]
 assert reported["a/0"]["claimed_us"] == 3 and reported["c/0"]["dispatched_us"] == -1
 assert "b/0" not in reported
-import stream_handoff as handoff
 
 
 def crossing_sample(row, limit):

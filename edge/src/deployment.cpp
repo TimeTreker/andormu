@@ -169,6 +169,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
                 return Diagnostic{Error::InvalidProgram,t.path,"receipt priority requires a source lane"};
     }
     const auto& pair = layout.stream_wake_pair;
+    if (layout.deferred_pair && pair.empty())
+        return Diagnostic{Error::InvalidProgram,{},"deferred wake requires a source pair"};
     if (!pair.empty()) {
         if (pair.size()!=2 || pair[0]==pair[1] || !lanes.count(pair[0]) || !lanes.count(pair[1]) ||
             layout.processes.at(pair[0])!=layout.processes.at(pair[1]) ||
@@ -770,6 +772,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         rotation.polling.wake_pair = layout.stream_wake_pair;
+        rotation.polling.deferred_pair = layout.deferred_pair;
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_wake = layout.receipt_wake;
@@ -887,7 +890,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us",
-                            "stream_receipt_wake","receipt_timer_lead_us"});
+                            "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -950,6 +953,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (!lanes.IsSequence() || lanes.size()!=2)
                 return Diagnostic{Error::InvalidProgram,{},"expected two source lanes"};
             for (const auto& lane : lanes) layout.stream_wake_pair.push_back(name(lane));
+        }
+        if (auto mode = doc["spec"]["stream_wake_pair_mode"]) {
+            const auto policy = name(mode);
+            if (layout.stream_wake_pair.empty() || (policy!="shared" && policy!="deferred"))
+                return Diagnostic{Error::InvalidProgram,{},"expected shared or deferred with stream_wake_pair"};
+            layout.deferred_pair = policy=="deferred";
         }
         if (auto lanes = doc["spec"]["interior_poll_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
