@@ -108,6 +108,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页预留与恢复轮询实验](../applications/autodrive/processes-page-restore.yaml)在 [4,096 字节预留](../applications/autodrive/processes-page.yaml)基础上增加备组恢复轮询 700 微秒，保留原检查点轮询 700 微秒。两组使用相同配置，单独建立检查点，不更改默认部署。
 
+[72.5 ms 预写加恢复轮询](../applications/autodrive/processes-page-margin-restore.yaml)与 [margin](../applications/autodrive/processes-page-margin.yaml) 只相差 `restore_poll_us: 1000`。两种布局都保留单页封存和提交后备组目录预同步。对照时分别建立检查点，不能混用两种布局的签名。详见[备组恢复与发布记录](../review/STREAM_CARRY_LINK.zh-CN.md)。
+
 对磁盘接管记录运行 `python3 -B benchmarks/stream_boundary.py CAPTURE --slack`。各组 `stages` 保留到达时余量，`elapsed` 统计两次采样之间的耗时，单位为微秒。P95 取从小到大第 ⌈0.95 × 样本数⌉ 项。`verify_remainder` 从整段验证中扣除锁、身份、同步、加载。未观测到的完成时刻无耗时样本，后续阶段样本数可能更少。点位差包含观测开销。
 
 同一二进制比较两份进程配置时，在 `benchmarks/stream_takeover.py` 使用 `--mode paired-layout --alternate-processes B.yaml`，位置参数提供 A，不传 `--binary-b`。每 16 次尝试覆盖 8 对，第 3 至 6 窗各测一次 AB 和 BA。每一对相邻执行，两次使用独立检查点和相同目标窗。批内旋转首个目标窗。复算输出 `layout_pairs`，逐目标列出两边都成功、仅 A、仅 B、两边都失败的非零对数。`committed` 核对目标提交，`passed` 还要求原时钟恢复并按时首次启动。未提交也保留在分母中。旧版 `paired-depth` 仍按原顺序复算。

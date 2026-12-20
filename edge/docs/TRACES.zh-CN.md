@@ -513,6 +513,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **匿名文件直接链接（T250）。** 在 `durable` 注入三种兼容性错误和 EEXIST、EPERM、EIO。前者仅回退一次，后者拒绝再次保存，重新取得租约后只读到上一代。三种构建各通过 `durable`、`exchange`、`power` 和 `fault_campaign`。
 
+**备组恢复与发布对照（T251）。** [逐次数据](../review/stream-carry-link-trials.jsonl)保留 230 次未到目标、150 次拒绝和 4 次按时接管。`stream_boundary.py --timing --slack --exits --sync-threshold-us 2000` 复核四批，按原门槛退出 3。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
