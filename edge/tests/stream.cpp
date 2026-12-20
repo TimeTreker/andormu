@@ -113,7 +113,7 @@ void handoff(bool priority,bool ranked=false) {
     }
 }
 
-void wake_pair(bool revoke,bool different_limit=false) {
+void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
         {"slow","two",160000,0,different_limit ? 50000 : 40000,60000,"Value",SourceClock{1,1},{}}}};
@@ -127,6 +127,10 @@ void wake_pair(bool revoke,bool different_limit=false) {
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
     rotation.polling.wake_pair = {"two","one"};
+    if (stop_on_check) {
+        rotation.polling.receipt_lane = "one";
+        rotation.polling.receipt_poll_us = 40;
+    }
     rotation.polling.handoffs = traces;
     rotation.polling.handoff_capacity = 3;
     rotation.polling.audit_dispatch = true;
@@ -136,7 +140,13 @@ void wake_pair(bool revoke,bool different_limit=false) {
     hooks.arm = [] { return std::chrono::steady_clock::now()+30ms; };
     unsigned checks = 0;
     hooks.supervise = [&]() -> std::optional<std::chrono::steady_clock::time_point> {
-        if (++checks==2 && revoke) return {};
+        if (++checks==2) {
+            if (revoke) return {};
+            // The priority source is active but its signal is deferred.
+            // This callback must be unlocked, and stop must win even when
+            // the supervisor returns a valid lease.
+            if (stop_on_check) scheduler.request_stop();
+        }
         return std::chrono::steady_clock::time_point::max();
     };
     hooks.terminal = [](const CpuRecord&){return true;};
@@ -144,7 +154,7 @@ void wake_pair(bool revoke,bool different_limit=false) {
     auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
     CHECK(checks>=2 && report.supervision_stopped==revoke);
     CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
-    if (revoke) {
+    if (revoke || stop_on_check) {
         // Loss of the second permit must wake the already authorized first lane.
         CHECK(traces[0].notified>=traces[0].dispatched && traces[1].dispatched<0);
         CHECK(!report.records[1].started && !report.records[2].started);
@@ -385,6 +395,7 @@ int main() {
     wake_pair(false);
     wake_pair(true);
     wake_pair(false,true);
+    wake_pair(false,false,true);
     receipt_order(false,false);
     receipt_order(true,false);
     receipt_order(true,true);

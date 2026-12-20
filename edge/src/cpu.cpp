@@ -1152,6 +1152,12 @@ struct LocalScheduler::Impl {
             const bool second = deferred!=nullptr;
             dispatch_due(permit_until);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
+            // With a priority source outstanding, let the next supervision
+            // call provide the unlock. An extra unlock/relock here can park
+            // the dispatcher behind both returning workers before that check.
+            // The active slot keeps the loop alive. No new grant, timing
+            // observation or collection can precede the unlocked check.
+            if (receipt_lane && receipt_lane->active && hooks.supervise && !stopping) continue;
             // Give receipt, stop and cancellation callers a turn between batches.
             if (samples) activity = DispatcherActivity::Handoff;
             lock.unlock();
