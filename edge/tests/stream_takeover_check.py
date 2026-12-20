@@ -362,6 +362,15 @@ class Takeover(unittest.TestCase):
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
         self.assertEqual(costs["intent_queue"], latency_stats([10], 70))
+        self.assertEqual(costs["file_end_to_queue"], latency_stats([154], 70))
+        self.assertNotIn("hint_to_entry_us", costs)
+        for path, values, kind in ((0, "0 -1 -1 -1", "unarmed"), (1, "30 30 -1 -1", "unseen"),
+                                   (1, "20 30 5 27", "parked"), (2, "100 30 7 -1", "active")):
+            captured = attempt(save + marker + f"intent_wake 2 {path}\nintent_hint_us 2 {values}\n")
+            phases, = report(captured)["save_latency"]
+            self.assertEqual(phases["intent_queue_hint_" + kind], latency_stats([10], 70))
+            if kind == "active":
+                self.assertEqual(phases["hint_to_entry_us"], latency_stats([7], 70))
         self.assertEqual(costs["intent_non_sync"], latency_stats([50], 70))
         joined, = report(item)["handoff_sync"]
         self.assertEqual(joined, dict(side="single", layout="a", version=1,

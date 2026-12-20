@@ -641,6 +641,12 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                         min(start, ready) < 0 or max(start + marker[2], ready) > h["guard_us"] or
                                         type(after) is not int or after != max(0, start + marker[2] - ready)):
                                     raise ValueError("inconsistent marker and Ready interval")
+                                # Cross the save boundary once. This includes
+                                # the seal or directory barrier, not queue wait.
+                                file_end = row["barriers"]["save"][version-1]["file_end_us"]
+                                if file_end >= 0:
+                                    queued = start - h["queue_to_intent_us"]
+                                    costs["file_end_to_queue"].append(elapsed - file_end + queued)
                                 span = row["barriers"]["marker"][version-1]
                                 left = max(0, start + span["directory_end_us"] - ready)
                                 costs["intent_directory_after_ready"].append(min(left, marker[1]))
