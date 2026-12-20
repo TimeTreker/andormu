@@ -365,15 +365,20 @@ def duration_stats(values):
             for k, v in values.items()}
 
 
-def restore_margins(rows):
+def restore_margins(rows, exits=None):
     """Compare complete restore observations, including rejected and untraced intents."""
     groups = defaultdict(list)
-    for path, passed, marker in rows:
+    observations = defaultdict(list)
+    if exits is not None and len(exits) != len(rows):
+        raise ValueError("unmatched exit and restore attempts")
+    for index, (path, passed, marker) in enumerate(rows):
         if "restore" not in path:
             continue
         remaining = path["restore"]
         band = bisect_left((0, 250, 500, 1000), remaining)
         groups[band].append((path, passed, marker))
+        if exits is not None:
+            observations[band].append(exits[index])
     labels = ("expired", "1_250", "251_500", "501_1000", "over_1000")
     result = {}
     for band, samples in sorted(groups.items()):
@@ -392,6 +397,8 @@ def restore_margins(rows):
                     "rename": [m["renaming"] - m["renamed"] for m in markers],
                     "directory": [m["directory_begin"] - m["directory_end"] for m in markers],
                 }))
+        if exits is not None:
+            stats["exit_metrics"] = exit_stats(observations[band])["metrics"]
         result[labels[band]] = stats
     return result
 
@@ -410,6 +417,15 @@ def exit_sample(row):
         first, last = workers[0]["after_master_us"], workers[-1]["after_master_us"]
         sample.update(first_worker_us=first, remaining_workers_us=last-first,
                       group_empty_us=row["worker_reap_us"]-last)
+        # waitpid returns an observation order, not the time of death.
+        # Include both the serial wait and the cumulative observation.
+        previous = 0
+        for worker in workers:
+            prefix = f"worker_{worker['domain']}"
+            current = worker["after_master_us"]
+            sample[prefix + "_wait_us"] = current - previous
+            sample[prefix + "_after_master_us"] = current
+            previous = current
 
     # Walk backwards from ECHILD. Expiry at an exact boundary belongs
     # to the ending interval. Do not subtract observer overhead.
@@ -699,7 +715,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 report["slack"].append(dict(side=side, layout=layout, version=version, attempts=len(rows),
                                             committed=len(reached), passed=sum(ok for _, ok, _ in rows),
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
-                if margins := restore_margins(rows):
+                if margins := restore_margins(rows, exit_rows.get((side, layout, version))):
                     report["slack"][-1]["restore_margin_us"] = margins
                 if markers := [m for _, _, m in rows if m]:
                     report["slack"][-1]["standby_intent"] = slack_stats(markers)

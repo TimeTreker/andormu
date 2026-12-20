@@ -639,6 +639,30 @@ class Takeover(unittest.TestCase):
         self.assertEqual(mixed["metrics"]["master_threads"]["observed"], 1)
         self.assertEqual(mixed["metrics"]["reap_us"]["observed"], 2)
 
+    def test_worker_wait_by_restore_margin(self):
+        trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"
+                 "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n")
+        item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(item, trace, "hot")
+        legacy = dict(item, index=1, collecting_slack_us=3300, release_slack_us=1300, remaining_us=635)
+        del legacy["worker_exits"]
+        header = dict(rounds=2, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=2), passed=2, checks_pass=True)
+        lines = list(map(json.dumps, (header, item, legacy, totals)))
+        report, = summarize(lines, trace_slack=True, exits=True)
+        groups = report["slack"][0]["restore_margin_us"]
+        observed = groups["251_500"]["exit_metrics"]
+        self.assertEqual(observed["worker_2_wait_us"]["median"], 220)
+        self.assertEqual(observed["worker_1_wait_us"]["median"], 80)
+        self.assertEqual(observed["worker_1_after_master_us"]["median"], 300)
+        self.assertEqual(observed["group_empty_us"]["median"], 10)
+        self.assertNotIn("worker_1_wait_us", groups["501_1000"]["exit_metrics"])
+        self.assertEqual(groups["501_1000"]["exit_metrics"]["worker_reap_us"]["median"], 310)
+        plain, = summarize(lines, trace_slack=True)
+        self.assertNotIn("exit_metrics", plain["slack"][0]["restore_margin_us"]["251_500"])
+        with self.assertRaises(ValueError):
+            restore_margins([({}, False, None)], [])
+
     def test_restore_margin_boundaries(self):
         rows = [({}, False, None), (dict(collecting=50, verify=10), False, None)]
         for us in (-1, 0, 1, 250, 251, 500, 501, 1000, 1001):
