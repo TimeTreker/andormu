@@ -253,7 +253,14 @@ def prewrite_sample(row, version, target):
     phase = row["storage"][version-1]
     lead = phase["staged_lead_us"]
     # Requested after drain. The interval can also contain other planner work.
+    # Reconstruct the margin to the next activation, including signed
+    # overruns. The handoff records the successor's version.
+    available = (row["collecting_slack_us"] if target else
+                 row["handoffs"][version-1]["prior_collecting_slack_us"])
     sample = dict(stage_us=phase["stage_us"], staged_lead_us=lead,
+                  stage_begin_slack_us=available + lead + phase["stage_us"],
+                  stage_end_slack_us=available + lead,
+                  request_slack_us=available + phase["wait_to_collect_us"],
                   pending_us=max(0, phase["wait_to_collect_us"]-lead),
                   intent_sync_us=phase["intent_sync_us"], window_sync_us=phase["window_sync_us"])
     if "reserve_offset_us" in phase:
@@ -269,6 +276,7 @@ def prewrite_sample(row, version, target):
 def prewrite_stats(samples):
     stats = dict(saves=len(samples), traced=sum(s is not None for s in samples))
     for name in ("stage_us", "staged_lead_us", "pending_us", "intent_sync_us", "window_sync_us",
+                 "stage_begin_slack_us", "stage_end_slack_us", "request_slack_us",
                  "reserve_offset_us", "reservation_us", "stage_end_to_file_us"):
         values = [s[name] for s in samples if s is not None and name in s]
         if values:

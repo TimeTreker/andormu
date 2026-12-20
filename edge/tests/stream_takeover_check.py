@@ -308,6 +308,19 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(first, changed)
 
+    def test_prewrite_overrun(self):
+        from stream_boundary import prewrite_sample
+        phase = dict(stage_us=100, staged_lead_us=50, wait_to_collect_us=30,
+                     intent_sync_us=30, window_sync_us=40)
+        row = dict(collecting_slack_us=1000, storage=[phase, phase],
+                   handoffs=[dict(prior_collecting_slack_us=-150)])
+        prior = prewrite_sample(row, 1, False)
+        self.assertEqual(prior["stage_begin_slack_us"], 0)
+        self.assertEqual(prior["stage_end_slack_us"], -100)
+        self.assertEqual(prior["request_slack_us"], -120)
+        self.assertEqual(prewrite_sample(row, 2, True)["request_slack_us"], 1030)
+        self.assertIsNone(prewrite_sample({}, 1, False))
+
     def test_sync_spans(self):
         header = dict(rounds=1, max_first_start_us=80, mode="follow", sha256={})
         trace = ("cut_failure 2 timing -70 1 1 1 0\n"
@@ -403,6 +416,9 @@ class Takeover(unittest.TestCase):
             report(traced)
         prior = report(item)["checkpoint_sync"][0]["prewrite"]["at_least"]
         self.assertEqual(prior["stage_end_to_file_us"]["median"], 605)
+        self.assertEqual(prior["stage_begin_slack_us"]["median"], 430 + 900)
+        self.assertEqual(prior["stage_end_slack_us"]["median"], 430 + 500)
+        self.assertEqual(prior["request_slack_us"]["median"], 430 + 520)
         self.assertEqual(report(item)["crossed_barriers"],
                          {"single/primary": {"intent_directory_sync": 1}})
         self.assertNotIn("crossed_barriers", report(attempt("")))
@@ -431,6 +447,9 @@ class Takeover(unittest.TestCase):
         prewrite = report["checkpoint_sync"][0]["prewrite"]["at_least"]
         self.assertEqual(prewrite["stage_end_to_file_us"], dict(count=1, minimum=810, median=810, maximum=810))
         self.assertEqual(prewrite["pending_us"]["median"], 20)
+        self.assertEqual(prewrite["stage_begin_slack_us"]["minimum"], hot["collecting_slack_us"] + 900)
+        self.assertEqual(prewrite["stage_end_slack_us"]["maximum"], hot["collecting_slack_us"] + 500)
+        self.assertEqual(prewrite["request_slack_us"]["median"], hot["collecting_slack_us"] + 520)
         costs, = report["save_latency"]
         self.assertEqual(costs["wait_to_collect"]["max_us"], 520)
         self.assertEqual(costs["request_to_durable"]["max_us"], 520 + 300 + 200)
