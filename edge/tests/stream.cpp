@@ -446,6 +446,11 @@ void exercise(Fault f) {
                             CHECK(u.released<=u.end && u.end+frame.begin_us<=trace.checking);
                             CHECK(u.releasing+frame.begin_us<=q.queued);
                         } else CHECK(u.begin==-1);
+                        const auto& interval = h.dispatch_interval;
+                        if (q.activity==DispatcherActivity::Timer || q.activity==DispatcherActivity::Observer) {
+                            CHECK(interval.begin>=0 && interval.begin+frame.begin_us<=q.queued);
+                            CHECK(interval.end+frame.begin_us>=q.queued && interval.end+frame.begin_us<=q.acquired);
+                        } else CHECK(interval.begin==-1);
                         if (q.first) {
                             CHECK(h.receipt_notifying>=q.queued-frame.begin_us);
                             CHECK(h.receipt_notified>=h.receipt_notifying);
@@ -677,6 +682,11 @@ int main() {
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
                 const auto& p = sample.receipt_poll;
                 CHECK(p.selected==(domain==1));
+                if (p.selected && advanced.release_mailbox_after_scheduler) {
+                    CHECK(sample.mailbox_releasing>=sample.dispatched);
+                    CHECK(sample.mailbox_releasing<=*r.started-frame.begin_us);
+                    CHECK(sample.notifying==-3 || sample.notifying>=sample.mailbox_releasing);
+                } else CHECK(sample.mailbox_releasing==-1);
                 const auto& post = sample.receipt_post;
                 using Post = OpeningHandoff::ReceiptPost::Path;
                 if (p.selected && advanced.receipt_post_spin_us) {
@@ -718,6 +728,14 @@ int main() {
     const auto timed = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(timed.completed==14 && timed.timing_pass());
+    advanced.release_mailbox_after_scheduler = true;
+    for (auto wake : {ReceiptWake::Locked,ReceiptWake::Timer}) {
+        advanced.receipt_wake = wake;
+        advanced.receipt_timer_lead_us = 0;
+        const auto gated = std::get<StreamReport>(
+            deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
+        CHECK(gated.completed==14 && gated.timing_pass());
+    }
     advanced.poll_other_cpu = true;
     advanced.receipt_post_spin_us = 8;
     const auto placed = std::get<StreamReport>(
@@ -728,6 +746,7 @@ int main() {
                  Error::InvalidProgram));
     advanced.poll_other_cpu = false;
     advanced.receipt_post_spin_us = 0;
+    advanced.release_mailbox_after_scheduler = false;
     advanced.receipt_poll_us = 0;
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),

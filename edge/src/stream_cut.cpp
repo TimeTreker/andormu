@@ -85,6 +85,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("stream-receipt-lane");
         h.add(layout.stream_receipt_lane);
         h.add(layout.receipt_poll_us);
+        if (layout.release_mailbox_after_scheduler) h.add("receipt-mailbox-after-scheduler");
         if (layout.receipt_post_spin_us) {
             h.add("receipt-post-spin-us");
             h.add(layout.receipt_post_spin_us);

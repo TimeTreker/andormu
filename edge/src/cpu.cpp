@@ -175,6 +175,8 @@ struct LocalScheduler::Impl {
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
     Time receipt_post_spin_us = 0;
+    bool release_mailbox_after_scheduler = false;
+    OpeningHandoff::DispatchInterval dispatch_interval{};
     bool poll_after_claim = false;
     bool poll_other_cpu = false;
     // Single selected worker. Published by receipt_claim, unchanged until
@@ -297,7 +299,11 @@ struct LocalScheduler::Impl {
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
-            const bool timeout = changed.wait_until(lock,wake)==std::cv_status::timeout;
+            bool timeout;
+            auto sleep = [&] { timeout = changed.wait_until(lock,wake)==std::cv_status::timeout; };
+            if (audit_locks && audit_dispatch && handoffs && in_flight)
+                measure_opening(dispatch_interval.begin,dispatch_interval.end,dispatch_interval.activity,sleep);
+            else sleep();
             record_wait(timeout ? Kind::Timeout : Kind::Wake,wake);
             if (timeout && wake==target) {
                 if (trace) {
@@ -415,6 +421,7 @@ struct LocalScheduler::Impl {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
                     receipt_post_spin_us = rotation->receipt_post_spin_us;
+                    release_mailbox_after_scheduler = rotation->release_mailbox_after_scheduler;
                     poll_after_claim = rotation->poll_after_claim;
                     poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
@@ -979,7 +986,16 @@ struct LocalScheduler::Impl {
         deferred = nullptr;
     }
 
-    bool dispatch(Lock& schedule_lock,Command& cmd,Steady::time_point permit_until) {
+    // A supervised dispatch grants at most one command per check. Keep the
+    // selected independent inbox closed until the next control unlock.
+    struct MailboxRelease {
+        Lock inbox;
+        Lane* signal = nullptr;
+        OpeningHandoff* sample = nullptr;
+    };
+
+    bool dispatch(Lock& schedule_lock,Command& cmd,Steady::time_point permit_until,
+                  MailboxRelease* release=nullptr) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
         auto& state = *cmd.state;
@@ -1053,8 +1069,15 @@ struct LocalScheduler::Impl {
                 // waiter on this exact command is guaranteed a due timeout.
                 const bool timed = lane.timed_wait==&cmd;
                 if (inline_receipts) publication.unlock();
-                inbox.unlock();
                 if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
+                if (release && &lane==receipt_lane && !deferred && !cmd.pair_next && !lane.wake_gate) {
+                    release->inbox = std::move(inbox);
+                    release->sample = sample;
+                    release->signal = timed ? nullptr : &lane;
+                    if (timed && sample) sample->notifying = sample->notified = -3;
+                    return true;
+                }
+                inbox.unlock();
                 if (timed) {
                     if (sample) sample->notifying = sample->notified = -3;
                     return true;
@@ -1109,13 +1132,13 @@ struct LocalScheduler::Impl {
         if (measured) after.record(before,elapsed.count(),out);
     }
 
-    void dispatch_due(Lock& lock,Steady::time_point permit_until) {
+    void dispatch_due(Lock& lock,Steady::time_point permit_until,MailboxRelease* release=nullptr) {
         // With no active producer, no earlier output can arrive between
         // equal-start decisions. Each slot still freezes and claims separately.
         const auto count = in_flight || stopping ? 1 : commands[next].batch;
         const auto end = next+count;
         while (next<end) {
-            if (!dispatch(lock,commands[next],permit_until)) {
+            if (!dispatch(lock,commands[next],permit_until,count==1 ? release : nullptr)) {
                 dispatch_issue = Diagnostic{Error::Invariant,commands[next].slot->task.id,"invalid CPU handoff"};
                 return;
             }
@@ -1201,6 +1224,7 @@ struct LocalScheduler::Impl {
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
         Time observer_return = -1;
+        MailboxRelease release;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             if (dispatch_error) std::rethrow_exception(dispatch_error);
             if (dispatch_issue) return dispatch_issue;
@@ -1215,7 +1239,7 @@ struct LocalScheduler::Impl {
                 const bool tracing = handoffs && next<commands.size() &&
                                      (audit_dispatch || commands[next].slot->start==plan.boundary().at);
                 std::optional<Steady::time_point> deadline;
-                auto supervise = [&] {
+                auto release_scheduler = [&] {
                     if (audit_locks && audit_dispatch && handoffs && in_flight) {
                         measure_opening(unlock.begin,unlock.end,unlock.activity,[&] {
                             unlock.releasing = now()-plan.boundary().at;
@@ -1223,6 +1247,18 @@ struct LocalScheduler::Impl {
                             unlock.released = now()-plan.boundary().at;
                         });
                     } else lock.unlock();
+                };
+                // No scheduler lock reacquisition, lease extension or user
+                // callback while the granted mailbox is held. Keep the signal
+                // outside the next decision's supervision measurement.
+                if (release.inbox) {
+                    release_scheduler();
+                    if (release.sample) release.sample->mailbox_releasing = now()-plan.boundary().at;
+                    release.inbox.unlock();
+                    if (release.signal) wake(*release.signal,release.sample);
+                }
+                auto supervise = [&] {
+                    if (lock) release_scheduler();
                     deadline = hooks.supervise();
                     if (audit_locks && in_flight) {
                         Time begin,end;
@@ -1254,6 +1290,9 @@ struct LocalScheduler::Impl {
                     // A receipt posted during callbacks stays queued through
                     // the immediate loop restart. Reuse the relock field for
                     // that return, never the subsequent supervision check.
+                    if (audit_locks && audit_dispatch && handoffs &&
+                        (trace.activity==DispatcherActivity::Timer || trace.activity==DispatcherActivity::Observer))
+                        handoffs[lane->receipt->command->record-report.records.data()].dispatch_interval = dispatch_interval;
                     if (audit_locks && trace.activity==DispatcherActivity::Observer)
                         trace.relocking = observer_return;
                     if (audit_locks && trace.activity==DispatcherActivity::Control) {
@@ -1301,21 +1340,27 @@ struct LocalScheduler::Impl {
                 if (hooks.terminal || !events.empty()) {
                     if (receipt_lane && notifications.size()>1) prioritize_publication();
                     if (samples) activity = DispatcherActivity::Observer;
-                    lock.unlock();
                     bool ok = true;
-                    if (hooks.timing)
-                        for (const auto& e : events) hooks.timing(e);
-                    if (hooks.terminal)
-                        for (const auto* cmd : notifications) {
-                            if (samples) {
-                                const auto& s = sample_for(*cmd);
-                                *receipt_trace = s.trace;
-                                receipt_trace->notifying = s.notifying.load(std::memory_order_relaxed);
+                    auto observe_batch = [&] {
+                        lock.unlock();
+                        if (hooks.timing)
+                            for (const auto& e : events) hooks.timing(e);
+                        if (hooks.terminal)
+                            for (const auto* cmd : notifications) {
+                                if (samples) {
+                                    const auto& s = sample_for(*cmd);
+                                    *receipt_trace = s.trace;
+                                    receipt_trace->notifying = s.notifying.load(std::memory_order_relaxed);
+                                }
+                                if (!hooks.terminal(*cmd->record)) ok = false;
                             }
-                            if (!hooks.terminal(*cmd->record)) ok = false;
-                        }
-                    if (audit_locks && in_flight) observer_return = now();
-                    lock.lock();
+                        if (audit_locks && in_flight) observer_return = now();
+                        lock.lock();
+                    };
+                    if (audit_locks && audit_dispatch && handoffs && in_flight)
+                        measure_opening(dispatch_interval.begin,dispatch_interval.end,
+                                        dispatch_interval.activity,observe_batch);
+                    else observe_batch();
                     if (!ok) stopping = true;
                     events.clear();
                     notifications.clear();
@@ -1365,7 +1410,7 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const bool second = deferred!=nullptr;
-            dispatch_due(lock,permit_until);
+            dispatch_due(lock,permit_until,release_mailbox_after_scheduler && hooks.supervise ? &release : nullptr);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // With a priority source outstanding, let the next supervision
             // call provide the unlock. An extra unlock/relock here can park

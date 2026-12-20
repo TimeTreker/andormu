@@ -138,6 +138,14 @@ struct OpeningHandoff {
         Time begin = -1, releasing = -1, released = -1, end = -1;
         Activity activity{};
     } control_unlock{};
+    // Optional selected grant, after releasing the scheduling mutex and
+    // immediately before unlocking the worker mailbox.
+    Time mailbox_releasing = -1;
+    // Timer or terminal observer interval containing this enqueue.
+    struct DispatchInterval {
+        Time begin = -1, end = -1;
+        Activity activity{};
+    } dispatch_interval{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.

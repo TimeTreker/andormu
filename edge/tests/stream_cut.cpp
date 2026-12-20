@@ -529,6 +529,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.receipt_wake = ReceiptWake::Unlocked;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.release_mailbox_after_scheduler = true;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.receipt_post_spin_us = 8;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;

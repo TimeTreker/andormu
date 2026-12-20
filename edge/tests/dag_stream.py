@@ -770,6 +770,20 @@ pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_
 poll = poll_log[0][3]["receipt_poll"]
 assert poll["exit"] == "interrupt" and poll["count"] == 2 and poll["after_claim"]
 assert poll["skipped"] == 1 and poll["begin_us"] == 24 and poll["end_cpu"] == 15
+mailbox_row = poll_row.replace(b"12 15 19", b"12 15 mailbox 23 interval 24 30 1200 0 1 19")
+mailbox_log = []
+pressure.parse(mailbox_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=mailbox_log)
+assert mailbox_log[0][3]["mailbox_releasing_us"] == 23
+assert mailbox_log[0][3]["dispatch_interval"]["activity"]["involuntary"] == 1
+for before, bad in ((b"mailbox 23", b"mailbox 22"), (b"mailbox 23", b"mailbox 24"),
+                    (b"24 30 1200", b"22 30 1200"), (b"24 30 1200", b"31 30 1200"),
+                    (b"24 30 1200", b"24 30 8000")):
+    try:
+        pressure.parse(mailbox_row.replace(before, bad), False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid mailbox or dispatcher interval accepted")
 post_row = poll_row.replace(b"12 15 19", b"12 15 post 2 8 26 34 unlock 23 24 29 30 1010 0 1 19")
 post_log = []
 pressure.parse(post_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=post_log)

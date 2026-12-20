@@ -116,10 +116,17 @@ int main(int argc,char** argv) {
                                               << p.count << ' ' << p.begin << ' ' << p.until << ' ' << p.end
                                               << ' ' << int(p.exit) << ' ' << p.begin_cpu << ' ' << p.end_cpu;
                                     if (p.other_cpu) std::cout << " different_cpu " << p.cpu_skips;
+                                    if (h.mailbox_releasing>=0) std::cout << " mailbox " << h.mailbox_releasing;
                                     const auto& post = h.receipt_post;
                                     if (post.path!=OpeningHandoff::ReceiptPost::Path::Inactive)
                                         std::cout << " post " << int(post.path) << ' ' << post.budget_us
                                                   << ' ' << post.begin << ' ' << post.until;
+                                }
+                                if (locks && h.dispatch_interval.begin>=0) {
+                                    const auto& d = h.dispatch_interval;
+                                    std::cout << " interval " << d.begin << ' ' << d.end << ' '
+                                              << d.activity.cpu_ns << ' ' << d.activity.voluntary << ' '
+                                              << d.activity.involuntary;
                                 }
                                 if (locks && h.control_unlock.begin>=0) {
                                     const auto& u = h.control_unlock;
