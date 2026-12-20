@@ -745,6 +745,40 @@ for bad in (b"-1 44 0", b"27 47 0", b"45 44 1", b"28 45 1001", b"28 45 -1"):
         pass
     else:
         raise AssertionError("invalid signal tag accepted")
+poll_row = tagged.replace(b"100 19", b"100 poll 12 14 100 1 1 2 24 123 28 1 12 15 19")
+poll_log = []
+pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=poll_log)
+poll = poll_log[0][3]["receipt_poll"]
+assert poll["exit"] == "interrupt" and poll["count"] == 2 and poll["after_claim"]
+assert poll["skipped"] == 1 and poll["begin_us"] == 24 and poll["end_cpu"] == 15
+poll_sample = dict(published=83, deadline=82, queue=(28, 28, 78, 1, 1))
+poll_rows = [(poll_log[0][3], poll_sample)]
+for cpu in (12, -1):
+    updated = dict(poll, after_claim=False, claim_cpu=cpu, skipped=0)
+    poll_rows.append((dict(poll_log[0][3], claimed_us=73, receipt_poll=updated), dict(published=-1)))
+cpu_stats = stream_publication.poll_stats(poll_rows, 50)
+assert cpu_stats["different"]["interrupt"] == cpu_stats["different"]["changed_poll_cpu"] == 1
+assert cpu_stats["different"]["late"] == cpu_stats["different"]["slow_queue"] == 1
+for placement in ("same", "unknown"):
+    assert cpu_stats[placement]["absent"] == cpu_stats[placement]["claim_delayed"] == 1
+    assert cpu_stats[placement]["grant_to_claim"]["max_us"] == 50
+    assert cpu_stats[placement]["claim_after_poll"] == 1
+empty_poll = [-1, -1, 100, 1, 2, 0, -1, -1, -1, 0, -1, -1]
+assert "exit" not in pressure.receipt_poll(empty_poll, 23, 24)
+record = [12, 12, 100, 1, 0, 1, 24, 123, 130, 2, 12, 12]
+assert pressure.receipt_poll(record, 23, 24)["exit"] == "budget"
+for reason, name in ((3, "check"), (4, "release")):
+    assert pressure.receipt_poll(record[:7]+[33, 33, reason, 12, 12], 23, 24)["exit"] == name
+for i, bad in ((0, -2), (1, 2**31), (2, 0), (2, 1001), (3, 2), (4, -1), (5, 0),
+               (6, 23), (7, 124), (7, 122), (8, 122), (9, 0), (9, 5), (10, -2)):
+    corrupt = record.copy()
+    corrupt[i] = bad
+    try:
+        pressure.receipt_poll(corrupt, 23, 24)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid poll accepted")
 # An interior pair is classified by actual grant order, not argument order.
 # Count a late claim only once, even when both claims miss.
 for first_timer, second_timer, kind in ((False, False, "neither"), (True, False, "first"),

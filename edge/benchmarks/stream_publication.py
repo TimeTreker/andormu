@@ -84,6 +84,38 @@ def absent_timing(sample, commands, producer):
     return finish - start, overlap
 
 
+def poll_stats(rows, threshold):
+    """Group by point samples. A shared CPU ID does not prove preemption."""
+    counts = defaultdict(Counter)
+    delays = defaultdict(list)
+    for command, sample in rows:
+        poll = command["receipt_poll"]
+        sent, claim = command["dispatched_us"], command["claimed_us"]
+        a, b = poll["dispatch_cpu"], poll["claim_cpu"]
+        key = "unknown" if min(a, b) < 0 else "same" if a == b else "different"
+        group = counts[key]
+        group["grants"] += 1
+        delays[key].append(claim - sent)
+        group["claim_delayed"] += int(claim - sent >= threshold)
+        group["skipped_unclaimed"] += int(poll["skipped"] > 0)
+        group["iterations"] += poll["count"]
+        if poll["count"]:
+            group["polled"] += 1
+            group[poll["exit"]] += 1
+            group["claim_after_poll"] += int(claim > poll["end_us"])
+            start, stop = poll["begin_cpu"], poll["end_cpu"]
+            if min(start, stop) >= 0:
+                group["known_poll_cpu"] += 1
+                group["changed_poll_cpu"] += int(start != stop)
+        if sample["published"] < 0:
+            group["absent"] += 1
+        else:
+            group["late"] += int(sample["published"] > sample["deadline"])
+            queued, _, acquired, _, _ = sample["queue"]
+            group["slow_queue"] += int(acquired - queued >= threshold)
+    return {k: dict(group, grant_to_claim=percentiles(delays[k])) for k, group in counts.items()}
+
+
 def verify(root, data, nodes, *, queue_threshold_us=None):
     if queue_threshold_us is not None and (type(queue_threshold_us) is not int or queue_threshold_us <= 0):
         raise ValueError("expected a positive queue threshold")
@@ -92,6 +124,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     counts = defaultdict(Counter)
     slow = defaultdict(lambda: defaultdict(list))
     lock_counts = defaultdict(Counter)
+    polls = defaultdict(list)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
@@ -111,6 +144,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             key = run["load"], run["deployment"], node
             total = counts[key]
             total["bound"] += 1
+            if dispatch and "receipt_poll" in commands[producer][1]:
+                polls[key].append((commands[producer][1], sample))
             if dispatch and commands[producer][1].get("timer_wake"):
                 total["timer_wake"] += 1
             published = sample["published"]
@@ -196,6 +231,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             if queue_threshold_us is not None:
                 groups[-1]["slow_queue"] = dict(threshold_us=queue_threshold_us,
                                                  by_activity={k: len(v) for k, v in slow[key].items()})
+                if polls[key]:
+                    groups[-1]["receipt_poll"] = poll_stats(polls[key], queue_threshold_us)
                 if slow[key]:
                     groups[-1]["slow_queue"]["receipt_wakes"] = {
                         k: receipt_wakes(v, queue_threshold_us) for k, v in slow[key].items()

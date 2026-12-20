@@ -153,6 +153,30 @@ def lock_interval(row, queue, stages, timeline, published):
                 activity=thread_activity(reading, relocking, queue[2]))
 
 
+def receipt_poll(fields, sent, claim):
+    """Last bounded poll, relative to the command's original dispatch window."""
+    if len(fields) != 12:
+        raise ValueError("short receipt poll")
+    dispatch_cpu, claim_cpu, budget, gated, skipped, count, begin, until, end, reason, first, last = map(int, fields)
+    if (not 0 <= sent <= claim or not 0 <= budget <= 1000 or gated not in (0, 1) or
+            min(skipped, count) < 0 or max(skipped, count) >= 2**64 or
+            (skipped and not gated) or ((count or gated) and not budget) or
+            min(dispatch_cpu, claim_cpu, first, last) < -1 or max(dispatch_cpu, claim_cpu, first, last) >= 2**31):
+        raise ValueError("invalid receipt poll configuration")
+    sample = dict(dispatch_cpu=dispatch_cpu, claim_cpu=claim_cpu, budget_us=budget,
+                  after_claim=bool(gated), skipped=skipped, count=count)
+    if not count:
+        if (begin, until, end, reason, first, last) != (-1, -1, -1, 0, -1, -1):
+            raise ValueError("interval on absent receipt poll")
+        return sample
+    if (not (claim if gated else sent) <= begin <= until <= sent + budget or
+            not begin <= end < 2**63 or not 1 <= reason <= 4 or
+            (reason != 1 and end < until) or (reason == 2 and until != sent + budget)):
+        raise ValueError("invalid receipt poll interval")
+    return dict(sample, begin_us=begin, until_us=until, end_us=end, begin_cpu=first, end_cpu=last,
+                exit=("interrupt", "budget", "check", "release")[reason-1])
+
+
 def worker_signal(row, queue):
     """Check the producer's post-drain signal against its immutable live receipt."""
     queued, observed, _, _, first = queue
@@ -455,6 +479,9 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             signals[key] = (begin + sending, begin + sent_at)
                         commands[key].update(receipt_notifying_us=sending, receipt_notified_us=sent_at,
                                              interior_floor_us=floor)
+                        if events[:1] == ["poll"]:
+                            commands[key]["receipt_poll"] = receipt_poll(events[1:13], sent, claim)
+                            events = events[13:]
                     if signal == -3:
                         commands[key]["timer_wake"] = True
                     if activity:

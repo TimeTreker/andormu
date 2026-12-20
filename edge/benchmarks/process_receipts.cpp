@@ -109,6 +109,13 @@ int main(int argc,char** argv) {
                                 if (h.deferred_wake) std::cout << " deferred";
                                 if (locks) std::cout << " receipt " << h.receipt_notifying << ' '
                                                      << h.receipt_notified << ' ' << h.interior_floor_us;
+                                if (locks && h.receipt_poll.selected) {
+                                    const auto& p = h.receipt_poll;
+                                    std::cout << " poll " << p.dispatch_cpu << ' ' << p.claim_cpu << ' '
+                                              << p.budget_us << ' ' << p.after_claim << ' ' << p.skipped << ' '
+                                              << p.count << ' ' << p.begin << ' ' << p.until << ' ' << p.end
+                                              << ' ' << int(p.exit) << ' ' << p.begin_cpu << ' ' << p.end_cpu;
+                                }
                                 if (activity) {
                                     std::cout << ' ' << h.checking;
                                     for (const auto& a : {h.supervision,h.notification})
