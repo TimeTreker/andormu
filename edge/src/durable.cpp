@@ -179,12 +179,8 @@ bool DurableFile::stage_window(const ipc::wire::Writer& next,bool defer_marker_r
            reserve_window(defer_marker_reclaim,times);
 }
 
-bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t body_bytes,
-                                    StageTimes* times,bool direct_4k) {
-    if (times) *times = {};
-    if (direct_4k && body_bytes!=direct_bytes-overhead) return false;
-    if (!body_bytes || body_bytes>limit || read_only_ || !owned() || stage_!=Stage::Idle ||
-        !prepared_record_.empty()) return false;
+bool DurableFile::release_retired() {
+    if (read_only_ || !owned() || stage_!=Stage::Idle || !prepared_record_.empty()) return false;
     // The previous name no longer carries recovery authority. Let the
     // planner pay for the last reference to its unlinked inode.
     for (auto* slot : {&retired_,&retired_checkpoint_}) {
@@ -193,6 +189,14 @@ bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t bo
         *slot = -1;
         if (::close(fd)) { failed_ = true; return false; }
     }
+    return true;
+}
+
+bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t body_bytes,
+                                    StageTimes* times,bool direct_4k) {
+    if (times) *times = {};
+    if (direct_4k && body_bytes!=direct_bytes-overhead) return false;
+    if (!body_bytes || body_bytes>limit || !release_retired()) return false;
     if (!stage(next,times ? &times->intent : nullptr)) return false;
     if (prepared_<0 && direct_4k) { failed_ = true; return false; }
     stage_ = Stage::Intent;

@@ -64,6 +64,9 @@ public:
                       std::size_t body_bytes=window_bytes,StageTimes* times=nullptr,bool direct_4k=false);
     // The planner may pause between these calls. Neither the next intent
     // nor a new checkpoint may be published in that intermediate state.
+    // Release only references to replaced images after durable publication.
+    // Safe to repeat before scheduling the next prewrite.
+    bool release_retired();
     bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k);
     // A precreated pending name has no recovery authority.
     bool reserve_window(bool defer_marker_reclaim,StageTimes*,bool precreate=false);

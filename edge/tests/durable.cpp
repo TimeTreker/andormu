@@ -83,7 +83,7 @@ constexpr Ruling first{{15,81,anchor,next,16,20},Verdict::Commit};
 constexpr Ruling second{{16,82,next,later,30,35},Verdict::Abort};
 Time clock_at() { return 5; }
 
-int pins(const struct stat& image) {
+int pins(const struct stat& image,int* found=nullptr) {
     int count = 0;
     for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
         const int fd = std::stoi(entry.path().filename().string());
@@ -94,6 +94,7 @@ int pins(const struct stat& image) {
         const int flags = fcntl(fd,F_GETFL);
         CHECK(flags>=0);
         if (!(flags&O_PATH)) continue;
+        if (found) *found = fd;
         CHECK(fcntl(fd,F_GETFD)==FD_CLOEXEC);
         ++count;
     }
@@ -263,7 +264,7 @@ void direct_window() {
     }
 }
 
-void deferred_reclaim(bool marker,bool checkpoint) {
+void deferred_reclaim(bool marker,bool checkpoint,bool early) {
     using detail::DurableFile;
     Directory dir;
     auto owner = DurableFile::open(dir.path,true);
@@ -277,18 +278,48 @@ void deferred_reclaim(bool marker,bool checkpoint) {
     CHECK(owner->stage_window(next,marker));
     const int expected = owner->reserved() && marker;
     const int held = owner->reserved() && checkpoint;
+    CHECK(!owner->release_retired()); // still awaiting the cut
     CHECK(pins(first)==expected && owner->load()==active.bytes);
     CHECK(owner->save_window(body) && owner->load()==body.bytes);
     CHECK(!stat((dir.path+"/image").c_str(),&cut));
     CHECK(pins(first)==expected && !owner->save(active,nullptr,checkpoint) && !pins(cut));
+    CHECK(!owner->release_retired()); // the next intent is still private
     CHECK(owner->save(next,nullptr,checkpoint) && owner->load()==next.bytes);
     CHECK(pins(first)==expected && pins(cut)==held);
     CHECK(!stat((dir.path+"/image").c_str(),&second));
+    if (early) {
+        CHECK(owner->release_retired() && owner->release_retired());
+        CHECK(!pins(first) && !pins(cut) && owner->load()==next.bytes);
+    }
     CHECK(owner->stage_window(active,marker));
     CHECK(!pins(first) && !pins(cut) && pins(second)==expected);
     owner.reset();
     auto view = DurableFile::inspect(dir.path);
-    CHECK(!pins(second) && view && view->load()==next.bytes);
+    CHECK(!pins(second) && view && !view->release_retired() && view->load()==next.bytes);
+}
+
+void failed_reclaim() {
+    using detail::DurableFile;
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    ipc::wire::Writer active,intent,body;
+    active.put(1);
+    intent.put(2);
+    body.put(3);
+    CHECK(owner && owner->save(active) && owner->stage_window(intent,true));
+    if (!owner->reserved()) return; // no O_TMPFILE support, no pinned inode
+    struct stat original{};
+    CHECK(!stat((dir.path+"/image").c_str(),&original));
+    CHECK(owner->save_window(body) && owner->save(intent));
+    // Lose only the fixture's pin. No new descriptor before release_retired.
+    int fd = -1;
+    CHECK(pins(original,&fd)==1 && fd>=0);
+    CHECK(!close(fd));
+    CHECK(!owner->release_retired() && !owner->owned());
+    CHECK(!owner->stage_window(active) && !owner->save(active));
+    owner.reset();
+    auto view = DurableFile::inspect(dir.path);
+    CHECK(view && view->load()==intent.bytes);
 }
 
 void sealed_window() {
@@ -504,9 +535,10 @@ int main() {
     direct_window();
     precreated_window();
     sealed_window();
+    failed_reclaim();
     early_directory_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
-        deferred_reclaim(marker,checkpoint);
+        for (bool early : {false,true}) deferred_reclaim(marker,checkpoint,early);
     Directory inspect;
     using detail::DurableFile;
     CHECK(!DurableFile::inspect(inspect.path));

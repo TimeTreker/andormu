@@ -68,6 +68,7 @@ public:
     bool prepare(const std::string& process,const OperatorRegistry::Nodes&) const;
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool stage_intent(RunId);
+    bool release_retired() { return !standby && file && file->release_retired(); }
     bool stage_next_intent(RunId,StageTimes*);
     bool reserve_window(RunId,StageTimes*);
     bool begin(RunId,SyncTimes* = nullptr);

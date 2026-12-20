@@ -527,7 +527,6 @@ class Lookahead {
                 // or publish intent here, even when the current drain is late.
                 const bool scheduled = storage_at!=steady_clock::time_point{};
                 if (scheduled) validate();
-                if (!await_storage(storage_at)) return;
                 // A successor diagnostic still belongs to take(). The
                 // incumbent needs its own storage to commit the current cut.
                 const bool ok = !stage || stage();
@@ -562,6 +561,12 @@ public:
         }
         changed.notify_one();
         thread.join();
+    }
+    bool await_staging(detail::StreamCut& cut) {
+        // Only an incumbent with a durable intent reaches this job. Drop
+        // the previous inode references while there is still planning time.
+        if (storage_at==steady_clock::time_point{}) return true;
+        return cut.release_retired() && await_storage(storage_at);
     }
     bool await_reservation() { return await_storage(reserve_at); }
     void anticipate_intent(Time origin,Time boundary) {
@@ -1271,6 +1276,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 const bool trace = cut && hooks.commit_trace;
                 if (trace) preparation = {};
                 if (cut) storage = [&cut,run,&preparation,&ahead,trace] {
+                    if (!ahead.await_staging(*cut)) return false;
                     if (run.version==UINT64_MAX) return true; // successor check reports overflow
                     auto* times = trace ? &preparation.sync : nullptr;
                     if (trace) preparation.start = now_us();
