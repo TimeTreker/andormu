@@ -126,7 +126,7 @@ void handoff(bool priority,bool ranked=false,Time phase=0) {
 }
 
 enum class SecondPermit { Grant, Revoke, Stop };
-enum class Wake { Paired, PriorityPair, Unlocked };
+enum class Wake { Paired, PriorityPair, Unlocked, Timer };
 void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Paired) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
@@ -140,9 +140,10 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     }
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
-    if (mode!=Wake::Unlocked) rotation.polling.wake_pair = {"two","one"};
+    if (mode==Wake::Paired || mode==Wake::PriorityPair) rotation.polling.wake_pair = {"two","one"};
     if (mode!=Wake::Paired) {
-        rotation.polling.unlock_receipt_wake = mode==Wake::Unlocked;
+        if (mode==Wake::Unlocked) rotation.polling.receipt_wake = ReceiptWake::Unlocked;
+        if (mode==Wake::Timer) rotation.polling.receipt_wake = ReceiptWake::Timer;
         rotation.polling.receipt_lane = "one";
         rotation.polling.receipt_poll_us = 40;
     }
@@ -181,14 +182,17 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
         CHECK(report.records[1].outcome==CpuOutcome::Completed);
         CHECK(report.records[2].outcome==CpuOutcome::Completed);
         CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
-        CHECK((traces[0].notified==-2)==(!different_limit && mode!=Wake::Unlocked));
-        if (mode==Wake::Unlocked) {
+        CHECK((traces[0].notified==-2)==(!different_limit && !rotation.polling.wake_pair.empty()));
+        if (mode==Wake::Unlocked || mode==Wake::Timer) {
             CHECK(traces[0].notifying>=traces[0].dispatched);
             CHECK(traces[0].notified<=traces[1].checking);
         }
         CHECK(traces[1].notifying>=traces[1].dispatched);
         CHECK(traces[1].notified<=traces[2].checking);
-        CHECK(traces[2].notifying>=traces[2].dispatched); // unpaired second tick
+        // A timer that has already expired must fall back to a real wake.
+        if (traces[2].notifying==-3)
+            CHECK(mode==Wake::Timer && traces[2].notified==-3 && traces[2].notification.cpu_ns==-1);
+        else CHECK(traces[2].notifying>=traces[2].dispatched);
     }
 }
 
@@ -430,7 +434,7 @@ int main() {
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
-    for (auto mode : {Wake::PriorityPair,Wake::Unlocked}) {
+    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer}) {
         wake_pair(SecondPermit::Stop,false,mode);
         wake_pair(SecondPermit::Revoke,false,mode);
         wake_pair(SecondPermit::Grant,false,mode);
@@ -511,7 +515,7 @@ int main() {
     advanced.interior_poll_us = 1000;
     advanced.interior_poll_lanes = {"io"};
     advanced.stream_receipt_lane = "io";
-    advanced.unlock_receipt_wake = true;
+    advanced.receipt_wake = ReceiptWake::Unlocked;
     bool waited = false;
     extended.retired = [&](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
@@ -527,7 +531,11 @@ int main() {
                 const auto first = !index && domain==2 ? 2*step : frame.begin_us;
                 CHECK(sample.rank==static_cast<std::size_t>((r.planned-first)/step));
                 CHECK(sample.decision>=r.planned-frame.begin_us);
-                CHECK(sample.unlocked_wake==(domain==1));
+                CHECK(sample.unlocked_wake==(domain==1 && advanced.receipt_wake==ReceiptWake::Unlocked));
+                if (sample.notified==-3) {
+                    CHECK(sample.notifying==-3 && advanced.receipt_wake==ReceiptWake::Timer);
+                    CHECK(domain==1 && r.planned>frame.begin_us && sample.dispatched>=sample.decision);
+                } else CHECK(sample.notifying>=sample.dispatched && sample.notified>=sample.notifying);
                 CHECK(sample.interior_floor_us==(domain==1 && r.planned>frame.begin_us ? 1000 : 0));
                 const auto& w = sample.wait;
                 using Kind = OpeningHandoff::Wait::Kind;
@@ -548,6 +556,14 @@ int main() {
     const auto final = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(waited && final.pool_slots==8 && final.tasks==14 && final.completed==14);
+    advanced.receipt_wake = ReceiptWake::Timer;
+    auto polling = longer;
+    polling.graph.cpu.adaptive_wait = AdaptiveWait{10,100,1};
+    CHECK(failed(deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    const auto timed = std::get<StreamReport>(
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
+    CHECK(timed.completed==14 && timed.timing_pass());
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));

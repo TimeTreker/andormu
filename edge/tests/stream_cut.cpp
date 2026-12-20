@@ -403,7 +403,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.interior_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
-    changed.unlock_receipt_wake = true;
+    changed.receipt_wake = ReceiptWake::Timer;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed.receipt_wake = ReceiptWake::Unlocked;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.receipt_poll_us = 0;

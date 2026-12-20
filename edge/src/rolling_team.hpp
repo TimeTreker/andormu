@@ -32,7 +32,7 @@ struct Rotation {
     std::vector<std::string> wake_pair{};
     std::string receipt_lane{};
     Time receipt_poll_us = 0;
-    bool unlock_receipt_wake = false;
+    ReceiptWake receipt_wake = ReceiptWake::Locked;
 };
 class WindowTeam {
     struct Worker {

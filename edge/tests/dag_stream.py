@@ -673,6 +673,26 @@ def absent_signal(rows, sample=unpublished):
 assert absent_signal(ordered["handoffs"]) == (7, 2)
 assert absent_signal(paired["handoffs"]) == (7, 0)
 assert absent_signal(paired["handoffs"], dict(unpublished, finish=115)) == (12, 1)
+# A due timer has no notification interval. It is only valid after
+# the opening, on an actual handoff, with no notification counters.
+timed_row = (b"0 z/0 1 0 3 0 0 0 0 20 28 1 -5 -1 0 0 1 "
+             b"0 21 22 23 -3 -3 19 1 0 0 -1 -1 -1 0\n")
+timed_log = []
+pressure.parse(timed_row, False, 1, {}, 0, 0, dispatch=True, command_log=timed_log)
+assert timed_log[0][3]["timer_wake"] and timed_log[0][3]["notification"] is None
+for bad in (timed_row.replace(b"-3 -3", b"-3 -1"), timed_row.replace(b"-1 -1 -1", b"0 0 0"),
+            timed_row.replace(b"0 20 28", b"0 0 28")):
+    try:
+        pressure.parse(bad, False, 1, {}, 0, 0, dispatch=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid timer signal accepted")
+assert stream_publication.absent_timing(dict(unpublished, planned=120, start=123, finish=140),
+                                        {"z/0": (20, timed_log[0][3])}, "z/0") == (17, 0)
+assert stream_publication.signal_overlap(None, 100, 120) == 0
+assert stream_publication.signal_overlap((101, 111), 104, 120) == 7
+assert stream_publication.signal_overlap((101, 111), 90, 100) == 0
 other = paired["handoffs"]
 for invalid in (dict(other, **{"a/0": dict(other["a/0"], domain=2)}),
                 dict(other, **{"z/0": dict(other["z/0"], claimed_us=9)})):

@@ -14,22 +14,39 @@ def percentiles(samples):
                 p99_us=values[(99*n-1)//100], p999_us=values[(999*n-1)//1000], max_us=values[-1])
 
 
-def absent_timing(sample, commands, producer):
-    """Intersect a started, unpublished callback with its own wake signal."""
+def wake_interval(sample, commands, producer):
+    """Return the real notification on the producer clock, or None for a due timer."""
     offset, command = commands[producer]
     begin = sample["planned"] - offset
     if begin + command["claimed_us"] != sample["start"]:
-        raise ValueError("inconsistent unpublished claim")
+        raise ValueError("inconsistent producer claim")
     if "shared_with" in command:
         other, partner = commands[command["shared_with"]]
         if other != offset or any(partner[k] != command[k] for k in ("domain", "window")):
             raise ValueError("inconsistent shared wake")
         command = partner
-    start, finish = sample["start"], sample["finish"]
     signal, returned = command["notifying_us"], command["notified_us"]
-    if not 0 <= signal <= returned or not 0 <= start <= finish:
-        raise ValueError("invalid unpublished handoff")
-    overlap = max(0, min(finish, begin + returned) - max(start, begin + signal))
+    if not 0 <= sample["start"] <= sample["finish"]:
+        raise ValueError("invalid producer interval")
+    if command.get("timer_wake"):
+        if not offset or (signal, returned) != (-3, -3):
+            raise ValueError("invalid timer wake")
+        return None
+    if not 0 <= signal <= returned:
+        raise ValueError("invalid producer notification")
+    return begin + signal, begin + returned
+
+
+def signal_overlap(interval, start, end):
+    if interval is None:
+        return 0
+    return max(0, min(end, interval[1]) - max(start, interval[0]))
+
+
+def absent_timing(sample, commands, producer):
+    """Intersect a started, unpublished callback with its own wake signal."""
+    start, finish = sample["start"], sample["finish"]
+    overlap = signal_overlap(wake_interval(sample, commands, producer), start, finish)
     return finish - start, overlap
 
 
@@ -60,6 +77,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             key = run["load"], run["deployment"], node
             total = counts[key]
             total["bound"] += 1
+            if dispatch and commands[producer][1].get("timer_wake"):
+                total["timer_wake"] += 1
             published = sample["published"]
             if published < 0:
                 total["absent"] += 1
@@ -76,6 +95,11 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             checking, checked, retired, encoding = sample["stages"]
             queued, _, acquired, state, _ = sample["queue"]
             costs = intervals[key]
+            if dispatch:
+                interval = wake_interval(sample, commands, producer)
+                during = signal_overlap(interval, queued, acquired)
+                costs["queue_during_signal"].append(during)
+                total["queue_signal_threshold"] += int(during >= queue_threshold_us)
             costs["queue"].append(acquired - queued)
             costs["receipt"].append(retired - finish)
             costs["notification"].append(encoding - retired)

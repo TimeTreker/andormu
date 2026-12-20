@@ -62,6 +62,8 @@ struct CpuProgram {
 enum class CpuClock { Steady, Manual };
 enum class CpuOutcome { Completed, Failed, Expired, Cancelled, Rejected };
 
+enum class ReceiptWake { Locked, Unlocked, Timer }; // supervised priority source only
+
 // Optional stream diagnostics sampled under the scheduler mutex. Activity
 // describes the unlocked dispatcher path, not the kernel's thread state.
 enum class DispatcherActivity { Handoff, Timer, Drain, Poll, Control, Observer };
@@ -89,6 +91,7 @@ struct OpeningHandoff {
     Time checked = -1, decision = -1;
     // -2 for both notification times means the next rank carries
     // the shared signal. A rejected partner forces an individual signal.
+    // -3 for both means this command's own mailbox timer replaces the signal.
     Time dispatched = -1, notifying = -1, notified = -1;
     // Optional per-thread measurements. Keep missing values distinct from
     // a successful interval without a context switch.

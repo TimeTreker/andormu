@@ -589,6 +589,8 @@ T257 · [规划预唤醒对照](../review/STREAM_INTENT_POLL.zh-CN.md)排队 P50
 
 T258 · [锁外通知](../applications/autodrive/processes-receipt-unlock.yaml)只对指定的优先源生效。保留原时间定义和阻塞通知，检查点身份区分两种策略。默认仍在锁内通知。
 
+T259 · [按预约定时等待](../applications/autodrive/processes-receipt-timer.yaml)新增 `stream_receipt_wake: timer`。只对窗内已到时且仍在等待同一命令的独立优先源省略通知。默认仍为 `locked`。
+
 从 `2d88c76` 起第 5/18 轮 · 本轮基线 `712fce8`。Release 69/69、CUDA 85/85、ASan + UBSan 69/69。计时压力 1/120（仅轻载），主图磁盘接管 4/320，生产验收仍未通过。下一轮优先验证工作线程已在主动等待时能否安全省略通知，保留阻塞回退和监督。按目标深度对照第四窗预写与正文同步尖峰，检查首窗退化。
 
 ## 剩余工作

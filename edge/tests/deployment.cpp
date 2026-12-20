@@ -106,10 +106,13 @@ int main() {
     const std::string preferred = "{x: [io,cpu]}\n  stream_receipt_lane: ";
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
-    CHECK(!priority.unlock_receipt_wake);
+    CHECK(priority.receipt_wake==ReceiptWake::Locked);
     const std::string wake = preferred+"io\n  stream_receipt_wake: ";
-    CHECK(!std::get<ProcessLayout>(parse(wake+"locked")).unlock_receipt_wake);
-    CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).unlock_receipt_wake);
+    CHECK(std::get<ProcessLayout>(parse(wake+"locked")).receipt_wake==ReceiptWake::Locked);
+    CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).receipt_wake==ReceiptWake::Unlocked);
+    CHECK(std::get<ProcessLayout>(parse(wake+"timer")).receipt_wake==ReceiptWake::Timer);
+    CHECK(std::holds_alternative<Diagnostic>(parse(wake+"timer\n  stream_wake_pair: [cpu,io]")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_receipt_wake: timer")));
     for (auto bad : {"unknown","null","false","[unlocked]","unlocked\n  stream_wake_pair: [io,cpu]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(wake+bad)));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_receipt_wake: unlocked")));

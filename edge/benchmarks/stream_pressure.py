@@ -414,12 +414,15 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             (claim < 0 and (sent, signal, returned) != (-1, -1, -1)) or
                             (claim >= 0 and (control < 0 or not decision <= sent <= claim or
                                              not ((signal, returned) == (-2, -2) or
+                                                  (planned > begin and (signal, returned) == (-3, -3)) or
                                                   sent <= signal <= returned < 2**63)))):
                         raise ValueError(f"invalid handoff trace {line}")
                     checking = control
                     commands[key] = dict(window=index, domain=domain, rank=rank, checked_us=control, decision_us=decision,
                                          dispatched_us=sent, notifying_us=signal, notified_us=returned,
                                          claimed_us=claim)
+                    if signal == -3:
+                        commands[key]["timer_wake"] = True
                     if activity:
                         if len(events) < 7:
                             raise ValueError("short dispatcher activity")

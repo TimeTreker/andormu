@@ -191,6 +191,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [锁外通知](../applications/autodrive/processes-receipt-unlock.yaml)可选 `stream_receipt_wake: unlocked`。省略或指定 `locked` 时保持原行为。启用时必须指定 `stream_receipt_lane`，该通道不能同时加入 `stream_wake_pair`。仅受监督的滚动调度器在完成该通道的授权和邮箱写入后，释放调度锁，发送独立通知并重新取锁。其他通道仍使用原通知顺序。该选项计入恢复签名。修改 `ProcessLayout` 与 `OpeningHandoff` 后需重编译调用方。
 
+[定时唤醒](../applications/autodrive/processes-receipt-timer.yaml)可改用 `stream_receipt_wake: timer`。同样要求独立的优先源通道，且不能启用工作线程主动轮询。工作线程使用本窗原始单调时钟，阻塞到窗内预约时刻。只有在派发器写入邮箱时，工作线程仍登记着同一命令的到期等待，才省去这次通知。窗首、等待已撤销、等待其他命令或工作线程尚未就绪时仍按原路径通知。计时器不授予执行许可，取消、停止和关闭不依赖计时器到期。三种策略的恢复签名互不兼容。
+
+全窗派发记录中，`notifying_us` 和 `notified_us` 同为 −3 表示已交接且由该预约的定时器唤醒。无通知计数器。开启队列阈值后，`stream_publication.py` 对跨域绑定的生产者按实例统计 `timer_wake`。已发布者的 `queue_during_signal` 只计入队至调度器重新持锁与实际通知的交集，`queue_signal_threshold` 统计交集达到阈值的次数。定时唤醒的交集为零。
+
 工作线程仍在取得调度锁后记录完成时刻。调度器在通知中被抢占时，工作线程可能先投递回执，按 `handoff` 记入排队统计。排队增加可能与投递等待缩短同时出现，需联合检查预约至发布、迟交、未发布及下游缺输入。C++ 派发采样的 `unlocked_wake` 仅在实际走锁外通知时置位。
 
 [回执轮询布局](../applications/autodrive/processes-receipt-poll.yaml)另设 `receipt_poll_us: 40`。范围为 0 至 1000 微秒且小于最短窗口，非零时须指定优先通道。只在该通道有未收回执且调度器即将等待时生效。以实际交接时刻为起点，到预算、下个预约、监督或计时检查中最早时刻结束。新回执和停止可打断轮询，重新持锁后重新监督。该项可能增加 CPU 开销。省略两个字段时保持原路径。两项均参与恢复身份。

@@ -134,6 +134,7 @@ struct Lane {
         else ready.notify_one();
     }
     Command* pending = nullptr;
+    const Command* timed_wait = nullptr; // protected by mailbox, never a grant
     std::optional<Time> claimed;
     bool closed = false;
     // Immutable assignment order for worker setup and wake hints.
@@ -169,7 +170,7 @@ struct LocalScheduler::Impl {
     Time interior_poll_us = 0;
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
-    bool unlock_receipt_wake = false;
+    ReceiptWake receipt_wake = ReceiptWake::Locked;
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -398,7 +399,7 @@ struct LocalScheduler::Impl {
                 if (lane!=lanes.end()) {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
-                    unlock_receipt_wake = rotation->unlock_receipt_wake;
+                    receipt_wake = rotation->receipt_wake;
                 }
             }
             audit_dispatch = rotation->audit_dispatch;
@@ -557,11 +558,34 @@ struct LocalScheduler::Impl {
         if (dispatch_error || dispatch_issue) changed.notify_one();
     }
 
+    bool timer_lane(const Lane& lane) const {
+        return receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && !worker_hints() && !lane.wake_gate;
+    }
+
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
         const auto* config = waiting;
-        if ((worker_hints() || !lane.simultaneous.empty()) && !lane.armed)
+        if ((worker_hints() || !lane.simultaneous.empty() || timer_lane(lane)) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
+        if (timer_lane(lane)) {
+            while (!ready() && hint<lane.slots.size()) {
+                const auto* cmd = lane.slots[hint];
+                const auto at = cmd->slot->start;
+                const auto wall = Steady::now();
+                const auto due = release_time(at,wall);
+                if (at==plan.boundary().at || wall>=due) {
+                    ++hint;
+                    continue;
+                }
+                // Set and clear under the same lock as pending. The waiter
+                // must recheck pending before parking again, even on timeout.
+                lane.timed_wait = cmd;
+                lane.ready.wait_until(lock,due,ready);
+                lane.timed_wait = nullptr;
+                // An earlier grant can interrupt this wait. Keep the hint
+                // until the target is reached, including waits capped at 60s.
+            }
+        }
         while (!ready() && hint<lane.simultaneous.size()) {
             const auto first = lane.simultaneous[hint];
             const auto wall = Steady::now();
@@ -938,9 +962,16 @@ struct LocalScheduler::Impl {
                 lane.pending = &cmd;
                 lane.claimed.reset();
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                // The dispatcher is already at or past this release. Only a
+                // waiter on this exact command is guaranteed a due timeout.
+                const bool timed = lane.timed_wait==&cmd;
                 if (inline_receipts) publication.unlock();
                 inbox.unlock();
                 if (sample) sample->dispatched = *r.dispatched-plan.boundary().at;
+                if (timed) {
+                    if (sample) sample->notifying = sample->notified = -3;
+                    return true;
+                }
                 // Defer only the signal. Keep the ordinary supervision, lease,
                 // cancellation and receipt checks between the two decisions.
                 if (cmd.pair_next) {
@@ -950,7 +981,7 @@ struct LocalScheduler::Impl {
                     if (deferred_sample && deferred)
                         deferred_sample->notifying = deferred_sample->notified = -2;
                     deferred = nullptr;
-                    if (unlock_receipt_wake && &lane==receipt_lane && !lane.wake_gate) {
+                    if (receipt_wake==ReceiptWake::Unlocked && &lane==receipt_lane && !lane.wake_gate) {
                         // The grant and mailbox are final. A worker may post
                         // while notify_one returns, but only this dispatcher
                         // collects, after its next supervision check.
@@ -1002,7 +1033,7 @@ struct LocalScheduler::Impl {
     void arm_mailboxes() {
         if (!direct) {
             for (auto& [name,lane] : lanes) {
-                if (!worker_hints() && lane.simultaneous.empty()) continue;
+                if (!worker_hints() && lane.simultaneous.empty() && !timer_lane(lane)) continue;
                 Lock inbox(lane.mailbox());
                 lane.armed = true;
                 inbox.unlock();
