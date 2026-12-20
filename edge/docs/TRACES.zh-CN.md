@@ -525,6 +525,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **已启动未发布（T256）。** `dag_stream` 检查跨窗坐标、部分重叠、共同通知、错误进程和错误领命时刻。[六批摘要](../review/stream-focused-dispatch.json)复算 72 次，原发布分位数与退出码不变。
 
+**意图发布排队与同步（T257）。** [逐次记录](../review/stream-intent-poll-trials.jsonl)核对 320 次尝试，242 次未到目标，74 次拒绝，4 次按时。四批按原时限复核均返回 3。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
