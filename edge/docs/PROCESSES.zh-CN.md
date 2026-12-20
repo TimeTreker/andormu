@@ -120,6 +120,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页封存实验](../applications/autodrive/processes-page-sealed.yaml)采用 `checkpoint_io: sealed_4k`，必须设置 `checkpoint_reserve_bytes: 4096`。每次授权前用新文件发布 4 KiB 在途标记，文件同步、替换及目录同步均先于执行。规划线程核对本窗标记和下一窗身份。首个载荷字节为 0xff，无法作为单页内的合法标签长度。排空后先覆盖其余正文和校验和并执行 fdatasync，再写入完成字节并再次执行 fdatasync。两道数据屏障之间旧标记仍不具备恢复资格。目录项未改变，当前提交无新增目录同步。下一次授权仍须替换并持久化新标记。未预留的末窗及超长记录走完整文件替换路径。
 
+[回读实验](../applications/autodrive/processes-page-readback.yaml)使用 `checkpoint_io: sealed_readback_4k`。规划线程在 `checkpoint_reserve_us` 时核对缓冲区内的标记后，另开只读 `O_DIRECT` 描述符，复核设备、inode、单链接及大小，从偏移零读取完整对齐页，并逐字节比对。只重试 `EINTR`。打开失败、读错、短读或不一致时禁止提交。两次封存同步和恢复规则均保留。此配置参与恢复身份，要求存储支持该读法。直接读请求无法证明数据已落到物理介质。
+
+[缓冲对照](../applications/autodrive/processes-page-buffered-check.yaml)采用相同的 62.5 ms 预写和 82.5 ms 核对时刻，省去直接读。目的是把可能较慢的首次 I/O 提前到规划阶段。若回读迟于排空完成，等待会延长。比较时一并检查预留、排空后等待、完整保存和接管时限。
+
 写入、同步、文件身份校验失败时停止发布。最后一步被打断时，完整镜像可能已可见。新持有者须在租约内补做文件同步，再校验同次启动、配置、版本、校验和、预告及原时限。离线检查不授予执行权。该策略不用于 GPU 日志。探针以 `seal_sync_us` 单列第二次同步，文件同步字段仅计第一次，比较时使用完整保存时长。
 
 [分步预写实验](../applications/autodrive/processes-page-split.yaml)设置 `checkpoint_stage_us: 32500` 和 `checkpoint_reserve_us: 64500`。这两个时间都从本窗激活时刻起算。Master 规划线程先预写并同步下一窗匿名在途标记，再等到第二个时刻，预留并同步本窗匿名镜像。`checkpoint_reserve_bytes` 仍单独控制容量。

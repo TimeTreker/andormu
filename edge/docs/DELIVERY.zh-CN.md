@@ -509,6 +509,8 @@ T221 · [联合唤醒试验](../applications/autodrive/processes-pair.yaml)保�
 
 T222 · [同刻采样对照](../review/STREAM_PAIR.zh-CN.md)满载 IMU 错槽 69 降至 32，车辆状态 13 增至 15，控制缺输入 295 降至 244。保留默认独立唤醒。
 
+T223 · [回读布局](../applications/autodrive/processes-page-readback.yaml)和[缓冲对照](../applications/autodrive/processes-page-buffered-check.yaml)均在 62.5 ms 预写、82.5 ms 核对当前页。三种构建验证错误注入、配置身份和接管。两批首次文件同步 P99 均升高，本次仅保留实验版本以供复核。
+
 ## 剩余工作
 
 1. [联合唤醒](../review/STREAM_PAIR.zh-CN.md)主对照满载 0/8 严格通过。优先追踪车辆状态回执与发布，迟交端口 7 增至 27，未发布 84 增至 119。前轮[传感器对照](../review/STREAM_SENSORS.zh-CN.md)满载 0/32 严格通过。相同交接点下，排序后车辆状态错槽从 38 降到 3，IMU 从 16 增至 48。继续分离等待返回、重新持锁和同刻通知耗时，复核控制缺输入及发布迟到。保留[前轮分时与默认布局](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)和[原始压力对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)。

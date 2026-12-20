@@ -118,6 +118,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         (layout.checkpoint_reserve_us<=std::max(layout.planner_delay_us,layout.checkpoint_stage_us) ||
          layout.checkpoint_reserve_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint reservation outside planning window"};
+    if (layout.checkpoint_marker_readback && !layout.checkpoint_sealed_4k)
+        return Diagnostic{Error::InvalidProgram,{},"direct readback needs a sealed marker"};
     if (int(layout.checkpoint_direct_4k)+layout.checkpoint_precreate+layout.checkpoint_sealed_4k>1)
         return Diagnostic{Error::InvalidProgram,{},"conflicting checkpoint I/O modes"};
     if ((layout.checkpoint_direct_4k || layout.checkpoint_sealed_4k) &&
@@ -818,11 +820,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto io = doc["spec"]["checkpoint_io"]) {
             const auto policy = name(io);
-            if (policy!="buffered" && policy!="direct_4k" && policy!="precreate" && policy!="sealed_4k")
+            if (policy!="buffered" && policy!="direct_4k" && policy!="precreate" &&
+                policy!="sealed_4k" && policy!="sealed_readback_4k")
                 return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_io"};
             layout.checkpoint_direct_4k = policy=="direct_4k";
             layout.checkpoint_precreate = policy=="precreate";
-            layout.checkpoint_sealed_4k = policy=="sealed_4k";
+            layout.checkpoint_marker_readback = policy=="sealed_readback_4k";
+            layout.checkpoint_sealed_4k = policy=="sealed_4k" || layout.checkpoint_marker_readback;
         }
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
