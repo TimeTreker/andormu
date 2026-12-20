@@ -134,7 +134,7 @@ def publication_stages(ids, times, traces):
     return {k: dict(v) for k, v in sorted(counts.items())}
 
 
-def receipt_queue(ids, times, traces, queues):
+def receipt_queue(ids, times, traces, queues, samples=None):
     """Classify late ports by dispatcher activity at the producer's enqueue."""
     activity = ("handoff", "timer", "drain", "poll", "control", "observer")
     seen = {}
@@ -145,6 +145,15 @@ def receipt_queue(ids, times, traces, queues):
             if row != seen.setdefault(producer, row):
                 raise ValueError(f"conflicting receipt queue for {producer}")
             published = times[consumer].publications[port]
+            if samples is not None:
+                # Keep one immutable timing sample per bound producer. Its
+                # consumers may impose different publication limits.
+                if producer not in samples:
+                    samples[producer] = dict(deadline=latest, published=published,
+                                             finish=times[producer].finish, stages=traces[consumer, port],
+                                             queue=row)
+                else:
+                    samples[producer]["deadline"] = min(samples[producer]["deadline"], latest)
             if published < 0:
                 if row != (-1,)*5:
                     raise ValueError(f"queue on absent publication for {producer}")
@@ -269,7 +278,7 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False, command_log=None):
+          waits=False, command_log=None, publications=None):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
@@ -438,12 +447,24 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             if (rank != i or offset < previous_plan or decision < previous or
                     (checking != -1 and checking < previous)):
                 raise ValueError("inconsistent handoff order")
-            sent = commands[key]["dispatched_us"]
+            command = commands[key]
+            sent = command["dispatched_us"]
             if returned == -2:
                 if (i + 1 == len(ordered) or ordered[i+1][1] != offset or ordered[i+1][4] < 0 or
                         ordered[i+1][2] < sent):
                     raise ValueError("missing shared notification partner")
                 commands[key]["shared_with"] = ordered[i+1][-1]
+            elif returned >= 0 and i+1 < len(ordered) and (not i or ordered[i-1][4] != -2):
+                # If the second permit is denied the dispatcher flushes the
+                # first wake *after* the second decision. Keep the actual
+                # signal on its recipient but advance the cursor only then.
+                _, other_offset, check, decide, result, other = ordered[i+1]
+                signal = commands[key]["notifying_us"]
+                if (offset == other_offset and result == -1 and signal >= decide and
+                        sent <= check < returned):
+                    commands[key]["deferred_past"] = other
+                    commands[other].update(flushing_us=signal, flushed_us=returned)
+                    returned = -1
             if command_log is not None:
                 # A replay can inspect successful interior handoffs without
                 # persisting every dispatch in the normal results file.
@@ -458,7 +479,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                     missed_dispatches[key] = dict(sample, offset_us=offset, previous_us=previous,
                                                   simultaneous=i > 0 and previous_plan == offset)
             previous_plan = offset
-            previous = max(decision, sent, returned)
+            previous = max(decision, sent, returned, command.get("flushed_us", -1))
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
     if openings:
         contract = {k: (*v, owners[k]) for k, v in contract.items()}
@@ -475,7 +496,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
-    queue = receipt_queue(ids, times, traces, queues) if receipts else None
+    queue = receipt_queue(ids, times, traces, queues, publications) if receipts else None
     chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
     expected.update(contract)
     if pooled is not None:
@@ -502,7 +523,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     return result
 
 
-def summarize(root, data, *, with_contract=False, on_dispatch=None):
+def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publication=None):
     """Recheck the original receipts, merging samples rather than averaging percentiles."""
     expected = {}
     groups = []
@@ -516,6 +537,8 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None):
     timeline = data.get("audit_timeline", False)
     stages = data.get("audit_publication", False)
     receipts = data.get("audit_receipts", False)
+    if on_publication is not None and not receipts:
+        raise ValueError("missing receipt queue audit")
     bindings = data.get("audit_bindings", False)
     openings = data.get("audit_openings", False)
     handoffs = data.get("audit_handoffs", False)
@@ -555,10 +578,11 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None):
             if sha(raw) != run["sha256"]:
                 raise ValueError("changed receipts")
             log = [] if on_dispatch is not None else None
+            samples = {} if on_publication is not None else None
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
                             bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
-                            dispatch=dispatch, waits=waits, command_log=log)
+                            dispatch=dispatch, waits=waits, command_log=log, publications=samples)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -598,6 +622,8 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None):
                     raise ValueError("changed run totals")
             if on_dispatch is not None:
                 on_dispatch(i, log)
+            if on_publication is not None:
+                on_publication(i, samples)
         total = metrics([r for rows in nodes.values() for r in rows])
         if audit:
             total["remote"] = dict(remote)

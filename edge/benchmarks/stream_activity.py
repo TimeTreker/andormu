@@ -56,7 +56,8 @@ def before_checks(runs, threshold_us):
             burst = row["window"], row["domain"]
             begin = cursors[burst]
             end = row["checking_us"]
-            cursors[burst] = max(row["decision_us"], row["notified_us"], row["dispatched_us"])
+            signal = -1 if "deferred_past" in row else row["notified_us"]
+            cursors[burst] = max(row["decision_us"], signal, row["dispatched_us"], row.get("flushed_us", -1))
             if end == -1:
                 continue
             if end < begin:

@@ -353,6 +353,25 @@ with TemporaryDirectory() as tmp:
             data["runs"].append(dict(load=load, deployment=label, **qresult))
     for group in pressure.summarize(root, data):
         assert group["receipt_queue"]["a"]["late_after_dispatch"] == 8
+    import stream_publication
+    data.update(groups=pressure.summarize(root, data), inputs={})
+    replay = stream_publication.verify(root, data, ["a"])
+    assert len(replay["groups"]) == 6
+    for item in replay["groups"]:
+        # Seven consumer ports, one published sample per run. The most
+        # restrictive port determines whether that instance was late.
+        assert item["counts"] == dict(bound=2, published=2, late=2)
+        for stage, duration in dict(queue=7, receipt=30, notification=10, encoding=10,
+                                    publication=50).items():
+            assert item["latency"][stage]["p99_us"] == duration
+            assert item["latency"][stage]["observed"] == 2
+    for nodes in (["a","a"], ["unknown"], []):
+        try:
+            stream_publication.verify(root, data, nodes)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid publication query accepted")
     data["runs"][1]["receipt_queue"] = {}
     try:
         pressure.summarize(root, data)
@@ -362,7 +381,10 @@ with TemporaryDirectory() as tmp:
         raise AssertionError("tampered receipt queue accepted")
 
 empty_queue = absent.rstrip() + b" -1 -1 -1 -1 -1\n"
-assert not pressure.parse(empty_queue, False, 2, {}, 3, 0, receipts=True)["receipt_queue"]
+absent_samples = {}
+assert not pressure.parse(empty_queue, False, 2, {}, 3, 0, receipts=True,
+                          publications=absent_samples)["receipt_queue"]
+assert len(absent_samples) == 1 and next(iter(absent_samples.values()))["published"] == -1
 for raw, reason in ((empty_queue.rstrip()[:-2] + b"0\n", "queue on absent publication"),
                     (queued.replace(b"11 12 18", b"11 12 17", 1), "conflicting receipt queue")):
     try:
@@ -570,6 +592,18 @@ late = burst.replace(b"1 0 12 0 0 0 0 0 15", b"0 0 -1 0 0 0 0 0 12").replace(
     b"10 11 0\n", b"10 11 0 missed_slot\n")
 reject = late.replace(b"0 0 12 1 -5", b"0 0 -1 1 -5").replace(b"8 9 10 11", b"8 -1 -1 -1")
 assert crossing_sample(reject, 6) == {"previous_notified": 1}
+fallback = reject.replace(b"3 4 6 0", b"3 9 11 0")
+assert crossing_sample(fallback, 8) == {"decision": 1}
+flushed = pressure.parse(fallback, False, 1, {}, 3, 0, handoffs=True)["handoffs"]
+assert flushed["z/0"]["deferred_past"] == "a/0" and flushed["a/0"]["flushed_us"] == 11
+for corrupt in (fallback.replace(b"3 9 11", b"3 7 11"), fallback.replace(b"1 7 8", b"1 2 8"),
+                fallback + b"0 c/0 1 0 14 0 0 0 0 0 15 1 -5 -1 0 0 1 2 10 11 12 13 14 0\n"):
+    try:
+        pressure.parse(corrupt, False, 1, {}, 3, 0, handoffs=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid deferred wake chronology accepted")
 assert crossing_sample(reject, 7) == {"checked": 1}
 assert crossing_sample(reject, 8) == {"decision": 1}
 assert crossing_sample(late, 9) == {"dispatched": 1}

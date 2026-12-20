@@ -231,6 +231,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 要核对同一进程中两个源节点的同刻释放，使用 `python3 -B benchmarks/stream_handoff.py DIRECTORY 500 imu vehicle_status --coincident`。需要 `--audit-dispatch` 或 `--audit-waits` 的原始回执。工具按同一运行、窗口、进程及计划偏移统计，保留非相邻计数，只有相邻命令才核对共享通知及首项通知期间跨过启动上限的次数。`missed` 只计同刻样本中各自错槽的次数。`either_missed` 包含 `both_missed`，每对最多计一次。只报错槽的审计无法还原此分母。
 
+首项已交接、第二项拒绝时，通知可能在第二次决策后才执行。审计只在同一进程、同刻、相邻、第二项没有交接且通知完整落在第二次决策之后时接受这个顺序。首项的实际通知时刻保留，第二项的 `flushed_us` 约束后面的检查。仍须逐项监督。
+
+用 `python3 -B benchmarks/stream_publication.py DIRECTORY vehicle_status imu` 核对回执审计。每个被绑定的生产者实例在每次运行中只计一次，取所有消费端最早的发布上限。未发布单列，不以零替代。对已发布实例，queue 统计回执排队至调度器接收，receipt 统计记录完成至收取回执，notification 统计回执收取至开始编码，encoding 统计编码至发布，publication 统计记录完成至发布。完成时刻由工作线程取得调度器锁后记录。各项分位数用各自样本计算，不得相加。
+
 启用等待采样时，`--later` 将 `before_check` 按最后一次等待细分。没有等待记作 `no_wait`。返回后才到时限记作 `after_wait`。返回时已越界分别记作 `timeout_crossed`、`wake_crossed` 或 `poll_crossed`。这三项包含重新持锁前的竞争，不能直接用作内核定时器超时或 CPU 抢占的计数。新增字段后需要重新编译。
 
 运行 `python3 -B benchmarks/stream_activity.py DIRECTORY 500` 复核开启上述选项的完整 ABBA 原始回执。按负载、部署、域和操作统计全部区间，另列开始早于 500、完成时已到或超过 500 微秒的区间。阈值仅作观察。每次操作只计一次，多个后续错槽可关联同一区间。统计中 `measured` 列出取得完整读数的次数，`voluntary`、`involuntary` 和 `either` 统计出现相应切换的区间数。采样本身会增加系统调用，计数读取与 CPU 时钟读取也非原子操作。不能从一次切换推断整个间隔都在等待。

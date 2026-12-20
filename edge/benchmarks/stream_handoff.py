@@ -50,8 +50,13 @@ def crossings(runs, nodes, limit_us, consumer=None):
                 # concurrent claim separate from the serial dispatcher path.
                 before = earlier
                 for step in ("checked", "decision", "dispatched", "notifying", "notified"):
+                    if "deferred_past" in entry and step.startswith("notif"):
+                        continue
                     if earlier is None and entry[step + "_us"] >= limit_us:
                         earlier = "previous_" + step
+                if earlier is None and entry.get("flushed_us", -1) >= limit_us:
+                    earlier = ("previous_notifying" if entry["flushing_us"] >= limit_us
+                               else "previous_notified")
                 if node not in nodes:
                     continue
                 key = run["load"], run["deployment"], node
