@@ -72,3 +72,30 @@ python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
 python3 -B benchmarks/stream_boundary.py review/stream-retiring-hint-trials.jsonl \
   --timing --slack --exits --sync-threshold-us 2000
 ```
+
+用第 5 窗交接核对第 4 窗保存。最后两行分别输出慢正文和慢目录的交接数、前窗提交时已无余量的次数、授权时已无余量的次数。两组可能重叠。
+
+```sh
+python3 -B - <<'PY'
+import json
+import sys
+from pathlib import Path
+sys.path.insert(0, "benchmarks")
+from stream_boundary import summarize
+
+lines = Path("review/stream-retiring-hint-trials.jsonl").read_text().splitlines()
+reports = list(summarize(lines, exits=True))
+records = iter(map(json.loads, lines))
+jobs = []
+for report in reports:
+    header = next(records)
+    for _ in range(header["rounds"]):
+        jobs.extend(next(records)["handoffs"])
+    print(next(records)["counts"])
+fourth = [h for h in jobs if h["version"] == 5 and h["prior_file_sync_us"] >= 2000]
+directory = [h for h in jobs if h["intent_directory_sync_us"] >= 2000]
+for group in (fourth, directory):
+    print(len(group), sum(h["prior_durable_slack_us"] <= 0 for h in group),
+          sum(h["grant_slack_us"] <= 0 for h in group))
+PY
+```

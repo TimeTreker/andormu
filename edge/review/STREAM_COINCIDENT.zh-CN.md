@@ -67,3 +67,40 @@ python3 -B benchmarks/stream_pressure.py build/edge_process_receipts \
 python3 -B benchmarks/stream_publication.py "$out/a" vehicle_status --queue-threshold-us 50
 python3 -B benchmarks/stream_impact.py "$out/a" control --peer vehicle_status
 ```
+
+完整审计后按原始派发日志复核 IMU 唤醒。第二个参数是实验侧，正序为 `b`，反序为 `a`。输出依次为竞争进程数、布局、通知方式和数量。两批合计 525 次满载定时等待，另有 268 次满载同刻普通通知。
+
+```sh
+python3 -B - "$out/a" b <<'PY'
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+sys.path.insert(0, "benchmarks")
+from stream_pressure import summarize
+
+root = Path(sys.argv[1])
+experiment = sys.argv[2]
+batch = json.loads((root / "results.json").read_text())
+assert batch["audit_locks"]
+observed = Counter()
+
+def check(index, log):
+    run = batch["runs"][index]
+    status = {(c["window"], c["domain"], offset)
+              for task, offset, _, c in log if task.rsplit("/", 1)[0] == "vehicle_status"}
+    for task, offset, _, command in log:
+        if task.rsplit("/", 1)[0] != "imu":
+            continue
+        same = offset > 0 and (command["window"], command["domain"], offset) in status
+        if command.get("timer_wake"):
+            assert same and run["deployment"] == experiment and command["dispatched_us"] >= 0
+        if same and command["dispatched_us"] >= 0:
+            kind = "timer" if command.get("timer_wake") else "signal"
+            observed[run["load"], run["deployment"], kind] += 1
+
+assert summarize(root, batch, on_dispatch=check) == batch["groups"]
+for key, count in sorted(observed.items()):
+    print(*key, count)
+PY
+```
