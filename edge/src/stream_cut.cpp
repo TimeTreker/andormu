@@ -89,7 +89,6 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_direct_4k) h.add("checkpoint-direct-4k");
     if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
     if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
-    if (layout.checkpoint_marker_readback) h.add("checkpoint-marker-readback");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
@@ -175,7 +174,6 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     direct_4k = layout.checkpoint_direct_4k;
     precreate = layout.checkpoint_precreate;
     sealed = layout.checkpoint_sealed_4k;
-    readback = layout.checkpoint_marker_readback;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -460,7 +458,7 @@ bool StreamCut::stage_next_intent(RunId run,StageTimes* times) {
 }
 
 bool StreamCut::reserve_window(RunId run,StageTimes* times) {
-    if (sealed) return file->reserve_marker(run,readback);
+    if (sealed) return file->reserve_marker(run);
     return file->reserve_window(defer_marker_reclaim,times,precreate);
 }
 

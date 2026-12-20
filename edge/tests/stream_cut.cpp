@@ -378,9 +378,6 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.handoff_advance_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
-    changed.checkpoint_marker_readback = true;
-    CHECK(failed(run_window(next,changed),Error::InvalidProgram));
-    changed = groups;
     changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -873,10 +870,6 @@ void coverage_rotation(bool split) {
     close(events[0]);
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous.version==3 && ticks(dir)=="0\n1\n2\n3\n4\n5\n");
-    if (split) {
-        groups.checkpoint_marker_readback = true;
-        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
-    }
 }
 
 enum class Ack { Missing, WrongPeer, Altered, Duplicate, Lost };

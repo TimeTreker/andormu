@@ -335,6 +335,9 @@ class Takeover(unittest.TestCase):
         prewrite = report["checkpoint_sync"][0]["prewrite"]["at_least"]
         self.assertEqual(prewrite["stage_end_to_file_us"], dict(count=1, minimum=810, median=810, maximum=810))
         self.assertEqual(prewrite["pending_us"]["median"], 20)
+        costs, = report["save_latency"]
+        self.assertEqual(costs["wait_to_collect"]["max_us"], 520)
+        self.assertEqual(costs["request_to_durable"]["max_us"], 520 + 300 + 200)
         self.assertEqual(prewrite["reserve_offset_us"]["median"], 110)
         self.assertEqual(prewrite["reservation_us"]["median"], 290)
         hot["storage"][0]["reserve_offset_us"] = True
@@ -376,6 +379,7 @@ class Takeover(unittest.TestCase):
         self.assertEqual(costs["file"]["p99_us"], 220)
         self.assertEqual(costs["directory"]["observed"], 4)
         self.assertNotIn("seal", costs)
+        self.assertNotIn("request_to_durable", costs)
         a, b, c = report["checkpoint_sync"]
         self.assertEqual([(r["version"], r["target"], r["saves"]) for r in (a, b, c)],
                          [(1, False, 2), (2, False, 1), (3, True, 1)])
@@ -387,7 +391,18 @@ class Takeover(unittest.TestCase):
         phases = [dict(version=i, stage_us=400, staged_lead_us=20*i, wait_to_collect_us=30,
                        intent_sync_us=40, window_sync_us=250) for i in (1, 2, 3)]
         observed = dict(first, storage=phases)
-        p, q, r = read(observed, last, 220)["checkpoint_sync"]
+        mixed = read(observed, last, 220)
+        p, q, r = mixed["checkpoint_sync"]
+        # A legacy row has no request timestamp. Do not synthesize zero waits.
+        costs, = mixed["save_latency"]
+        self.assertEqual(costs["wait_to_collect"]["observed"], 3)
+        self.assertEqual(costs["request_to_durable"],
+                         dict(observed=3, p50_us=530, p95_us=1330, p99_us=1330,
+                              max_us=1330, at_least=2))
+        failed = dict(last, storage=[dict(phases[0], wait_to_collect_us=700)])
+        costs, = read(observed, failed, 220)["save_latency"]
+        self.assertEqual(costs["request_to_durable"]["observed"], 4)
+        self.assertEqual(costs["request_to_durable"]["max_us"], 2000)
         self.assertEqual(p["prewrite"]["below"], dict(saves=1, traced=0))
         self.assertEqual(p["prewrite"]["at_least"]["pending_us"]["median"], 10)
         self.assertEqual(q["prewrite"]["below"]["pending"], 0)

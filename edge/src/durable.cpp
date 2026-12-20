@@ -231,7 +231,7 @@ ipc::wire::Writer DurableFile::page_marker(RunId run) {
     return w;
 }
 
-bool DurableFile::reserve_marker(RunId run,bool readback) {
+bool DurableFile::reserve_marker(RunId run) {
     if (!run.valid() || run.version==UINT64_MAX || stage_!=Stage::Intent || !owned() ||
         direct_4k_ || window_>=0 || reserved_bytes_!=direct_bytes-overhead) return false;
     auto next = run;
@@ -240,25 +240,9 @@ bool DurableFile::reserve_marker(RunId run,bool readback) {
     failed_ = true;
     window_ = openat(dir_,"image",O_RDWR|flags);
     struct stat st{};
-    if (window_<0 || !regular(window_,st) || st.st_size!=static_cast<off_t>(direct_bytes)) return false;
     ipc::Packet bytes(direct_bytes);
-    if (!transfer(window_,bytes,false) || bytes!=envelope(boot_,page_marker(run))) return false;
-    if (readback) {
-        // The marker and its name are already durable. Read via a separate
-        // description before drain, leaving the two buffered seal writes
-        // and their barriers unchanged. Never accept a partial page.
-        const int fd = openat(dir_,"image",O_RDONLY|O_DIRECT|flags);
-        if (fd<0) return false;
-        struct stat actual{};
-        alignas(direct_bytes) std::uint8_t page[direct_bytes];
-        ssize_t n = -1;
-        if (regular(fd,actual) && actual.st_dev==st.st_dev && actual.st_ino==st.st_ino &&
-            actual.st_size==st.st_size) {
-            do { n = ::pread(fd,page,sizeof(page),0); } while (n<0 && errno==EINTR);
-        }
-        if (::close(fd) || n!=static_cast<ssize_t>(sizeof(page)) ||
-            std::memcmp(page,bytes.data(),sizeof(page))) return false;
-    }
+    if (window_<0 || !regular(window_,st) || st.st_size!=static_cast<off_t>(bytes.size()) ||
+        !transfer(window_,bytes,false) || bytes!=envelope(boot_,page_marker(run))) return false;
     marker_window_ = true;
     stage_ = Stage::Ready;
     failed_ = false;

@@ -509,7 +509,9 @@ T221 · [联合唤醒试验](../applications/autodrive/processes-pair.yaml)保�
 
 T222 · [同刻采样对照](../review/STREAM_PAIR.zh-CN.md)满载 IMU 错槽 69 降至 32，车辆状态 13 增至 15，控制缺输入 295 降至 244。保留默认独立唤醒。
 
-T223 · [回读布局](../applications/autodrive/processes-page-readback.yaml)和[缓冲对照](../applications/autodrive/processes-page-buffered-check.yaml)均在 62.5 ms 预写、82.5 ms 核对当前页。三种构建验证错误注入、配置身份和接管。两批首次文件同步 P99 均升高，本次仅保留实验版本以供复核。
+T223 · 实验提交 `6f61f3d` 的回读布局和缓冲对照均在 62.5 ms 预写、82.5 ms 核对当前页。三种构建验证错误注入、配置身份和接管。两批首次文件同步 P99 均升高，本次仅保留实验版本以供复核。
+
+T224 · [77.5 ms 预写](../applications/autodrive/processes-page-sealed-mid.yaml)沿用原封存协议，观测请求至持久化全段。移除 T223 实验分支和配置，只有实验提交保留实现。
 
 ## 剩余工作
 

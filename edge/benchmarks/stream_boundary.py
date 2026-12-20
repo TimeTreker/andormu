@@ -439,7 +439,15 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     if work:
                         activities[group].append(((file, directory), work["save"][version-1]))
                     bucket = "at_least" if file >= sync_threshold_us else "below"
-                    prewrites[group][bucket].append(prewrite_sample(row, version, target))
+                    prep = prewrite_sample(row, version, target)
+                    prewrites[group][bucket].append(prep)
+                    if prep is not None:
+                        # Include the wait for the planner *on this window*.
+                        # A later prewrite may shorten save by blocking collection.
+                        wait = row["storage"][version-1]["wait_to_collect_us"]
+                        collect = row["collect_us"] if target else row["handoffs"][version-1]["prior_collect_us"]
+                        costs["wait_to_collect"].append(wait)
+                        costs["request_to_durable"].append(wait + collect + elapsed)
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")

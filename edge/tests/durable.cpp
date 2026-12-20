@@ -10,7 +10,7 @@ using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
 
-enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage, SealSync, ReadError, ShortRead, WrongPage };
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage, SealSync };
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
@@ -40,24 +40,6 @@ extern "C" ssize_t __wrap_write(int fd,const void* data,size_t size) {
         return fault(EINTR);
     }
     return __real_write(fd,data,size);
-}
-extern "C" ssize_t __real_pread(int,void*,size_t,off_t);
-extern "C" ssize_t __wrap_pread(int fd,void* data,size_t size,off_t offset) {
-    if (armed==Fault::ReadError || armed==Fault::ShortRead ||
-        armed==Fault::WrongPage || armed==Fault::Interrupted) {
-        CHECK((fcntl(fd,F_GETFL)&O_DIRECT)!=0 && offset==0 && size==4096);
-        CHECK(reinterpret_cast<std::uintptr_t>(data)%4096==0);
-        if (armed==Fault::ReadError) return fault(EIO);
-        if (armed==Fault::Interrupted) return fault(EINTR);
-        const auto n = __real_pread(fd,data,size,offset);
-        CHECK(n==static_cast<ssize_t>(size));
-        const bool truncated = armed==Fault::ShortRead;
-        armed = Fault::None;
-        if (truncated) return n-1;
-        static_cast<unsigned char*>(data)[size-1] ^= 1;
-        return n;
-    }
-    return __real_pread(fd,data,size,offset);
 }
 extern "C" int __real_fsync(int);
 extern "C" int __real_fdatasync(int);
@@ -365,47 +347,6 @@ void sealed_window() {
     }
 }
 
-void marker_readback() {
-    using detail::DurableFile;
-    constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
-    auto successor = anchor;
-    ++successor.version;
-    for (auto error : {Fault::None,Fault::Interrupted,Fault::ShortRead,Fault::ReadError,Fault::WrongPage}) {
-#ifndef EDGE_TEST_IO_ERRORS
-        if (error!=Fault::None) break;
-#endif
-        Directory dir;
-        const auto active = DurableFile::page_marker(anchor);
-        auto owner = DurableFile::open(dir.path,true);
-        CHECK(owner && owner->save(active));
-        CHECK(owner->stage_next_intent(DurableFile::page_marker(successor),size,nullptr,false));
-        const auto probe = openat(owner->directory_fd(),"image",O_RDONLY|O_DIRECT|O_CLOEXEC);
-        if (probe<0) {
-            CHECK(errno==EOPNOTSUPP || errno==EINVAL);
-            CHECK(!owner->reserve_marker(anchor,true) && !owner->owned());
-            return;
-        }
-        CHECK(!close(probe));
-#ifdef EDGE_TEST_IO_ERRORS
-        armed = error;
-#endif
-        const bool ok = owner->reserve_marker(anchor,true);
-        CHECK(ok==(error==Fault::None || error==Fault::Interrupted) && owner->owned()==ok);
-#ifdef EDGE_TEST_IO_ERRORS
-        CHECK(armed==Fault::None);
-#endif
-        ipc::wire::Writer cut;
-        cut.string("cpu-cut-3");
-        cut.bytes.resize(size,19);
-        detail::SyncTimes times;
-        CHECK(owner->save_window(cut,&times)==ok);
-        if (ok) CHECK(times.file_span.begin && times.seal_span.begin>=times.file_span.end);
-        owner.reset();
-        auto fresh = DurableFile::open(dir.path,false);
-        CHECK(fresh && fresh->load(size,{},{},true)==(ok ? cut.bytes : active.bytes));
-    }
-}
-
 void early_directory_sync() {
     using detail::DurableFile;
     ipc::wire::Writer first,next;
@@ -550,7 +491,6 @@ int main() {
     direct_window();
     precreated_window();
     sealed_window();
-    marker_readback();
     early_directory_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         deferred_reclaim(marker,checkpoint);

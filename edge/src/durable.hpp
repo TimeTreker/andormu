@@ -68,7 +68,7 @@ public:
     // A fresh 4 KiB in-flight marker can be sealed exactly once. Never
     // overwrite an existing cut. The marker name is durable before execution.
     static ipc::wire::Writer page_marker(RunId);
-    bool reserve_marker(RunId,bool readback=false);
+    bool reserve_marker(RunId);
     bool reserved() const { return window_>=0; }
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Append implicit zeros only within a private, pre-synced window.
