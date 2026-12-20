@@ -68,6 +68,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         for (const auto& lane : layout.stream_tiebreak_lanes) h.add(lane);
     }
     if (layout.checkpoint_planner_per_window) h.add("checkpoint-planner-per-window");
+    if (!layout.checkpoint_stage_cycle_us.empty()) {
+        h.add("checkpoint-stage-cycle-us");
+        h.add(layout.checkpoint_stage_cycle_us.size());
+        for (const auto offset : layout.checkpoint_stage_cycle_us) h.add(offset);
+    }
     if (layout.checkpoint_stage_us) {
         h.add("checkpoint-stage-us");
         h.add(layout.checkpoint_stage_us);

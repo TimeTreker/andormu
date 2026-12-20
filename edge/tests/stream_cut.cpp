@@ -230,6 +230,60 @@ void pair_identity(bool timer) {
     CHECK(inspect_stream_checkpoint(dir.path));
 }
 
+void stage_cycle() {
+    class Pulse final : public StatefulOperator, public Checkpointable {
+        std::uint8_t count = 0;
+    public:
+        std::any process(const CpuCall& c) override {
+            CHECK(c.slot.task.release==count*150000);
+            return ++count;
+        }
+        std::optional<Bytes> checkpoint() const override { return Bytes{count}; }
+        bool restore(const Bytes& b) override {
+            if (b.size()!=1 || count) return false;
+            count = b.front();
+            return true;
+        }
+    };
+    Directory dir;
+    Dag graph{{"cycle@1",{
+        {"pulse","io",150000,0,50000,80000,"Value",SourceClock{1,1},{}}}},
+        {{"pulse","source"}},300000};
+    ProcessLayout groups{"cycle@1",{{"io","source"}},4,64};
+    groups.handoff_advance_us = 10000;
+    groups.checkpoint_stage_cycle_us = {30000,80000};
+    OperatorRegistry ops;
+    CHECK(!ops.add("source",{{},"Value"},[](const PeriodicTask&) {return std::make_unique<Pulse>();}));
+    StreamHooks hooks;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    hooks.checkpoint = StreamCheckpoint{dir.path,"cycle-v1"};
+    Time observed = 0;
+    hooks.stop = [&]{return observed==1;};
+    hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(index==observed++ && frame.begin_us==(index ? index*300000-10000 : 0));
+        if (index==3) CHECK(!trace.stage_started);
+        else {
+            CHECK(trace.stage_started>=frame.runtime.activation+(index%2 ? 80000 : 30000));
+            CHECK(trace.stage_started<=trace.stage_finished && trace.stage_finished<=trace.collecting);
+        }
+        return true;
+    };
+    auto run = [&](RunId id,Time n){return deploy_stream(graph,ops,groups,id,n,mock_codec(),hooks);};
+    auto report = run(first,0);
+    CHECK(std::get<StreamReport>(report).requested_stop && observed==1);
+    hooks.checkpoint->resume = true;
+    hooks.stop = {};
+    // A new epoch resets run.version, but not the phase of the restored graph.
+    std::swap(groups.checkpoint_stage_cycle_us[0],groups.checkpoint_stage_cycle_us[1]);
+    CHECK(failed(run(next,3),Error::InvalidBoundary));
+    std::swap(groups.checkpoint_stage_cycle_us[0],groups.checkpoint_stage_cycle_us[1]);
+    report = run(next,3);
+    CHECK(std::get<StreamReport>(report).timing_pass() && observed==4);
+    auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->next_begin_us==1200000);
+}
+
 void snapshot_lifetime() {
     auto graph = dag;
     graph.window_us = 200000;
@@ -1117,6 +1171,7 @@ int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         check_thread_observation();
+        stage_cycle();
         intent_failure();
         coverage_rotation(false);
         coverage_rotation(true);

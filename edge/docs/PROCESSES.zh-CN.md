@@ -96,6 +96,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [检查点预留示例](../applications/autodrive/processes-staged.yaml)将 `checkpoint_stage_us` 设为 72500。默认 0，非零时应不小于 `planner_delay_us` 且小于 `window_us` 减 `handoff_advance_us`。只有开启检查点的 Master，在切片与池索引准备完毕后才等待此相对本窗激活时刻的偏移，然后预写匿名文件并检查后继主组。提前排空或关闭会打断等待。显式指定偏移后，首窗也等到激活回调确定原点才提交主组规划请求，在原激活时刻基础上计算规划和预写偏移。首窗在途标记仍在激活之前提交。默认偏移 0 保持原行为。[较晚预写对照](../applications/autodrive/processes-late-stage.yaml)改为 83500 微秒，仍要检查提前排空和长尾。工作进程规划时刻不变。该选项计入恢复签名。宿主与调用方需要一起重新编译。
 
+`checkpoint_stage_cycle_us` 接受非空正整数序列，与 `checkpoint_stage_us` 互斥。每个偏移都须不小于规划延迟、小于最短窗口，若另设非零 `checkpoint_reserve_us`，还须小于该值。序列从第一个逻辑窗口开始循环，索引为窗起点除以 `window_us` 的向上取整值对序列长度取余。提前排空不重用上一项。换代或备组接管从已验证边界继续，序列长度、顺序和全部偏移计入恢复签名。沿用单值配置的激活、提前排空、关闭和同步规则。调用方须重编译。
+
+[后移实验](../applications/autodrive/processes-cycle-later.yaml)使用 `[72500, 72500, 72500, 77500]`，[前移实验](../applications/autodrive/processes-cycle-earlier.yaml)将第四项改为 62500。两者只改变每四窗中的最后一个预写目标时刻，不改变任务时限、发布屏障和交接上限。
+
 [快照轮询示例](../applications/autodrive/processes-snapshot.yaml)在 Processes 中设置 `checkpoint_poll_us: 700`，范围 0 到 1,000 微秒且须小于最短窗口。默认 0 维持原阻塞接收。仅检查点流生效，非零值纳入恢复签名，调用方需重新编译。
 
 工作进程在本窗本域停止后等待快照请求，用全图本窗最后一个计划启动时刻作为轮询起点。Master 以开始请求快照的时刻作为轮询起点，各域回包共用这一次预算。区间前后阻塞等待，迟到只使用剩余预算。早到的消息仍立即检查。只有全局排空、计时、覆盖与预写验证通过后才发送快照请求，发送方身份、消息内容和总接收超时仍须通过原检查。该选项增加短时 CPU 消耗，需按负载测量。
@@ -134,7 +138,7 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [72.5 ms 预写](../applications/autodrive/processes-page-margin.yaml)保持备组在收到提交提示时提前同步目录。[推迟备组同步的对照](../applications/autodrive/processes-page-promotion.yaml)仅将这一步放到接管后。两者的主组仍须在授权前完成意图文件持久化、替换和目录同步。复核时 `save_latency.intent_directory` 单列后继意图的目录同步，`request_to_guard` 逐窗累加规划等待、收集、保存及到达授权检查点的时间。两项只统计已观察到的后继交接，包含接管失败前的交接。注入退出时没有下一次主组交接，不能拿目标窗的保存或备组的目录同步来补。
 
-设置 `checkpoint_stage_us` 或 `checkpoint_reserve_us` 时，规划线程在分区和内存池准备后立即校验下一窗的 Master 计划，再等待预写时刻。提前排空仍可唤醒预写，未通过存储检查不得收集状态。规划线程只保存静默的通道副本和计划，执行许可仍由原激活检查决定。跟踪开启时 `CommitTrace.successor_prepared` 记录后继校验成功的单调时钟时刻，末窗为零。未安排预写或预留时刻时保留原顺序。
+设置 `checkpoint_stage_us`、`checkpoint_stage_cycle_us` 或 `checkpoint_reserve_us` 时，规划线程在分区和内存池准备后立即校验下一窗的 Master 计划，再等待预写时刻。提前排空仍可唤醒预写，未通过存储检查不得收集状态。规划线程只保存静默的通道副本和计划，执行许可仍由原激活检查决定。跟踪开启时 `CommitTrace.successor_prepared` 记录后继校验成功的单调时钟时刻，末窗为零。未安排预写或预留时刻时保留原顺序。
 
 [排空唤醒压力配置](../applications/autodrive/processes-page-drain.yaml)将预写安排在 100 ms 窗口结束前 1 微秒。仅当排空后的就绪请求不晚于预写起点时，`save_latency.after_forced_prewrite` 统计预写完成到开始收集状态的等待。已提前完成的准备和进行到一半才发出请求的预写均不计入此项。保留原时限，不能用这项压力配置代替正常接管测试。
 

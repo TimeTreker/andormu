@@ -78,6 +78,14 @@ int main() {
     auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
     CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
     CHECK(!std::get<ProcessLayout>(configured).checkpoint_reserve_us);
+    const std::string cycle = "{x: [io,cpu]}\n  planner_delay_us: 5000\n  handoff_advance_us: 5000\n  checkpoint_stage_cycle_us: ";
+    auto varying = parse(cycle+"[5000, 60000, 5000]\n  checkpoint_reserve_us: 70000");
+    CHECK(std::get<ProcessLayout>(varying).checkpoint_stage_cycle_us==std::vector<Time>({5000,60000,5000}));
+    for (auto invalid : {"null","[]","6000","[5000, null]","[5000, 1.0]","[5000, [5100]]","[5000, -1]",
+                         "[5000, 4999]","[5000, 95000]","[5000, 9223372036854775808]",
+                         "[6000]\n  checkpoint_stage_us: 0","[5000, 9000]\n  checkpoint_reserve_us: 9000"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(cycle+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  checkpoint_stage_cycle_us: [0]")));
     auto split = parse("{x: [io,cpu]}\n  checkpoint_stage_us: 32500\n  checkpoint_reserve_us: 64500");
     CHECK(std::get<ProcessLayout>(split).checkpoint_reserve_us==64500);
     CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}\n  checkpoint_reserve_us: 1")).checkpoint_reserve_us==1);

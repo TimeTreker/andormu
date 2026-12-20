@@ -97,6 +97,11 @@ public:
     Sample* data() { return cells; }
 };
 
+// Advanced drain boundaries still count as complete logical windows.
+Time window_index(Time begin,Time width) {
+    return begin/width+(begin%width!=0);
+}
+
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
@@ -115,6 +120,13 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"restore polling outside window"};
     if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"checkpoint polling outside window"};
+    const auto& cycle = layout.checkpoint_stage_cycle_us;
+    if (!cycle.empty() && layout.checkpoint_stage_us)
+        return Diagnostic{Error::InvalidProgram,{},"conflicting checkpoint staging policies"};
+    for (const auto offset : cycle)
+        if (offset<=0 || offset<layout.planner_delay_us || offset>=shortest ||
+            (layout.checkpoint_reserve_us && offset>=layout.checkpoint_reserve_us))
+            return Diagnostic{Error::InvalidProgram,{},"checkpoint cycle outside planning window"};
     if (layout.checkpoint_stage_us && (layout.checkpoint_stage_us<layout.planner_delay_us ||
                                       layout.checkpoint_stage_us>=shortest))
         return Diagnostic{Error::InvalidProgram,{},"checkpoint staging outside planning window"};
@@ -597,7 +609,11 @@ public:
         storage_at = {};
         reserve_at = {};
         needed = false;
-        const auto offset = stage ? layout.checkpoint_stage_us : 0;
+        Time offset = stage ? layout.checkpoint_stage_us : 0;
+        if (stage && !layout.checkpoint_stage_cycle_us.empty()) {
+            const auto& cycle = layout.checkpoint_stage_cycle_us;
+            offset = cycle[window_index(begin,dag.window_us)%cycle.size()];
+        }
         const auto reserve = stage ? layout.checkpoint_reserve_us : 0;
         if (origin && (delay || offset || reserve)) {
             const auto limit = duration_cast<microseconds>(steady_clock::duration::max()).count();
@@ -895,7 +911,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
-                            "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
+                            "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
@@ -944,6 +960,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (static_cast<std::uint64_t>(bytes)>SIZE_MAX)
                 return Diagnostic{Error::Capacity,{},"checkpoint reservation overflow"};
             layout.checkpoint_reserve_bytes = static_cast<std::size_t>(bytes);
+        }
+        if (auto cycle = doc["spec"]["checkpoint_stage_cycle_us"]) {
+            if (!cycle.IsSequence() || !cycle.size() || doc["spec"]["checkpoint_stage_us"])
+                return Diagnostic{Error::InvalidProgram,{},"expected a nonempty stage cycle instead of checkpoint_stage_us"};
+            for (const auto& offset : cycle)
+                layout.checkpoint_stage_cycle_us.push_back(integer(offset,"checkpoint_stage_cycle_us",1));
         }
         if (doc["spec"]["checkpoint_stage_us"])
             layout.checkpoint_stage_us = number(doc["spec"],"checkpoint_stage_us");
@@ -1123,7 +1145,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                                                     plan.boundary,plan.expires,exchange,hot))
             return Diagnostic{Error::InvalidBoundary,{},"stream checkpoint unavailable or unsafe"};
         const auto start = plan.boundary.at;
-        const auto base = start/dag.window_us+(start%dag.window_us!=0);
+        const auto base = window_index(start,dag.window_us);
         if (windows>INT64_MAX/dag.window_us-base)
             return Diagnostic{Error::Overflow,{},"restored stream end"};
         detail::Routes routes;
@@ -1316,7 +1338,8 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
             // an explicit staging offset, use the guard's fixed timeline
             // instead of silently issuing both writes before registration.
             const bool timed_first = cut && more && !origin &&
-                                     (layout.checkpoint_stage_us || layout.checkpoint_reserve_us);
+                                     (layout.checkpoint_stage_us || !layout.checkpoint_stage_cycle_us.empty() ||
+                                      layout.checkpoint_reserve_us);
             const bool recovering = cut && start && !total.windows;
             if (recovering && origin+start<=now_us())
                 return Diagnostic{Error::InvalidBoundary,{},"stream recovery boundary elapsed"};

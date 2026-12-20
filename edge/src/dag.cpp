@@ -36,7 +36,10 @@ void fields(const Node& node, std::initializer_list<std::string_view> allowed) {
 }
 
 Time number(const Node& node, const char* key, Time minimum) {
-    const auto value = node[key];
+    return integer(node[key],key,minimum);
+}
+
+Time integer(const Node& value, const char* key, Time minimum) {
     if (value.IsScalar()) {
         const auto& s = value.Scalar();
         Time n = 0;

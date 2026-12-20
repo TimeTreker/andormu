@@ -34,6 +34,7 @@ struct ProcessLayout {
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     bool deferred_pair = false; // two private mailboxes, signal in order after the second decision
     bool timed_pair = false; // independent blocking timers for matched interior slots
+    std::vector<Time> checkpoint_stage_cycle_us{}; // indexed by absolute logical window, in place of checkpoint_stage_us
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
