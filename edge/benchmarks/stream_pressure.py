@@ -159,6 +159,17 @@ def lock_interval(row, queue, stages, timeline, published):
                 activity=thread_activity(reading, relocking, queue[2]))
 
 
+def worker_execution(fields, start, finish, begin):
+    """Validate window-relative readings against the actual worker lifetime."""
+    if len(fields) != 6 or start < 0:
+        raise ValueError("unexpected execution trace")
+    left, right, posting, *counters = map(int, fields)
+    if not start <= begin + left <= begin + right <= begin + posting <= finish:
+        raise ValueError("invalid execution interval")
+    return dict(begin_us=begin + left, end_us=begin + right, posting_us=begin + posting,
+                activity=thread_activity(counters, left, right))
+
+
 def receipt_poll(fields, sent, claim):
     """Last bounded poll, relative to the command's original dispatch window."""
     if len(fields) != 12:
@@ -427,7 +438,7 @@ def thread_activity(values, begin, end):
     # The two endpoints are independently truncated to microseconds.
     if (not 0 <= begin <= end or min(values) < 0 or max(values) >= 2**63 or
             cpu >= (end - begin + 1) * 1000):
-        raise ValueError("invalid dispatcher thread activity")
+        raise ValueError("invalid thread activity")
     return dict(cpu_ns=cpu, voluntary=voluntary, involuntary=involuntary)
 
 
@@ -452,6 +463,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     signals = {}
     unlocks = {}
     dispatch_intervals = {}
+    executions = {}
     local, missing_ports = {}, {}
     if root_log is not None and not bindings:
         raise ValueError("root timing requires binding audit")
@@ -545,6 +557,10 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             signals[key] = (begin + sending, begin + sent_at)
                         commands[key].update(receipt_notifying_us=sending, receipt_notified_us=sent_at,
                                              interior_floor_us=floor)
+                        if events[:1] == ["execution"]:
+                            executions[key] = worker_execution(events[1:7], start, finish, begin)
+                            commands[key]["execution"] = executions[key]
+                            events = events[7:]
                         if events[:1] == ["poll"]:
                             commands[key]["receipt_poll"] = receipt_poll(events[1:13], sent, claim)
                             events = events[13:]
@@ -659,6 +675,14 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
     if signals and signals.keys() != commands.keys():
         raise ValueError("incomplete worker signals")
+    if executions:
+        if executions.keys() != {k for k, t in times.items() if t.start >= 0}:
+            raise ValueError("incomplete worker executions")
+        for (consumer, port), row in lock_rows.items():
+            if row[0] >= 0:
+                producer = ids[consumer][1][port][0]
+                if producer not in executions or executions[producer]["posting_us"] != row[0]:
+                    raise ValueError("worker post and publication disagree")
     missed_dispatches = {}
     for burst in bursts.values():
         previous = previous_plan = 0
@@ -749,6 +773,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             instant = times[root]
             root_log[root] = dict(planned_us=ids[root][0], start_us=instant.start,
                                   finish_us=instant.finish, limits=list(limits[root]))
+            if root in executions:
+                root_log[root]["execution"] = executions[root]
     expected.update(contract)
     if pooled is not None:
         for key, rows in by_node.items():

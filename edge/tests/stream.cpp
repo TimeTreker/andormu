@@ -680,6 +680,13 @@ int main() {
                     waited = true;
                 }
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
+                const auto& e = sample.execution;
+                CHECK(*r.started-frame.begin_us<=e.begin && e.begin<=e.end && e.end<=e.posting);
+                CHECK(r.finished && e.posting<=*r.finished-frame.begin_us);
+                const auto& a = e.activity;
+                CHECK((a.cpu_ns==-1 && a.voluntary==-1 && a.involuntary==-1) ||
+                      (a.cpu_ns>=0 && a.cpu_ns<(e.end-e.begin+1)*1000 &&
+                       a.voluntary>=0 && a.involuntary>=0));
                 const auto& p = sample.receipt_poll;
                 CHECK(p.selected==(domain==1));
                 if (p.selected && advanced.release_mailbox_after_scheduler &&

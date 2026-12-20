@@ -764,6 +764,23 @@ for bad in (b"-1 44 0", b"27 47 0", b"45 44 1", b"28 45 1001", b"28 45 -1"):
         pass
     else:
         raise AssertionError("invalid signal tag accepted")
+# Include callbacks dropped before publication. The worker clock is
+# window-relative on the wire, with the original logical epoch restored.
+measured = tagged.replace(b"100 19", b"100 execution 23 26 27 1550 0 1 19")
+executed = []
+pressure.parse(measured, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=executed)
+assert executed[0][3]["execution"] == dict(begin_us=23, end_us=26, posting_us=27,
+                                          activity=dict(cpu_ns=1550, voluntary=0, involuntary=1))
+missing_activity = pressure.worker_execution([3, 6, 7, -1, -1, -1], 23, 28, 20)
+assert missing_activity == dict(begin_us=23, end_us=26, posting_us=27, activity=None)
+for bad in (b"22 26 27 1 0 0", b"26 23 27 1 0 0", b"23 26 25 1 0 0", b"23 26 29 1 0 0",
+            b"23 26 27 4000 0 1", b"23 26 27 -1 0 0"):
+    try:
+        pressure.parse(measured.replace(b"23 26 27 1550 0 1", bad), False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid worker execution accepted")
 poll_row = tagged.replace(b"100 19", b"100 poll 12 14 100 1 1 2 24 123 28 1 12 15 19")
 poll_log = []
 pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=poll_log)

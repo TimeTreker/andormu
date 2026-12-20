@@ -805,7 +805,8 @@ struct LocalScheduler::Impl {
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->cpu_start_limit()) receipt.started = start;
             lock.unlock();
-            if (receipt.started) {
+            OpeningHandoff::WorkerExecution* execution = nullptr;
+            auto invoke = [&] {
                 try {
                     CpuCall call{*cmd->slot,*cmd->record->snapshot,cmd->inputs};
                     call.started_us = start;
@@ -819,10 +820,17 @@ struct LocalScheduler::Impl {
                 } catch (...) {
                     // Exceptions and empty outputs both close the slot without publication.
                 }
+            };
+            if (receipt.started) {
+                if (audit_locks && audit_dispatch && handoffs) {
+                    execution = &handoffs[cmd->record-report.records.data()].execution;
+                    measure_opening(execution->begin,execution->end,execution->activity,invoke);
+                } else invoke();
             }
             bool wake = false;
             {
                 const Time posting = audit_locks ? now() : -1;
+                if (execution) execution->posting = posting-plan.boundary().at;
                 Lock post(inline_receipts ? commit : mutex,std::defer_lock);
                 if (receipt_post_spin_us && &lane==receipt_lane && receipt.started) {
                     // Only retry acquisition. Completion is still measured

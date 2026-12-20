@@ -109,6 +109,12 @@ int main(int argc,char** argv) {
                                 if (h.deferred_wake) std::cout << " deferred";
                                 if (locks) std::cout << " receipt " << h.receipt_notifying << ' '
                                                      << h.receipt_notified << ' ' << h.interior_floor_us;
+                                if (locks && h.execution.begin>=0) {
+                                    const auto& e = h.execution;
+                                    std::cout << " execution " << e.begin << ' ' << e.end << ' ' << e.posting
+                                              << ' ' << e.activity.cpu_ns << ' ' << e.activity.voluntary
+                                              << ' ' << e.activity.involuntary;
+                                }
                                 if (locks && h.receipt_poll.selected) {
                                     const auto& p = h.receipt_poll;
                                     std::cout << " poll " << p.dispatch_cpu << ' ' << p.claim_cpu << ' '

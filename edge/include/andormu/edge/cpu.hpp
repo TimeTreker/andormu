@@ -146,6 +146,12 @@ struct OpeningHandoff {
         Time begin = -1, end = -1;
         Activity activity{};
     } dispatch_interval{};
+    // Lock + dispatch audit. Sample only the callback path between
+    // mailbox release and posting, even when no result is published.
+    struct WorkerExecution {
+        Time begin = -1, end = -1, posting = -1;
+        Activity activity{};
+    } execution{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
