@@ -429,6 +429,18 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     elapsed = row["save_us"] if target else row["handoffs"][version-1]["prior_save_us"]
                     costs["save"].append(elapsed)
                     costs["file"].append(file)
+                    # The next in-flight marker belongs to the rolling
+                    # handoff only. Neither the target save nor standby
+                    # promotion measures this directory barrier.
+                    if not target:
+                        h = row["handoffs"][version-1]
+                        if "intent_directory_sync_us" in h or "intent_file_sync_us" in h:
+                            marker = [h.get(k) for k in ("intent_file_sync_us",
+                                                        "intent_directory_sync_us", "intent_us")]
+                            if (any(type(t) is not int or t < 0 for t in marker)
+                                    or sum(marker[:2]) > marker[2]):
+                                raise ValueError("inconsistent marker sync costs")
+                            costs["intent_directory"].append(marker[1])
                     if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
                         seal = row["barriers"]["save"][version-1]["seal"]["elapsed_us"]
                         seals[group].append(seal)
@@ -448,6 +460,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         collect = row["collect_us"] if target else row["handoffs"][version-1]["prior_collect_us"]
                         costs["wait_to_collect"].append(wait)
                         costs["request_to_durable"].append(wait + collect + elapsed)
+                        if not target:
+                            guard = row["handoffs"][version-1]["guard_us"]
+                            costs["request_to_guard"].append(wait + collect + elapsed + guard)
             if (row["passed"] != (stage == "resumed") or
                     (result == "resumed" and stage not in ("resumed", "start_late"))):
                 raise ValueError("inconsistent start or limit")

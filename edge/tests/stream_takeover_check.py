@@ -287,6 +287,13 @@ class Takeover(unittest.TestCase):
             return next(summarize(map(json.dumps, (header, item, totals)), timing=True, sync_threshold_us=70))
 
         item = attempt(save + marker)
+        costs, = report(item)["save_latency"]
+        self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
+        self.assertEqual(costs["request_to_guard"], latency_stats([520 + 100 + 200 + 200], 70))
+        for bad in (True, -1, 131, None):
+            corrupted = dict(item, handoffs=[dict(item["handoffs"][0], intent_directory_sync_us=bad)])
+            with self.assertRaises(ValueError):
+                report(corrupted)
         samples = ("save_sync_us_thread 1 70123 1 0 0 2 1\n"
                    "marker_sync_us_thread 2 -1 -1 -1 22100 3 0\n")
         traced = attempt(save + marker + samples)
@@ -396,6 +403,8 @@ class Takeover(unittest.TestCase):
         # A legacy row has no request timestamp. Do not synthesize zero waits.
         costs, = mixed["save_latency"]
         self.assertEqual(costs["wait_to_collect"]["observed"], 3)
+        self.assertEqual(costs["request_to_guard"]["observed"], 2)
+        self.assertNotIn("intent_directory", costs)
         self.assertEqual(costs["request_to_durable"],
                          dict(observed=3, p50_us=530, p95_us=1330, p99_us=1330,
                               max_us=1330, at_least=2))
