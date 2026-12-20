@@ -1,0 +1,15 @@
+{"batch":"audita","run":9,"task":"vehicle_status/96","grant_us":960056,"claim_us":960160,"post_us":960161,"queued_us":960161,"acquired_us":961673,"timer":true}
+{"batch":"audita","run":9,"task":"vehicle_status/158","grant_us":1580057,"claim_us":1580161,"post_us":1580162,"queued_us":1580162,"acquired_us":1580673,"timer":true}
+{"batch":"audita","run":10,"task":"vehicle_status/0","grant_us":108,"claim_us":214,"post_us":217,"queued_us":217,"acquired_us":271,"timer":false}
+{"batch":"audita","run":10,"task":"vehicle_status/38","grant_us":380056,"claim_us":380160,"post_us":380160,"queued_us":380160,"acquired_us":381899,"timer":true}
+{"batch":"audita","run":10,"task":"vehicle_status/43","grant_us":430057,"claim_us":430162,"post_us":430162,"queued_us":430162,"acquired_us":430898,"timer":true}
+{"batch":"audita","run":10,"task":"vehicle_status/128","grant_us":1280131,"claim_us":1280235,"post_us":1280236,"queued_us":1280236,"acquired_us":1282898,"timer":true}
+{"batch":"audita","run":10,"task":"vehicle_status/198","grant_us":1980056,"claim_us":1980160,"post_us":1980161,"queued_us":1980161,"acquired_us":1981897,"timer":true}
+{"batch":"auditb","run":8,"task":"vehicle_status/44","grant_us":440075,"claim_us":440203,"post_us":440204,"queued_us":440204,"acquired_us":440278,"timer":true}
+{"batch":"auditb","run":8,"task":"vehicle_status/88","grant_us":880139,"claim_us":880244,"post_us":880245,"queued_us":880245,"acquired_us":882881,"timer":true}
+{"batch":"auditb","run":8,"task":"vehicle_status/154","grant_us":1540092,"claim_us":1540205,"post_us":1540209,"queued_us":1540210,"acquired_us":1540323,"timer":false}
+{"batch":"auditb","run":11,"task":"vehicle_status/27","grant_us":270087,"claim_us":270191,"post_us":270191,"queued_us":270191,"acquired_us":272891,"timer":true}
+{"batch":"auditb","run":11,"task":"vehicle_status/106","grant_us":1060087,"claim_us":1060191,"post_us":1060191,"queued_us":1060191,"acquired_us":1062891,"timer":true}
+{"batch":"auditb","run":11,"task":"vehicle_status/109","grant_us":1090073,"claim_us":1090177,"post_us":1090178,"queued_us":1090178,"acquired_us":1091890,"timer":true}
+{"batch":"auditb","run":11,"task":"vehicle_status/133","grant_us":1330058,"claim_us":1330165,"post_us":1330166,"queued_us":1330166,"acquired_us":1330229,"timer":true}
+{"batch":"auditb","run":11,"task":"vehicle_status/166","grant_us":1660087,"claim_us":1660191,"post_us":1660191,"queued_us":1660192,"acquired_us":1662891,"timer":true}
