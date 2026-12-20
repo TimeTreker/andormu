@@ -113,7 +113,8 @@ void handoff(bool priority,bool ranked=false) {
     }
 }
 
-void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) {
+enum class SecondPermit { Grant, Revoke, Stop };
+void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=false) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
         {"slow","two",160000,0,different_limit ? 50000 : 40000,60000,"Value",SourceClock{1,1},{}}}};
@@ -127,7 +128,7 @@ void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) 
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
     rotation.polling.wake_pair = {"two","one"};
-    if (stop_on_check || revoke) {
+    if (priority) {
         rotation.polling.receipt_lane = "one";
         rotation.polling.receipt_poll_us = 40;
     }
@@ -141,20 +142,20 @@ void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) 
     unsigned checks = 0;
     hooks.supervise = [&]() -> std::optional<std::chrono::steady_clock::time_point> {
         if (++checks==2) {
-            if (revoke) return {};
+            if (permit==SecondPermit::Revoke) return {};
             // The priority source is active but its signal is deferred.
             // This callback must be unlocked, and stop must win even when
             // the supervisor returns a valid lease.
-            if (stop_on_check) scheduler.request_stop();
+            if (permit==SecondPermit::Stop) scheduler.request_stop();
         }
         return std::chrono::steady_clock::time_point::max();
     };
     hooks.terminal = [](const CpuRecord&){return true;};
     CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
     auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
-    CHECK(checks>=2 && report.supervision_stopped==revoke);
+    CHECK(checks>=2 && report.supervision_stopped==(permit==SecondPermit::Revoke));
     CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
-    if (revoke || stop_on_check) {
+    if (permit!=SecondPermit::Grant) {
         // Loss of the second permit must wake the already authorized first lane.
         CHECK(traces[0].notified>=traces[0].dispatched && traces[1].dispatched<0);
         CHECK(!report.records[1].started && !report.records[2].started);
@@ -170,7 +171,7 @@ void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) 
 
 // Hold the unlocked control check after both handoffs so the two source
 // receipts reach the same collection pass. Report order stays canonical.
-void receipt_order(bool prioritize,bool fail_first) {
+void receipt_order(bool prioritize,bool fail_first,Time poll_us=0) {
     TemplateGraph sources{"order@1",{
         {"a","one",500000,0,200000,250000,"Value",SourceClock{1,1},{}},
         {"b","two",500000,0,200000,250000,"Value",SourceClock{1,1},{}}}};
@@ -196,7 +197,7 @@ void receipt_order(bool prioritize,bool fail_first) {
     detail::CpuRotation rotation;
     if (prioritize) {
         rotation.polling.receipt_lane = "two";
-        rotation.polling.receipt_poll_us = 40;
+        rotation.polling.receipt_poll_us = poll_us;
     }
     CHECK(!rotation.team.start(sources));
     LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
@@ -395,13 +396,17 @@ int main() {
     handoff(false);
     handoff(true);
     handoff(true,true);
-    wake_pair(false);
-    wake_pair(true);
-    wake_pair(false,true);
-    wake_pair(false,false,true);
+    wake_pair(SecondPermit::Grant);
+    wake_pair(SecondPermit::Revoke);
+    wake_pair(SecondPermit::Grant,true);
+    wake_pair(SecondPermit::Stop,false,true);
+    wake_pair(SecondPermit::Revoke,false,true);
+    wake_pair(SecondPermit::Grant,false,true);
     receipt_order(false,false);
     receipt_order(true,false);
     receipt_order(true,true);
+    receipt_order(true,false,40);
+    receipt_order(true,true,40);
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;
