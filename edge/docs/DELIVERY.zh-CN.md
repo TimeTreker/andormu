@@ -653,6 +653,8 @@ T284 · `intent_poll_mode: pause` 可在主组提交后，用处理器暂停指�
 
 T285 · 热备探针分别保留激活超时的域编号及恢复窗计时拒绝的首个观测启动偏差、事件和未完成数。`stream_boundary.py --timing` 并列报告原边界分类与拒绝详情。
 
+T286 · [规划等待与备组拒绝](../review/STREAM_PLANNER_PAUSE.zh-CN.md)对照中，pause 排队 P99 从 255 增至 287 微秒，按时接管从 2/80 降至 1/80。第四窗正文慢同步 55/68，保持默认等待及所有屏障。
+
 ## 剩余工作
 
 1. [双定时与回执通知](../review/STREAM_DUAL_TIMER.zh-CN.md)中有 52 次满载车辆状态回执在通知派发器前读数之后仍等待至少 50 微秒。103 次不同预约的 IMU 派发错槽在定时等待返回时已越界。分别核对工作线程发出通知、派发器重新持锁与单项预约迟醒。此前[独立邮箱延后通知](../review/STREAM_DEFERRED_WAKE.zh-CN.md)下，满载已授权的 IMU 有 76 次在同刻第一条通知期间越界。此前[提前阻塞提示](../review/STREAM_EARLY_WAKE.zh-CN.md)的满载锁采样侧有 137 次 IMU 未派发错槽，其中 30 次在同刻车辆状态通知期间越界，37 次在通知到下一次检查之间越界。此前[独立定时等待](../review/STREAM_MAILBOX_WAKE.zh-CN.md)满载改善，半载控制缺输入从 314 增至 503。先减少采样项复核，再按定时与通知两类交接核对工作线程错槽，同时跟踪 IMU、GNSS、车辆状态到控制的输入链。此前[三进程对照](../review/STREAM_PERCEPTION_OWNER.zh-CN.md)与[按通道唤醒](../review/STREAM_FOCUSED_DISPATCH.zh-CN.md)仍有重载退化。前轮[独立进程](../review/STREAM_CHASSIS_PROCESS.zh-CN.md)缓解了 IMU 错槽，但车辆状态未发布增加。此前[回执长排队](../review/STREAM_RECEIPT_LOCKS.zh-CN.md)主要发生在进入监督回调之前。前轮[分项对照](../review/STREAM_RECEIPT_ISOLATION.zh-CN.md)满载时省去优先源交接后的重复加锁，车辆状态错槽从 29 降到 10，但回执 P99 仍上升。前轮[回执与发布](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)满载组合方案控制缺输入合计从 775 降到 525，回执 P99 分别由 56、37 升至 107、60 微秒。轮询收益见 T238。此前[联合唤醒](../review/STREAM_PAIR.zh-CN.md)主对照满载 0/8 严格通过。车辆状态迟交端口从 7 增至 27，未发布从 84 增至 119。继续追踪 19 个监督前迟交端口中有回执排队的 14 个，以及 73 个未因错槽而缺失的端口。前轮[传感器对照](../review/STREAM_SENSORS.zh-CN.md)满载 0/32 严格通过。相同交接点下，排序后车辆状态错槽从 38 降到 3，IMU 从 16 增至 48。继续分离等待返回、重新持锁和同刻通知耗时，复核控制缺输入及发布迟到。保留[前轮分时与默认布局](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)和[原始压力对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)。
