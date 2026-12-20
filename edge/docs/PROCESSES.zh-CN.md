@@ -114,6 +114,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [备组恢复示例](../applications/autodrive/processes-restore.yaml)在快照轮询基础上设 `restore_poll_us: 1000`，保持常驻规划线程。默认 0，最大 1,000 微秒且须小于最短窗口。该选项只用于热备组算子状态下发和应答。按预告的原激活时刻向前计算一次固定轮询区间，每个域等在同一区间，窗口外仍阻塞，早到可唤醒。原有超时、对端凭据、会话身份和确认消息检查仍有效。启用后确认等待可能增加 CPU 竞争，尚未接管的备组也会消耗轮询时间。
 
+备组在 Ready 前保留本次 RunId 和预写意图的编码，首次发布后释放。启用 `TakeoverTrace` 时，`restore_sent` 和 `restore_acked` 按域记录监督进程的发送返回和确认通过时刻，0 表示未完成。探针仅在全组恢复成功时输出 `standby_restore_us`，以检查点校验完成为零点。`stream_boundary.py --slack` 拆分为全部发送、等待首个确认、读取其余确认和返回耗时。读取顺序固定，无法据此推断各工作进程独立完成的先后。
+
 [单页预留与恢复轮询实验](../applications/autodrive/processes-page-restore.yaml)在 [4,096 字节预留](../applications/autodrive/processes-page.yaml)基础上增加备组恢复轮询 700 微秒，保留原检查点轮询 700 微秒。两组使用相同配置，单独建立检查点，不更改默认部署。
 
 [72.5 ms 预写加恢复轮询](../applications/autodrive/processes-page-margin-restore.yaml)与 [margin](../applications/autodrive/processes-page-margin.yaml) 只相差 `restore_poll_us: 1000`。两种布局都保留单页封存和提交后备组目录预同步。对照时分别建立检查点，不能混用两种布局的签名。详见[备组恢复与发布记录](../review/STREAM_CARRY_LINK.zh-CN.md)。
