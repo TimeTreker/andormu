@@ -713,6 +713,39 @@ class Takeover(unittest.TestCase):
         self.assertEqual(mixed["metrics"]["master_threads"]["observed"], 1)
         self.assertEqual(mixed["metrics"]["reap_us"]["observed"], 2)
 
+    def test_retiring_planner_hint(self):
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+
+        def read(row):
+            return next(summarize(map(json.dumps, (header, row, totals)), exits=True))
+
+        def capture(fields):
+            row = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(row, "reap_us 90 1100 310", "hot")
+            validate_handoffs(row, "retiring_hint_us " + fields, "hot")
+            return row
+
+        for fields, state in (("0 -1 -1 -1", "off"), ("100 60 -1 -1", "unseen"),
+                              ("50 60 50 -1", "entered"), ("50 60 10 55", "parked")):
+            row = capture("1 30 " + fields)
+            sample, = read(row)["retiring_hints"]
+            self.assertEqual((sample["state"], sample["version"]), (state, 1))
+            self.assertEqual(sample["metrics"]["sample_to_exit_us"]["median"], 30)
+            row["retiring_hint"]["version"] = True
+            with self.assertRaises(ValueError):
+                read(row)
+            del row["retiring_hint"]
+            self.assertNotIn("retiring_hints", read(row))
+        for fields in ("2 30 50 60 10 55", "1 91 50 60 10 55", "1 -1 50 60 10 55", "1 30 50 60",
+                       "1 30 0 0 -1 -1", "1 30 50 60 61 -1", "1 30 50 60 20 49", "1 30 50 60 -1 60",
+                       "1 30 50 60 20 61", "1 30 50 100 10 55", "1 30 1001 60 10 -1",
+                       "1 30 50 60 10 55\nretiring_hint_us 1 30 50 60 10 55"):
+            with self.assertRaises(ValueError):
+                capture(fields)
+        with self.assertRaises(ValueError):
+            validate_handoffs(parse("no_cut", 3, 80), "retiring_hint_us 1 0 0 -1 -1 -1", "hot")
+
     def test_worker_wait_by_restore_margin(self):
         trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"
                  "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n")

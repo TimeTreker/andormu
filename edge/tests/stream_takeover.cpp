@@ -367,6 +367,7 @@ int main(int argc,char** argv) {
         std::optional<RuntimeReport> rejected;
         if (sample) {
             hooks.commit_trace = &sample->commit;
+            hooks.sample_hint_version = previous.version;
             hooks.rejected_timing = &rejected;
         }
         std::optional<StreamCoverage> coverage;
@@ -601,6 +602,16 @@ int main(int argc,char** argv) {
         CHECK(c.durable<=sample->exiting && sample->exiting<=master && master<=reaped);
         std::cerr << "reap_us " << sample->exiting-c.durable << ' '
                   << master-sample->exiting << ' ' << reaped-master << '\n';
+        const auto& hint = c.retiring_hint;
+        CHECK(c.durable<=c.hint_sampled && c.hint_sampled<=sample->exiting);
+        CHECK(!hint.issued || (hint.issued<hint.until && hint.issued<=c.hint_sampled));
+        CHECK(!hint.entered || (hint.issued && hint.issued<=hint.entered && hint.entered<=c.hint_sampled));
+        CHECK(!hint.parked || (hint.entered && std::max(hint.entered,hint.until)<=hint.parked &&
+                               hint.parked<=c.hint_sampled));
+        auto offset = [&](Time stamp) { return stamp ? stamp-hint.issued : -1; };
+        std::cerr << "retiring_hint_us " << sample->stored << ' ' << sample->exiting-c.hint_sampled << ' '
+                  << hint.until-hint.issued << ' ' << (hint.issued ? offset(c.hint_sampled) : -1)
+                  << ' ' << offset(hint.entered) << ' ' << offset(hint.parked) << '\n';
         CHECK(count && count==sample->domains);
         std::array<bool,16> seen{};
         for (std::size_t i=0; i<count; ++i) {

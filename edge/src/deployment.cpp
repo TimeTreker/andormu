@@ -625,6 +625,11 @@ public:
         return cut.release_retired() && await_storage(storage_at);
     }
     bool await_reservation() { return await_storage(reserve_at); }
+    void sample_hint(CommitTrace& trace) {
+        std::lock_guard lock(mutex);
+        trace.retiring_hint = hint;
+        trace.hint_sampled = now_us();
+    }
     void anticipate_intent(Time origin,Time boundary,bool trace) {
         const auto now = now_us();
         if (boundary>INT64_MAX-origin) return;
@@ -1657,6 +1662,8 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 if (hooks.coverage && layout.standby_presync)
                     hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
                 if (hint && !layout.hint_before_collect && !layout.hint_before_seal) wake_planner();
+                // Observation only. Release the planner lock before user code.
+                if (trace && hooks.sample_hint_version==run.version) ahead.sample_hint(*trace);
             }
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};

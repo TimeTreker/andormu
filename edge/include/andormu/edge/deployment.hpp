@@ -225,6 +225,9 @@ struct CommitTrace {
     struct IntentHint {
         Time issued = 0, until = 0, entered = 0, parked = 0;
     } intent_hint{};
+    // Optional snapshot for this version, before the retired observer.
+    IntentHint retiring_hint{};
+    Time hint_sampled = 0;
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.
@@ -255,6 +258,7 @@ struct StreamHooks {
     bool audit_activity = false; // includes handoffs, thread CPU and switch counts
     bool audit_dispatch = false; // extend activity audit to every release in the window
     bool audit_locks = false; // includes receipts, worker post and supervision relock activity
+    std::uint64_t sample_hint_version = 0; // with commit_trace only, zero disables sampling
 };
 struct StreamReport {
     Time windows = 0;

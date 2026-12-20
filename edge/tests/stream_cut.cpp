@@ -1292,16 +1292,22 @@ static void seal_hint_order(bool prelink) {
     CommitTrace trace;
     hooks.commit_trace = &trace;
     hooks.offer = [](RunId,const ipc::Packet&) {};
-    Time body = 0, sealing = 0, saved = 0;
+    hooks.sample_hint_version = first.version;
+    Time body = 0, sealing = 0, saved = 0, issued = 0;
     hooks.retired = [&](Time index,const DeploymentReport&) {
         if (!index) {
             body = trace.checkpoint_sync.file_end;
             sealing = trace.checkpoint_sync.seal_begin;
             saved = trace.durable;
             CHECK(body && trace.checkpoint_sync.seal_end<=saved && !trace.intent_hint.issued);
+            issued = trace.retiring_hint.issued;
+            CHECK(body<=issued && issued<=sealing && saved<=trace.hint_sampled);
+            CHECK(trace.retiring_hint.parked<=trace.hint_sampled);
+            CHECK(trace.retiring_hint.entered<=trace.hint_sampled);
         } else {
             const auto& hint = trace.intent_hint;
             CHECK(index==1 && body<=hint.issued && hint.issued<=sealing);
+            CHECK(!trace.hint_sampled && !trace.retiring_hint.issued && issued==hint.issued);
             CHECK(hint.issued<hint.until && hint.until<=hint.issued+groups.intent_poll_us);
             CHECK(saved<=trace.intent_queued && trace.intent_queued<=trace.intent_started);
         }

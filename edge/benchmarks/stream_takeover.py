@@ -498,6 +498,41 @@ def check_intent_hint(h, save=None):
         raise ValueError("inconsistent planner hint")
 
 
+RETIRING_FIELDS = ("version", "to_exit_us", "budget_us", "age_us", "entered_us", "parked_us")
+
+
+def check_retiring_hint(row, mode, saves):
+    if "retiring_hint" not in row:
+        return  # Older probes do not sample the final hint.
+    hint = row["retiring_hint"]
+    if (row.get("result") not in ("rejected", "resumed") or
+            not isinstance(hint, dict) or set(hint) != set(RETIRING_FIELDS) or
+            any(type(v) is not int or v >= 2**63 for v in hint.values()) or
+            any(type(row.get(k)) is not int for k in
+                ("observer_us", "collecting_slack_us", "collect_us", "save_us"))):
+        raise ValueError("invalid retiring planner hint")
+    version, gap, budget, age, entered, parked = (hint[k] for k in RETIRING_FIELDS)
+    if version != WINDOWS[mode] or not 0 <= gap <= row["observer_us"]:
+        raise ValueError("wrong planner sample boundary")
+    if budget == 0:
+        if (age, entered, parked) != (-1, -1, -1):
+            raise ValueError("unexpected retiring planner activity")
+        return
+    # Relative to the final durable cut. A late return to the mutex is
+    # possible after the poll deadline, even if parking is not yet recorded.
+    issued = row["observer_us"] - gap - age
+    cost = row["collect_us"] + row["save_us"]
+    if (not 1 <= budget <= 1000 or age < 0 or issued + budget > row["collecting_slack_us"] - cost or
+            not -1 <= entered <= age or
+            (parked != -1 and (entered < 0 or not max(entered, budget) <= parked <= age))):
+        raise ValueError("inconsistent retiring planner hint")
+    if -cost < issued < 0:
+        offset = issued + row["save_us"]
+        if (not saves or "seal" not in saves[-1] or
+                not saves[-1]["file_end_us"] <= offset <= saves[-1]["seal"]["begin_us"]):
+            raise ValueError("retiring hint outside the seal interval")
+
+
 def validate_handoffs(result, stderr, mode):
     """Check every rolling primary grant against its preceding durable cut."""
     rows = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["handoff_us"]]
@@ -563,6 +598,12 @@ def validate_handoffs(result, stderr, mode):
                     # check_storage joins hints to the validated barrier trace.
                     timings[-1]["intent_hint"] = dict(zip(HINT_FIELDS, values))
     result["handoffs"] = timings
+    for line in stderr.splitlines():
+        if line.split()[:1] == ["retiring_hint_us"]:
+            values = line.split()[1:]
+            if "retiring_hint" in result or len(values) != len(RETIRING_FIELDS):
+                raise ValueError("invalid retiring hint record")
+            result["retiring_hint"] = dict(zip(RETIRING_FIELDS, map(int, values)))
     storage = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["storage_us"]]
     if storage:
         result["storage"] = []
@@ -718,6 +759,7 @@ def check_storage(result, mode):
         raise ValueError("invalid handoff history")
 
     def check_hints(saves=None):
+        check_retiring_hint(result, mode, saves)
         if any(isinstance(h, dict) and "intent_hint" in h for h in history):
             for i, h in enumerate(history):
                 if not isinstance(h, dict):

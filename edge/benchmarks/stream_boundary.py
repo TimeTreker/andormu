@@ -437,6 +437,10 @@ def exit_sample(row):
         return "no_cut", {}
     sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
                                   "reap_us", "release_slack_us")}
+    if hint := row.get("retiring_hint"):
+        sample["sample_to_exit_us"] = hint["to_exit_us"]
+        if hint["age_us"] >= 0:
+            sample["retiring_hint_age_us"] = hint["age_us"]
     for field, value in row.get("master_footprint", {}).items():
         sample["master_" + field] = value
     # Loss notification is nested inside wait4. Neither it nor the
@@ -527,6 +531,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         presyncs = defaultdict(list)
         restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
+        by_hint = defaultdict(list)
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
         crossings = defaultdict(Counter)
@@ -582,7 +587,12 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     if "presync" in row:
                         presyncs[group].append(row["presync"])
                 if exits:
-                    exit_rows[group].append(exit_sample(row))
+                    observation = exit_sample(row)
+                    exit_rows[group].append(observation)
+                    if hint := row.get("retiring_hint"):
+                        state = ("off" if not hint["budget_us"] else "unseen" if hint["entered_us"] < 0
+                                 else "parked" if hint["parked_us"] >= 0 else "entered")
+                        by_hint[(*group, state)].append(observation)
             if sync_threshold_us is not None:
                 if "standby_intent" in row:
                     marker = row["standby_intent"]
@@ -827,6 +837,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if exits:
             report["exits"] = [dict(side=side, layout=layout, version=version, **exit_stats(rows))
                                for (side, layout, version), rows in sorted(exit_rows.items())]
+            if by_hint:
+                report["retiring_hints"] = [
+                    dict(side=side, layout=layout, version=version, state=state, **exit_stats(rows))
+                    for (side, layout, version, state), rows in sorted(by_hint.items())]
         yield report
 
 
