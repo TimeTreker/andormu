@@ -733,6 +733,8 @@ T318 · [缺输入分析工具](../benchmarks/stream_impact.py)增加通用的 `
 
 T319 · 新增实验选项 [intent_link: reserve](../applications/autodrive/processes-page-hint-prelink.yaml)。持租约的主组可以在核对当前单页后提前链接已同步的下一窗意图。发布前重查身份和内容，接管清理遗留名称后必须再次同步目录。Release 6 项专项和 39 项离线检查通过，4 份历史归档兼容。旧主退出及备组额外开销待核对，默认仍在发布时链接。
 
+T320 · [首个缺输入根实例](../benchmarks/stream_impact.py)按运行编号保留预约、开始、完成和同一条回执的所有时限事件。单独复核跨窗、并发越界和无绑定拒绝用例，重算 48 次绑定记录。限额与运行时行为不变。
+
 ## 剩余工作
 
 1. [车辆状态回执和发布](../review/STREAM_TIMER_MATCHED.zh-CN.md)仍有半载退化。先用 `--audit-bindings` 单独核对首次缺失输入，从控制反查 IMU、车辆状态和 GNSS。将受影响的同刻与不同预约分开统计，对照原定时策略，保留所有未发布记录。

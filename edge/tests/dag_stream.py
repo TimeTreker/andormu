@@ -1213,6 +1213,19 @@ with TemporaryDirectory() as tmp:
     # The missing chain crosses a window and must use the root's time.
     observed = stream_impact.verify(root, data, "c", peer="b")
     assert observed["peer"] == "b" and observed["groups"] == impacts
+    assert sorted(observed["root_timings"], key=lambda x: x["run"]) == [
+        dict(run=i, root="a/0", consumers=1, planned_us=0, start_us=-1, finish_us=3,
+             limits=["missed_slot"]) for i in range(12)]
+    timing = {}
+    pressure.parse(chain.replace(b"-1 0 0 0 0 0 3 0 missed_slot", b"1 0 0 0 0 0 3 0 budget deadline"),
+                   False, 2, {}, 3, 0, bindings=True, root_log=timing)
+    assert timing == {"a/0": dict(planned_us=0, start_us=1, finish_us=3, limits=["budget", "deadline"])}
+    try:
+        pressure.parse(chain, False, 2, {}, 3, 0, root_log={})
+    except ValueError as e:
+        assert "binding audit" in str(e)
+    else:
+        raise AssertionError("accepted root timing without bindings")
     assert len(observed["reservations"]) == 18
     for row in observed["reservations"]:
         assert row["planned"] == 2

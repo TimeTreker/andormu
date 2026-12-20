@@ -63,14 +63,25 @@ def reservations(runs, contract, node, peer):
 def verify(directory, data, node, *, peer=None):
     if not data.get("audit_bindings"):
         raise ValueError("missing binding audit")
-    groups, contract = summarize(directory, data, with_contract=True)
+    timings = []
+
+    def record(index, roots):
+        run = data["runs"][index]
+        affected = Counter(link["root"] for task, link in run["missing_bindings"].items()
+                           if task.rsplit("/", 1)[0] == node)
+        for root, consumers in sorted(affected.items()):
+            timings.append(dict(run=index, root=root, consumers=consumers, **roots[root]))
+
+    groups, contract = summarize(directory, data, with_contract=True,
+                                 on_roots=record if peer is not None else None)
     if groups != data["groups"]:
         raise ValueError("changed aggregate")
     if not all(node in group["nodes"] for group in data["groups"]):
         raise ValueError("unknown consumer node")
     result = dict(node=node, inputs=data["inputs"], groups=impact(data["runs"], node))
     if peer is not None:
-        result.update(peer=peer, reservations=reservations(data["runs"], contract, node, peer))
+        result.update(peer=peer, reservations=reservations(data["runs"], contract, node, peer),
+                      root_timings=timings)
     return result
 
 

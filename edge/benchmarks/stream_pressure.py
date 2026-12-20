@@ -433,7 +433,7 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False, command_log=None, publications=None, locks=False, move=None, side=None):
+          waits=False, command_log=None, publications=None, locks=False, move=None, side=None, root_log=None):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
@@ -453,6 +453,9 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     unlocks = {}
     dispatch_intervals = {}
     local, missing_ports = {}, {}
+    if root_log is not None and not bindings:
+        raise ValueError("root timing requires binding audit")
+    limits = {} if root_log is not None else None
     times = {}
     by_node = defaultdict(list)
     ids = {}
@@ -651,6 +654,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         else:
             ids[key] = required
         windows.add(index)
+        if limits is not None:
+            limits[key] = tuple(events)
         by_node[key.rsplit("/", 1)[0]].append((int(done), int(missing), int(delay), events))
     if signals and signals.keys() != commands.keys():
         raise ValueError("incomplete worker signals")
@@ -737,6 +742,13 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     queue = receipt_queue(ids, times, traces, queues, publications, lock_rows, signals, unlocks,
                           dispatch_intervals) if receipts else None
     chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
+    if root_log is not None:
+        # Use the root instance, not the missing consumer or immediate
+        # predecessor. Preserve all limits, including concurrent violations.
+        for root in {link["root"] for link in chains.values()}:
+            instant = times[root]
+            root_log[root] = dict(planned_us=ids[root][0], start_us=instant.start,
+                                  finish_us=instant.finish, limits=list(limits[root]))
     expected.update(contract)
     if pooled is not None:
         for key, rows in by_node.items():
@@ -762,7 +774,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     return result
 
 
-def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publication=None):
+def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publication=None, on_roots=None):
     """Recheck the original receipts, merging samples rather than averaging percentiles."""
     expected = {}
     groups = []
@@ -825,11 +837,12 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
                 raise ValueError("changed receipts")
             log = [] if on_dispatch is not None else None
             samples = {} if on_publication is not None else None
+            root_log = {} if on_roots is not None else None
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
                             bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
                             dispatch=dispatch, waits=waits, command_log=log, publications=samples, locks=locks,
-                            move=data.get("move_owner"), side=label)
+                            move=data.get("move_owner"), side=label, root_log=root_log)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -871,6 +884,8 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
                 on_dispatch(i, log)
             if on_publication is not None:
                 on_publication(i, samples)
+            if on_roots is not None:
+                on_roots(i, root_log)
         total = metrics([r for rows in nodes.values() for r in rows])
         if audit:
             total["remote"] = dict(remote)
