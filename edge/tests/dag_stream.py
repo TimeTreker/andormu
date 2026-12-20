@@ -365,6 +365,22 @@ with TemporaryDirectory() as tmp:
                                     publication=50).items():
             assert item["latency"][stage]["p99_us"] == duration
             assert item["latency"][stage]["observed"] == 2
+        assert "slow_queue" not in item
+    for threshold, counts in ((7, {"timer": 2}), (8, {})):
+        detail = stream_publication.verify(root, data, ["a"], queue_threshold_us=threshold)
+        for item in detail["groups"]:
+            assert item["slow_queue"] == dict(threshold_us=threshold, by_activity=counts)
+            for stage, duration in dict(claim_to_finish=9, claim_to_publication=59,
+                                        planned_to_publication=60, queue_during_control=0,
+                                        queue_outside_control=7).items():
+                assert item["latency"][stage]["p99_us"] == duration
+    for invalid in (True, 0, -1, 1.5):
+        try:
+            stream_publication.verify(root, data, ["a"], queue_threshold_us=invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid queue threshold accepted")
     for nodes in (["a","a"], ["unknown"], []):
         try:
             stream_publication.verify(root, data, nodes)
@@ -379,6 +395,18 @@ with TemporaryDirectory() as tmp:
         assert "changed receipt queue" in str(e)
     else:
         raise AssertionError("tampered receipt queue accepted")
+    # A control enqueue can occur during the check or after it has
+    # returned but before the dispatcher gets its lock back.
+    for posted, overlap in ((21, 9), (30, 0), (32, 0)):
+        control = queued.replace(b"11 12 18 1 1", f"{posted} -1 36 4 0".encode())
+        for i, run in enumerate(data["runs"]):
+            (root / f"{i:02d}-{run['load']}-{run['deployment']}.txt").write_bytes(control)
+            run.update(pressure.parse(control, False, 2, {}, 3, 0, receipts=True))
+        data["groups"] = pressure.summarize(root, data)
+        for group in stream_publication.verify(root, data, ["a"], queue_threshold_us=4)["groups"]:
+            assert group["slow_queue"]["by_activity"] == {"control": 2}
+            assert group["latency"]["queue_during_control"]["p99_us"] == overlap
+            assert group["latency"]["queue_outside_control"]["p99_us"] == 36 - posted - overlap
 
 empty_queue = absent.rstrip() + b" -1 -1 -1 -1 -1\n"
 absent_samples = {}

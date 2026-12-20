@@ -18,6 +18,7 @@ def sha(data):
 Outcome = namedtuple("Outcome", "window at_handoff completed missed missing absent")
 Timeline = namedtuple("Timeline", "start finish publications late")
 LIMITS = {"missed_slot", "budget", "deadline", "cutoff", "visibility", "age", "skew", "end_to_end"}
+DISPATCHER_ACTIVITY = ("handoff", "timer", "drain", "poll", "control", "observer")
 
 
 def absent_fanout(ids, outcomes):
@@ -136,7 +137,7 @@ def publication_stages(ids, times, traces):
 
 def receipt_queue(ids, times, traces, queues, samples=None):
     """Classify late ports by dispatcher activity at the producer's enqueue."""
-    activity = ("handoff", "timer", "drain", "poll", "control", "observer")
+    activity = DISPATCHER_ACTIVITY
     seen = {}
     counts = defaultdict(Counter)
     for consumer, (_, ports) in ids.items():
@@ -150,6 +151,7 @@ def receipt_queue(ids, times, traces, queues, samples=None):
                 # consumers may impose different publication limits.
                 if producer not in samples:
                     samples[producer] = dict(deadline=latest, published=published,
+                                             planned=ids[producer][0], start=times[producer].start,
                                              finish=times[producer].finish, stages=traces[consumer, port],
                                              queue=row)
                 else:
