@@ -999,25 +999,43 @@ struct LocalScheduler::Impl {
         if (first!=chosen) std::rotate(first,chosen,chosen+1);
     }
 
+    // Compute only while holding the scheduler mutex. The budget belongs
+    // to the original grant, including any retries after supervision.
+    Steady::time_point receipt_limit(Steady::time_point check_at,Steady::time_point wall) const {
+        const auto& record = *receipt_lane->active->record;
+        auto until = std::min(check_at,release_time(*record.dispatched,wall)+Micros(receipt_poll_us));
+        if (next<commands.size()) until = std::min(until,release_time(commands[next].slot->start,wall));
+        return until;
+    }
+
+    // A returning worker holds this lock for a short enqueue. Avoid a
+    // kernel park on a transient collision, but never add a new wait window.
+    static void relock_receipt(Lock& lock,Steady::time_point until) {
+        while (Steady::now()<until) {
+            if (lock.try_lock()) return;
+            pause_worker();
+        }
+        lock.lock();
+    }
+
     // Never delay a due decision or extend the budget after an interrupt.
     bool poll_receipt(Lock& lock,Steady::time_point check_at) {
-        const auto* active = receipt_lane->active;
-        if (!active || stopping) return false;
+        if (!receipt_lane->active || stopping) return false;
         const auto wall = Steady::now();
-        auto until = std::min(check_at,release_time(*active->record->dispatched,wall)+Micros(receipt_poll_us));
-        if (next<commands.size()) until = std::min(until,release_time(commands[next].slot->start,wall));
+        const auto until = receipt_limit(check_at,wall);
         if (wall>=until) return false;
         interrupt_poll.store(false,std::memory_order_relaxed);
         if (samples) activity = DispatcherActivity::Poll;
         lock.unlock();
         while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
             pause_worker();
-        lock.lock();
+        relock_receipt(lock,until);
         return true; // recheck supervision, receipts and timing
     }
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
+        auto retry_until = Steady::time_point{};
         while (next < commands.size() || in_flight || !notifications.empty()) {
             if (dispatch_error) std::rethrow_exception(dispatch_error);
             if (dispatch_issue) return dispatch_issue;
@@ -1032,7 +1050,10 @@ struct LocalScheduler::Impl {
                 auto supervise = [&] {
                     lock.unlock();
                     deadline = hooks.supervise();
-                    lock.lock();
+                    if (deadline && retry_until!=Steady::time_point{})
+                        relock_receipt(lock,std::min(retry_until,*deadline));
+                    else lock.lock();
+                    retry_until = {};
                 };
                 if (tracing && audit_activity)
                     measure_opening(last_checking,last_checked,last_supervision,supervise);
@@ -1157,7 +1178,16 @@ struct LocalScheduler::Impl {
             // the dispatcher behind both returning workers before that check.
             // The active slot keeps the loop alive. No new grant, timing
             // observation or collection can precede the unlocked check.
-            if (receipt_lane && receipt_lane->active && hooks.supervise && !stopping) continue;
+            if (receipt_lane && receipt_lane->active && hooks.supervise && !stopping) {
+                if (receipt_poll_us && cmd.record->dispatched) {
+                    // check_at covers every previously active lane. A remote
+                    // dispatch adds just this slot, with its own start limit.
+                    const auto wall = Steady::now();
+                    retry_until = receipt_limit(std::min(check_at,
+                        release_time(cmd.slot->cpu_start_limit(),wall)),wall);
+                }
+                continue;
+            }
             // Give receipt, stop and cancellation callers a turn between batches.
             if (samples) activity = DispatcherActivity::Handoff;
             lock.unlock();

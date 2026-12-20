@@ -127,7 +127,7 @@ void wake_pair(bool revoke,bool different_limit=false,bool stop_on_check=false) 
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
     rotation.polling.wake_pair = {"two","one"};
-    if (stop_on_check) {
+    if (stop_on_check || revoke) {
         rotation.polling.receipt_lane = "one";
         rotation.polling.receipt_poll_us = 40;
     }
@@ -194,7 +194,10 @@ void receipt_order(bool prioritize,bool fail_first) {
         return 2;
     };
     detail::CpuRotation rotation;
-    if (prioritize) rotation.polling.receipt_lane = "two";
+    if (prioritize) {
+        rotation.polling.receipt_lane = "two";
+        rotation.polling.receipt_poll_us = 40;
+    }
     CHECK(!rotation.team.start(sources));
     LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
     CpuHooks hooks;
