@@ -22,6 +22,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     counts = defaultdict(Counter)
     slow = defaultdict(Counter)
     lock_counts = defaultdict(Counter)
+    control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
     def observe(index, publications):
@@ -83,6 +84,14 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 costs["planned_to_publication"].append(published - sample["planned"])
                 if acquired - queued >= queue_threshold_us:
                     slow[key][DISPATCHER_ACTIVITY[state]] += 1
+                    if (relocking := sample.get("locks", {}).get("relocking")) is not None:
+                        # Only control enqueues have a measured relock. Clip
+                        # each interval to the queued part of this one check.
+                        segments = control_segments[key]
+                        segments["before_check"].append(max(0, checking - queued))
+                        segments["check"].append(overlap)
+                        segments["after_check"].append(max(0, relocking - max(queued, checked)))
+                        segments["relock"].append(acquired - max(queued, relocking))
 
     if summarize(root, data, on_publication=observe) != data["groups"]:
         raise ValueError("changed aggregate")
@@ -99,6 +108,11 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                                                  by_activity=dict(slow[key]))
                 if data.get("audit_locks"):
                     groups[-1]["slow_queue"]["relock"] = dict(lock_counts[key])
+                    if control_segments[key]:
+                        groups[-1]["slow_queue"]["control_segments"] = {
+                            phase: dict(percentiles(values), at_least=sum(v >= queue_threshold_us for v in values))
+                            for phase, values in control_segments[key].items()
+                        }
     return dict(inputs=data["inputs"], groups=groups)
 
 

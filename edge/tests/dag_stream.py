@@ -415,11 +415,27 @@ with TemporaryDirectory() as tmp:
         run.update(pressure.parse(locked, False, 2, {}, 3, 0, locks=True))
     data["groups"] = pressure.summarize(root, data)
     for group in stream_publication.verify(root, data, ["a"], queue_threshold_us=4)["groups"]:
+        segments = group["slow_queue"]["control_segments"]
+        assert segments["relock"]["at_least"] == 2
+        assert sum(item["max_us"] for item in segments.values()) == 4
         assert group["slow_queue"]["relock"] == dict(slow=2, measured=2, voluntary=2,
                                                      involuntary=0, cpu_ns=2020, elapsed_us=10)
         for stage, duration in dict(claim_to_post=6, worker_post=3, control_relock=5,
                                     queue_during_relock=4).items():
             assert group["latency"][stage]["p99_us"] == duration
+    # One posting precedes the control callback. The four clipped
+    # intervals partition the queue only, even with multiple consumers.
+    early = locked.replace(b"32 -1 36 4 0", b"16 -1 36 4 0")
+    for i, run in enumerate(data["runs"]):
+        (root / f"{i:02d}-{run['load']}-{run['deployment']}.txt").write_bytes(early)
+        run.update(pressure.parse(early, False, 2, {}, 3, 0, locks=True))
+    data["groups"] = pressure.summarize(root, data)
+    for group in stream_publication.verify(root, data, ["a"], queue_threshold_us=4)["groups"]:
+        segments = group["slow_queue"]["control_segments"]
+        for phase, duration in dict(before_check=4, check=10, after_check=1, relock=5).items():
+            assert segments[phase]["observed"] == 2
+            assert segments[phase]["max_us"] == duration
+            assert segments[phase]["at_least"] == (2 if duration >= 4 else 0)
     for bad in (b"0 31 1010 1 0", b"11 31 1010 1 0", b"7 29 1010 1 0", b"7 37 1010 1 0",
                 b"7 31 6000 1 0", b"7 31 -1 1 0", b"7 31 1010 2147483648 0", b"8 31 1010 1 0"):
         try:
