@@ -440,6 +440,7 @@ class Lookahead {
     bool staged = false;
     std::optional<StreamIntent> intent;
     std::atomic<Time> intent_until{0}; // wake hint only, never carries a job
+    bool polling_intent = false; // under mutex, planner cannot park until it checks intent
     bool published = false;
     steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
@@ -478,12 +479,15 @@ class Lookahead {
                 if (const auto until = intent_until.load(std::memory_order_relaxed)) {
                     // The observer and stop check can still veto this handoff.
                     // Only take() can install an actual publication under mutex.
+                    polling_intent = true;
                     lock.unlock();
                     while (intent_until.load(std::memory_order_relaxed) && now_us()<until)
                         std::this_thread::yield();
                     lock.lock();
+                    polling_intent = false;
                     intent_until.store(0,std::memory_order_relaxed);
-                    continue;
+                    if (closing) return;
+                    if (!intent) continue;
                 }
                 if (intent) {
                     // Between take() and the next request() the planner is
@@ -624,11 +628,15 @@ public:
             if (publish) {
                 if (requested || intent) throw std::logic_error("planner unavailable for intent");
                 published = false;
-                intent_until.store(0,std::memory_order_relaxed);
                 intent.emplace(*publish);
                 if (intent->trace) intent->trace->intent_queued = now_us();
                 ensure_thread();
-                changed.notify_one();
+                // End the hint only once the job is in place. An active
+                // poller must reacquire this mutex and inspect it even if
+                // its clock expires concurrently. All other planners,
+                // including a hinted but still parked one, need a signal.
+                intent_until.store(0,std::memory_order_relaxed);
+                if (!polling_intent) changed.notify_one();
             }
         }
         return next;

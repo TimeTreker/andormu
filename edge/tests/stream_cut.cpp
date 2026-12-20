@@ -790,16 +790,31 @@ void uncertain() {
 
 // A timing rejection bypasses storage_ready(). A planner waiting for the
 // second prewrite must still stop before its offset, even without tracing.
-void cancel_reservation() {
+void cancel_reservation(bool warmed) {
     using namespace std::chrono;
     Directory dir;
     auto groups = layout;
     groups.checkpoint_stage_us = 40000;
     groups.checkpoint_reserve_us = dag.window_us-1;
+    if (warmed) groups.intent_poll_us = 1000;
     std::optional<RuntimeReport> rejected;
     StreamHooks hooks;
     hooks.rejected_timing = &rejected;
+    CommitTrace trace;
+    if (warmed) hooks.commit_trace = &trace;
+    unsigned offers = 0;
+    if (warmed) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
+        ++offers;
+        CHECK(run.version==offers && !packet.empty());
+        if (offers==2) {
+            CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
+            CHECK(trace.intent_started<=trace.intent_sync.directory_begin);
+            CHECK(trace.intent_sync.directory_end>=trace.intent_sync.directory_begin);
+            CHECK(trace.intent_sync.directory_end<=trace.intent_durable && !trace.grant_slack_us);
+        }
+    };
     const auto result = launch(dir,first,3,Mode::Slow,hooks,"counter-v1",groups);
+    CHECK(offers==(warmed ? 2u : 0u));
     const auto returned = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
     CHECK(failed(result,Error::CallbackFailed) && rejected && rejected->activation);
     CHECK(returned<rejected->activation+groups.checkpoint_reserve_us);
@@ -1078,6 +1093,7 @@ int main(int argc,char** argv) {
     advanced_boundary();
     late_grant();
     uncertain();
-    cancel_reservation();
+    cancel_reservation(false);
+    cancel_reservation(true);
     reconcile();
 }
