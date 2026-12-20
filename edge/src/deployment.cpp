@@ -150,6 +150,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
         layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
+    if (layout.unlock_receipt_wake && layout.stream_receipt_lane.empty())
+        return Diagnostic{Error::InvalidProgram,{},"unlocked wake requires a receipt lane"};
     if (!layout.stream_receipt_lane.empty()) {
         if (!lanes.count(layout.stream_receipt_lane))
             return Diagnostic{Error::InvalidProgram,{},"unknown receipt lane"};
@@ -163,6 +165,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
             layout.processes.at(pair[0])!=layout.processes.at(pair[1]) ||
             (dag.graph.cpu.adaptive_wait && dag.graph.cpu.adaptive_wait->max_polling_workers))
             return Diagnostic{Error::InvalidProgram,{},"wake pair needs two blocking lanes in one process"};
+        if (layout.unlock_receipt_wake &&
+            (pair[0]==layout.stream_receipt_lane || pair[1]==layout.stream_receipt_lane))
+            return Diagnostic{Error::InvalidProgram,{},"unlocked wake requires an independent receipt lane"};
         for (const auto& t : dag.graph.tasks)
             if ((t.lane==pair[0] || t.lane==pair[1]) && (!t.source || !t.inputs.empty()))
                 return Diagnostic{Error::InvalidProgram,t.path,"wake pair requires source lanes"};
@@ -750,6 +755,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.wake_pair = layout.stream_wake_pair;
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
+        rotation.polling.unlock_receipt_wake = layout.unlock_receipt_wake;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
             rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
@@ -862,7 +868,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us"});
+                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us",
+                            "stream_receipt_wake"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -879,6 +886,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["stream_receipt_lane"])
             layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
+        if (auto wake = doc["spec"]["stream_receipt_wake"]) {
+            const auto policy = name(wake);
+            if (policy!="locked" && policy!="unlocked")
+                return Diagnostic{Error::InvalidProgram,{},"unknown stream_receipt_wake"};
+            layout.unlock_receipt_wake = policy=="unlocked";
+        }
         if (doc["spec"]["receipt_poll_us"])
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (doc["spec"]["interior_poll_us"])

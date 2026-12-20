@@ -106,6 +106,13 @@ int main() {
     const std::string preferred = "{x: [io,cpu]}\n  stream_receipt_lane: ";
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
+    CHECK(!priority.unlock_receipt_wake);
+    const std::string wake = preferred+"io\n  stream_receipt_wake: ";
+    CHECK(!std::get<ProcessLayout>(parse(wake+"locked")).unlock_receipt_wake);
+    CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).unlock_receipt_wake);
+    for (auto bad : {"unknown","null","false","[unlocked]","unlocked\n  stream_wake_pair: [io,cpu]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_receipt_wake: unlocked")));
     CHECK(!std::get<ProcessLayout>(parse(preferred+"io")).receipt_poll_us);
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_poll_us: 10")));
     for (auto bad : {"null","missing","[io]","io\n  receipt_poll_us: -1","io\n  receipt_poll_us: 1001"})

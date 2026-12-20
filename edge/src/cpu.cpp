@@ -169,6 +169,7 @@ struct LocalScheduler::Impl {
     Time interior_poll_us = 0;
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
+    bool unlock_receipt_wake = false;
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -397,6 +398,7 @@ struct LocalScheduler::Impl {
                 if (lane!=lanes.end()) {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
+                    unlock_receipt_wake = rotation->unlock_receipt_wake;
                 }
             }
             audit_dispatch = rotation->audit_dispatch;
@@ -548,7 +550,7 @@ struct LocalScheduler::Impl {
             now()<commands[first].slot->start) return;
         if (permit) permit->release();
         try {
-            dispatch_due(Steady::time_point::max());
+            dispatch_due(schedule_lock,Steady::time_point::max());
         } catch (...) {
             dispatch_error = std::current_exception();
         }
@@ -659,7 +661,7 @@ struct LocalScheduler::Impl {
                 wait_release(lock,at,Steady::time_point::max(),lane.waiting);
             if (shutdown) return nullptr;
             auto* cmd = reservation;
-            if (!dispatch(*cmd,Steady::time_point::max())) return nullptr;
+            if (!dispatch(lock,*cmd,Steady::time_point::max())) return nullptr;
             reservation = nullptr;
             if (lane.active) return cmd;
             changed.notify_one(); // Rejected or cancelled, no receipt will follow.
@@ -874,7 +876,7 @@ struct LocalScheduler::Impl {
         deferred = nullptr;
     }
 
-    bool dispatch(Command& cmd,Steady::time_point permit_until) {
+    bool dispatch(Lock& schedule_lock,Command& cmd,Steady::time_point permit_until) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
         auto& state = *cmd.state;
@@ -948,7 +950,16 @@ struct LocalScheduler::Impl {
                     if (deferred_sample && deferred)
                         deferred_sample->notifying = deferred_sample->notified = -2;
                     deferred = nullptr;
-                    wake(lane,sample);
+                    if (unlock_receipt_wake && &lane==receipt_lane && !lane.wake_gate) {
+                        // The grant and mailbox are final. A worker may post
+                        // while notify_one returns, but only this dispatcher
+                        // collects, after its next supervision check.
+                        if (samples) activity = DispatcherActivity::Handoff;
+                        schedule_lock.unlock();
+                        if (sample) sample->unlocked_wake = true;
+                        wake(lane,sample);
+                        schedule_lock.lock();
+                    } else wake(lane,sample);
                 }
                 return true;
             }
@@ -974,13 +985,13 @@ struct LocalScheduler::Impl {
         if (measured) after.record(before,elapsed.count(),out);
     }
 
-    void dispatch_due(Steady::time_point permit_until) {
+    void dispatch_due(Lock& lock,Steady::time_point permit_until) {
         // With no active producer, no earlier output can arrive between
         // equal-start decisions. Each slot still freezes and claims separately.
         const auto count = in_flight || stopping ? 1 : commands[next].batch;
         const auto end = next+count;
         while (next<end) {
-            if (!dispatch(commands[next],permit_until)) {
+            if (!dispatch(lock,commands[next],permit_until)) {
                 dispatch_issue = Diagnostic{Error::Invariant,commands[next].slot->task.id,"invalid CPU handoff"};
                 return;
             }
@@ -1181,7 +1192,7 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const bool second = deferred!=nullptr;
-            dispatch_due(permit_until);
+            dispatch_due(lock,permit_until);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // With a priority source outstanding, let the next supervision
             // call provide the unlock. An extra unlock/relock here can park

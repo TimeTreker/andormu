@@ -126,7 +126,8 @@ void handoff(bool priority,bool ranked=false,Time phase=0) {
 }
 
 enum class SecondPermit { Grant, Revoke, Stop };
-void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=false) {
+enum class Wake { Paired, PriorityPair, Unlocked };
+void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Paired) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
         {"slow","two",160000,0,different_limit ? 50000 : 40000,60000,"Value",SourceClock{1,1},{}}}};
@@ -139,8 +140,9 @@ void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=fals
     }
     detail::CpuRotation rotation;
     OpeningHandoff traces[3];
-    rotation.polling.wake_pair = {"two","one"};
-    if (priority) {
+    if (mode!=Wake::Unlocked) rotation.polling.wake_pair = {"two","one"};
+    if (mode!=Wake::Paired) {
+        rotation.polling.unlock_receipt_wake = mode==Wake::Unlocked;
         rotation.polling.receipt_lane = "one";
         rotation.polling.receipt_poll_us = 40;
     }
@@ -154,8 +156,9 @@ void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=fals
     unsigned checks = 0;
     hooks.supervise = [&]() -> std::optional<std::chrono::steady_clock::time_point> {
         if (++checks==2) {
+            // The grant cannot be recalled, even if a paired wake is pending.
+            CHECK(!scheduler.cancel("fast/0"));
             if (permit==SecondPermit::Revoke) return {};
-            // The priority source is active but its signal is deferred.
             // This callback must be unlocked, and stop must win even when
             // the supervisor returns a valid lease.
             if (permit==SecondPermit::Stop) scheduler.request_stop();
@@ -167,6 +170,9 @@ void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=fals
     auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
     CHECK(checks>=2 && report.supervision_stopped==(permit==SecondPermit::Revoke));
     CHECK(report.records.size()==3 && report.records[0].outcome==CpuOutcome::Completed);
+    CHECK(traces[0].unlocked_wake==(mode==Wake::Unlocked));
+    CHECK(!traces[1].unlocked_wake);
+    CHECK(traces[2].unlocked_wake==(mode==Wake::Unlocked && permit==SecondPermit::Grant));
     if (permit!=SecondPermit::Grant) {
         // Loss of the second permit must wake the already authorized first lane.
         CHECK(traces[0].notified>=traces[0].dispatched && traces[1].dispatched<0);
@@ -175,7 +181,11 @@ void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=fals
         CHECK(report.records[1].outcome==CpuOutcome::Completed);
         CHECK(report.records[2].outcome==CpuOutcome::Completed);
         CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
-        CHECK((traces[0].notified==-2)==!different_limit);
+        CHECK((traces[0].notified==-2)==(!different_limit && mode!=Wake::Unlocked));
+        if (mode==Wake::Unlocked) {
+            CHECK(traces[0].notifying>=traces[0].dispatched);
+            CHECK(traces[0].notified<=traces[1].checking);
+        }
         CHECK(traces[1].notifying>=traces[1].dispatched);
         CHECK(traces[1].notified<=traces[2].checking);
         CHECK(traces[2].notifying>=traces[2].dispatched); // unpaired second tick
@@ -420,9 +430,11 @@ int main() {
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
-    wake_pair(SecondPermit::Stop,false,true);
-    wake_pair(SecondPermit::Revoke,false,true);
-    wake_pair(SecondPermit::Grant,false,true);
+    for (auto mode : {Wake::PriorityPair,Wake::Unlocked}) {
+        wake_pair(SecondPermit::Stop,false,mode);
+        wake_pair(SecondPermit::Revoke,false,mode);
+        wake_pair(SecondPermit::Grant,false,mode);
+    }
     receipt_order(false,false);
     receipt_order(true,false);
     receipt_order(true,true);
@@ -498,6 +510,8 @@ int main() {
     extended.audit_inputs = true;
     advanced.interior_poll_us = 1000;
     advanced.interior_poll_lanes = {"io"};
+    advanced.stream_receipt_lane = "io";
+    advanced.unlock_receipt_wake = true;
     bool waited = false;
     extended.retired = [&](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
@@ -513,6 +527,7 @@ int main() {
                 const auto first = !index && domain==2 ? 2*step : frame.begin_us;
                 CHECK(sample.rank==static_cast<std::size_t>((r.planned-first)/step));
                 CHECK(sample.decision>=r.planned-frame.begin_us);
+                CHECK(sample.unlocked_wake==(domain==1));
                 CHECK(sample.interior_floor_us==(domain==1 && r.planned>frame.begin_us ? 1000 : 0));
                 const auto& w = sample.wait;
                 using Kind = OpeningHandoff::Wait::Kind;

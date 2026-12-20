@@ -106,6 +106,7 @@ struct OpeningHandoff {
     };
     Wait wait{};
     Time interior_floor_us = 0; // selected timer lead, not observed CPU time
+    bool unlocked_wake = false; // independent signal outside the scheduler mutex
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
