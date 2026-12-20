@@ -4,6 +4,7 @@
 #include "cpu_wait.hpp"
 #include <condition_variable>
 #include <mutex>
+#include <set>
 #include <thread>
 
 namespace andormu::edge::detail {
@@ -25,6 +26,7 @@ struct Rotation {
     bool audit_activity = false;
     bool audit_dispatch = false, audit_locks = false;
     Time interior_poll_us = 0;
+    std::set<std::string> interior_poll_lanes{};
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
     std::map<std::string,std::size_t> tiebreak_ranks{}; // built once before planning
     std::vector<std::string> wake_pair{};

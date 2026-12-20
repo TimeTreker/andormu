@@ -517,6 +517,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **感知进程代管车辆状态（T252）。** [四批摘要](../review/stream-perception-owner.json)核对 48 次运行的配置、程序、回执、域号、激活与 3,152 个远端绑定。仅一次轻载通过。
 
+**选择窗内提前唤醒的通道（T253）。** 三种构建各通过 `stream`、`stream_cut`、`deployment`、`dag_stream` 和 `cpu_group`。覆盖同刻最后一条通道入选、窗首无提前量、另一进程不轮询、无效配置和恢复签名不匹配。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

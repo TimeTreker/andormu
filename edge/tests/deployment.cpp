@@ -119,6 +119,13 @@ int main() {
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_tiebreak_lanes: [cpu]")));
     auto interior = parse("{x: [io,cpu]}\n  interior_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(interior).interior_poll_us==1000);
+    CHECK(std::get<ProcessLayout>(interior).interior_poll_lanes.empty());
+    const std::string focused = "{x: [io], y: [cpu]}\n  interior_poll_us: 80\n  interior_poll_lanes: ";
+    const auto both = std::get<ProcessLayout>(parse(focused+"[io,cpu]"));
+    CHECK(both.interior_poll_lanes==std::set<std::string>({"cpu","io"}));
+    for (auto invalid : {"[]","[io,io]","[bad]","cpu","null","{}"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(focused+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  interior_poll_lanes: [cpu]")));
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).interior_poll_us);
     for (auto invalid : {"-1","1001","x","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(

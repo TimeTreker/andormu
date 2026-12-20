@@ -2,6 +2,7 @@
 
 #include "operators.hpp"
 #include "runtime.hpp"
+#include <set>
 
 namespace andormu::edge {
 struct ProcessLayout {
@@ -27,6 +28,7 @@ struct ProcessLayout {
     std::vector<std::string> stream_wake_pair{}; // adjacent source lanes in one process
     std::string stream_receipt_lane{}; // promote one source inside a completed batch
     Time receipt_poll_us = 0; // dispatcher only, from the selected lane's handoff
+    std::set<std::string> interior_poll_lanes{}; // empty applies the floor to every interior release
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

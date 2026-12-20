@@ -140,6 +140,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    for (const auto& lane : layout.interior_poll_lanes)
+        if (!layout.interior_poll_us || !lanes.count(lane))
+            return Diagnostic{Error::InvalidProgram,lane,"interior polling needs a positive budget and known lanes"};
     if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
         layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
@@ -711,6 +714,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.audit_dispatch = audit_dispatch;
         rotation.polling.audit_locks = audit_locks;
         rotation.polling.interior_poll_us = layout.interior_poll_us;
+        rotation.polling.interior_poll_lanes = layout.interior_poll_lanes;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         rotation.polling.wake_pair = layout.stream_wake_pair;
@@ -828,7 +832,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us"});
+                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -881,6 +885,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (!lanes.IsSequence() || lanes.size()!=2)
                 return Diagnostic{Error::InvalidProgram,{},"expected two source lanes"};
             for (const auto& lane : lanes) layout.stream_wake_pair.push_back(name(lane));
+        }
+        if (auto lanes = doc["spec"]["interior_poll_lanes"]) {
+            if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty interior polling lanes"};
+            for (const auto& lane : lanes)
+                if (!layout.interior_poll_lanes.insert(name(lane)).second)
+                    return Diagnostic{Error::InvalidProgram,{},"repeated interior polling lane"};
         }
         if (auto lanes = doc["spec"]["stream_tiebreak_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())

@@ -105,6 +105,7 @@ struct OpeningHandoff {
         Time begin = -1, until = -1, returned = -1;
     };
     Wait wait{};
+    Time interior_floor_us = 0; // selected timer lead, not observed CPU time
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.

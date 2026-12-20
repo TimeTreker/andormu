@@ -64,11 +64,12 @@ OperatorRegistry registry(Fault f) {
     return ops;
 }
 
-void handoff(bool priority,bool ranked=false) {
+void handoff(bool priority,bool ranked=false,Time phase=0) {
     TemplateGraph sources{"burst@1",{
         {"a","one",500000,0,200000,250000,"Value",SourceClock{1,1},{}},
         {"b","two",500000,0,150000,250000,"Value",SourceClock{1,1},{}},
         {"c","three",500000,0,150000,250000,"Value",SourceClock{1,1},{}}}};
+    for (auto& t : sources.tasks) t.phase = phase;
     auto graph = std::get<Graph>(expand(sources,{0,500000}));
     auto plan = std::get<Plan>(compile(graph));
     CpuProgram program;
@@ -78,6 +79,12 @@ void handoff(bool priority,bool ranked=false) {
     }
     detail::CpuRotation rotation;
     rotation.polling.earliest_start_limit = priority;
+    OpeningHandoff traces[3];
+    rotation.polling.handoffs = traces;
+    rotation.polling.handoff_capacity = 3;
+    rotation.polling.audit_dispatch = true;
+    rotation.polling.interior_poll_us = 100;
+    rotation.polling.interior_poll_lanes = {"one"};
     // Even the first-ranked lane cannot jump an earlier start limit.
     if (ranked) rotation.polling.tiebreak_ranks = {{"one",0},{"three",1}};
     CHECK(!rotation.team.start(sources));
@@ -102,7 +109,12 @@ void handoff(bool priority,bool ranked=false) {
     const auto& rows = report.records;
     CHECK(rows.size()==3 && rows[0].task=="a/0" && rows[1].task=="b/0" && rows[2].task=="c/0");
     for (const auto& row : rows)
-        CHECK(row.planned==0 && row.dispatched && row.outcome==CpuOutcome::Completed);
+        CHECK(row.planned==phase && row.dispatched && *row.dispatched>=phase &&
+              row.outcome==CpuOutcome::Completed);
+    // The selected lane can rank last. Only the first decision for that
+    // release gets a floor, and no lead applies at the window boundary.
+    for (const auto& trace : traces)
+        CHECK(trace.interior_floor_us==(phase && trace.rank==0 ? 100 : 0));
     if (ranked) {
         CHECK(rows[2].dispatched<rows[1].dispatched);
         CHECK(rows[1].dispatched<rows[0].dispatched);
@@ -404,6 +416,7 @@ int main() {
     handoff(false);
     handoff(true);
     handoff(true,true);
+    handoff(true,true,20000);
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
@@ -484,6 +497,7 @@ int main() {
     extended.audit_dispatch = true;
     extended.audit_inputs = true;
     advanced.interior_poll_us = 1000;
+    advanced.interior_poll_lanes = {"io"};
     bool waited = false;
     extended.retired = [&](Time index,const DeploymentReport& frame) {
         // The last drain interval covers five releases per lane.
@@ -499,6 +513,7 @@ int main() {
                 const auto first = !index && domain==2 ? 2*step : frame.begin_us;
                 CHECK(sample.rank==static_cast<std::size_t>((r.planned-first)/step));
                 CHECK(sample.decision>=r.planned-frame.begin_us);
+                CHECK(sample.interior_floor_us==(domain==1 && r.planned>frame.begin_us ? 1000 : 0));
                 const auto& w = sample.wait;
                 using Kind = OpeningHandoff::Wait::Kind;
                 if (w.kind==Kind::None) {
@@ -522,6 +537,9 @@ int main() {
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));
     advanced.interior_poll_us = 0;
+    CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    advanced.interior_poll_lanes.clear();
     advanced.handoff_advance_us = 20001; // Last reservation ends at 160000.
     CHECK(failed(deploy_stream(dag,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidBoundary));

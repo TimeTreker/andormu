@@ -144,6 +144,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [窗内派发示例](../applications/autodrive/processes-interior.yaml)在 4 KiB 预留档加 `interior_poll_us: 100`。该值是窗内派发线程提前唤醒的下限，和自适应提前量取较大值。仅对受监督滚动执行中计划时刻严格晚于窗首的任务有效，不提前放行任务。默认 0，最大 1,000 微秒且须小于最短窗口。轮询遇到回执或监督检查时刻会返回，可能增加 CPU 争用。非零值参与检查点配置签名。
 
+[按通道唤醒](../applications/autodrive/processes-receipt-focus.yaml)将 `interior_poll_us: 100` 限定到 `interior_poll_lanes: [chassis_io]`。可选列表必须非空，名称已分配且不重复，提前量必须为正。省略列表时仍适用于所有进程的窗内派发。列表按集合计入恢复签名，修改成员后须使用匹配的主备配置和检查点。
+
+规划时按本进程排序后的同刻预约分组，只要其中有一条选中的通道，就在该时刻的第一次派发决策前应用提前量，保持其他时刻的原定时器策略。窗首不应用此项。不会提前执行、推迟监督或额外唤醒工作线程。`OpeningHandoff::interior_floor_us` 记录本次决策选中的下限，实际唤醒还受自适应策略和中断影响。更新公共结构后须重新编译调用方。
+
 [提前同步](../applications/autodrive/processes-page-sync.yaml)和[预建加提前同步](../applications/autodrive/processes-page-early-sync.yaml)设置 `standby_directory_sync: on_commit`，默认 `on_promotion`。只有双热备使用这项策略。主组提交检查点后向当前备组发送一次通知，不等待回复。备组核对通道对端和完整 RunId，固定镜像的 `O_PATH` 描述符并同步目录。未收到通知仍走锁内同步，重复通知和错误版本会拒绝接管。原等待时限不重新起算。
 
 预告和提交通知都不能授权执行。确认主组退出并回收工作进程后，备组须取得租约，核验目录与锁。只有目录和所固定的单链接镜像均未变化且没有清理暂存文件时，才复用已完成的同步。镜像变更或清理暂存文件后重新同步，目录或锁被替换、同步失败均拒绝接管。随后仍需读取并验证镜像，完成对账和恢复，在原定时限内持久化执行意图。非默认策略计入签名，变更公共结构须重编译。

@@ -62,6 +62,7 @@ struct Command {
     std::size_t poll_rank = 0;
     std::string_view issue_detail{};
     bool pair_next = false;
+    bool poll_release = false;
 
     // Only borrow literals, slot fields or record fields. They outlive
     // all workers. Never borrow the text of a temporary resolver error.
@@ -262,13 +263,12 @@ struct LocalScheduler::Impl {
     }
 
     void wait_release(Lock& lock,Time at,Steady::time_point check_at,detail::WaitWindow& wait,
-                      OpeningTrace* trace=nullptr) {
+                      Time floor=0,OpeningTrace* trace=nullptr) {
         const auto wall = Steady::now();
         const auto due = release_time(at,wall);
         // A supervised stream may bring only its dispatcher back early.
         // Do not move the release, arm another worker or extend check_at.
         const bool interior = &wait==&dispatch_wait && at>plan.boundary().at;
-        const auto floor = interior ? interior_poll_us : 0;
         using Kind = OpeningHandoff::Wait::Kind;
         auto record_wait = [&](Kind kind,Steady::time_point until) {
             if (interior && audit_dispatch)
@@ -449,6 +449,18 @@ struct LocalScheduler::Impl {
                                 &lanes.at(r.lane),&metadata});
             commands.back().lane->slots.push_back(&commands.back());
             if (rotation) commands.back().storage = std::make_shared<std::any>();
+        }
+        if (rotation && interior_poll_us) {
+            // Only the first decision waits for a release. A selected peer
+            // may be later in the same burst after start-limit ordering.
+            std::size_t first = 0;
+            const auto& selected = rotation->interior_poll_lanes;
+            for (std::size_t i=0; i<commands.size(); ++i) {
+                const auto& slot = *commands[i].slot;
+                if (slot.start!=commands[first].slot->start) first = i;
+                if (slot.start>plan.boundary().at && (selected.empty() || selected.count(slot.task.lane)))
+                    commands[first].poll_release = true;
+            }
         }
         if (rotation && observers.remote && rotation->wake_pair.size()==2 && !worker_hints()) {
             auto a = lanes.find(rotation->wake_pair[0]), b = lanes.find(rotation->wake_pair[1]);
@@ -879,6 +891,7 @@ struct LocalScheduler::Impl {
             // Report order is canonical even if dispatch uses start_limit.
             sample = &handoffs[cmd.record-report.records.data()];
             *sample = {next,stopping ? -1 : last_checked,r.decision-plan.boundary().at};
+            if (cmd.poll_release) sample->interior_floor_us = interior_poll_us;
             if (audit_activity && !stopping) {
                 sample->checking = last_checking;
                 sample->supervision = last_supervision;
@@ -1163,7 +1176,8 @@ struct LocalScheduler::Impl {
             const Time at = now();
             if (!stopping && cmd.slot->start > at) {
                 if (clock == CpuClock::Manual) changed.wait(lock);
-                else wait_release(lock,cmd.slot->start,check_at,dispatch_wait);
+                else wait_release(lock,cmd.slot->start,check_at,dispatch_wait,
+                                  cmd.poll_release ? interior_poll_us : 0);
                 continue;
             }
             const bool second = deferred!=nullptr;
@@ -1263,7 +1277,7 @@ struct LocalScheduler::Impl {
                             arm_mailboxes();
                             armed = true;
                             while (!stopping && Steady::now()<epoch)
-                                wait_release(lock,plan.boundary().at,epoch,dispatch_wait,opening);
+                                wait_release(lock,plan.boundary().at,epoch,dispatch_wait,0,opening);
                         } else if (opening && opening->accepted<timestamp(epoch)) {
                             if (!changed.wait_until(lock,epoch,[&]{ return stopping; })) {
                                 opening->timer = timestamp(epoch);

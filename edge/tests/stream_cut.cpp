@@ -304,6 +304,8 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     groups.stream_tiebreak_lanes = {"writer","reader"};
     groups.stream_receipt_lane = "writer";
     groups.receipt_poll_us = 40;
+    groups.interior_poll_us = 80;
+    groups.interior_poll_lanes = {"writer"};
     groups.checkpoint_reserve_bytes = reserve;
     groups.checkpoint_direct_4k = direct;
     groups.checkpoint_precreate = guarded && !direct;
@@ -386,6 +388,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.stream_tiebreak_lanes = {"reader","writer"};
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.interior_poll_lanes = {"reader"};
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed.interior_poll_lanes.clear();
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.interior_poll_us = 1;

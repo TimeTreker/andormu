@@ -83,6 +83,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("interior-poll-us");
         h.add(layout.interior_poll_us);
     }
+    if (!layout.interior_poll_lanes.empty()) {
+        h.add("interior-poll-lanes");
+        h.add(layout.interior_poll_lanes.size());
+        for (const auto& lane : layout.interior_poll_lanes) h.add(lane);
+    }
     if (layout.restore_poll_us) {
         h.add("restore-poll-us");
         h.add(layout.restore_poll_us);
