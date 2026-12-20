@@ -770,6 +770,27 @@ pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_
 poll = poll_log[0][3]["receipt_poll"]
 assert poll["exit"] == "interrupt" and poll["count"] == 2 and poll["after_claim"]
 assert poll["skipped"] == 1 and poll["begin_us"] == 24 and poll["end_cpu"] == 15
+post_row = poll_row.replace(b"12 15 19", b"12 15 post 2 8 26 34 unlock 23 24 29 30 1010 0 1 19")
+post_log = []
+pressure.parse(post_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=post_log)
+entry = post_log[0][3]
+assert entry["receipt_post"] == dict(path="retry", budget_us=8, begin_us=26, until_us=34)
+assert entry["control_unlock"]["released_us"] == 29
+assert entry["control_unlock"]["activity"]["involuntary"] == 1
+assert pressure.receipt_post([3, 8, 26, 24], 23, 28)["path"] == "blocking"
+assert pressure.receipt_post([1, 8, 26, 26], 23, 28)["path"] == "immediate"
+for before, bad in ((b"2 8 26 34", b"2 0 26 26"), (b"2 8 26 34", b"2 1001 26 34"),
+                    (b"2 8 26 34", b"2 8 26 35"), (b"2 8 26 34", b"3 8 26 34"),
+                    (b"2 8 26 34", b"2 8 26 26"), (b"2 8 26 34", b"1 8 29 32"),
+                    (b"2 8 26 34", b"4 8 26 34"), (b"23 24 29 30", b"22 24 29 30"),
+                    (b"23 24 29 30", b"23 30 29 30"), (b"23 24 29 30", b"23 24 29 28"),
+                    (b"1010 0 1", b"8100 0 1")):
+    try:
+        pressure.parse(post_row.replace(before, bad), False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid post or unlock accepted")
 other_row = poll_row.replace(b"12 15 19", b"12 15 different_cpu 3 19")
 other_log = []
 pressure.parse(other_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=other_log)

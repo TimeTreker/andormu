@@ -149,6 +149,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             total["bound"] += 1
             if dispatch and "receipt_poll" in commands[producer][1]:
                 polls[key].append((commands[producer][1], sample))
+            if dispatch and "receipt_post" in commands[producer][1]:
+                total["post_" + commands[producer][1]["receipt_post"]["path"]] += 1
             if dispatch and commands[producer][1].get("timer_wake"):
                 total["timer_wake"] += 1
             published = sample["published"]
@@ -181,6 +183,10 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 lock = sample["locks"]
                 costs["claim_to_post"].append(lock["posting"] - sample["start"])
                 costs["worker_post"].append(finish - lock["posting"])
+                if "unlock" in lock:
+                    returned = max(queued, lock["unlock"]["released_us"])
+                    costs["queue_during_unlock"].append(returned - queued)
+                    costs["queue_after_unlock_before_check"].append(max(0, checking - returned))
                 if "observer_return" in lock:
                     # Attribute only the part since this producer enqueued.
                     returned = max(queued, lock["observer_return"])

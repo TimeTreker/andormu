@@ -191,6 +191,31 @@ def different_cpu_poll(sample, skips):
     sample.update(other_cpu=True, cpu_skips=skips)
 
 
+def receipt_post(fields, start, finish):
+    if len(fields) != 4:
+        raise ValueError("short receipt post")
+    path, budget, begin, until = map(int, fields)
+    # The slot can already be late at posting. The blocking fallback
+    # remains mandatory even after the bounded retry interval has ended.
+    if (not 0 <= start <= begin <= finish or not 0 < budget <= 1000 or
+            not 0 <= until <= begin + budget or path not in (1, 2, 3) or
+            (path == 2 and until <= begin) or (path == 3 and finish < until)):
+        raise ValueError("invalid receipt post")
+    return dict(path=("immediate", "retry", "blocking")[path-1], budget_us=budget,
+                begin_us=begin, until_us=until)
+
+
+def control_unlock(fields, sent, origin):
+    if len(fields) != 7:
+        raise ValueError("short control unlock")
+    begin, releasing, released, end, *activity = map(int, fields)
+    if not 0 <= sent <= begin <= releasing <= released <= end < 2**63 - origin:
+        raise ValueError("invalid control unlock")
+    return dict(begin_us=begin+origin, releasing_us=releasing+origin,
+                released_us=released+origin, end_us=end+origin,
+                activity=thread_activity(activity, begin, end))
+
+
 def worker_signal(row, queue):
     """Check the producer's post-drain signal against its immutable live receipt."""
     queued, observed, _, _, first = queue
@@ -202,7 +227,7 @@ def worker_signal(row, queue):
     return row
 
 
-def receipt_queue(ids, times, traces, queues, samples=None, locks=None, signals=None):
+def receipt_queue(ids, times, traces, queues, samples=None, locks=None, signals=None, unlocks=None):
     """Classify late ports by dispatcher activity at the producer's enqueue."""
     lock_rows = {}
     activity = DISPATCHER_ACTIVITY
@@ -219,6 +244,12 @@ def receipt_queue(ids, times, traces, queues, samples=None, locks=None, signals=
                 if raw != lock_rows.setdefault(producer, raw):
                     raise ValueError("conflicting lock trace")
                 detail = lock_interval(raw, row, traces[consumer, port], times[producer], published)
+                if published >= 0 and unlocks and producer in unlocks:
+                    entry = unlocks[producer]
+                    if ("relocking" not in detail or entry["releasing_us"] > row[0] or
+                            entry["end_us"] > traces[consumer, port][0]):
+                        raise ValueError("control unlock and queue disagree")
+                    detail["unlock"] = entry
             if samples is not None:
                 # Keep one immutable timing sample per bound producer. Its
                 # consumers may impose different publication limits.
@@ -403,6 +434,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     queues = {}
     lock_rows = {} if locks else None
     signals = {}
+    unlocks = {}
     local, missing_ports = {}, {}
     times = {}
     by_node = defaultdict(list)
@@ -501,6 +533,14 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                                     raise ValueError("missing CPU skip count")
                                 different_cpu_poll(commands[key]["receipt_poll"], int(events[1]))
                                 events = events[2:]
+                            if events[:1] == ["post"]:
+                                commands[key]["receipt_post"] = receipt_post(
+                                    events[1:5], start-begin, finish-begin)
+                                events = events[5:]
+                        if events[:1] == ["unlock"]:
+                            unlocks[key] = control_unlock(events[1:8], sent, begin)
+                            commands[key]["control_unlock"] = unlocks[key]
+                            events = events[8:]
                     if signal == -3:
                         commands[key]["timer_wake"] = True
                     if activity:
@@ -662,7 +702,7 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     fanout = absent_fanout(ids, outcomes) if schedule else None
     timing = producer_timing(ids, outcomes, times) if timeline else None
     phases = publication_stages(ids, times, traces) if stages else None
-    queue = receipt_queue(ids, times, traces, queues, publications, lock_rows, signals) if receipts else None
+    queue = receipt_queue(ids, times, traces, queues, publications, lock_rows, signals, unlocks) if receipts else None
     chains = missing_bindings(ids, local, missing_ports, outcomes, times) if bindings else None
     expected.update(contract)
     if pooled is not None:
