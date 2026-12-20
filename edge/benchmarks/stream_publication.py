@@ -98,6 +98,9 @@ def poll_stats(rows, threshold):
         delays[key].append(claim - sent)
         group["claim_delayed"] += int(claim - sent >= threshold)
         group["skipped_unclaimed"] += int(poll["skipped"] > 0)
+        if poll.get("other_cpu"):
+            group["different_cpu_policy"] += 1
+            group["skipped_cpu"] += int(poll["cpu_skips"] > 0)
         group["iterations"] += poll["count"]
         if poll["count"]:
             group["polled"] += 1
@@ -178,6 +181,11 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 lock = sample["locks"]
                 costs["claim_to_post"].append(lock["posting"] - sample["start"])
                 costs["worker_post"].append(finish - lock["posting"])
+                if "observer_return" in lock:
+                    # Attribute only the part since this producer enqueued.
+                    returned = max(queued, lock["observer_return"])
+                    costs["queue_during_observer"].append(returned - queued)
+                    costs["queue_after_observer"].append(acquired - returned)
                 if "relocking" in lock:
                     # The dispatcher may already be trying to acquire the
                     # lock when this worker posts. Attribute only overlap.

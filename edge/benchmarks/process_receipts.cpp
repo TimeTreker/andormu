@@ -115,6 +115,7 @@ int main(int argc,char** argv) {
                                               << p.budget_us << ' ' << p.after_claim << ' ' << p.skipped << ' '
                                               << p.count << ' ' << p.begin << ' ' << p.until << ' ' << p.end
                                               << ' ' << int(p.exit) << ' ' << p.begin_cpu << ' ' << p.end_cpu;
+                                    if (p.other_cpu) std::cout << " different_cpu " << p.cpu_skips;
                                 }
                                 if (activity) {
                                     std::cout << ' ' << h.checking;

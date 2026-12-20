@@ -143,6 +143,12 @@ def lock_interval(row, queue, stages, timeline, published):
         return None
     if not 0 <= timeline.start <= posting <= timeline.finish:
         raise ValueError("invalid worker post")
+    if queue[3] == DISPATCHER_ACTIVITY.index("observer") and relocking != -1:
+        # The worker can enter after callbacks returned, while the
+        # dispatcher is still reacquiring the mutex. Older probes omit it.
+        if not 0 <= relocking <= queue[2] or reading != [-1, -1, -1]:
+            raise ValueError("invalid observer return")
+        return dict(posting=posting, observer_return=relocking)
     if queue[3] != DISPATCHER_ACTIVITY.index("control"):
         if row[1:] != (-1,)*4:
             raise ValueError("relock outside control")
@@ -175,6 +181,14 @@ def receipt_poll(fields, sent, claim):
         raise ValueError("invalid receipt poll interval")
     return dict(sample, begin_us=begin, until_us=until, end_us=end, begin_cpu=first, end_cpu=last,
                 exit=("interrupt", "budget", "check", "release")[reason-1])
+
+
+def different_cpu_poll(sample, skips):
+    if (not sample["after_claim"] or not 0 <= skips < 2**64 or
+            (sample["count"] and (min(sample["claim_cpu"], sample["begin_cpu"]) < 0 or
+                                  sample["claim_cpu"] == sample["begin_cpu"]))):
+        raise ValueError("invalid different CPU poll")
+    sample.update(other_cpu=True, cpu_skips=skips)
 
 
 def worker_signal(row, queue):
@@ -482,6 +496,11 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                         if events[:1] == ["poll"]:
                             commands[key]["receipt_poll"] = receipt_poll(events[1:13], sent, claim)
                             events = events[13:]
+                            if events[:1] == ["different_cpu"]:
+                                if len(events) < 2:
+                                    raise ValueError("missing CPU skip count")
+                                different_cpu_poll(commands[key]["receipt_poll"], int(events[1]))
+                                events = events[2:]
                     if signal == -3:
                         commands[key]["timer_wake"] = True
                     if activity:

@@ -1172,6 +1172,7 @@ struct LocalScheduler::Impl {
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
+        Time observer_return = -1;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             if (dispatch_error) std::rethrow_exception(dispatch_error);
             if (dispatch_issue) return dispatch_issue;
@@ -1215,6 +1216,11 @@ struct LocalScheduler::Impl {
                 if (samples && lane->receipt) {
                     auto& trace = sample_for(*lane->receipt->command).trace;
                     trace.acquired = trace.activity==DispatcherActivity::Control ? after_check : acquired;
+                    // A receipt posted during callbacks stays queued through
+                    // the immediate loop restart. Reuse the relock field for
+                    // that return, never the subsequent supervision check.
+                    if (audit_locks && trace.activity==DispatcherActivity::Observer)
+                        trace.relocking = observer_return;
                     if (audit_locks && trace.activity==DispatcherActivity::Control) {
                         trace.relocking = relocking;
                         if (relock.voluntary<=INT32_MAX && relock.involuntary<=INT32_MAX) {
@@ -1269,6 +1275,7 @@ struct LocalScheduler::Impl {
                             }
                             if (!hooks.terminal(*cmd->record)) ok = false;
                         }
+                    if (audit_locks && in_flight) observer_return = now();
                     lock.lock();
                     if (!ok) stopping = true;
                     events.clear();

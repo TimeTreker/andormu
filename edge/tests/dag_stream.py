@@ -491,6 +491,25 @@ with TemporaryDirectory() as tmp:
         else:
             raise AssertionError("invalid or inconsistent receipt lock interval")
     pressure.parse(locked.replace(b"1010 1 0", b"-1 -1 -1"), False, 2, {}, 3, 0, locks=True)
+    # Reuse the relock time for observer enqueues, including enqueues
+    # while trying to reacquire. Legacy observers did not record a return.
+    for returned, before, after in ((-1, None, None), (9, 0, 7), (14, 3, 4), (18, 7, 0)):
+        observer = queued.replace(b"11 12 18 1 1", f"11 12 18 5 1 7 {returned} -1 -1 -1".encode())
+        for i, run in enumerate(data["runs"]):
+            (root / f"{i:02d}-{run['load']}-{run['deployment']}.txt").write_bytes(observer)
+            run.update(pressure.parse(observer, False, 2, {}, 3, 0, locks=True))
+        data["groups"] = pressure.summarize(root, data)
+        for group in stream_publication.verify(root, data, ["a"], queue_threshold_us=4)["groups"]:
+            for field, expected in (("queue_during_observer", before), ("queue_after_observer", after)):
+                assert group["latency"].get(field, {}).get("p99_us") == expected
+            assert "control_relock" not in group["latency"]
+    for bad in (b"19 -1 -1 -1", b"-2 -1 -1 -1", b"18 0 0 0"):
+        try:
+            pressure.parse(observer.replace(b"18 -1 -1 -1", bad), False, 2, {}, 3, 0, locks=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid observer return accepted")
 
 empty_queue = absent.rstrip() + b" -1 -1 -1 -1 -1\n"
 absent_samples = {}
@@ -751,7 +770,25 @@ pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_
 poll = poll_log[0][3]["receipt_poll"]
 assert poll["exit"] == "interrupt" and poll["count"] == 2 and poll["after_claim"]
 assert poll["skipped"] == 1 and poll["begin_us"] == 24 and poll["end_cpu"] == 15
+other_row = poll_row.replace(b"12 15 19", b"12 15 different_cpu 3 19")
+other_log = []
+pressure.parse(other_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=other_log)
+other_poll = other_log[0][3]["receipt_poll"]
+assert other_poll["other_cpu"] and other_poll["cpu_skips"] == 3
+for corrupt in (other_row.replace(b"12 15 different", b"14 15 different"),
+                other_row.replace(b"12 15 different", b"-1 15 different"),
+                other_row.replace(b"12 14 100", b"12 -1 100"),
+                other_row.replace(b"100 1 1 2", b"100 0 0 2"),
+                other_row.replace(b"different_cpu 3", b"different_cpu -1")):
+    try:
+        pressure.parse(corrupt, False, 1, {}, 0, 0, dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid CPU placement accepted")
 poll_sample = dict(published=83, deadline=82, queue=(28, 28, 78, 1, 1))
+placed = stream_publication.poll_stats([(other_log[0][3], poll_sample)], 50)["different"]
+assert placed["different_cpu_policy"] == placed["skipped_cpu"] == 1
 poll_rows = [(poll_log[0][3], poll_sample)]
 for cpu in (12, -1):
     updated = dict(poll, after_claim=False, claim_cpu=cpu, skipped=0)

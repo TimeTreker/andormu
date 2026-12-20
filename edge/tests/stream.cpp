@@ -450,6 +450,10 @@ void exercise(Fault f) {
                 else CHECK(q.posting==-1);
                 if (hooks.audit_locks && q.activity==DispatcherActivity::Control)
                     CHECK(trace.checked<=q.relocking && q.relocking<=q.acquired);
+                else if (hooks.audit_locks && q.activity==DispatcherActivity::Observer) {
+                    CHECK(q.relocking>=0 && q.relocking<=q.acquired);
+                    CHECK(q.relock_cpu_ns==-1 && q.relock_voluntary==-1 && q.relock_involuntary==-1);
+                }
                 else CHECK(q.relocking==-1 && q.relock_cpu_ns==-1 &&
                            q.relock_voluntary==-1 && q.relock_involuntary==-1);
                 CHECK(q.notifying==-1 || (q.first && q.queued<=q.notifying &&
