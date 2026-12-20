@@ -1241,6 +1241,18 @@ class Takeover(unittest.TestCase):
         self.assertEqual(costs["write_to_sync"]["p99_us"], 1)
         self.assertNotIn("directory", costs)
         self.assertEqual(crossed_barrier(dict(row, collecting_slack_us=450), "save"), "save_seal_sync")
+        # Snapshot 60 us after durable. Only offsets 125..130 of the
+        # 200 us save are between the body and seal sync barriers.
+        for age in (130, 133, 135):
+            item = dict(parse(sample, 0, 80), index=0, exit=0)
+            validate_trace(item, "reap_us 90 1100 310", "hot")
+            validate_handoffs(item, trace + f"retiring_hint_us 1 30 100 {age} 5 101\n", "hot")
+            group, = next(summarize(map(json.dumps, (header, item, totals)), exits=True))["retiring_hints"]
+            self.assertEqual(group["state"], "parked")
+            for outside in (129, 136):
+                item["retiring_hint"]["age_us"] = outside
+                with self.assertRaisesRegex(ValueError, "seal interval"):
+                    next(summarize(map(json.dumps, (header, item, totals))))
         for bad in (trace.split("seal_sync_us")[0], trace + trace.splitlines()[-1],
                     trace.replace("4046", "4096"), trace.replace("130", "110"),
                     trace.replace("-1 -1", "0 0"), trace.replace("5000", "62000"),
