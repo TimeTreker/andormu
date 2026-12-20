@@ -290,6 +290,14 @@ class Takeover(unittest.TestCase):
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
         self.assertEqual(costs["request_to_guard"], latency_stats([520 + 100 + 200 + 200], 70))
+        self.assertNotIn("after_forced_prewrite", costs)
+        for at in (899, 900, 901):
+            probe = dict(item, storage=[dict(item["storage"][0], wait_to_collect_us=at)])
+            costs, = report(probe)["save_latency"]
+            if at < 900:
+                self.assertNotIn("after_forced_prewrite", costs)
+            else:
+                self.assertEqual(costs["after_forced_prewrite"], latency_stats([500], 70))
         for bad in (True, -1, 131, None):
             corrupted = dict(item, handoffs=[dict(item["handoffs"][0], intent_directory_sync_us=bad)])
             with self.assertRaises(ValueError):

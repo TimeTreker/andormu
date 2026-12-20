@@ -459,6 +459,11 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         wait = row["storage"][version-1]["wait_to_collect_us"]
                         collect = row["collect_us"] if target else row["handoffs"][version-1]["prior_collect_us"]
                         costs["wait_to_collect"].append(wait)
+                        # Only when the drain requested readiness before
+                        # storage began does this entire suffix block it.
+                        lead = prep["staged_lead_us"]
+                        if wait >= prep["stage_us"] + lead:
+                            costs["after_forced_prewrite"].append(lead)
                         costs["request_to_durable"].append(wait + collect + elapsed)
                         if not target:
                             guard = row["handoffs"][version-1]["guard_us"]
