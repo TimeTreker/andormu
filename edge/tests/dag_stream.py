@@ -746,6 +746,24 @@ for bad in (deferred.splitlines()[1], deferred.replace(b"9 10 deferred", b"8 10 
         raise AssertionError("invalid private pair accepted")
 assert absent_signal(paired["handoffs"]) == (7, 0)
 assert absent_signal(paired["handoffs"], dict(unpublished, finish=115)) == (12, 1)
+# Query all physical signals on one dispatcher. Ignore a timer and
+# another domain, include a later peer, and clip both ends of the wait.
+def signal_cmd(left, right, domain=1):
+    return dict(window=1, domain=domain, notifying_us=left, notified_us=right, notification=None)
+calls = {"a": (10, signal_cmd(-3, -3)), "b": (12, signal_cmd(15, 22)),
+         "c": (12, dict(signal_cmd(22, 32), peer_releasing_us=21)),
+         "d": (10, signal_cmd(11, 35, 2))}
+signal_index = stream_publication.WakeSignals(calls)
+hits = signal_index.overlaps("a", 110, 119, 128)
+assert [(r["task"], r["overlap_us"], r["peer_release"]) for r in hits] == [("b", 3, False), ("c", 6, True)]
+assert not signal_index.overlaps("a", 110, 132, 135)
+assert not signal_index.overlaps("a", 110, 115, 115)
+try:
+    stream_publication.WakeSignals(dict(calls, e=(10, signal_cmd(20, 25))))
+except ValueError:
+    pass
+else:
+    raise AssertionError("overlapping signals accepted")
 # A due timer has no notification interval. It is only valid after
 # the opening, on an actual handoff, with no notification counters.
 timed_row = (b"0 z/0 1 0 3 0 0 0 0 20 28 1 -5 -1 0 0 1 "

@@ -1,5 +1,6 @@
 """Measure receipt and publication tails once per bound producer in each run."""
 import argparse
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -69,6 +70,45 @@ def wake_interval(sample, commands, producer):
     if not 0 <= signal <= returned:
         raise ValueError("invalid producer notification")
     return begin + signal, begin + returned
+
+
+class WakeSignals:
+    """Index actual calls on each window's dispatcher, including peer signals."""
+
+    def __init__(self, commands):
+        self.commands = commands
+        self.calls = defaultdict(list)
+        for task, (_, cmd) in commands.items():
+            left, right = cmd["notifying_us"], cmd["notified_us"]
+            # No independent call for a timer, a shared wake or a rejection.
+            if left >= 0 and right > left:
+                self.calls[cmd["window"], cmd["domain"]].append((right, left, task))
+        for calls in self.calls.values():
+            calls.sort()
+            if any(a[0] > b[1] for a, b in zip(calls, calls[1:])):
+                raise ValueError("overlapping dispatcher signals")
+
+    def overlaps(self, task, planned, begin, end):
+        """Convert on the producer's window clock, even across a binding boundary."""
+        offset, cmd = self.commands[task]
+        origin = planned - offset
+        if not origin <= begin <= end:
+            raise ValueError("invalid signal query")
+        calls = self.calls[cmd["window"], cmd["domain"]]
+        i = bisect_right(calls, (begin - origin, float("inf")))
+        result = []
+        while i < len(calls):
+            right, left, source = calls[i]
+            if origin + left >= end:
+                break
+            peer = self.commands[source][1]
+            duration = min(end, origin + right) - max(begin, origin + left)
+            if duration > 0:
+                result.append(dict(task=source, begin_us=origin + left, end_us=origin + right,
+                                   overlap_us=duration, activity=peer["notification"],
+                                   peer_release="peer_releasing_us" in peer))
+            i += 1
+        return result
 
 
 def signal_overlap(interval, start, end):
@@ -160,6 +200,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     lock_counts = defaultdict(Counter)
     polls = defaultdict(list)
     executions = defaultdict(list)
+    slow_signals = defaultdict(list)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
@@ -171,6 +212,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
 
     def observe(index, publications):
         commands = pending.pop(index) if dispatch else None
+        signals = WakeSignals(commands) if dispatch else None
         run = data["runs"][index]
         for producer, sample in publications.items():
             node = producer.rsplit("/", 1)[0]
@@ -209,6 +251,14 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 interval = wake_interval(sample, commands, producer)
                 during = signal_overlap(interval, queued, acquired)
                 costs["queue_during_signal"].append(during)
+                overlaps = signals.overlaps(producer, sample["planned"], queued, acquired)
+                costs["queue_during_dispatch_signals"].append(sum(v["overlap_us"] for v in overlaps))
+                if data.get("audit_locks"):
+                    costs["queue_during_peer_release_signals"].append(
+                        sum(v["overlap_us"] for v in overlaps if v["peer_release"]))
+                if costs["queue_during_dispatch_signals"][-1] >= queue_threshold_us:
+                    slow_signals[key].append(dict(run=index, producer=producer, queued_us=queued,
+                                                  acquired_us=acquired, signals=overlaps))
                 total["queue_signal_threshold"] += int(during >= queue_threshold_us)
             costs["queue"].append(acquired - queued)
             costs["receipt"].append(retired - finish)
@@ -281,6 +331,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             if queue_threshold_us is not None:
                 groups[-1]["slow_queue"] = dict(threshold_us=queue_threshold_us,
                                                  by_activity={k: len(v) for k, v in slow[key].items()})
+                if slow_signals[key]:
+                    groups[-1]["slow_queue"]["dispatcher_signals"] = slow_signals[key]
                 if executions[key]:
                     groups[-1]["worker_execution"] = execution_stats(executions[key], queue_threshold_us)
                 if polls[key]:

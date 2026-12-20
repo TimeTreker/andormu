@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from stream_pressure import summarize
+from stream_publication import WakeSignals
 
 
 def impact(runs, node):
@@ -64,9 +65,15 @@ def verify(directory, data, node, *, peer=None):
     if not data.get("audit_bindings"):
         raise ValueError("missing binding audit")
     timings = []
+    trace_signals = peer is not None and data.get("audit_locks") and data.get("audit_dispatch")
+    by_run = {}
+
+    def index_signals(index, log):
+        by_run[index] = WakeSignals({task: (offset, command) for task, offset, _, command in log})
 
     def record(index, roots):
         run = data["runs"][index]
+        signals = by_run.pop(index) if trace_signals else None
         affected = Counter(link["root"] for task, link in run["missing_bindings"].items()
                            if task.rsplit("/", 1)[0] == node)
         for root, consumers in sorted(affected.items()):
@@ -76,9 +83,13 @@ def verify(directory, data, node, *, peer=None):
                 # Both are checked against original receipts by summarize().
                 dispatch = run["missed_dispatches"].get(root)
                 item["handoff"] = dispatch if dispatch is not None else run["handoffs"][root]
+            if signals is not None and "execution" in item:
+                item["post_signals"] = signals.overlaps(root, item["planned_us"], item["execution"]["posting_us"],
+                                                        item["finish_us"])
             timings.append(item)
 
     groups, contract = summarize(directory, data, with_contract=True,
+                                 on_dispatch=index_signals if trace_signals else None,
                                  on_roots=record if peer is not None else None)
     if groups != data["groups"]:
         raise ValueError("changed aggregate")
