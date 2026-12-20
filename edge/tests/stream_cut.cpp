@@ -301,6 +301,8 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     groups.handoff_advance_us = 150000;
     groups.earliest_start_limit = true;
     groups.stream_tiebreak_lanes = {"writer","reader"};
+    groups.stream_receipt_lane = "writer";
+    groups.receipt_poll_us = 40;
     groups.checkpoint_reserve_bytes = reserve;
     groups.checkpoint_direct_4k = direct;
     groups.checkpoint_precreate = guarded && !direct;
@@ -386,6 +388,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.interior_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.receipt_poll_us = 0;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed.stream_receipt_lane.clear();
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.restore_poll_us = 1;

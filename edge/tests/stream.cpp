@@ -6,6 +6,7 @@
 #include "check.hpp"
 
 #include <cerrno>
+#include <future>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -155,6 +156,56 @@ void wake_pair(bool revoke,bool different_limit=false) {
         CHECK(traces[1].notifying>=traces[1].dispatched);
         CHECK(traces[2].notifying>=traces[2].dispatched); // unpaired second tick
     }
+}
+
+// Hold the unlocked control check after both handoffs so the two source
+// receipts reach the same collection pass. Report order stays canonical.
+void receipt_order(bool prioritize,bool fail_first) {
+    TemplateGraph sources{"order@1",{
+        {"a","one",500000,0,200000,250000,"Value",SourceClock{1,1},{}},
+        {"b","two",500000,0,200000,250000,"Value",SourceClock{1,1},{}}}};
+    auto graph = std::get<Graph>(expand(sources,{0,500000}));
+    auto plan = std::get<Plan>(compile(graph));
+    std::promise<void> release,first,last;
+    auto gate = release.get_future().share();
+    auto returned = first.get_future();
+    auto both = last.get_future();
+    CpuProgram program;
+    program.cpu_lanes = {"one","two"};
+    program.callbacks["a/0"] = [&](const CpuCall&) -> std::any {
+        gate.wait();
+        first.set_value();
+        return fail_first ? std::any{} : std::any{1};
+    };
+    program.callbacks["b/0"] = [&](const CpuCall&) {
+        returned.wait();
+        std::this_thread::sleep_for(5ms);
+        last.set_value();
+        return 2;
+    };
+    detail::CpuRotation rotation;
+    if (prioritize) rotation.polling.receipt_lane = "two";
+    CHECK(!rotation.team.start(sources));
+    LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
+    CpuHooks hooks;
+    hooks.arm = [] { return std::chrono::steady_clock::now()+30ms; };
+    unsigned checks = 0;
+    hooks.supervise = [&] {
+        if (++checks==3) {
+            release.set_value();
+            CHECK(both.wait_for(100ms)==std::future_status::ready);
+            std::this_thread::sleep_for(5ms);
+        }
+        return std::chrono::steady_clock::time_point::max();
+    };
+    std::string order;
+    hooks.terminal = [&](const CpuRecord& row) { order+=row.task.front(); return true; };
+    CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
+    auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    CHECK(order==(prioritize && !fail_first ? "ba" : "ab"));
+    CHECK(report.records[0].lane=="one" && report.records[1].lane=="two");
+    CHECK(report.records[0].finished<=report.records[1].finished);
+    CHECK(report.records[0].retired<=report.records[1].retired);
 }
 
 void capacity() {
@@ -334,6 +385,9 @@ int main() {
     wake_pair(false);
     wake_pair(true);
     wake_pair(false,true);
+    receipt_order(false,false);
+    receipt_order(true,false);
+    receipt_order(true,true);
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;
@@ -347,6 +401,11 @@ int main() {
     CHECK(failed(deploy_stream(dag,registry(Fault::None),local,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));
     local.stream_wake_pair.clear();
+    local.stream_receipt_lane = "cpu";
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),local,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    local.stream_receipt_lane = "io";
+    local.receipt_poll_us = 40;
     StreamHooks audit;
     audit.audit_bindings = true;
     audit.retired = [](Time index,const DeploymentReport& frame) {

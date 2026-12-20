@@ -140,6 +140,16 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
+        layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
+        return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
+    if (!layout.stream_receipt_lane.empty()) {
+        if (!lanes.count(layout.stream_receipt_lane))
+            return Diagnostic{Error::InvalidProgram,{},"unknown receipt lane"};
+        for (const auto& t : dag.graph.tasks)
+            if (t.lane==layout.stream_receipt_lane && (!t.source || !t.inputs.empty()))
+                return Diagnostic{Error::InvalidProgram,t.path,"receipt priority requires a source lane"};
+    }
     const auto& pair = layout.stream_wake_pair;
     if (!pair.empty()) {
         if (pair.size()!=2 || pair[0]==pair[1] || !lanes.count(pair[0]) || !lanes.count(pair[1]) ||
@@ -698,6 +708,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         rotation.polling.wake_pair = layout.stream_wake_pair;
+        rotation.polling.receipt_lane = layout.stream_receipt_lane;
+        rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
             rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
@@ -809,7 +821,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
-                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync"});
+                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
+                            "stream_receipt_lane","receipt_poll_us"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -824,6 +837,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.checkpoint_precreate = policy=="precreate";
             layout.checkpoint_sealed_4k = policy=="sealed_4k";
         }
+        if (doc["spec"]["stream_receipt_lane"])
+            layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
+        if (doc["spec"]["receipt_poll_us"])
+            layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
         if (doc["spec"]["restore_poll_us"])

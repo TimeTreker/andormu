@@ -25,6 +25,8 @@ struct ProcessLayout {
     bool checkpoint_sealed_4k = false; // seal one fresh in-flight page after drain
     std::vector<std::string> stream_tiebreak_lanes{}; // ordered subset, equal start and limit only
     std::vector<std::string> stream_wake_pair{}; // adjacent source lanes in one process
+    std::string stream_receipt_lane{}; // promote one source inside a completed batch
+    Time receipt_poll_us = 0; // dispatcher only, from the selected lane's handoff
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

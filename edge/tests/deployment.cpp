@@ -103,6 +103,13 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(pair+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(
         parse("{x: [io], y: [cpu]}\n  stream_wake_pair: [io,cpu]")));
+    const std::string preferred = "{x: [io,cpu]}\n  stream_receipt_lane: ";
+    auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
+    CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
+    CHECK(!std::get<ProcessLayout>(parse(preferred+"io")).receipt_poll_us);
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_poll_us: 10")));
+    for (auto bad : {"null","missing","[io]","io\n  receipt_poll_us: -1","io\n  receipt_poll_us: 1001"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(preferred+bad)));
     const std::string ranked = "{x: [io,cpu]}\n  stream_order: start_limit\n  stream_tiebreak_lanes: ";
     const auto ordered = std::get<ProcessLayout>(parse(ranked+"[cpu,io]"));
     CHECK(ordered.stream_tiebreak_lanes==std::vector<std::string>({"cpu","io"}));

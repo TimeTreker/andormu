@@ -166,6 +166,8 @@ struct LocalScheduler::Impl {
     std::atomic<bool> interrupt_poll{false};
     detail::WaitWindow dispatch_wait;
     Time interior_poll_us = 0;
+    Lane* receipt_lane = nullptr;
+    Time receipt_poll_us = 0;
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -390,6 +392,13 @@ struct LocalScheduler::Impl {
             opening = rotation->opening;
             handoffs = rotation->handoffs;
             interior_poll_us = rotation->interior_poll_us;
+            if (!rotation->receipt_lane.empty()) {
+                auto lane = lanes.find(rotation->receipt_lane);
+                if (lane!=lanes.end()) {
+                    receipt_lane = &lane->second;
+                    receipt_poll_us = rotation->receipt_poll_us;
+                }
+            }
             audit_dispatch = rotation->audit_dispatch;
             audit_activity = rotation->audit_activity || audit_dispatch;
             if (handoffs && ordered.size()>rotation->handoff_capacity &&
@@ -750,7 +759,8 @@ struct LocalScheduler::Impl {
                         trace.queued = now();
                     }
                 }
-                if (wake && (early() || interior_poll_us)) interrupt_poll.store(true,std::memory_order_relaxed);
+                if (wake && (early() || interior_poll_us || receipt_poll_us))
+                    interrupt_poll.store(true,std::memory_order_relaxed);
             }
             if (wake) {
                 if (samples) sample_for(*cmd).notifying.store(now(),std::memory_order_relaxed);
@@ -974,6 +984,38 @@ struct LocalScheduler::Impl {
         }
     }
 
+    // Move only a completed source over a contiguous set of completed
+    // peers with the same release. Keep collection and timing in FIFO order.
+    void prioritize_publication() {
+        const auto begin = notifications.begin();
+        auto chosen = std::find_if(begin,notifications.end(),[&](const Command* c) {
+            return c->lane==receipt_lane && c->record->outcome==CpuOutcome::Completed;
+        });
+        if (chosen==notifications.end()) return;
+        auto first = chosen;
+        while (first!=begin && first[-1]->slot->start==(*chosen)->slot->start &&
+               first[-1]->record->outcome==CpuOutcome::Completed)
+            --first;
+        if (first!=chosen) std::rotate(first,chosen,chosen+1);
+    }
+
+    // Never delay a due decision or extend the budget after an interrupt.
+    bool poll_receipt(Lock& lock,Steady::time_point check_at) {
+        const auto* active = receipt_lane->active;
+        if (!active || stopping) return false;
+        const auto wall = Steady::now();
+        auto until = std::min(check_at,release_time(*active->record->dispatched,wall)+Micros(receipt_poll_us));
+        if (next<commands.size()) until = std::min(until,release_time(commands[next].slot->start,wall));
+        if (wall>=until) return false;
+        interrupt_poll.store(false,std::memory_order_relaxed);
+        if (samples) activity = DispatcherActivity::Poll;
+        lock.unlock();
+        while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
+            pause_worker();
+        lock.lock();
+        return true; // recheck supervision, receipts and timing
+    }
+
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
         while (next < commands.size() || in_flight || !notifications.empty()) {
@@ -1044,6 +1086,7 @@ struct LocalScheduler::Impl {
             if (stopping || !notifications.empty() || !events.empty()) flush_wake();
             if (!notifications.empty() || !events.empty()) {
                 if (hooks.terminal || !events.empty()) {
+                    if (receipt_lane && notifications.size()>1) prioritize_publication();
                     if (samples) activity = DispatcherActivity::Observer;
                     lock.unlock();
                     bool ok = true;
@@ -1066,6 +1109,7 @@ struct LocalScheduler::Impl {
                 }
                 notifications.clear();
             }
+            if (receipt_poll_us && poll_receipt(lock,check_at)) continue;
             if (next == commands.size()) {
                 if (inline_receipts) {
                     // Close the check-to-sleep race. A worker that saw

@@ -74,6 +74,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-reserve-us");
         h.add(layout.checkpoint_reserve_us);
     }
+    if (!layout.stream_receipt_lane.empty()) {
+        h.add("stream-receipt-lane");
+        h.add(layout.stream_receipt_lane);
+        h.add(layout.receipt_poll_us);
+    }
     if (layout.interior_poll_us) {
         h.add("interior-poll-us");
         h.add(layout.interior_poll_us);

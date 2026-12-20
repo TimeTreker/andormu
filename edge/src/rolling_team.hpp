@@ -28,6 +28,8 @@ struct Rotation {
     ReceiptTrace* receipt_trace = nullptr; // borrowed by dispatcher only, after activation
     std::map<std::string,std::size_t> tiebreak_ranks{}; // built once before planning
     std::vector<std::string> wake_pair{};
+    std::string receipt_lane{};
+    Time receipt_poll_us = 0;
 };
 class WindowTeam {
     struct Worker {
