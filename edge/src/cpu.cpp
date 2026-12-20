@@ -198,6 +198,7 @@ struct LocalScheduler::Impl {
         // The dispatcher may take the receipt before the worker notifies.
         // Keep the stamp per immutable command until the team has drained.
         std::atomic<Time> notifying{-1};
+        Time notified = -1; // worker only, read after drain
     };
     std::unique_ptr<ReceiptSample[]> samples;
     ReceiptTrace* receipt_trace = nullptr;
@@ -465,6 +466,9 @@ struct LocalScheduler::Impl {
             for (std::size_t i=0; i<commands.size(); ++i) {
                 const auto& slot = *commands[i].slot;
                 if (slot.start!=commands[first].slot->start) first = i;
+                // Decide from the immutable plan, even if a peer is later cancelled.
+                if (rotation->interior_poll_single &&
+                    (i!=first || (i+1<commands.size() && commands[i+1].slot->start==slot.start))) continue;
                 if (slot.start>plan.boundary().at && (selected.empty() || selected.count(slot.task.lane)))
                     commands[first].poll_release = true;
             }
@@ -831,6 +835,7 @@ struct LocalScheduler::Impl {
             if (wake) {
                 if (samples) sample_for(*cmd).notifying.store(now(),std::memory_order_relaxed);
                 changed.notify_one();
+                if (audit_locks && audit_dispatch && handoffs) sample_for(*cmd).notified = now();
             }
             // Once the last immutable assignment has posted its receipt,
             // this mailbox cannot receive another handoff. Return to the
@@ -1285,6 +1290,17 @@ struct LocalScheduler::Impl {
         if (team) team->drain();
         for (auto& item : lanes)
             if (item.second.worker.joinable()) item.second.worker.join();
+        // A live publication can beat either notification timestamp. Never
+        // wait for the worker on the publication path or patch published cells.
+        if (audit_locks && audit_dispatch && handoffs) {
+            for (auto& cmd : commands) {
+                const auto& s = sample_for(cmd);
+                if (s.notified<0) continue;
+                auto& h = handoffs[cmd.record-report.records.data()];
+                h.receipt_notifying = s.notifying.load(std::memory_order_relaxed)-plan.boundary().at;
+                h.receipt_notified = s.notified-plan.boundary().at;
+            }
+        }
         if (waiting) {
             auto& stats = report.waiting;
             for (const auto& item : lanes) item.second.waiting.merge(stats);

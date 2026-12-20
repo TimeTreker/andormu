@@ -35,6 +35,7 @@ struct ProcessLayout {
     bool deferred_pair = false; // two private mailboxes, signal in order after the second decision
     bool timed_pair = false; // independent blocking timers for matched interior slots
     std::vector<Time> checkpoint_stage_cycle_us{}; // indexed by absolute logical window, in place of checkpoint_stage_us
+    bool interior_poll_single = false; // only isolated releases within the local process
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

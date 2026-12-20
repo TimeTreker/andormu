@@ -95,6 +95,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.interior_poll_us) {
         h.add("interior-poll-us");
         h.add(layout.interior_poll_us);
+        if (layout.interior_poll_single) h.add("single-release-only");
     }
     if (!layout.interior_poll_lanes.empty()) {
         h.add("interior-poll-lanes");

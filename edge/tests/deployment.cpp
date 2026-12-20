@@ -160,6 +160,13 @@ int main() {
     auto interior = parse("{x: [io,cpu]}\n  interior_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(interior).interior_poll_us==1000);
     CHECK(std::get<ProcessLayout>(interior).interior_poll_lanes.empty());
+    const std::string scope = "{x: [io,cpu]}\n  interior_poll_us: 80\n  interior_poll_scope: ";
+    CHECK(!std::get<ProcessLayout>(interior).interior_poll_single);
+    CHECK(!std::get<ProcessLayout>(parse(scope+"all")).interior_poll_single);
+    CHECK(std::get<ProcessLayout>(parse(scope+"single")).interior_poll_single);
+    for (auto invalid : {"null","[all]","one","false"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(scope+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  interior_poll_scope: single")));
     const std::string focused = "{x: [io], y: [cpu]}\n  interior_poll_us: 80\n  interior_poll_lanes: ";
     const auto both = std::get<ProcessLayout>(parse(focused+"[io,cpu]"));
     CHECK(both.interior_poll_lanes==std::set<std::string>({"cpu","io"}));

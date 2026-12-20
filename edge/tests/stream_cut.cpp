@@ -507,6 +507,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.interior_poll_lanes.clear();
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.interior_poll_single = true;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.interior_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;

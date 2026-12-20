@@ -113,6 +113,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
     if (layout.interior_poll_us<0 || layout.interior_poll_us>1000 || layout.interior_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
+    if (layout.interior_poll_single && !layout.interior_poll_us)
+        return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
     if (layout.intent_poll_us<0 || layout.intent_poll_us>1000 || layout.intent_poll_us>=shortest ||
         (layout.intent_poll_us && layout.checkpoint_planner_per_window))
         return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
@@ -792,6 +794,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.audit_locks = audit_locks;
         rotation.polling.interior_poll_us = layout.interior_poll_us;
         rotation.polling.interior_poll_lanes = layout.interior_poll_lanes;
+        rotation.polling.interior_poll_single = layout.interior_poll_single;
         rotation.polling.handoff_capacity = capacity;
         rotation.polling.earliest_start_limit = layout.earliest_start_limit;
         rotation.polling.wake_pair = layout.stream_wake_pair;
@@ -913,7 +916,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
-                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us",
+                            "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","interior_poll_scope","intent_poll_us",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
@@ -943,6 +946,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (doc["spec"]["interior_poll_us"])
             layout.interior_poll_us = number(doc["spec"],"interior_poll_us");
+        if (auto scope = doc["spec"]["interior_poll_scope"]) {
+            const auto policy = name(scope);
+            if (policy!="all" && policy!="single")
+                return Diagnostic{Error::InvalidProgram,{},"expected all or single for interior_poll_scope"};
+            layout.interior_poll_single = policy=="single";
+        }
         if (doc["spec"]["intent_poll_us"])
             layout.intent_poll_us = number(doc["spec"],"intent_poll_us");
         if (doc["spec"]["restore_poll_us"])

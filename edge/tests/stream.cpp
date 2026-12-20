@@ -227,6 +227,9 @@ void timed_sources(bool audit,bool different_limit) {
     detail::CpuRotation rotation;
     rotation.polling.wake_pair = {"two","one"};
     rotation.polling.timed_pair = true;
+    rotation.polling.interior_poll_us = 100;
+    rotation.polling.interior_poll_single = true;
+    rotation.polling.interior_poll_lanes = {"one"};
     OpeningHandoff traces[8];
     if (audit) {
         rotation.polling.handoffs = traces;
@@ -245,6 +248,7 @@ void timed_sources(bool audit,bool different_limit) {
     CHECK(report.records.size()==8);
     for (std::size_t i=0; i<8; ++i) {
         const auto& r = report.records[i];
+        if (audit) CHECK(traces[i].interior_floor_us==((i==2 || i==5) ? 100 : 0));
         if (i==4) {
             CHECK(r.outcome==CpuOutcome::Cancelled && !r.dispatched && !r.started);
             continue;
@@ -432,7 +436,17 @@ void exercise(Fault f) {
                 const auto& trace = *link.trace;
                 const auto& q = *link.receipt;
                 CHECK(q.queued>=0 && q.queued<=q.acquired && q.acquired<=trace.retired);
-                if (hooks.audit_locks) CHECK(q.posting>=0 && q.posting<=q.queued);
+                if (hooks.audit_locks) {
+                    CHECK(q.posting>=0 && q.posting<=q.queued);
+                    if (auto it = frame.handoffs.find(link.producer); it!=frame.handoffs.end()) {
+                        const auto& h = it->second;
+                        if (q.first) {
+                            CHECK(h.receipt_notifying>=q.queued-frame.begin_us);
+                            CHECK(h.receipt_notified>=h.receipt_notifying);
+                            CHECK(q.notifying<0 || q.notifying==frame.begin_us+h.receipt_notifying);
+                        } else CHECK(h.receipt_notifying==-1 && h.receipt_notified==-1);
+                    }
+                }
                 else CHECK(q.posting==-1);
                 if (hooks.audit_locks && q.activity==DispatcherActivity::Control)
                     CHECK(trace.checked<=q.relocking && q.relocking<=q.acquired);

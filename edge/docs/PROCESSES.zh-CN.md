@@ -156,6 +156,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [按通道唤醒](../applications/autodrive/processes-receipt-focus.yaml)将 `interior_poll_us: 100` 限定到 `interior_poll_lanes: [chassis_io]`。可选列表必须非空，名称已分配且不重复，提前量必须为正。省略列表时仍适用于所有进程的窗内派发。列表按集合计入恢复签名，修改成员后须使用匹配的主备配置和检查点。
 
+[单项预约](../applications/autodrive/processes-receipt-single.yaml)在车辆状态独立定时布局上，将 `interior_poll_us: 100` 限定到 IMU 所在通道，再设 `interior_poll_scope: single`。只有本进程中该时刻恰有一条计划命令，且处在窗内、通道匹配时，才设置这项提前量。即使其他同刻命令开始上限不同或稍后被取消，仍视为多项。范围只作用于额外提前量，不改变既有自适应等待和实际授权。省略或指定 `all` 保持原行为。`single` 要求正提前量并纳入恢复签名。调用方须重编译。
+
 规划时按本进程排序后的同刻预约分组，只要其中有一条选中的通道，就在该时刻的第一次派发决策前应用提前量，保持其他时刻的原定时器策略。窗首不应用此项。不会提前执行、推迟监督或额外唤醒工作线程。`OpeningHandoff::interior_floor_us` 记录本次决策选中的下限，实际唤醒还受自适应策略和中断影响。更新公共结构后须重新编译调用方。
 
 [提前同步](../applications/autodrive/processes-page-sync.yaml)和[预建加提前同步](../applications/autodrive/processes-page-early-sync.yaml)设置 `standby_directory_sync: on_commit`，默认 `on_promotion`。只有双热备使用这项策略。主组提交检查点后向当前备组发送一次通知，不等待回复。备组核对通道对端和完整 RunId，固定镜像的 `O_PATH` 描述符并同步目录。未收到通知仍走锁内同步，重复通知和错误版本会拒绝接管。原等待时限不重新起算。
@@ -216,6 +218,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 优先源仍在执行时，交接后的下一次监督会释放调度锁，供工作线程投递回执及外部停止使用。此时省去监督前单独释放并重新获取锁的步骤。只要优先源仍在途就继续执行监督循环。回执入队时所记录的调度阶段可能从交接变为监督，比较时应同时检查实际排队和发布时长。
 
 `StreamHooks.audit_locks` 包含回执审计。压力探针参数为 `--audit-locks`，同时记录交接与等待。新增的投递前时刻、监督返回后重新持锁的起点、线程 CPU 纳秒数、主动和被动切换增量均在原 64 字节审计区内，头文件变更后须重编。仅在监督解锁期间入队的回执有重新持锁区间。未采到的线程活动为三个 -1。工作线程完成时间仍在持锁后记录。采样有额外开销，生产默认关闭。
+
+同时开启锁与全窗交接采样后，`OpeningHandoff` 的 `receipt_notifying` 和 `receipt_notified` 分别记录工作线程通知派发器的起止时刻，相对生产者所在窗口，单位微秒。在线发布可以早于通知返回，排空后按原任务序号从工作线程读回，不修改已发布的载荷和回执。合并唤醒或无通知为两个 -1。只有锁采样时仍保留原在线读数。
 
 `stream_publication.py --queue-threshold-us 50` 可在有锁审计时统计投递到持锁、重新持锁及其与排队的交集。线程活动覆盖整个重新持锁调用，包含测量成本。一次重新持锁可能对应多个生产者，按实例分析时不可将这些线程活动相加当作进程资源用量。
 

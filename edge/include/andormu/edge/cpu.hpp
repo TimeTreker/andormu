@@ -84,7 +84,7 @@ struct OpeningTrace {
     Time accepted = 0, timer = 0, returned = 0, opened = 0, checked = 0;
 };
 
-// Dispatcher-only samples, relative to the window opening. The worker
+// Handoff samples, relative to the window opening. The worker
 // may acquire the mailbox before the notification call returns.
 struct OpeningHandoff {
     std::size_t rank = 0; // zero-based order within this domain
@@ -111,6 +111,9 @@ struct OpeningHandoff {
     Time interior_floor_us = 0; // selected timer lead, not observed CPU time
     bool unlocked_wake = false; // independent signal outside the scheduler mutex
     bool deferred_wake = false; // own signal follows the next rank's successful handoff
+    // Lock + dispatch audit only. Copied after drain, including notifications
+    // returning after receipt collection. Coalesced receipts have no signal.
+    Time receipt_notifying = -1, receipt_notified = -1;
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
