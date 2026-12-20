@@ -19,6 +19,9 @@
 #include <system_error>
 #include <thread>
 #include <tuple>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 namespace andormu::edge {
 namespace {
@@ -28,6 +31,14 @@ using Lock = std::unique_lock<std::mutex>;
 enum class State { Pending, Cancelled, HandedOff, Terminal };
 
 using detail::pause_worker;
+
+int current_cpu() {
+#ifdef __linux__
+    return sched_getcpu();
+#else
+    return -1;
+#endif
+}
 
 struct Lane;
 struct Port {
@@ -163,6 +174,9 @@ struct LocalScheduler::Impl {
     Time interior_poll_us = 0;
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
+    bool poll_after_claim = false;
+    // A hint, never authorization. Commands are stable and unique per run.
+    std::atomic<const Command*> receipt_claim{nullptr};
     ReceiptWake receipt_wake = ReceiptWake::Locked;
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
@@ -190,6 +204,7 @@ struct LocalScheduler::Impl {
         // Keep the stamp per immutable command until the team has drained.
         std::atomic<Time> notifying{-1};
         Time notified = -1; // worker only, read after drain
+        int claim_cpu = -1;
     };
     std::unique_ptr<ReceiptSample[]> samples;
     ReceiptTrace* receipt_trace = nullptr;
@@ -394,6 +409,7 @@ struct LocalScheduler::Impl {
                 if (lane!=lanes.end()) {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
+                    poll_after_claim = rotation->poll_after_claim;
                     receipt_wake = rotation->receipt_wake;
                     receipt_timer_lead_us = rotation->receipt_timer_lead_us;
                 }
@@ -761,6 +777,11 @@ struct LocalScheduler::Impl {
             // lock, before contending for the receipt lock.
             const Time start = now();
             lane.claimed = start;
+            if (&lane==receipt_lane) {
+                if (audit_locks && audit_dispatch && handoffs) sample_for(*cmd).claim_cpu = current_cpu();
+                if (poll_after_claim && start<cmd->slot->cpu_start_limit())
+                    receipt_claim.store(cmd,std::memory_order_release);
+            }
             Receipt receipt{cmd,{},start,{}};
             if (start < cmd->slot->cpu_start_limit()) receipt.started = start;
             lock.unlock();
@@ -980,6 +1001,13 @@ struct LocalScheduler::Impl {
                 r.dispatched = now();
                 lane.active = &cmd;
                 if (direct) return true;
+                if (sample && audit_locks && audit_dispatch && &lane==receipt_lane) {
+                    auto& p = sample->receipt_poll;
+                    p.selected = true;
+                    p.budget_us = receipt_poll_us;
+                    p.after_claim = poll_after_claim;
+                    p.dispatch_cpu = current_cpu();
+                }
                 lane.pending = &cmd;
                 lane.claimed.reset();
                 if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
@@ -1088,15 +1116,39 @@ struct LocalScheduler::Impl {
     bool poll_receipt(Lock& lock,Steady::time_point check_at) {
         const auto* active = receipt_lane->active;
         if (!active || stopping) return false;
+        auto* trace = audit_locks && audit_dispatch && handoffs ?
+            &handoffs[active->record-report.records.data()].receipt_poll : nullptr;
+        // Never wait for the claim itself. A missing or stale hint uses the
+        // ordinary interruptible wait, with the queue still under mutex.
+        if (poll_after_claim && receipt_claim.load(std::memory_order_acquire)!=active) {
+            if (trace) ++trace->skipped;
+            return false;
+        }
         const auto wall = Steady::now();
-        auto until = std::min(check_at,release_time(*active->record->dispatched,wall)+Micros(receipt_poll_us));
-        if (next<commands.size()) until = std::min(until,release_time(commands[next].slot->start,wall));
+        const auto budget = release_time(*active->record->dispatched,wall)+Micros(receipt_poll_us);
+        const auto release = next<commands.size() ? release_time(commands[next].slot->start,wall)
+                                                 : Steady::time_point::max();
+        const auto until = std::min({check_at,budget,release});
         if (wall>=until) return false;
+        if (trace) {
+            ++trace->count;
+            trace->begin = std::chrono::duration_cast<Micros>(wall-epoch).count();
+            trace->until = std::chrono::duration_cast<Micros>(until-epoch).count();
+            trace->begin_cpu = current_cpu();
+        }
         interrupt_poll.store(false,std::memory_order_relaxed);
         if (samples) activity = DispatcherActivity::Poll;
         lock.unlock();
-        while (!interrupt_poll.load(std::memory_order_relaxed) && Steady::now()<until)
+        bool interrupted;
+        while (!(interrupted = interrupt_poll.load(std::memory_order_relaxed)) && Steady::now()<until)
             pause_worker();
+        if (trace) {
+            using Exit = OpeningHandoff::ReceiptPoll::Exit;
+            trace->end = now()-plan.boundary().at;
+            trace->end_cpu = current_cpu();
+            trace->exit = interrupted ? Exit::Interrupt : until==check_at ? Exit::Check :
+                          until==release ? Exit::Release : Exit::Budget;
+        }
         lock.lock();
         return true; // recheck supervision, receipts and timing
     }
@@ -1286,8 +1338,9 @@ struct LocalScheduler::Impl {
         if (audit_locks && audit_dispatch && handoffs) {
             for (auto& cmd : commands) {
                 const auto& s = sample_for(cmd);
-                if (s.notified<0) continue;
                 auto& h = handoffs[cmd.record-report.records.data()];
+                h.receipt_poll.claim_cpu = s.claim_cpu;
+                if (s.notified<0) continue;
                 h.receipt_notifying = s.notifying.load(std::memory_order_relaxed)-plan.boundary().at;
                 h.receipt_notified = s.notified-plan.boundary().at;
             }

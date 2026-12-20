@@ -625,10 +625,12 @@ int main() {
     ++advanced.slots;
     StreamHooks extended;
     extended.audit_dispatch = true;
+    extended.audit_locks = true;
     extended.audit_inputs = true;
     advanced.interior_poll_us = 1000;
     advanced.interior_poll_lanes = {"io"};
     advanced.stream_receipt_lane = "io";
+    advanced.receipt_poll_us = 1000;
     advanced.receipt_wake = ReceiptWake::Unlocked;
     bool waited = false;
     extended.retired = [&](Time index,const DeploymentReport& frame) {
@@ -663,6 +665,21 @@ int main() {
                     waited = true;
                 }
                 CHECK(r.started && sample.dispatched<=*r.started-frame.begin_us);
+                const auto& p = sample.receipt_poll;
+                CHECK(p.selected==(domain==1));
+                if (!p.selected) {
+                    CHECK(!p.count && !p.skipped && p.claim_cpu==-1 && p.dispatch_cpu==-1);
+                    continue;
+                }
+                CHECK(p.after_claim==advanced.poll_after_claim && p.budget_us==1000);
+                CHECK(!p.skipped || p.after_claim);
+                using Exit = OpeningHandoff::ReceiptPoll::Exit;
+                if (p.count) {
+                    CHECK(p.exit!=Exit::None && p.begin>=sample.dispatched && p.begin<=p.until);
+                    CHECK(p.until<=sample.dispatched+p.budget_us && p.end>=p.begin);
+                    CHECK(p.exit==Exit::Interrupt || p.end>=p.until);
+                    CHECK(!p.after_claim || p.begin>=*r.started-frame.begin_us);
+                } else CHECK(p.exit==Exit::None && p.begin==-1 && p.until==-1 && p.end==-1);
             }
         }
         return true;
@@ -672,6 +689,7 @@ int main() {
     CHECK(waited && final.pool_slots==8 && final.tasks==14 && final.completed==14);
     advanced.receipt_wake = ReceiptWake::Timer;
     advanced.receipt_timer_lead_us = 80;
+    advanced.poll_after_claim = true;
     auto polling = longer;
     polling.graph.cpu.adaptive_wait = AdaptiveWait{10,100,1};
     CHECK(failed(deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
@@ -679,6 +697,8 @@ int main() {
     const auto timed = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(timed.completed==14 && timed.timing_pass());
+    advanced.poll_after_claim = false;
+    advanced.receipt_poll_us = 0;
     advanced.interior_poll_us = 1001;
     CHECK(failed(deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));

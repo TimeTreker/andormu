@@ -37,6 +37,7 @@ struct ProcessLayout {
     std::vector<Time> checkpoint_stage_cycle_us{}; // indexed by absolute logical window, in place of checkpoint_stage_us
     bool interior_poll_single = false; // only isolated releases within the local process
     bool pause_intent = false; // bounded planner hint, use processor pause where available
+    bool poll_after_claim = false; // same dispatch deadline, require a worker claim before spinning
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

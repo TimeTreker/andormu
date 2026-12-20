@@ -33,6 +33,7 @@ struct Rotation {
     std::vector<std::string> wake_pair{};
     std::string receipt_lane{};
     Time receipt_poll_us = 0;
+    bool poll_after_claim = false;
     ReceiptWake receipt_wake = ReceiptWake::Locked;
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     bool deferred_pair = false; // two private mailboxes, signal in order after the second decision

@@ -129,7 +129,13 @@ int main() {
     const std::string preferred = "{x: [io,cpu]}\n  stream_receipt_lane: ";
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
-    CHECK(priority.receipt_wake==ReceiptWake::Locked);
+    CHECK(priority.receipt_wake==ReceiptWake::Locked && !priority.poll_after_claim);
+    const auto poll_start = preferred+"io\n  receipt_poll_us: 100\n  receipt_poll_start: ";
+    CHECK(std::get<ProcessLayout>(parse(poll_start+"claimed")).poll_after_claim);
+    CHECK(!std::get<ProcessLayout>(parse(poll_start+"dispatch")).poll_after_claim);
+    for (auto invalid : {"null","ready","false","[claimed]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(poll_start+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(preferred+"io\n  receipt_poll_start: claimed")));
     const std::string wake = preferred+"io\n  stream_receipt_wake: ";
     CHECK(std::get<ProcessLayout>(parse(wake+"locked")).receipt_wake==ReceiptWake::Locked);
     CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).receipt_wake==ReceiptWake::Unlocked);

@@ -114,6 +114,16 @@ struct OpeningHandoff {
     // Lock + dispatch audit only. Copied after drain, including notifications
     // returning after receipt collection. Coalesced receipts have no signal.
     Time receipt_notifying = -1, receipt_notified = -1;
+    // Full lock audit, priority lane only. CPU IDs are point samples.
+    // Keep the final poll interval and count earlier passes separately.
+    struct ReceiptPoll {
+        enum class Exit { None, Interrupt, Budget, Check, Release };
+        bool selected = false, after_claim = false;
+        int dispatch_cpu = -1, claim_cpu = -1, begin_cpu = -1, end_cpu = -1;
+        Time budget_us = 0, begin = -1, until = -1, end = -1;
+        std::size_t skipped = 0, count = 0;
+        Exit exit = Exit::None;
+    } receipt_poll{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.
