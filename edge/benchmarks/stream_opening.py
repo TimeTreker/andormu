@@ -65,7 +65,9 @@ def activation(runs, contract, node, threshold):
         openings = {(s["begin_us"], s["domain"]): s for s in run["openings"]}
         begins = sorted({at for at, _ in openings})
         previous = None
-        for planned, domain in tasks:
+        for planned, owner in tasks:
+            # Only an explicitly moved node has different owners in A and B.
+            domain = owner[0 if run["deployment"] == "a" else 1] if isinstance(owner, tuple) else owner
             index = bisect_right(begins, planned) - 1
             if index < 0 or (begins[index], domain) not in openings:
                 raise ValueError("missing activation for release")

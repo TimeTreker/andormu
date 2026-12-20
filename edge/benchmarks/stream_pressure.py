@@ -266,7 +266,31 @@ def metrics(rows):
                 max_us=jitter[-1] if jitter else None)
 
 
-def measure(args, binary, deployment, processes, count, output, expected):
+def validate_move(move):
+    if (not isinstance(move, dict) or set(move) != {"node", "a", "b"} or
+            not isinstance(move["node"], str) or not move["node"] or
+            any(type(move[s]) is not int or not 1 <= move[s] <= 16 for s in ("a", "b")) or
+            move["a"] == move["b"]):
+        raise ValueError("expected a node and two distinct domain IDs in 1..16")
+
+
+def owner_contract(owners, move, side):
+    """Keep the exact per-side domain pair in the common replay contract."""
+    validate_move(move)
+    if side not in ("a", "b"):
+        raise ValueError("missing deployment side for owner change")
+    moved = {}
+    for task, owner in owners.items():
+        if task.rsplit("/", 1)[0] == move["node"]:
+            if owner != move[side]:
+                raise ValueError("unexpected process for moved node")
+            moved[task] = (move["a"], move["b"])
+    if not moved:
+        raise ValueError("missing moved node")
+    return {**owners, **moved}
+
+
+def measure(args, binary, deployment, processes, count, output, expected, side):
     mode = "--stream-inputs" if args.audit_inputs else "--stream"
     if args.audit_schedule:
         mode = "--stream-timeline" if args.audit_timeline else "--stream-schedule"
@@ -293,7 +317,7 @@ def measure(args, binary, deployment, processes, count, output, expected):
                  stages=args.audit_publication, receipts=args.audit_receipts,
                  bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
                  activity=args.audit_activity, dispatch=args.audit_dispatch, waits=args.audit_waits,
-                 locks=args.audit_locks)
+                 locks=args.audit_locks, move=args.move_owner, side=side)
 
 
 def thread_activity(values, begin, end):
@@ -309,7 +333,7 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False, command_log=None, publications=None, locks=False):
+          waits=False, command_log=None, publications=None, locks=False, move=None, side=None):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
@@ -515,10 +539,14 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
             previous_plan = offset
             previous = max(decision, sent, returned, command.get("flushed_us", -1))
     contract = {k: (*v, local[k]) for k, v in ids.items()} if bindings else ids
+    if move is not None:
+        if not openings:
+            raise ValueError("owner change requires opening audit")
+        owners = owner_contract(owners, move, side)
     if openings:
         contract = {k: (*v, owners[k]) for k, v in contract.items()}
     if windows != set(range(count)) or (expected and contract != expected):
-        raise ValueError("changed task set, schedule, remote bindings or incomplete window sequence")
+        raise ValueError("changed task set, schedule, bindings, owner or incomplete window sequence")
     if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
         raise ValueError("overlapping or shifted window sequence")
     total = metrics([r for rows in by_node.values() for r in rows])
@@ -575,6 +603,10 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
         raise ValueError("missing receipt queue audit")
     bindings = data.get("audit_bindings", False)
     openings = data.get("audit_openings", False)
+    if "move_owner" in data:
+        validate_move(data["move_owner"])
+        if not openings:
+            raise ValueError("owner change requires opening audit")
     handoffs = data.get("audit_handoffs", False)
     activity = data.get("audit_activity", False)
     dispatch = data.get("audit_dispatch", False)
@@ -619,7 +651,8 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
             checked = parse(raw, audit, counts[label], expected, run["exit"], run["elapsed_s"], nodes,
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
                             bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
-                            dispatch=dispatch, waits=waits, command_log=log, publications=samples, locks=locks)
+                            dispatch=dispatch, waits=waits, command_log=log, publications=samples, locks=locks,
+                            move=data.get("move_owner"), side=label)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
@@ -723,8 +756,20 @@ def main():
                    help="include activity for all releases and retain later missed-slot traces")
     p.add_argument("--binary-b", type=Path, help="optional second build for B")
     p.add_argument("--processes-b", type=Path, help="optional second process layout for B")
+    p.add_argument("--move-owner", nargs=3, metavar=("NODE", "DOMAIN_A", "DOMAIN_B"),
+                   help="require one node to change domain, preserving every reservation and binding")
     p.add_argument("--cpus", required=True, help="comma-separated logical CPU numbers")
     args = p.parse_args()
+    if args.move_owner:
+        if not args.processes_b:
+            p.error("--move-owner requires --processes-b")
+        name, a, b = args.move_owner
+        try:
+            args.move_owner = dict(node=name, a=int(a), b=int(b))
+            validate_move(args.move_owner)
+        except ValueError as error:
+            p.error(str(error))
+        args.audit_openings = True
     args.audit_waits = args.audit_waits or args.audit_locks
     args.audit_dispatch = args.audit_dispatch or args.audit_waits
     args.audit_activity = args.audit_activity or args.audit_dispatch
@@ -760,7 +805,7 @@ def main():
             for label in "abba":
                 file = args.output / f"{len(runs):02d}-{load}-{label}.txt"
                 run = measure(args, paths[label+"_binary"], paths[label],
-                              paths[label+"_processes"], counts[label], file, expected)
+                              paths[label+"_processes"], counts[label], file, expected, label)
                 if any(child.poll() is not None for child in children):
                     raise RuntimeError("competitor exited early")
                 runs.append(dict(load=load, deployment=label, **run))
@@ -774,6 +819,8 @@ def main():
         raise ValueError("benchmark input changed")
     data = dict(cpus=cpus, windows=args.windows, windows_b=counts["b"], inputs=hashes, runs=runs)
     data["audit_schedule"] = args.audit_schedule
+    if args.move_owner:
+        data["move_owner"] = args.move_owner
     if args.audit_timeline:
         data["audit_timeline"] = True
     if args.audit_publication:

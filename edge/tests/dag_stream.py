@@ -36,6 +36,19 @@ p = subprocess.run([*cmd, "--windows", "8"], text=True, capture_output=True, tim
 assert p.returncode in (0, 3), p.stderr
 summary = check(p.stdout.splitlines(), p.returncode)
 assert summary["windows"] == 8 and not summary["requested_stop"]
+# Moving a source should preserve every planned input and keep one
+# persistent process for it across the same rolling activation boundaries.
+for name, workers in (("split", 3), ("chassis", 4)):
+    p = subprocess.run([*cmd[:-1], app / f"processes-receipt-{name}.yaml", "--windows", "3", "--audit"],
+                       text=True, capture_output=True, timeout=10)
+    assert p.returncode in (0, 3), p.stderr
+    *frames, totals = map(json.loads, p.stdout.splitlines())
+    assert totals["tasks"] == 232 and totals["windows"] == len(frames) == 3
+    assert [row["begin_us"] for row in frames] == [0, 97000, 197000]
+    assert sum(row["remote_required"] for row in frames) == 229
+    for row in frames:
+        assert row["workers"] == frames[0]["workers"] and len(set(row["workers"].values())) == workers
+        assert ("vehicle" in row["workers"]) == (workers == 4)
 sampler = Path(__file__).resolve().parents[1] / "benchmarks" / "stream.py"
 sample = [sys.executable, sampler, exe, *cmd[2:], "--windows", "4", "--audit"]
 for count in (1, 4):
@@ -602,6 +615,39 @@ with TemporaryDirectory() as tmp:
             pass
         else:
             raise AssertionError("bad crossing query accepted")
+    # The declared move is checked on every recording, including B's
+    # second sample. It never permits changes to other domains or bindings.
+    change = dict(node="a", a=1, b=3)
+    moved = traced.replace(samples[0], b"3 -15 -5 -2 0 3")
+    for i, run in enumerate(data["runs"]):
+        if run["deployment"] == "b":
+            (root / f"{i:02d}-{run['load']}-b.txt").write_bytes(moved)
+            run.update(pressure.parse(moved, False, 2, {}, 3, 0, openings=True))
+    moved_groups, moved_contract = pressure.summarize(root, dict(data, move_owner=change), with_contract=True)
+    assert moved_groups == data["groups"] and moved_contract["a/0"][-1] == (1, 3)
+    for invalid in ({}, dict(move_owner=None), dict(move_owner=dict(change, b=1)),
+                    dict(move_owner=dict(change, a=True)), dict(move_owner=dict(change, b=4)),
+                    dict(move_owner=dict(change, node="unknown")), dict(move_owner=change, audit_openings=False)):
+        try:
+            pressure.summarize(root, {**data, **invalid})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unexpected domain change accepted")
+    for bad in (traced, moved.replace(samples[2], b"4 -1 0 1 2 3"),
+                moved.replace(b"sensor a/0 9", b"sensor a/0 8")):
+        try:
+            pressure.parse(bad, False, 2, moved_contract.copy(), 3, 0, openings=True, move=change, side="b")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("changed reservation contract accepted")
+    other = dict(shifted(15), deployment="b")
+    other["openings"] = [dict(s, domain=3) for s in other["openings"]]
+    plan = {k: (*v[:-1], (1, 3)) for k, v in contract.items()}
+    activations = stream_opening.activation([shifted(20), other], plan, "a", 3)
+    assert [r["p50_us"] for r in activations] == [3, -2]
+    data["move_owner"] = change
     data["runs"][-1]["openings"] = []
     for flags in ({}, {"audit_bindings": False}, {"audit_openings": False}):
         try:
