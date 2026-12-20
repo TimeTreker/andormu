@@ -42,6 +42,7 @@ struct RuntimeReport {
     SupervisionFault fault = SupervisionFault::None;
     std::uint64_t failed_domain = 0, renewals = 0;
     Time inspected_us = 0; // live, unprepared Master only
+    Time first_recovery_check_us = 0; // first Activate deadline check, even if it expired
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

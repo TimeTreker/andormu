@@ -172,10 +172,33 @@ def check_standby_reject(result, gap):
             raise ValueError("invalid rejected standby window")
 
 
+GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant")
+
+
+def check_standby_grant(result, gap):
+    if "standby_grant" not in result:
+        return
+    grant = result["standby_grant"]
+    if ("standby_intent" not in result or not isinstance(grant, dict) or set(grant) != set(GRANT_FIELDS)
+            or any(type(grant[k]) is not int for k in GRANT_FIELDS)):
+        raise ValueError("invalid standby grant")
+    after, guard, slack = (grant[k] for k in GRANT_FIELDS)
+    available = result["release_slack_us"] - gap - result["verify_us"] - result["restore_us"]
+    if min(after, guard) < 0 or available - result["intent_us"] - after - guard != slack:
+        raise ValueError("inconsistent standby grant slack")
+    # Stream domains are numbered in send order. A grant at the boundary
+    # already timed out. Later failures cannot retroactively expire domain 1.
+    rejection = result.get("standby_reject", {})
+    expired = rejection.get("phase") == "activation" and rejection["domain"] == 1
+    if (slack <= 0) != expired:
+        raise ValueError("first grant and standby outcome disagree")
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
-        if any(k in result for k in ("promotion_activity", "presync", "standby_intent", "standby_reject")):
+        if any(k in result for k in PROMOTION_DETAILS):
             raise ValueError("sync evidence without promotion")
         return  # Earlier probes and failures before the standby reached the guard.
     p = result["promotion"]
@@ -202,6 +225,7 @@ def check_promotion(result, mode):
         raise ValueError("inconsistent promotion duration")
     check_standby_intent(result, gap)
     check_standby_reject(result, gap)
+    check_standby_grant(result, gap)
     if result["result"] == "resumed" and (
             result["release_slack_us"] <= gap + verify + result["restore_us"] + result["intent_us"]):
         raise ValueError("activation expired during promotion")
@@ -301,6 +325,10 @@ def validate_trace(result, stderr, mode):
             result["promotion_activity"] = sync_activity(*map(int, fields[1:]))
         if fields and fields[0] == "promotion_us":
             promotions.append(tuple(map(int, fields[1:])))
+        if fields and fields[0] == "standby_grant_us":
+            if "standby_grant" in result or len(fields) != len(GRANT_FIELDS) + 1:
+                raise ValueError("invalid standby grant fields")
+            result["standby_grant"] = dict(zip(GRANT_FIELDS, map(int, fields[1:])))
         if fields and fields[0] == "standby_reject":
             if "standby_reject" in result:
                 raise ValueError("duplicate standby rejection")
@@ -322,7 +350,7 @@ def validate_trace(result, stderr, mode):
             failures.append(fields[1:])
         if fields and fields[0] == "prior_cut_us":
             predecessors.append(tuple(map(int, fields[1:])))
-    if any(k in result for k in ("promotion_activity", "presync", "standby_intent", "standby_reject")) and not promotions:
+    if any(k in result for k in PROMOTION_DETAILS) and not promotions:
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
         if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1

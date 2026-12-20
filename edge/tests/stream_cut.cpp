@@ -661,9 +661,11 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(failed(try_resume(Mode::Reject),Error::CallbackFailed) && calls==2);
     CHECK(trace.verified>=trace.released && trace.released && !trace.restored && !trace.durable);
     CHECK(!trace.intent.closing && !trace.intent.directory_end);
+    CHECK(!trace.guard_ready && !trace.first_check);
     CHECK(inspect_stream_checkpoint(dir.path) && ticks(dir)=="0\n1\n");
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(frame.runtime.activation==origin+index*dag.window_us);
+        CHECK(frame.runtime.first_recovery_check_us==(index==1 ? trace.first_check : 0));
         CHECK(frame.remote_inputs.size()==2);
         for (const auto& link : frame.remote_inputs) CHECK(link.published && !link.late());
         return true;
@@ -673,6 +675,8 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
+    CHECK(trace.durable<=trace.guard_ready && trace.guard_ready<=trace.first_check &&
+          trace.first_check<origin+dag.window_us);
     const auto& marker = trace.intent;
     CHECK((!marker.file_begin && !marker.file_end) ||
           (marker.file_begin>=trace.restored && marker.file_end>=marker.file_begin));

@@ -107,8 +107,9 @@ struct Link {
 
     Link(const Channel& c,pid_t pid,Slice s) : channel(c), peer(pid), slice(s), inbox(s) {}
     Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {},Time until = 0,
-                bool recovery = false) {
+                bool recovery = false,Time* first_check=nullptr) {
         const auto sent = now();
+        if (first_check) *first_check = sent;
         if (recovery && sent>=activation) return Status::Timeout;
         auto status = channel.send({slice,kind,seq+1,sent,activation,std::move(p),
                                     kind<=Kind::Activate || kind==Kind::Renew ? volume : 0,until});
@@ -366,7 +367,11 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 if (!target && now()>=result.activation) return fault(Status::Timeout,SupervisionFault::Storage);
                 if (gate) result.startup = StartupStage::Admitted;
                 for (auto& target : peers) {
-                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires,recovery);
+                    // Reuse the exact clock reading enforcing the original
+                    // deadline. A failed first grant also has a reading.
+                    auto* first = recovery && !result.first_recovery_check_us ?
+                        &result.first_recovery_check_us : nullptr;
+                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires,recovery,first);
                     if (recovery && status==Status::Timeout)
                         return fault(status,SupervisionFault::ActivationElapsed,target.report.slice.local.domain);
                     if (status!=Status::Ok)

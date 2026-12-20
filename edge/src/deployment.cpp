@@ -1433,9 +1433,12 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 if (timed_first) plan_next(at);
                 else if ((recovering || overlap) && more) plan_next(origin);
                 if (hooks.commit_trace) hooks.commit_trace->grant_slack_us = at-now_us();
+                if (promoting && hooks.takeover_trace) hooks.takeover_trace->guard_ready = now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
             frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm);
+            if (promoting && hooks.takeover_trace)
+                hooks.takeover_trace->first_check = frame.runtime.first_recovery_check_us;
             if (refused) return *refused;
             if (frame.runtime.fault==SupervisionFault::ActivationElapsed)
                 return Diagnostic{Error::InvalidBoundary,std::to_string(frame.runtime.failed_domain),

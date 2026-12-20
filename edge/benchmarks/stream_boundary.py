@@ -486,7 +486,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if count < 1 or limit < 0 or count % block_size(compare, alternate, mode):
             raise ValueError("invalid batch size or limit")
         groups, primary, results = {}, {}, Counter()
-        rejections = []
+        rejections, grants = [], []
         observed, events = 0, Counter()
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
@@ -562,6 +562,13 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     costs["close"].append(marker["renaming_us"] - marker["closing_us"])
                     costs["rename"].append(marker["renamed_us"] - marker["renaming_us"])
                     costs["directory"].append(marker["directory_end_us"] - marker["directory_begin_us"])
+                    if "standby_grant" in row:
+                        grant = row["standby_grant"]
+                        costs["after_intent"].append(grant["after_intent_us"])
+                        costs["guard_to_check"].append(grant["guard_to_check_us"])
+                        costs["directory_end_to_check"].append(
+                            row["intent_us"] - marker["directory_end_us"] +
+                            grant["after_intent_us"] + grant["guard_to_check_us"])
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)
                     syncs[group].append((file, directory))
@@ -655,6 +662,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
             groups.setdefault(key, Counter())[stage] += 1
+            if timing and "standby_grant" in row:
+                grants.append(dict(index=i, group=key, stage=stage, **row["standby_grant"]))
             if timing and "standby_reject" in row:
                 rejections.append(dict(index=i, group=key, stage=stage,
                                        intent_slack_us=slack_path(row)["intent"], **row["standby_reject"]))
@@ -683,6 +692,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 dict(target=depth, version=version, **counts)
                 for (depth, version), counts in sorted(paired_windows.items())]
         if timing:
+            if grants:
+                report["standby_grants"] = grants
             if rejections:
                 report["standby_rejections"] = rejections
             if crossings:

@@ -156,6 +156,7 @@ struct TakeoverTrace {
         Time directory_begin = 0, directory_end = 0;
         SyncActivity directory_activity{};
     } intent{};
+    Time guard_ready = 0, first_check = 0; // promotion guard exit and first Activate deadline test
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

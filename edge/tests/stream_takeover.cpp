@@ -628,6 +628,11 @@ int main(int argc,char** argv) {
                                    m.directory_begin,m.directory_end})
                     std::cerr << ' ' << elapsed(trace.restored,stamp);
                 std::cerr << ' ' << m.directory_activity << '\n';
+                if (trace.first_check) {
+                    CHECK(trace.durable<=trace.guard_ready && trace.guard_ready<=trace.first_check);
+                    std::cerr << "standby_grant_us " << trace.guard_ready-trace.durable << ' '
+                              << trace.first_check-trace.guard_ready << ' ' << at-trace.first_check << '\n';
+                }
             }
             if (trace.presync_begin) {
                 CHECK(paired && layout.standby_presync && sample->commit.durable<=trace.presync_begin);

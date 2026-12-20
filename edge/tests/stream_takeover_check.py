@@ -694,6 +694,39 @@ class Takeover(unittest.TestCase):
             self.assertNotIn("phases", stats)
             self.assertNotIn("crossed_directory", stats)
 
+    def test_standby_grant(self):
+        log = ("reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+               "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n")
+        def grant(stamps, domain=None):
+            raw = self.sample
+            trace = log + "standby_grant_us " + stamps + "\n"
+            if domain:
+                raw = raw.replace("resumed 1000 80", "rejected 1000 1 -500")
+                trace += f"standby_reject activation {domain}\n"
+            item = dict(parse(raw, 3 if domain else 0, 80), index=0, exit=3 if domain else 0)
+            validate_trace(item, trace, "hot")
+            return item
+        self.assertEqual(grant("1 334 0", 1)["standby_grant"]["first_check_slack_us"], 0)
+        self.assertEqual(grant("1 335 -1", 1)["standby_grant"]["first_check_slack_us"], -1)
+        self.assertEqual(grant("1 333 1", 2)["standby_grant"]["first_check_slack_us"], 1)
+        for stamps, domain in (("0 335 0", None), ("1 333 1", 1), ("0 335 0", 2),
+                               ("0 10 324", None), ("1 -2 336", None), ("1 2", None),
+                               ("0 1 334\nstandby_grant_us 0 1 334", None)):
+            with self.assertRaises(ValueError):
+                grant(stamps, domain)
+        sample = grant("1 10 324")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        def replay():
+            return list(summarize(map(json.dumps, (header, sample, totals)), timing=True, sync_threshold_us=20))
+        report, = replay()
+        self.assertEqual(report["standby_grants"][0]["first_check_slack_us"], 324)
+        stats, = report["standby_intent_latency"]
+        self.assertEqual(stats["directory_end_to_check"]["p50_us"], 16)
+        sample["standby_grant"]["after_intent_us"] = True
+        with self.assertRaises(ValueError):
+            replay()
+
     def test_standby_reject(self):
         row = self.sample.replace("resumed 1000 80", "rejected 1000 1 -500")
         log = ("reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
