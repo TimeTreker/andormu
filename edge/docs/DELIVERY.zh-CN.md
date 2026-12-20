@@ -563,6 +563,8 @@ T246 · [磁盘接管余量](../review/STREAM_STANDBY_INTENT.zh-CN.md)复核 160
 
 T247 · [车辆状态独立进程](../applications/autodrive/processes-receipt-chassis.yaml)为可选实验，优先级与独立通知布局相同。两批绑定核对共 24 次，原时限未通过。
 
+T248 · [独立进程与轮询](../review/STREAM_CHASSIS_PROCESS.zh-CN.md)满载时 IMU 错槽从 160 降到 72，车辆状态未发布从 49 增至 88。40 微秒轮询的发布尾延迟变化方向不稳定，保留实验布局。
+
 从 `2d88c76` 起第 3/18 轮 · 本轮基线 `35560aa`。Release 69/69、CUDA 85/85、ASan + UBSan 69/69。离线分段更新后三种构建另跑 `dag_stream` 和 `stream_takeover_check` 均通过。计时压力 0/72，主图接管 1/160，生产验收仍未通过。下一轮先用 YAML 把车辆状态源单独放到一个进程，同独立唤醒布局反序对照，核对原预约至发布、IMU 错槽与控制缺输入。再测旧主退出和恢复耗时能否在不改变故障封锁的条件下缩短。
 
 ## 剩余工作
