@@ -463,6 +463,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **预写时刻复测（T225）。** [六批主图](../review/STREAM_STAGING.zh-CN.md)中最终两批每侧完成 211 次保存，耗时至少 5 ms 从 50 次降至 5 次。请求到持久化全段至少 5 ms 从 50 次降至 10 次。规划等待最长 8408 微秒。
 
+**热备轮换线程计数（T226）。** CUDA 构建首次检查 `/proc/self/status` 失败。单独运行 1200 次 `join` 后立刻采样，5 次仍多计一个线程。测试最多复核 2 ms，另用保持存活的线程验证失败分支。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

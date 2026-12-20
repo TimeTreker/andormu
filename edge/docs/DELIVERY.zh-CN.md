@@ -515,6 +515,8 @@ T224 · [77.5 ms 预写](../applications/autodrive/processes-page-sealed-mid.yam
 
 T225 · [磁盘对照](../review/STREAM_STAGING.zh-CN.md)累计 25/448 次按时接管。最终两批 77.5 ms 布局的保存 P99 从 22325 降至 11216 微秒，仅 2/80 次按时接管，保留实验配置。
 
+T226 · 只调整测试读取线程数的时机。三种构建单独复测热备覆盖通过。运行时仍须在收集前完成逐窗规划线程回收，原有时间戳和时限不变。
+
 ## 剩余工作
 
 1. [联合唤醒](../review/STREAM_PAIR.zh-CN.md)主对照满载 0/8 严格通过。优先追踪车辆状态回执与发布，迟交端口 7 增至 27，未发布 84 增至 119。前轮[传感器对照](../review/STREAM_SENSORS.zh-CN.md)满载 0/32 严格通过。相同交接点下，排序后车辆状态错槽从 38 降到 3，IMU 从 16 增至 48。继续分离等待返回、重新持锁和同刻通知耗时，复核控制缺输入及发布迟到。保留[前轮分时与默认布局](../review/STREAM_PRESYNC.zh-CN.md#受限-cpu-的错槽与跨域输入)和[原始压力对照](../review/STREAM_CLOSE.zh-CN.md#跨域输入与负载)。

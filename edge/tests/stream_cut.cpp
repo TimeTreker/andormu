@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <fstream>
+#include <future>
 #include <sys/prctl.h>
 #include <thread>
 
@@ -785,6 +786,35 @@ void intent_failure() {
     CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
 }
 
+// The planner is joined before collection. Linux can still count an
+// exited task in /proc briefly after join returns. Bound the observation
+// retry here only, without moving any runtime deadline or commit stamp.
+bool single_threaded() {
+    using namespace std::chrono;
+    const auto limit = steady_clock::now()+2ms;
+    do {
+        std::ifstream status("/proc/self/status");
+        std::string line;
+        while (std::getline(status,line) && line.rfind("Threads:",0)!=0) {}
+        CHECK(line.rfind("Threads:",0)==0);
+        const int count = std::stoi(line.substr(8));
+        CHECK(count>0);
+        if (count==1) return true;
+        std::this_thread::yield();
+    } while (steady_clock::now()<limit);
+    return false;
+}
+
+void check_thread_observation() {
+    std::promise<void> release;
+    auto done = release.get_future();
+    std::thread held([&] { done.wait(); });
+    CHECK(!single_threaded());
+    release.set_value();
+    held.join();
+    CHECK(single_threaded());
+}
+
 // Record ordering across two independent standby Masters. A deliberate
 // primary stop must drain both groups without executing a fourth window.
 void coverage_rotation(bool split) {
@@ -838,10 +868,7 @@ void coverage_rotation(bool split) {
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         // No planning thread, including the final marker publisher,
         // may still be running in this single-threaded test Master.
-        std::ifstream status("/proc/self/status");
-        std::string line;
-        while (std::getline(status,line) && line.rfind("Threads:",0)!=0) {}
-        CHECK(line.rfind("Threads:",0)==0 && std::stoi(line.substr(8))==1);
+        CHECK(single_threaded());
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
@@ -969,6 +996,7 @@ void reconcile() {
 int main(int argc,char** argv) {
     CHECK(!prctl(PR_SET_CHILD_SUBREAPER,1));
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
+        check_thread_observation();
         intent_failure();
         coverage_rotation(false);
         coverage_rotation(true);
