@@ -171,6 +171,7 @@ struct LocalScheduler::Impl {
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
     ReceiptWake receipt_wake = ReceiptWake::Locked;
+    Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -400,6 +401,7 @@ struct LocalScheduler::Impl {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
                     receipt_wake = rotation->receipt_wake;
+                    receipt_timer_lead_us = rotation->receipt_timer_lead_us;
                 }
             }
             audit_dispatch = rotation->audit_dispatch;
@@ -562,6 +564,32 @@ struct LocalScheduler::Impl {
         return receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && !worker_hints() && !lane.wake_gate;
     }
 
+    bool track_decisions(const Lane& lane) const {
+        return worker_hints() || (receipt_timer_lead_us && &lane==receipt_lane);
+    }
+
+    // Only advance the timer when all earlier decisions have been made.
+    // A delayed previous grant must still be able to interrupt a normal wait.
+    void await_timer(Lane& lane,Lock& lock,const Command& cmd,Steady::time_point wall,
+                     Steady::time_point due) {
+        const auto ready = [&]{return lane.pending || lane.closed;};
+        const auto previous = cmd.slot->sequence-1;
+        const bool advance = receipt_timer_lead_us && due-wall<std::chrono::seconds(60) &&
+                             lane.decided.load(std::memory_order_relaxed)==previous;
+        const auto wake = advance ? std::max(epoch,due-Micros(receipt_timer_lead_us)) : due;
+        lane.timed_wait = &cmd;
+        if (!lane.ready.wait_until(lock,wake,ready) && advance) {
+            const auto end = due+Micros(detail::poll_grace(receipt_timer_lead_us,*cmd.slot));
+            // The cursor can only end the poll. Neither it nor expiry grants
+            // a command. Reacquire the mailbox before clearing the waiter.
+            lock.unlock();
+            while (lane.decided.load(std::memory_order_relaxed)==previous && Steady::now()<end)
+                pause_worker();
+            lock.lock();
+        }
+        lane.timed_wait = nullptr;
+    }
+
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
         const auto* config = waiting;
@@ -579,9 +607,7 @@ struct LocalScheduler::Impl {
                 }
                 // Set and clear under the same lock as pending. The waiter
                 // must recheck pending before parking again, even on timeout.
-                lane.timed_wait = cmd;
-                lane.ready.wait_until(lock,due,ready);
-                lane.timed_wait = nullptr;
+                await_timer(lane,lock,*cmd,wall,due);
                 // An earlier grant can interrupt this wait. Keep the hint
                 // until the target is reached, including waits capped at 60s.
             }
@@ -961,7 +987,7 @@ struct LocalScheduler::Impl {
                 if (direct) return true;
                 lane.pending = &cmd;
                 lane.claimed.reset();
-                if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                if (track_decisions(lane)) lane.decided.store(s.sequence,std::memory_order_relaxed);
                 // The dispatcher is already at or past this release. Only a
                 // waiter on this exact command is guaranteed a due timeout.
                 const bool timed = lane.timed_wait==&cmd;
@@ -995,7 +1021,7 @@ struct LocalScheduler::Impl {
                 return true;
             }
         }
-        if (worker_hints() && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
+        if (track_decisions(lane) && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;

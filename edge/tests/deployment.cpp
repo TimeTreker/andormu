@@ -111,6 +111,13 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(wake+"locked")).receipt_wake==ReceiptWake::Locked);
     CHECK(std::get<ProcessLayout>(parse(wake+"unlocked")).receipt_wake==ReceiptWake::Unlocked);
     CHECK(std::get<ProcessLayout>(parse(wake+"timer")).receipt_wake==ReceiptWake::Timer);
+    CHECK(!std::get<ProcessLayout>(parse(wake+"timer")).receipt_timer_lead_us);
+    const std::string lead = "timer\n  receipt_timer_lead_us: ";
+    CHECK(std::get<ProcessLayout>(parse(wake+lead+"1000")).receipt_timer_lead_us==1000);
+    for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+lead+bad)));
+    for (auto mode : {"locked","unlocked"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+mode+"\n  receipt_timer_lead_us: 1")));
     CHECK(std::holds_alternative<Diagnostic>(parse(wake+"timer\n  stream_wake_pair: [cpu,io]")));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_receipt_wake: timer")));
     for (auto bad : {"unknown","null","false","[unlocked]","unlocked\n  stream_wake_pair: [io,cpu]"})

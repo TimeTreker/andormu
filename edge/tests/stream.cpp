@@ -126,7 +126,7 @@ void handoff(bool priority,bool ranked=false,Time phase=0) {
 }
 
 enum class SecondPermit { Grant, Revoke, Stop };
-enum class Wake { Paired, PriorityPair, Unlocked, Timer };
+enum class Wake { Paired, PriorityPair, Unlocked, Timer, Early };
 void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Paired) {
     TemplateGraph sources{"pair@1",{
         {"fast","one",80000,0,40000,60000,"Value",SourceClock{1,1},{}},
@@ -143,7 +143,8 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     if (mode==Wake::Paired || mode==Wake::PriorityPair) rotation.polling.wake_pair = {"two","one"};
     if (mode!=Wake::Paired) {
         if (mode==Wake::Unlocked) rotation.polling.receipt_wake = ReceiptWake::Unlocked;
-        if (mode==Wake::Timer) rotation.polling.receipt_wake = ReceiptWake::Timer;
+        if (mode==Wake::Timer || mode==Wake::Early) rotation.polling.receipt_wake = ReceiptWake::Timer;
+        if (mode==Wake::Early) rotation.polling.receipt_timer_lead_us = 1000;
         rotation.polling.receipt_lane = "one";
         rotation.polling.receipt_poll_us = 40;
     }
@@ -181,9 +182,11 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
     } else {
         CHECK(report.records[1].outcome==CpuOutcome::Completed);
         CHECK(report.records[2].outcome==CpuOutcome::Completed);
+        CHECK(report.records[2].dispatched && *report.records[2].dispatched>=80000);
+        CHECK(report.records[2].started && *report.records[2].started>=*report.records[2].dispatched);
         CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
         CHECK((traces[0].notified==-2)==(!different_limit && !rotation.polling.wake_pair.empty()));
-        if (mode==Wake::Unlocked || mode==Wake::Timer) {
+        if (mode==Wake::Unlocked || mode==Wake::Timer || mode==Wake::Early) {
             CHECK(traces[0].notifying>=traces[0].dispatched);
             CHECK(traces[0].notified<=traces[1].checking);
         }
@@ -191,9 +194,41 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
         CHECK(traces[1].notified<=traces[2].checking);
         // A timer that has already expired must fall back to a real wake.
         if (traces[2].notifying==-3)
-            CHECK(mode==Wake::Timer && traces[2].notified==-3 && traces[2].notification.cpu_ns==-1);
+            CHECK((mode==Wake::Timer || mode==Wake::Early) && traces[2].notified==-3 && traces[2].notification.cpu_ns==-1);
         else CHECK(traces[2].notifying>=traces[2].dispatched);
     }
+}
+
+void cancel_early() {
+    TemplateGraph sources{"cancel@1",{
+        {"pulse","io",80000,0,40000,60000,"Value",SourceClock{1,1},{}}}};
+    auto graph = std::get<Graph>(expand(sources,{0,240000}));
+    auto plan = std::get<Plan>(compile(graph));
+    CpuProgram program;
+    program.cpu_lanes.insert("io");
+    std::vector<std::string> calls;
+    for (const auto& task : graph.tasks)
+        program.callbacks.emplace(task.id,[&](const CpuCall& call){
+            CHECK(call.started_us>=call.slot.start);
+            calls.push_back(call.slot.task.id);
+            return 1;
+        });
+    detail::CpuRotation rotation;
+    rotation.polling.receipt_lane = "io";
+    rotation.polling.receipt_wake = ReceiptWake::Timer;
+    rotation.polling.receipt_timer_lead_us = 1000;
+    CHECK(!rotation.team.start(sources));
+    LocalScheduler scheduler(std::move(graph),std::move(plan),std::move(program));
+    CpuHooks hooks;
+    hooks.arm = [] { return std::chrono::steady_clock::now()+30ms; };
+    hooks.supervise = [] { return std::chrono::steady_clock::time_point::max(); };
+    hooks.terminal = [](const CpuRecord&){return true;};
+    CHECK(!detail::WindowTeam::prepare(scheduler,hooks,rotation.polling));
+    CHECK(scheduler.cancel("pulse/1"));
+    auto report = std::get<CpuReport>(rotation.team.run(scheduler,hooks,{}));
+    CHECK(report.records.size()==3 && report.records[1].outcome==CpuOutcome::Cancelled);
+    CHECK(!report.records[1].dispatched && !report.records[1].started);
+    CHECK(calls==std::vector<std::string>({"pulse/0","pulse/2"}));
 }
 
 // Hold the unlocked control check after both handoffs so the two source
@@ -431,10 +466,11 @@ int main() {
     handoff(true);
     handoff(true,true);
     handoff(true,true,20000);
+    cancel_early();
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);
-    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer}) {
+    for (auto mode : {Wake::PriorityPair,Wake::Unlocked,Wake::Timer,Wake::Early}) {
         wake_pair(SecondPermit::Stop,false,mode);
         wake_pair(SecondPermit::Revoke,false,mode);
         wake_pair(SecondPermit::Grant,false,mode);
@@ -557,6 +593,7 @@ int main() {
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(waited && final.pool_slots==8 && final.tasks==14 && final.completed==14);
     advanced.receipt_wake = ReceiptWake::Timer;
+    advanced.receipt_timer_lead_us = 80;
     auto polling = longer;
     polling.graph.cpu.adaptive_wait = AdaptiveWait{10,100,1};
     CHECK(failed(deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec()),

@@ -33,6 +33,7 @@ struct Rotation {
     std::string receipt_lane{};
     Time receipt_poll_us = 0;
     ReceiptWake receipt_wake = ReceiptWake::Locked;
+    Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
 };
 class WindowTeam {
     struct Worker {

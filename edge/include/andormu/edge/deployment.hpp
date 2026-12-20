@@ -31,6 +31,7 @@ struct ProcessLayout {
     std::set<std::string> interior_poll_lanes{}; // empty applies the floor to every interior release
     Time intent_poll_us = 0; // wake the persistent Master planner after a committed cut
     ReceiptWake receipt_wake = ReceiptWake::Locked;
+    Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

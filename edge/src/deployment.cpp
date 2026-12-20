@@ -155,9 +155,12 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"unknown receipt wake policy"};
     if (layout.receipt_wake!=ReceiptWake::Locked && layout.stream_receipt_lane.empty())
         return Diagnostic{Error::InvalidProgram,{},"wake policy requires a receipt lane"};
+    if (layout.receipt_timer_lead_us<0 || layout.receipt_timer_lead_us>1000 ||
+        layout.receipt_timer_lead_us>=shortest || (layout.receipt_timer_lead_us && layout.receipt_wake!=ReceiptWake::Timer))
+        return Diagnostic{Error::InvalidProgram,{},"receipt lead needs timer wake and 0..1000 us inside the window"};
     if (layout.receipt_wake==ReceiptWake::Timer && dag.graph.cpu.adaptive_wait &&
         dag.graph.cpu.adaptive_wait->max_polling_workers)
-        return Diagnostic{Error::InvalidProgram,{},"receipt timer requires a blocking worker"};
+        return Diagnostic{Error::InvalidProgram,{},"receipt timer conflicts with adaptive worker polling"};
     if (!layout.stream_receipt_lane.empty()) {
         if (!lanes.count(layout.stream_receipt_lane))
             return Diagnostic{Error::InvalidProgram,{},"unknown receipt lane"};
@@ -762,6 +765,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_lane = layout.stream_receipt_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_wake = layout.receipt_wake;
+        rotation.polling.receipt_timer_lead_us = layout.receipt_timer_lead_us;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
             rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
@@ -875,7 +879,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","interior_poll_lanes","intent_poll_us",
-                            "stream_receipt_wake"});
+                            "stream_receipt_wake","receipt_timer_lead_us"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -898,6 +902,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             else if (policy=="timer") layout.receipt_wake = ReceiptWake::Timer;
             else if (policy!="locked") return Diagnostic{Error::InvalidProgram,{},"unknown stream_receipt_wake"};
         }
+        if (doc["spec"]["receipt_timer_lead_us"])
+            layout.receipt_timer_lead_us = number(doc["spec"],"receipt_timer_lead_us");
         if (doc["spec"]["receipt_poll_us"])
             layout.receipt_poll_us = number(doc["spec"],"receipt_poll_us");
         if (doc["spec"]["interior_poll_us"])

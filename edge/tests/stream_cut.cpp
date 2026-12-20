@@ -304,6 +304,10 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     groups.stream_tiebreak_lanes = {"writer","reader"};
     groups.stream_receipt_lane = "writer";
     groups.receipt_poll_us = 40;
+    if (guarded) {
+        groups.receipt_wake = ReceiptWake::Timer;
+        groups.receipt_timer_lead_us = 80;
+    }
     groups.interior_poll_us = 80;
     groups.interior_poll_lanes = {"writer"};
     groups.checkpoint_reserve_bytes = reserve;
@@ -403,6 +407,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.interior_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    if (guarded) {
+        ++changed.receipt_timer_lead_us;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.receipt_timer_lead_us = 0;
+    }
     changed.receipt_wake = ReceiptWake::Timer;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed.receipt_wake = ReceiptWake::Unlocked;
@@ -411,6 +420,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.receipt_poll_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed.stream_receipt_lane.clear();
+    if (guarded) {
+        CHECK(failed(run_window(next,changed),Error::InvalidProgram));
+        changed.receipt_timer_lead_us = 0;
+        changed.receipt_wake = ReceiptWake::Locked;
+    }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.restore_poll_us = 1;
