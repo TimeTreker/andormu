@@ -165,6 +165,7 @@ void wake_pair(SecondPermit permit,bool different_limit=false,bool priority=fals
         CHECK(traces[0].rank==0 && traces[1].rank==1 && traces[2].rank==2);
         CHECK((traces[0].notified==-2)==!different_limit);
         CHECK(traces[1].notifying>=traces[1].dispatched);
+        CHECK(traces[1].notified<=traces[2].checking);
         CHECK(traces[2].notifying>=traces[2].dispatched); // unpaired second tick
     }
 }

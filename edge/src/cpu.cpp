@@ -862,7 +862,12 @@ struct LocalScheduler::Impl {
         deferred = nullptr;
     }
 
-    bool dispatch(Command& cmd,Steady::time_point permit_until) {
+    struct Signal {
+        Lane* lane = nullptr;
+        OpeningHandoff* sample = nullptr;
+    };
+
+    bool dispatch(Command& cmd,Steady::time_point permit_until,Signal* paired=nullptr) {
         const Slot& s = *cmd.slot;
         auto& r = *cmd.record;
         auto& state = *cmd.state;
@@ -934,8 +939,13 @@ struct LocalScheduler::Impl {
                 } else {
                     if (deferred_sample && deferred)
                         deferred_sample->notifying = deferred_sample->notified = -2;
+                    // Only a fully granted pair can transfer its signal to
+                    // the next unlocked supervision call. A denied partner
+                    // still flushes the first grant on the ordinary path.
+                    if (paired && deferred && (&lane==receipt_lane || deferred->lane==receipt_lane))
+                        *paired = {&lane,sample};
+                    else wake(lane,sample);
                     deferred = nullptr;
-                    wake(lane,sample);
                 }
                 return true;
             }
@@ -961,13 +971,13 @@ struct LocalScheduler::Impl {
         if (measured) after.record(before,elapsed.count(),out);
     }
 
-    void dispatch_due(Steady::time_point permit_until) {
+    void dispatch_due(Steady::time_point permit_until,Signal* paired=nullptr) {
         // With no active producer, no earlier output can arrive between
         // equal-start decisions. Each slot still freezes and claims separately.
         const auto count = in_flight || stopping ? 1 : commands[next].batch;
         const auto end = next+count;
         while (next<end) {
-            if (!dispatch(commands[next],permit_until)) {
+            if (!dispatch(commands[next],permit_until,paired)) {
                 dispatch_issue = Diagnostic{Error::Invariant,commands[next].slot->task.id,"invalid CPU handoff"};
                 return;
             }
@@ -1021,6 +1031,7 @@ struct LocalScheduler::Impl {
 
     std::optional<Diagnostic> schedule(Lock& lock,const CpuHooks& hooks) {
         const bool observe = hooks.timing || monitor_policy;
+        Signal paired;
         while (next < commands.size() || in_flight || !notifications.empty()) {
             if (dispatch_error) std::rethrow_exception(dispatch_error);
             if (dispatch_issue) return dispatch_issue;
@@ -1034,8 +1045,16 @@ struct LocalScheduler::Impl {
                 const bool tracing = handoffs && next<commands.size() &&
                                      (audit_dispatch || commands[next].slot->start==plan.boundary().at);
                 std::optional<Steady::time_point> deadline;
-                auto supervise = [&] {
+                if (paired.lane) {
+                    // Both inboxes already own their commands. Release the
+                    // receipt mutex before waking either worker, and signal
+                    // before starting the next measured control interval.
                     lock.unlock();
+                    wake(*paired.lane,paired.sample);
+                    paired = {};
+                }
+                auto supervise = [&] {
+                    if (lock.owns_lock()) lock.unlock();
                     deadline = hooks.supervise();
                     if (audit_locks && in_flight) {
                         Time begin,end;
@@ -1167,7 +1186,7 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const bool second = deferred!=nullptr;
-            dispatch_due(permit_until);
+            dispatch_due(permit_until,second && hooks.supervise && receipt_lane ? &paired : nullptr);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // With a priority source outstanding, let the next supervision
             // call provide the unlock. An extra unlock/relock here can park
