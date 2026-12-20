@@ -781,6 +781,20 @@ for bad in (b"22 26 27 1 0 0", b"26 23 27 1 0 0", b"23 26 25 1 0 0", b"23 26 29 
         pass
     else:
         raise AssertionError("invalid worker execution accepted")
+activity_rows = [(executed[0][3]["execution"], dict(start=23, finish=28, published=51)),
+                 (missing_activity, dict(start=23, finish=50, published=-1))]
+execution_rows = stream_publication.execution_stats(activity_rows, 3)
+assert execution_rows["published"]["slow_callbacks"] == dict(slow=1, measured=1, cpu_ns=1550,
+                                                            voluntary=0, involuntary=1)
+assert execution_rows["absent"]["slow_callbacks"] == {"slow": 1}
+assert execution_rows["absent"]["phases"]["post_to_finish"]["at_least"] == 1
+assert sum(v["max_us"] for v in execution_rows["absent"]["phases"].values()) == 27
+try:
+    stream_publication.execution_stats([(missing_activity, dict(start=24, finish=51, published=55))], 3)
+except ValueError:
+    pass
+else:
+    raise AssertionError("inconsistent callback and receipt clocks accepted")
 peer_row = tagged.replace(b"-3 -3 receipt 28 45 100", b"23 24 receipt 28 45 100 peer_release 23")
 peer_log = []
 pressure.parse(peer_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=peer_log)

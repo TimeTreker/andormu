@@ -70,7 +70,13 @@ def verify(directory, data, node, *, peer=None):
         affected = Counter(link["root"] for task, link in run["missing_bindings"].items()
                            if task.rsplit("/", 1)[0] == node)
         for root, consumers in sorted(affected.items()):
-            timings.append(dict(run=index, root=root, consumers=consumers, **roots[root]))
+            item = dict(run=index, root=root, consumers=consumers, **roots[root])
+            if data.get("audit_dispatch") and "missed_slot" in item["limits"]:
+                # Interior misses and opening grants use different indexes.
+                # Both are checked against original receipts by summarize().
+                dispatch = run["missed_dispatches"].get(root)
+                item["handoff"] = dispatch if dispatch is not None else run["handoffs"][root]
+            timings.append(item)
 
     groups, contract = summarize(directory, data, with_contract=True,
                                  on_roots=record if peer is not None else None)

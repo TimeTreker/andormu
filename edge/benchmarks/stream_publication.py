@@ -84,6 +84,37 @@ def absent_timing(sample, commands, producer):
     return finish - start, overlap
 
 
+def execution_stats(rows, threshold):
+    """Partition completed worker intervals, keeping unpublished callbacks."""
+    results = {}
+    for status in ("published", "absent"):
+        costs = defaultdict(list)
+        switches = Counter()
+        for execution, sample in rows:
+            if (sample["published"] < 0) != (status == "absent"):
+                continue
+            left, right, post = (execution[k] for k in ("begin_us", "end_us", "posting_us"))
+            if not 0 <= sample["start"] <= left <= right <= post <= sample["finish"]:
+                raise ValueError("execution outside worker interval")
+            costs["claim_to_begin"].append(left - sample["start"])
+            costs["callback"].append(right - left)
+            costs["end_to_post"].append(post - right)
+            costs["post_to_finish"].append(sample["finish"] - post)
+            if right - left >= threshold:
+                switches["slow"] += 1
+                if (activity := execution["activity"]) is not None:
+                    switches["measured"] += 1
+                    switches["cpu_ns"] += activity["cpu_ns"]
+                    for key in ("voluntary", "involuntary"):
+                        switches[key] += int(activity[key] > 0)
+        if costs:
+            results[status] = dict(
+                phases={key: dict(percentiles(values), at_least=sum(v >= threshold for v in values))
+                        for key, values in costs.items()},
+                slow_callbacks=dict(switches))
+    return results
+
+
 def poll_stats(rows, threshold):
     """Group by point samples. A shared CPU ID does not prove preemption."""
     counts = defaultdict(Counter)
@@ -128,6 +159,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     slow = defaultdict(lambda: defaultdict(list))
     lock_counts = defaultdict(Counter)
     polls = defaultdict(list)
+    executions = defaultdict(list)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
@@ -147,6 +179,10 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             key = run["load"], run["deployment"], node
             total = counts[key]
             total["bound"] += 1
+            if dispatch and "execution" in commands[producer][1]:
+                executions[key].append((commands[producer][1]["execution"], sample))
+            if dispatch and "peer_releasing_us" in commands[producer][1]:
+                total["peer_released"] += 1
             if dispatch and "receipt_poll" in commands[producer][1]:
                 polls[key].append((commands[producer][1], sample))
             if dispatch and "receipt_post" in commands[producer][1]:
@@ -245,6 +281,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             if queue_threshold_us is not None:
                 groups[-1]["slow_queue"] = dict(threshold_us=queue_threshold_us,
                                                  by_activity={k: len(v) for k, v in slow[key].items()})
+                if executions[key]:
+                    groups[-1]["worker_execution"] = execution_stats(executions[key], queue_threshold_us)
                 if polls[key]:
                     groups[-1]["receipt_poll"] = poll_stats(polls[key], queue_threshold_us)
                 if slow[key]:
