@@ -75,6 +75,15 @@ bool overwrite(int fd,ipc::Packet& bytes,std::size_t padding,std::size_t zeros,S
            lseek(fd,static_cast<off_t>(trailer+zeros),SEEK_SET)==static_cast<off_t>(trailer+zeros) &&
            transfer(fd,bytes.data()+trailer,sizeof(std::uint64_t),true);
 }
+// The staged descriptor is a private O_TMPFILE. On kernels which accept
+// the creator's fd, link it directly without allocating or resolving a
+// procfs pathname. Older kernels can report ENOENT for AT_EMPTY_PATH.
+bool link_pending(int fd,int directory) {
+    if (linkat(fd,"",directory,"pending",AT_EMPTY_PATH)==0) return true;
+    if (errno!=ENOENT && errno!=EINVAL && errno!=EOPNOTSUPP) return false;
+    const auto path = "/proc/self/fd/"+std::to_string(fd);
+    return linkat(AT_FDCWD,path.c_str(),directory,"pending",AT_SYMLINK_FOLLOW)==0;
+}
 // Diagnostic only. A failed reading cannot acknowledge a write or veto
 // recovery. Never conflate allocated sectors with actual device traffic.
 Time allocated_blocks(int fd) {
@@ -472,10 +481,7 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
             if (!regular(staged,held) || fstatat(dir_,"pending",&named,AT_SYMLINK_NOFOLLOW) ||
                 named.st_dev!=held.st_dev || named.st_ino!=held.st_ino) return false;
             pending_window_ = false;
-        } else {
-            const auto path = "/proc/self/fd/"+std::to_string(staged);
-            if (linkat(AT_FDCWD,path.c_str(),dir_,"pending",AT_SYMLINK_FOLLOW)) return false;
-        }
+        } else if (!link_pending(staged,dir_)) return false;
         const int fd = staged;
         staged = -1;
         if (times) times->closing = now();

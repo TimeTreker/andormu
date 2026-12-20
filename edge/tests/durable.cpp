@@ -3,6 +3,7 @@
 #include "recovery_fixture.hpp"
 #include <cerrno>
 #include <fcntl.h>
+#include <string_view>
 #include <sys/socket.h>
 #include <sys/stat.h>
 
@@ -56,6 +57,18 @@ extern "C" int __wrap_fsync(int fd) {
             (armed==Fault::DirSync && S_ISDIR(st.st_mode))) return fault(EIO);
     }
     return __real_fsync(fd);
+}
+static int link_error = 0, fallback_links = 0;
+extern "C" int __real_linkat(int,const char*,int,const char*,int);
+extern "C" int __wrap_linkat(int from,const char* a,int to,const char* b,int flags) {
+    if (link_error) {
+        CHECK(from>=0 && !*a && flags==AT_EMPTY_PATH && std::string_view(b)=="pending");
+        errno = link_error;
+        link_error = 0;
+        return -1;
+    }
+    if (flags==AT_SYMLINK_FOLLOW) ++fallback_links;
+    return __real_linkat(from,a,to,b,flags);
 }
 extern "C" int __real_renameat(int,const char*,int,const char*);
 extern "C" int __wrap_renameat(int from,const char* a,int to,const char* b) {
@@ -607,6 +620,20 @@ int main() {
         CHECK(DurableFile::inspect(stream.path)->load()==replacement.bytes);
     }
 #ifdef EDGE_TEST_IO_ERRORS
+    for (int code : {ENOENT,EINVAL,EOPNOTSUPP,EEXIST,EIO,EPERM}) {
+        Directory stream;
+        auto owner = DurableFile::open(stream.path,true);
+        CHECK(owner && owner->save(data) && owner->stage_window(replacement));
+        if (!owner->reserved()) continue; // no anonymous file on this filesystem
+        const bool fallback = code==ENOENT || code==EINVAL || code==EOPNOTSUPP;
+        link_error = code;
+        fallback_links = 0;
+        CHECK(owner->save_window(replacement)==fallback);
+        CHECK(!link_error && fallback_links==int(fallback) && owner->owned()==fallback);
+        if (!fallback) CHECK(!owner->save_window(replacement));
+        owner.reset();
+        CHECK(DurableFile::open(stream.path,false)->load()==(fallback ? replacement.bytes : data.bytes));
+    }
     for (bool first_write : {true,false}) {
         Directory stream;
         auto owner = DurableFile::open(stream.path,true);
