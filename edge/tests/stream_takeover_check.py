@@ -200,6 +200,49 @@ class Takeover(unittest.TestCase):
             dict(target=5, committed={"a_only": 2}, passed={"neither": 2}),
             dict(target=6, committed={"both": 2}, passed={"both": 2})])
 
+    def test_paired_handoffs(self):
+        from stream_takeover import trial
+        header = dict(rounds=16, max_first_start_us=80, mode="paired-layout",
+                      sha256={"alternate_processes": "other"})
+        rows = []
+        for i in range(16):
+            _, _, tags = trial(i, False, True, "paired-layout")
+            # In the first sweep both reach the same handoff. In the
+            # reverse sweep only A reaches it unless the target is six.
+            a = tags["layout"] == "a"
+            item = dict(index=i, result="no_cut", passed=False, exit=3, failed_version=1, **tags)
+            if i < 8 or a or tags["cut_mode"] == "paired-six":
+                log = ("cut_failure 2 timing -70 1 1 1 0\n"
+                       "prior_cut_us 1 430 100 200 70 80 130\n"
+                       "primary_cut_us 1 430 100 200 70 80 5\n"
+                       "handoff_us 2 130 40 170 120 200 -70\n"
+                       "intent_work_us 2 10 20 30 0 80\n"
+                       "storage_us 1 900 500 520 100 280\n")
+                if not a:
+                    log = log.replace("200 70 80", "200 69 80").replace("520 100", "520 0")
+                validate_trace(item, log, tags["cut_mode"])
+                validate_handoffs(item, log, tags["cut_mode"])
+            rows.append(item)
+        totals = dict(counts=dict(no_cut=16), passed=0, checks_pass=False)
+
+        def read():
+            report, = summarize(map(json.dumps, [header, *rows, totals]), sync_threshold_us=70)
+            return {(g["target"], g["version"]): g for g in report["paired_handoffs"]}
+
+        stats = read()
+        self.assertEqual(len(stats), 14)
+        self.assertEqual(stats[3, 1]["reached"], {"both": 1, "a_only": 1})
+        self.assertEqual(stats[3, 1]["file"], {"a_only": 1})
+        self.assertEqual(stats[6, 1]["file"], {"a_only": 2})
+        self.assertEqual(stats[6, 1]["prewrite"], {"a_only": 2})
+        self.assertEqual(stats[6, 1]["directory"], {"both": 2})
+        self.assertEqual(stats[6, 1]["durable_overdue"], {"neither": 2})
+        self.assertEqual(stats[6, 1]["grant_overdue"], {"both": 2})
+        self.assertEqual(stats[6, 5], dict(target=6, version=5, reached={"neither": 2}))
+        del rows[0]["storage"]  # Missing older phases are not fast samples.
+        self.assertNotIn("prewrite", read()[3, 1])
+        self.assertEqual(read()[3, 1]["file"], {"a_only": 1})
+
     def test_inclusive_limit(self):
         self.assertTrue(parse(self.sample, 0, 80)["passed"])
         self.assertFalse(parse(self.sample, 0, 79)["passed"])

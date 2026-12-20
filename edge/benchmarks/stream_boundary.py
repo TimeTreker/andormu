@@ -179,6 +179,39 @@ def latency_stats(samples, threshold):
                 max_us=values[-1], at_least=sum(v >= threshold for v in values))
 
 
+def pair_outcome(a, b):
+    return ("both" if b else "a_only") if a else ("b_only" if b else "neither")
+
+
+def compare_handoffs(pairs, depth, a, b, threshold):
+    """Compare the same two primary saves, never a target cut or a standby."""
+    for version in range(1, depth):
+        group = pairs[depth, version]
+        samples = []
+        for row in (a, b):
+            history = row.get("handoffs", [])
+            if version > len(history):
+                samples.append(None)
+                continue
+            h = history[version-1]
+            sample = dict(file=h["prior_file_sync_us"] >= threshold,
+                          durable_overdue=h["prior_durable_slack_us"] <= 0,
+                          grant_overdue=h["grant_slack_us"] <= 0)
+            if "intent_directory_sync_us" in h:
+                sample["directory"] = h["intent_directory_sync_us"] >= threshold
+            if "storage" in row:
+                phase = row["storage"][version-1]
+                sample["prewrite"] = phase["intent_sync_us"] >= threshold
+                sample["wait"] = phase["wait_to_collect_us"] >= threshold
+            samples.append(sample)
+        left, right = samples
+        group["reached"][pair_outcome(left is not None, right is not None)] += 1
+        if left is not None and right is not None:
+            # Older captures may omit a phase. Never infer a fast zero.
+            for key in sorted(left.keys() & right.keys()):
+                group[key][pair_outcome(left[key], right[key])] += 1
+
+
 def activity_stats(samples, threshold):
     # Wall time is truncated to microseconds. The difference includes
     # descheduling and instrumentation as well as time sleeping in the kernel.
@@ -409,6 +442,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             raise ValueError("invalid Master sampling mode")
         crossings = defaultdict(Counter)
         pair = {}
+        paired_windows = defaultdict(lambda: defaultdict(Counter))
         comparisons = defaultdict(lambda: {"committed": Counter(), "passed": Counter()})
         passed = 0
         for i in range(count):
@@ -547,13 +581,15 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             key = row.get("side", "single")
             if mode == "paired-layout":
                 key = "layout-" + tags["layout"]
-                pair[tags["layout"]] = (result != "no_cut", stage == "resumed")
+                pair[tags["layout"]] = (result != "no_cut", stage == "resumed", row)
                 if i % 2:
-                    counts = comparisons[WINDOWS[tags["cut_mode"]]]
+                    depth = WINDOWS[tags["cut_mode"]]
+                    counts = comparisons[depth]
+                    if sync_threshold_us is not None:
+                        compare_handoffs(paired_windows, depth, pair["a"][2], pair["b"][2], sync_threshold_us)
                     for j, field in enumerate(("committed", "passed")):
                         a, b = pair["a"][j], pair["b"][j]
-                        outcome = ("both" if b else "a_only") if a else ("b_only" if b else "neither")
-                        counts[field][outcome] += 1
+                        counts[field][pair_outcome(a, b)] += 1
                     pair.clear()
             if "cut_mode" in tags:
                 key += "/" + tags["cut_mode"]
@@ -578,6 +614,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                       passed=passed, stages=groups, failed_primary=primary)
         if comparisons:
             report["layout_pairs"] = [dict(target=k, **counts) for k, counts in sorted(comparisons.items())]
+        if paired_windows:
+            report["paired_handoffs"] = [
+                dict(target=depth, version=version, **counts)
+                for (depth, version), counts in sorted(paired_windows.items())]
         if timing:
             if crossings:
                 report["crossed_barriers"] = dict(crossings)
@@ -642,7 +682,7 @@ def main():
     parser.add_argument("--timing", action="store_true",
                         help="count traced primary events by failed version, release offset, limit and task")
     parser.add_argument("--sync-threshold-us", type=int,
-                        help="report pooled save percentiles, sync tails and matching prewrite timings")
+                        help="report pooled saves, sync tails and same-target handoff pairs in paired-layout mode")
     parser.add_argument("--slack", action="store_true",
                         help="report remaining time and non-overlapping elapsed intervals by layout and target")
     parser.add_argument("--exits", action="store_true",
