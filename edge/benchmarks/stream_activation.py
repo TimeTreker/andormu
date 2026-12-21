@@ -87,6 +87,36 @@ def worker_path(window, domain):
                 register_return_us=p["register_sent_us"]-d["registered_us"])
 
 
+def readiness_crossings(window, limit, batches):
+    """Keep every domain still outstanding at the limit, including tied receivers."""
+    def locate(start, intervals):
+        for key, elapsed in intervals.items():
+            start += elapsed
+            if start >= limit:
+                return key
+        raise ValueError("missing Ready crossing")
+
+    if window["supervising_us"] >= limit:
+        raise ValueError("supervision began too late for a Ready crossing")
+    result = []
+    for d in window["domains"]:
+        if d["ready_received_us"] < limit:
+            continue
+        domain = d["domain"]
+        path = worker_path(window, domain)
+        stage = locate(window["preparing_us"], path["intervals_us"])
+        row = dict(domain=domain, stage=stage)
+        if stage in ("register_receive", "ready_receive"):
+            kind = stage.split("_")[0]
+            batch, msg = next((b, m) for b in batches for m in b["messages"]
+                              if m["domain"] == domain and m["kind"] == kind)
+            row.update(batch=batch["batch"], master_stage=locate(msg["start_us"], msg["intervals_us"]))
+        result.append(row)
+    if not result:
+        raise ValueError("all domains ready before limit")
+    return result
+
+
 def trace(previous, current, domain, limit):
     """Master's serial observations and a separate, overlapping worker handshake."""
     target = current["domains"][domain-1]
@@ -147,6 +177,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
             if "receptions" in windows[j]["domains"][0]:
                 row["master"] = master_path(windows[j])
+                if row["crossing"] == "ready":
+                    row["outstanding"] = readiness_crossings(windows[j], planned+threshold, row["master"])
                 if "ready_poll" in windows[j]:
                     row["ready_poll"] = windows[j]["ready_poll"]
             if worker is not None:

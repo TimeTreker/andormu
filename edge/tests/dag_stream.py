@@ -840,6 +840,17 @@ with TemporaryDirectory() as tmp:
         assert second_rx["messages"][0]["intervals_us"]["dispatch"] == 1
         assert [m["domain"] for m in ready_rx["messages"]] == [1, 2]
         assert ready_rx["wait"]["activity"]["cpu_ns"] == 90
+        batches = [first_rx, second_rx, ready_rx]
+        assert stream_activation.readiness_crossings(rx_windows[1], 16, batches) == [
+            dict(domain=1, stage="ready_receive", batch=3, master_stage="receive"),
+            dict(domain=2, stage="ready_receive", batch=3, master_stage="dispatch")]
+        for outside in (12, 17):
+            try:
+                stream_activation.readiness_crossings(rx_windows[1], outside, batches)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("crossing outside Ready accepted")
         assert ready_rx["messages"][1]["work"]["activity"]["involuntary"] == 1
         observed, = stream_activation.samples([dict(parsed_transitions, transitions=sent_windows, deployment="a")],
                                                 {"c/0": (20, 2)}, "c", 1, worker=1)
