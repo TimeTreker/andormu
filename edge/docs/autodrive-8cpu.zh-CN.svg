@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1220" viewBox="0 0 1600 1220" role="img" aria-labelledby="title desc">
+  <title id="title">Andormu Edge 8 CPU 进程与数据流</title>
+  <desc id="desc">按任务所在进程着色。实线表示进程内输入，虚线表示跨进程输入。控制输出为测试请求。</desc>
+  <defs>
+    <marker id="blue" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2359b2"/></marker>
+    <marker id="green" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#037667"/></marker>
+    <marker id="gold" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#a64b13"/></marker>
+    <style>
+      text {font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#132c43;font-size:21px}
+      .title {font-size:40px;font-weight:700}
+      .heading {font-size:26px;font-weight:700}
+      .tag {font-size:17px;font-weight:700;letter-spacing:1.5px;fill:#405c74}
+      .en {font-family:"DejaVu Sans Mono",monospace;font-size:16px;font-weight:bold}
+      .detail {font-size:19px;fill:#40586e}
+      .white {fill:white}
+      .pale {fill:#d3e7ff}
+      .control {fill:#2359b2}
+      .data {fill:#037667}
+      .disk {fill:#a64b13}
+      .box {fill:white;stroke:#bed0e0;stroke-width:2}
+      .cmd,.payload,.io {fill:none;stroke-linejoin:round;stroke-width:3}
+      .cmd {stroke:#2359b2;marker-end:url(#blue)}
+      .payload {stroke:#037667;marker-end:url(#green)}
+      .io {stroke:#a64b13;marker-end:url(#gold)}
+      .dash {stroke-dasharray:7 6}
+    </style>
+  </defs>
+  <rect width="1600" height="1220" fill="#fcfdff"/>
+ <text x="50" y="52" class="tag control">ANDORMU   /   EDGE     +     8 CPU     /     MOCK</text>
+ <text x="48" y="108" class="title">算子分布与数据流</text>
+ <text x="50" y="163" class="detail">实线表示进程内依赖，虚线经过共享池。频率来自 DAG 声明。</text>
+ <path d="M48 187H1550" stroke="#cad7e5" stroke-width="2"/>
+ <rect x="812" y="57" width="228" height="58" fill="#e3eefc" rx="12"/><text x="926" y="94" text-anchor="middle" style="fill:#205aa5;font-weight:bold">感知 · perception</text>
+ <rect x="1062" y="57" width="228" height="58" fill="#daf5ed" rx="12"/><text x="1176" y="94" text-anchor="middle" style="fill:#057362;font-weight:bold">驾驶 · driving</text>
+ <rect x="1312" y="57" width="228" height="58" fill="#fff1dd" rx="12"/><text x="1426" y="94" text-anchor="middle" style="fill:#a15c0e;font-weight:bold">采集 · capture</text>
+ <path class="cmd" d="M988 297V361" data-from="imu" data-to="localization"><title>imu → localization / inertial</title></path>
+ <path class="cmd dash" d="M1198 297V361" data-from="gnss" data-to="localization"><title>gnss → localization / fix</title></path>
+ <path class="cmd dash" d="M1345 297V321H1272V404H1248" data-from="vehicle_status" data-to="localization"><title>vehicle_status → localization / chassis</title></path>
+ <path class="cmd" d="M235 297V361" data-from="camera" data-to="image_preprocess"><title>camera → image_preprocess / frame</title></path>
+ <path class="cmd" d="M686 297V361" data-from="lidar" data-to="point_cloud_preprocess"><title>lidar → point_cloud_preprocess / cloud</title></path>
+ <path class="cmd" d="M171 447V503" data-from="image_preprocess" data-to="object_detection"><title>image_preprocess → object_detection / image</title></path>
+ <path class="cmd" d="M301 447V473H441V503" data-from="image_preprocess" data-to="lane_detection"><title>image_preprocess → lane_detection / image</title></path>
+ <path class="cmd" d="M712 447V503" data-from="point_cloud_preprocess" data-to="detection_3d"><title>point_cloud_preprocess → detection_3d / cloud</title></path>
+ <path class="cmd" d="M171 589V628H340V654" data-from="object_detection" data-to="sensor_fusion"><title>object_detection → sensor_fusion / objects</title></path>
+ <path class="cmd" d="M441 589V654" data-from="lane_detection" data-to="sensor_fusion"><title>lane_detection → sensor_fusion / lanes</title></path>
+ <path class="cmd" d="M712 589V628H542V654" data-from="detection_3d" data-to="sensor_fusion"><title>detection_3d → sensor_fusion / obstacles</title></path>
+ <path class="cmd dash" d="M985 447V697H589" data-from="localization" data-to="sensor_fusion"><title>localization → sensor_fusion / ego</title></path>
+ <path class="cmd dash" d="M441 740V801" data-from="sensor_fusion" data-to="prediction"><title>sensor_fusion → prediction / scene</title></path>
+ <path class="cmd" d="M441 887V990H546" data-from="prediction" data-to="planning"><title>prediction → planning / forecast</title></path>
+ <path class="cmd" d="M1088 447V972H838" data-from="localization" data-to="planning"><title>localization → planning / ego</title></path>
+ <path class="cmd dash" d="M1398 297V1009H1211Q1199 987 1187 1009H838" data-from="vehicle_status" data-to="planning"><title>vehicle_status → planning / chassis</title></path>
+ <path class="cmd" d="M692 1033V1087" data-from="planning" data-to="control"><title>planning → control / trajectory</title></path>
+ <path class="cmd" d="M1199 447V1113H838" data-from="localization" data-to="control"><title>localization → control / ego</title></path>
+ <path class="cmd dash" d="M1468 297V1148H838" data-from="vehicle_status" data-to="control"><title>vehicle_status → control / chassis</title></path>
+ <g id="camera" data-process="perception" transform="translate(235,254)" text-anchor="middle">
+ <rect x="-142" y="-43" width="284" height="86" rx="38" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">相机 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">camera</text></g>
+ <g id="lidar" data-process="perception" transform="translate(686,254)" text-anchor="middle">
+ <rect x="-160" y="-43" width="320" height="86" rx="38" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">激光雷达 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">lidar</text></g>
+ <g id="imu" data-process="driving" transform="translate(988,254)" text-anchor="middle">
+ <rect x="-96" y="-43" width="192" height="86" rx="38" fill="#daf5ed" stroke="#057362" stroke-width="2"/>
+ <text y="-6" style="fill:#057362;font-size:20px;font-weight:bold">惯性测量 · 200 Hz</text>
+ <text y="23" class="en" style="fill:#057362">imu</text></g>
+ <g id="gnss" data-process="capture" transform="translate(1198,254)" text-anchor="middle">
+ <rect x="-92" y="-43" width="184" height="86" rx="38" fill="#fff1dd" stroke="#a15c0e" stroke-width="2"/>
+ <text y="-6" style="fill:#a15c0e;font-size:20px;font-weight:bold">卫星定位 · 10 Hz</text>
+ <text y="23" class="en" style="fill:#a15c0e">gnss</text></g>
+ <g id="vehicle_status" data-process="capture" transform="translate(1420,254)" text-anchor="middle">
+ <rect x="-106" y="-43" width="212" height="86" rx="38" fill="#fff1dd" stroke="#a15c0e" stroke-width="2"/>
+ <text y="-6" style="fill:#a15c0e;font-size:20px;font-weight:bold">车辆状态 · 100 Hz</text>
+ <text y="23" class="en" style="fill:#a15c0e">vehicle_status</text></g>
+ <g id="localization" data-process="driving" transform="translate(1088,404)" text-anchor="middle">
+ <rect x="-160" y="-43" width="320" height="86" rx="10" fill="#daf5ed" stroke="#057362" stroke-width="2"/>
+ <text y="-6" style="fill:#057362;font-size:20px;font-weight:bold">车辆定位 · 200 Hz</text>
+ <text y="23" class="en" style="fill:#057362">localization</text></g>
+ <g id="image_preprocess" data-process="perception" transform="translate(235,404)" text-anchor="middle">
+ <rect x="-149" y="-43" width="298" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">图像预处理 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">image_preprocess</text></g>
+ <g id="point_cloud_preprocess" data-process="perception" transform="translate(686,404)" text-anchor="middle">
+ <rect x="-185" y="-43" width="370" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">点云预处理 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">point_cloud_preprocess</text></g>
+ <g id="object_detection" data-process="perception" transform="translate(171,546)" text-anchor="middle">
+ <rect x="-123" y="-43" width="246" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">目标检测 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">object_detection</text></g>
+ <g id="lane_detection" data-process="perception" transform="translate(441,546)" text-anchor="middle">
+ <rect x="-122" y="-43" width="244" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">车道线检测 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">lane_detection</text></g>
+ <g id="detection_3d" data-process="perception" transform="translate(712,546)" text-anchor="middle">
+ <rect x="-122" y="-43" width="244" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">三维检测 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">detection_3d</text></g>
+ <g id="sensor_fusion" data-process="perception" transform="translate(441,697)" text-anchor="middle">
+ <rect x="-148" y="-43" width="296" height="86" rx="10" fill="#e3eefc" stroke="#205aa5" stroke-width="2"/>
+ <text y="-6" style="fill:#205aa5;font-size:20px;font-weight:bold">传感器融合 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#205aa5">sensor_fusion</text></g>
+ <g id="prediction" data-process="driving" transform="translate(441,844)" text-anchor="middle">
+ <rect x="-148" y="-43" width="296" height="86" rx="10" fill="#daf5ed" stroke="#057362" stroke-width="2"/>
+ <text y="-6" style="fill:#057362;font-size:20px;font-weight:bold">轨迹预测 · 20 Hz</text>
+ <text y="23" class="en" style="fill:#057362">prediction</text></g>
+ <g id="planning" data-process="driving" transform="translate(692,990)" text-anchor="middle">
+ <rect x="-146" y="-43" width="292" height="86" rx="10" fill="#daf5ed" stroke="#057362" stroke-width="2"/>
+ <text y="-6" style="fill:#057362;font-size:20px;font-weight:bold">路径规划 · 10 Hz</text>
+ <text y="23" class="en" style="fill:#057362">planning</text></g>
+ <g id="control" data-process="driving" transform="translate(692,1130)" text-anchor="middle">
+ <rect x="-146" y="-43" width="292" height="86" rx="10" fill="#daf5ed" stroke="#057362" stroke-width="2"/>
+ <text y="-6" style="fill:#057362;font-size:20px;font-weight:bold">控制请求 · 100 Hz</text>
+ <text y="23" class="en" style="fill:#057362">control</text></g>
+ <text x="50" y="1125" class="tag">100 ms　/　15 个算子　/　19 条依赖</text>
+ <text x="50" y="1163" class="detail">输出止于 Mock 控制请求，未连接执行器。</text>
+</svg>

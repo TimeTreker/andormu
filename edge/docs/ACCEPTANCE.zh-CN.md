@@ -219,6 +219,12 @@ sha256sum applications/autodrive/processes-disk-{workers,motion}.yaml
 
 IMU 受影响的轮次减少，车辆状态持平，两者总事件数均上升。该布局仅作为后续实验的对照。
 
+### 让 IMU 与定位共用驾驶进程
+
+[8 CPU 布局](../applications/autodrive/processes-disk-8cpu.yaml)将 IMU 从采集域移到定位所在的驾驶域，保持车辆状态与 GNSS 同域。相机和激光雷达仍与各自的预处理同域。见[节点和依赖图](AUTODRIVE.zh-CN.md#8-cpu-进程分布)。这是应用层布局，可由 YAML 更换。主机未改变调度权限或系统级 CPU 设置。
+
+[直接对照](../review/disk-8cpu-layout.jsonl)仍对比原布局，使用 `8583eaa` 的 Release 二进制和相同输入，两批各 128 次，试验与其他 CPU 上的编译或回归有重叠。IMU 的受影响轮次同为 19，事件数 31 → 21。车辆状态从 14 轮、15 个事件升至 17 轮、24 个事件。提交 94 → 95，按时接管 20 → 19。仅调整进程边界不能稳定降低两种输入的超时。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

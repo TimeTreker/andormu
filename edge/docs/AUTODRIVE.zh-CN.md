@@ -4,6 +4,14 @@
 
 Linux 多进程运行还需 [processes.yaml](../applications/autodrive/processes.yaml)，按采集、感知、驾驶三个工作进程拆分，见[共享池与进程图](PROCESSES.zh-CN.md)。
 
+## 8 CPU 进程分布
+
+![算子分布与数据流](autodrive-8cpu.zh-CN.svg)
+
+[打开矢量图](autodrive-8cpu.zh-CN.svg) · [运行架构](DESIGN.zh-CN.md#当前实现与评审入口) · [进程配置](../applications/autodrive/processes-disk-8cpu.yaml) · [通道映射](../applications/autodrive/deployment-window-brief.yaml)
+
+上图展示可选的 8 CPU 布局。IMU 与定位同进程，车辆状态与 GNSS 共用采集进程，摄像头和激光雷达与各自的预处理同进程。每个节点的颜色表示进程归属。虚线按消费者端口分别绘制，一条样本可由多个端口读取。图中频率来自声明，首次触发、滞后量、传输和时限以 YAML 为准。下图给出对应的输入端口。
+
 ## 数据流
 
 圆角节点是独立输入源，箭头标注消费者端口。图由 `edge_dag diagram` 生成，[回归测试](../tests/dag.cpp)逐字核对连线。车辆状态来自独立采样，同一时刻的控制结果不会作为本次状态输入。
