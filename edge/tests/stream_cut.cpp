@@ -552,6 +552,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.receipt_poll_us = 0;
+    changed.receipt_park_spin_us = 8;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed.receipt_park_spin_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed.stream_receipt_lane.clear();
     if (guarded) {

@@ -6,6 +6,7 @@
 #include "cpu_schedule.hpp"
 #include "cpu_admission.hpp"
 #include "cpu_wait.hpp"
+#include "receipt_park.hpp"
 #include "rolling_team.hpp"
 #include "thread_reading.hpp"
 
@@ -175,6 +176,9 @@ struct LocalScheduler::Impl {
     Lane* receipt_lane = nullptr;
     Time receipt_poll_us = 0;
     Time receipt_post_spin_us = 0;
+    Time receipt_park_spin_us = 0;
+    std::unique_ptr<detail::ReceiptPark> park;
+    const Command* parked = nullptr; // at most once per selected command
     bool release_mailbox_after_scheduler = false;
     bool release_only_on_timer = false;
     bool release_source_peers = false;
@@ -302,8 +306,22 @@ struct LocalScheduler::Impl {
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
             bool timeout;
-            auto sleep = [&] { timeout = changed.wait_until(lock,wake)==std::cv_status::timeout; };
-            if (audit_locks && audit_dispatch && handoffs && in_flight)
+            const bool audit = audit_locks && audit_dispatch && handoffs && in_flight;
+            auto sleep = [&] {
+                if (audit) dispatch_interval.park = {};
+                const auto* active = park && interior ? receipt_lane->active : nullptr;
+                if (active && active!=parked) {
+                    parked = active;
+                    // Charge from the original wait decision. Never poll past
+                    // the selected slot, next release or supervision check.
+                    const auto until = std::min({wall+Micros(receipt_park_spin_us),wake,
+                                                 release_time(active->slot->finish,wall)});
+                    auto* sample = audit ? &dispatch_interval.park : nullptr;
+                    if (sample) sample->budget_us = receipt_park_spin_us;
+                    timeout = park->wait(lock,until,wake,epoch,sample);
+                } else timeout = changed.wait_until(lock,wake)==std::cv_status::timeout;
+            };
+            if (audit)
                 measure_opening(dispatch_interval.begin,dispatch_interval.end,dispatch_interval.activity,sleep);
             else sleep();
             record_wait(timeout ? Kind::Timeout : Kind::Wake,wake);
@@ -423,6 +441,8 @@ struct LocalScheduler::Impl {
                     receipt_lane = &lane->second;
                     receipt_poll_us = rotation->receipt_poll_us;
                     receipt_post_spin_us = rotation->receipt_post_spin_us;
+                    receipt_park_spin_us = rotation->receipt_park_spin_us;
+                    if (receipt_park_spin_us) park = std::make_unique<detail::ReceiptPark>();
                     release_mailbox_after_scheduler = rotation->release_mailbox_after_scheduler;
                     release_only_on_timer = rotation->release_only_on_timer;
                     release_source_peers = rotation->release_source_peers;
@@ -849,7 +869,7 @@ struct LocalScheduler::Impl {
                     measure_opening(execution->begin,execution->end,execution->activity,invoke);
                 } else invoke();
             }
-            bool wake = false;
+            bool wake = false, parked_wait = false;
             {
                 const Time posting = audit_locks ? now() : -1;
                 if (execution) execution->posting = posting-plan.boundary().at;
@@ -916,13 +936,15 @@ struct LocalScheduler::Impl {
                         trace.activity = activity;
                         trace.queued = now();
                     }
+                    if (wake && park) parked_wait = park->interrupt();
                 }
                 if (wake && (early() || interior_poll_us || receipt_poll_us))
                     interrupt_poll.store(true,std::memory_order_relaxed);
             }
             if (wake) {
                 if (samples) sample_for(*cmd).notifying.store(now(),std::memory_order_relaxed);
-                changed.notify_one();
+                if (parked_wait) park->notify();
+                else changed.notify_one();
                 if (audit_locks && audit_dispatch && handoffs) sample_for(*cmd).notified = now();
             }
             // Once the last immutable assignment has posted its receipt,
@@ -1396,9 +1418,11 @@ struct LocalScheduler::Impl {
                         if (audit_locks && in_flight) observer_return = now();
                         lock.lock();
                     };
-                    if (audit_locks && audit_dispatch && handoffs && in_flight)
+                    if (audit_locks && audit_dispatch && handoffs && in_flight) {
+                        dispatch_interval.park = {};
                         measure_opening(dispatch_interval.begin,dispatch_interval.end,
                                         dispatch_interval.activity,observe_batch);
+                    }
                     else observe_batch();
                     if (!ok) stopping = true;
                     events.clear();
@@ -1694,6 +1718,7 @@ void LocalScheduler::request_stop() {
     Lock lock(impl_->mutex);
     impl_->stopping = true;
     impl_->interrupt_poll.store(true,std::memory_order_relaxed);
+    if (impl_->park && impl_->park->interrupt()) impl_->park->notify();
     impl_->changed.notify_all();
 }
 bool LocalScheduler::advance_to(Time at) {

@@ -237,6 +237,22 @@ def dispatcher_interval(fields, sent, origin):
                 activity=thread_activity(activity, begin, end))
 
 
+def receipt_park(fields, interval, origin):
+    """A dispatcher timer can be interrupted before it calls the private CV."""
+    if len(fields) != 6:
+        raise ValueError("short receipt park")
+    budget, until, parking, relocking, relocked, timeout = map(int, fields)
+    begin, end = interval["begin_us"] - origin, interval["end_us"] - origin
+    if (not 0 < budget <= 1000 or not 0 <= until <= begin + budget or
+            not begin <= relocking <= relocked <= end or timeout not in (0, 1) or
+            (parking == -1 and timeout) or
+            (parking != -1 and not max(begin, until) <= parking <= relocking)):
+        raise ValueError("invalid receipt park")
+    return dict(budget_us=budget, until_us=origin+until, timeout=bool(timeout),
+                parking_us=None if parking == -1 else origin+parking,
+                relocking_us=origin+relocking, relocked_us=origin+relocked)
+
+
 def worker_signal(row, queue):
     """Check the producer's post-drain signal against its immutable live receipt."""
     queued, observed, _, _, first = queue
@@ -276,6 +292,9 @@ def receipt_queue(ids, times, traces, queues, samples=None, locks=None, signals=
                     if (row[3] not in (activity.index("timer"), activity.index("observer")) or
                             not entry["begin_us"] <= row[0] <= entry["end_us"] <= row[2]):
                         raise ValueError("dispatcher interval and queue disagree")
+                    if "park" in entry and (row[3] != activity.index("timer") or
+                                            row[0] > entry["park"]["relocked_us"]):
+                        raise ValueError("receipt outside dispatcher park")
                     detail["interval"] = entry
             if samples is not None:
                 # Keep one immutable timing sample per bound producer. Its
@@ -594,6 +613,10 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             dispatch_intervals[key] = dispatcher_interval(events[1:6], sent, begin)
                             commands[key]["dispatch_interval"] = dispatch_intervals[key]
                             events = events[6:]
+                            if events[:1] == ["park"]:
+                                interval = dispatch_intervals[key]
+                                interval["park"] = receipt_park(events[1:7], interval, begin)
+                                events = events[7:]
                             if events[:1] == ["unlock"]:
                                 raise ValueError("overlapping dispatcher intervals")
                         if events[:1] == ["unlock"]:

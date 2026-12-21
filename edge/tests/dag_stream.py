@@ -837,6 +837,23 @@ mailbox_log = []
 pressure.parse(mailbox_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=mailbox_log)
 assert mailbox_log[0][3]["mailbox_releasing_us"] == 23
 assert mailbox_log[0][3]["dispatch_interval"]["activity"]["involuntary"] == 1
+park_row = mailbox_row.replace(b"1200 0 1 19", b"1200 0 1 park 8 25 26 27 29 0 19")
+park_log = []
+pressure.parse(park_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=park_log)
+park_span = park_log[0][3]["dispatch_interval"]
+assert park_span["park"] == dict(budget_us=8, until_us=25, parking_us=26, relocking_us=27,
+                                  relocked_us=29, timeout=False)
+later = pressure.receipt_park((8, 25, -1, 27, 29, 0), dict(begin_us=124, end_us=130), 100)
+assert later["parking_us"] is None and later["relocked_us"] == 129
+for bad in (b"0 25 26 27 29 0", b"8 33 26 27 29 0", b"8 25 24 27 29 0",
+            b"8 25 -1 27 29 1", b"8 25 26 29 27 0", b"8 25 26 27 31 0", b"8 25 26 27 29 2"):
+    try:
+        pressure.parse(park_row.replace(b"8 25 26 27 29 0", bad), False, 1, {}, 0, 0,
+                       dispatch=True, locks=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid receipt wait accepted")
 for before, bad in ((b"mailbox 23", b"mailbox 22"), (b"mailbox 23", b"mailbox 24"),
                     (b"24 30 1200", b"22 30 1200"), (b"24 30 1200", b"31 30 1200"),
                     (b"24 30 1200", b"24 30 8000")):
@@ -859,6 +876,17 @@ def slow_span(state, queued, **details):
     return stream_publication.dispatcher_interval(dict(queue=trace, locks=details))
 
 assert slow_span("control", 25) is None
+for queued, segments in ((25, (2, 2, 6)), (28, (0, 1, 6)), (29, (0, 0, 6))):
+    measured = slow_span("timer", queued, interval=park_span)["park"]
+    assert tuple(measured[i + "_relock_us"] for i in ("before", "during", "after")) == segments
+    assert sum(segments) == 35-queued
+for state, queued in (("timer", 30), ("observer", 25)):
+    try:
+        slow_span(state, queued, interval=park_span)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("inconsistent receipt wait accepted")
 for queued, overlap, before in ((25, 5, 4), (29, 1, 0), (32, 0, 0)):
     detail = slow_span("control", queued, unlock=entry["control_unlock"])
     assert (detail["phase"], detail["overlap_us"], detail["until_return_us"]) == ("unlock", overlap, before)

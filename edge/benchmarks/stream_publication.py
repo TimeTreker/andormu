@@ -182,6 +182,19 @@ def dispatcher_interval(sample):
     result = dict(phase=phase, queued_us=queued, acquired_us=acquired, queue_us=acquired-queued,
                   begin_us=begin, end_us=end, span_us=end-begin,
                   overlap_us=max(0, end-queued), activity=span["activity"])
+    if signal := sample.get("worker_signal"):
+        if signal != (-1, -1):
+            sending, sent = signal
+            result["worker_signal"] = dict(begin_us=sending, end_us=sent,
+                                           remaining_us=max(0, acquired-sent))
+    if "park" in span:
+        park = span["park"]
+        if phase != "timer" or queued > park["relocked_us"]:
+            raise ValueError("invalid park phase")
+        relocking = max(queued, park["relocking_us"])
+        result["park"] = dict(park, before_relock_us=relocking-queued,
+                              during_relock_us=park["relocked_us"]-relocking,
+                              after_relock_us=acquired-park["relocked_us"])
     if returned is not None:
         result["until_return_us"] = max(0, returned-queued)
     return result
@@ -300,6 +313,13 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
             costs["publication"].append(published - finish)
             if "locks" in sample:
                 lock = sample["locks"]
+                if "park" in lock.get("interval", {}):
+                    park = dispatcher_interval(sample)["park"]
+                    total["park_observed"] += 1
+                    total["park_wait_called"] += int(park["parking_us"] is not None)
+                    total["park_timeout"] += int(park["timeout"])
+                    for part in ("before_relock", "during_relock", "after_relock"):
+                        costs["park_" + part].append(park[part + "_us"])
                 costs["claim_to_post"].append(lock["posting"] - sample["start"])
                 costs["worker_post"].append(finish - lock["posting"])
                 if "unlock" in lock:

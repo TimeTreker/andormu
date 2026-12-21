@@ -2,6 +2,7 @@
 #include "andormu/edge/mock.hpp"
 #include "../src/exchange.hpp"
 #include "../src/rolling_team.hpp"
+#include "../src/receipt_park.hpp"
 #include "../src/worker_window.hpp"
 #include "check.hpp"
 
@@ -219,7 +220,7 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
 
 // A fast singleton interrupts the next pair's timer. A cancelled peer
 // must neither claim its slot nor strand either worker on a stale hint.
-void timed_sources(bool audit,bool different_limit,bool peer = false) {
+void timed_sources(bool audit,bool different_limit,bool peer = false,Time park_us = 0) {
     TemplateGraph sources{"timers@1",{
         {"fast","one",60000,0,30000,50000,"Value",SourceClock{1,1},{}},
         {"slow","two",120000,0,different_limit ? 40000 : 30000,50000,"Value",SourceClock{1,1},{}}}};
@@ -238,6 +239,7 @@ void timed_sources(bool audit,bool different_limit,bool peer = false) {
         rotation.polling.receipt_lane = "two";
         rotation.polling.receipt_wake = ReceiptWake::Timer;
         rotation.polling.peer_timer_lane = "one";
+        rotation.polling.receipt_park_spin_us = park_us;
     } else {
         rotation.polling.wake_pair = {"two","one"};
         rotation.polling.timed_pair = true;
@@ -275,6 +277,35 @@ void timed_sources(bool audit,bool different_limit,bool peer = false) {
         if (t.notified==-3) {
             CHECK((peer || !different_limit) && (i==3 || i==6 || i==7) && t.notifying==-3);
         } else CHECK(t.notifying>=t.dispatched && t.notified>=t.notifying);
+    }
+}
+
+void park_handshake() {
+    using Clock = std::chrono::steady_clock;
+    detail::ReceiptPark park;
+    std::mutex scheduler;
+    std::unique_lock lock(scheduler);
+    CHECK(!park.interrupt());
+    const auto epoch = Clock::now();
+    OpeningHandoff::DispatchInterval::Park trace;
+    CHECK(park.wait(lock,epoch,epoch+1ms,epoch,&trace));
+    CHECK(trace.parking>=0 && trace.timeout && trace.relocking>=trace.parking &&
+          trace.relocked>=trace.relocking && lock.owns_lock() && !park.interrupt());
+    for (int round=0; round<32; ++round) {
+        std::thread sender([&] {
+            std::unique_lock post(scheduler);
+            CHECK(park.interrupt());
+            // Stop may notify under the scheduler mutex. A worker normally
+            // signals outside it, possibly after the wake has been consumed.
+            if (round%2) post.unlock();
+            park.notify();
+        });
+        trace = {};
+        const auto now = Clock::now();
+        CHECK(!park.wait(lock,now+(round%4<2 ? 0us : 500us),now+1s,epoch,&trace));
+        CHECK(lock.owns_lock() && !park.interrupt() && !trace.timeout);
+        CHECK(trace.relocking>=0 && trace.relocked>=trace.relocking);
+        sender.join();
     }
 }
 
@@ -384,6 +415,10 @@ void capacity() {
 
 void exercise(Fault f) {
     auto processes = layout;
+    if (f==Fault::Drop) {
+        processes.stream_receipt_lane = "io";
+        processes.receipt_park_spin_us = 8;
+    }
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;
         processes.handoff_advance_us = 10000;
@@ -466,6 +501,13 @@ void exercise(Fault f) {
                             CHECK(interval.begin>=0 && interval.begin+frame.begin_us<=q.queued);
                             CHECK(interval.end+frame.begin_us>=q.queued && interval.end+frame.begin_us<=q.acquired);
                         } else CHECK(interval.begin==-1);
+                        if (const auto& p = interval.park; p.budget_us) {
+                            CHECK(q.activity==DispatcherActivity::Timer && p.budget_us==8);
+                            CHECK(p.until<=interval.begin+p.budget_us);
+                            CHECK(interval.begin<=p.relocking && p.relocking<=p.relocked && p.relocked<=interval.end);
+                            if (p.parking>=0) CHECK(interval.begin<=p.parking && p.parking<=p.relocking);
+                            else CHECK(!p.timeout);
+                        }
                         if (q.first) {
                             CHECK(h.receipt_notifying>=q.queued-frame.begin_us);
                             CHECK(h.receipt_notified>=h.receipt_notifying);
@@ -576,6 +618,9 @@ int main() {
     timed_sources(true,true);
     timed_sources(true,true,true);
     timed_sources(false,false,true);
+    park_handshake();
+    timed_sources(true,false,true,8);
+    timed_sources(false,true,true,8);
     wake_pair(SecondPermit::Grant);
     wake_pair(SecondPermit::Revoke);
     wake_pair(SecondPermit::Grant,true);

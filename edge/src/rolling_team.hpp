@@ -35,6 +35,7 @@ struct Rotation {
     std::string peer_timer_lane{};
     Time receipt_poll_us = 0;
     Time receipt_post_spin_us = 0;
+    Time receipt_park_spin_us = 0;
     bool release_mailbox_after_scheduler = false;
     bool release_only_on_timer = false;
     bool release_source_peers = false;

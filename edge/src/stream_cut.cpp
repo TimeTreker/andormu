@@ -92,6 +92,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
             h.add("coincident-peer-timer");
             h.add(layout.stream_peer_timer_lane);
         }
+        if (layout.receipt_park_spin_us) {
+            h.add("receipt-park-spin-us");
+            h.add(layout.receipt_park_spin_us);
+        }
         if (layout.receipt_post_spin_us) {
             h.add("receipt-post-spin-us");
             h.add(layout.receipt_post_spin_us);

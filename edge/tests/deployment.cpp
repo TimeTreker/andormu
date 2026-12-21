@@ -151,6 +151,12 @@ int main() {
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_mailbox_release: after_scheduler")));
     CHECK(std::holds_alternative<Diagnostic>(
         parse(pair+"[io,cpu]\n  stream_receipt_lane: io\n  receipt_mailbox_release: after_scheduler")));
+    const auto park = preferred+"io\n  receipt_park_spin_us: ";
+    CHECK(std::get<ProcessLayout>(parse(park+"8")).receipt_park_spin_us==8);
+    CHECK(!std::get<ProcessLayout>(parse(park+"0")).receipt_park_spin_us);
+    for (auto bad : {"-1","1001","0.5","[]","null","8\n  receipt_poll_us: 10"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(park+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  receipt_park_spin_us: 8")));
     const auto spin = preferred+"io\n  receipt_post_spin_us: ";
     CHECK(std::get<ProcessLayout>(parse(spin+"8")).receipt_post_spin_us==8);
     CHECK(!std::get<ProcessLayout>(parse(spin+"0")).receipt_post_spin_us);

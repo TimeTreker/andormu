@@ -145,6 +145,13 @@ struct OpeningHandoff {
     struct DispatchInterval {
         Time begin = -1, end = -1;
         Activity activity{};
+        // Optional one-shot wait outside the scheduler mutex. The CV
+        // returns with only its private gate. -1 parking means no CV call.
+        struct Park {
+            Time budget_us = 0, until = -1, parking = -1;
+            Time relocking = -1, relocked = -1;
+            bool timeout = false;
+        } park{};
     } dispatch_interval{};
     // Lock + dispatch audit. Sample only the callback path between
     // mailbox release and posting, even when no result is published.

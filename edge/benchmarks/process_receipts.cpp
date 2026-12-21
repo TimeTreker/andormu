@@ -135,6 +135,11 @@ int main(int argc,char** argv) {
                                     std::cout << " interval " << d.begin << ' ' << d.end << ' '
                                               << d.activity.cpu_ns << ' ' << d.activity.voluntary << ' '
                                               << d.activity.involuntary;
+                                    const auto& p = d.park;
+                                    if (p.budget_us)
+                                        std::cout << " park " << p.budget_us << ' ' << p.until << ' '
+                                                  << p.parking << ' ' << p.relocking << ' ' << p.relocked
+                                                  << ' ' << p.timeout;
                                 }
                                 if (locks && h.control_unlock.begin>=0) {
                                     const auto& u = h.control_unlock;

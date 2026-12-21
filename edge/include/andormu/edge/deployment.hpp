@@ -49,6 +49,7 @@ struct ProcessLayout {
     bool release_source_peers = false; // independent grants in the receipt source's process
     std::string stream_peer_timer_lane{}; // independent timer only at matching receipt reservations
     bool paired_intent_prewrite = false; // one additional anonymous page for sealed checkpoints
+    Time receipt_park_spin_us = 0; // once before a timed wait while the selected source is active
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
