@@ -162,6 +162,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [双标记预写](../applications/autodrive/processes-page-paired-intent.yaml)可在 `checkpoint_io: sealed_4k` 时使用 `intent_prewrite: paired`，默认 `single`。规划线程为连续两个版本分别创建和同步匿名文件，第二个文件保持匿名，额外占用至多一个文件描述符和一个 4 KiB 页。仅持有租约的主组可这样预写。下一窗检查完整运行身份，取出第二个已同步标记。若只剩一个后继或版本号到达上限，则仅准备当前需要的标记。文件系统不支持匿名文件时仍使用普通同步路径。
 
+探针的 `intent_stage` 逐窗记录 `single`、`paired` 或 `reused`。只有 `paired` 记录第二次文件同步耗时，已包含在该窗 `intent_sync_us` 内。`reused` 的本窗匿名文件同步为零，仍保留发布的目录屏障。配合 `stream_boundary.py --sync-threshold-us 2000`，可按布局、版本、是否为目标窗和准备方式核对实际同步、预写完成至正文同步的间隔以及交接时的目录同步。旧记录缺失的准备方式不填零。
+
 预写不提供执行许可。使用文件前必须完成现有的标记检查、封存、观察和停止检查。允许提前链接时也仅涉及直接后继。每次发布仍要替换并同步目录，任一同步失败即封锁。备组只能为自己的目标版本预写，提升后沿用原对账与授权规则。该选项计入恢复签名。新增结构字段后需重新编译调用方。
 
 [77.5 ms 预写布局](../applications/autodrive/processes-page-sealed-mid.yaml)只调整 100 ms 示例中准备下一窗标记的时刻。与 62.5 ms 配置相比，规划线程还剩约 19 ms 到通常的排空时刻。若预写未完成，提交线程必须等到规划成功。规划失败仍封锁，迟到仍受原时限约束。默认布局不变。

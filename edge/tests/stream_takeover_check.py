@@ -1304,6 +1304,51 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_handoffs(parse("no_cut", 3, 80), stage, "paired")
 
+    def test_paired_intent_prewrite(self):
+        trace = ("primary_cut_us 1 2200 100 1200 220 900 30\nprimary_cut_us 2 950 20 80 30 40 78\n"
+                 "handoff_us 2 900 30 380 400 430 470\nhandoff_us 3 850 80 710 560 810 40\n"
+                 "storage_us 1 900 500 520 100 0 110\nstorage_us 2 900 500 520 0 0 10\n"
+                 "storage_us 3 900 500 520 80 0 100\n")
+        stages = ("intent_stage 1 paired 40\nintent_stage 2 reused -1\n"
+                  "intent_stage 3 paired 60\n")
+
+        def observe(events):
+            item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(item, "reap_us 90 1100 310", "follow")
+            validate_handoffs(item, events, "follow")
+            return item
+
+        def report(item):
+            header = dict(rounds=1, max_first_start_us=80, mode="follow", sha256={})
+            totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+            return next(summarize(map(json.dumps, (header, item, totals)), sync_threshold_us=50))
+
+        self.assertNotIn("intent_stages", report(observe(trace)))
+        item = observe(trace + stages)
+        first, second, last = report(item)["intent_stages"]
+        self.assertEqual(first["following_sync"], latency_stats([40], 50))
+        self.assertEqual(first["staging_sync"], latency_stats([100], 50))
+        self.assertEqual(second["stage"], "reused")
+        self.assertNotIn("following_sync", second)
+        self.assertTrue(last["target"])
+        self.assertNotIn("directory", last)
+        for bad in (stages + stages, stages.splitlines()[0], stages.replace("1 paired", "2 paired"),
+                    stages.replace("reused", "single"), stages.replace("paired 40", "single -1"),
+                    stages.replace("paired 40", "paired 101"), stages.replace("paired 40", "paired -1"),
+                    stages.replace("reused -1", "reused 0"), stages.replace("paired 60", "other -1")):
+            with self.assertRaises(ValueError):
+                observe(trace + bad)
+        with self.assertRaises(ValueError):
+            observe(trace.replace("520 0 0", "520 1 0") + stages)
+        for key, value in (("intent_stage", "reused"), ("following_sync_us", False)):
+            changed = observe(trace + stages)
+            changed["storage"][0][key] = value
+            with self.assertRaises(ValueError):
+                report(changed)
+        del item["storage"][1]["following_sync_us"]
+        with self.assertRaises(ValueError):
+            report(item)
+
     def test_all_primary_handoffs(self):
         item = parse(self.sample, 0, 80)
         first = "handoff_us 2 900 30 380 400 430 470\n"

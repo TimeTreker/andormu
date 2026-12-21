@@ -132,6 +132,8 @@ struct ExitTrace {
         // The first three values count back from collection. The final
         // offset runs forward from stage start and includes any planner wait.
         Time start, end, requested, intent_sync, window_sync, reserve_offset;
+        Time following_sync;
+        bool reused;
     };
     Storage storage[capacity]{};
     CommitTrace::Image images[capacity]{};
@@ -213,6 +215,8 @@ struct ExitTrace {
             std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
                       << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << ' '
                       << s.reserve_offset << '\n';
+            const auto policy = s.reused ? "reused" : s.following_sync>=0 ? "paired" : "single";
+            std::cerr << "intent_stage " << i+1 << ' ' << policy << ' ' << s.following_sync << '\n';
         }
         for (Time v=2; v<=last; ++v) {
             const auto& h = handoffs[v-2];
@@ -393,7 +397,8 @@ int main(int argc,char** argv) {
                 sample->saves[index] = ExitTrace::offsets(c.checkpoint_sync,c.saving,c.durable,false,c.seal_sync_us);
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
-                                           c.stage_window_sync_us,c.stage_reserving-c.stage_started};
+                                           c.stage_window_sync_us,c.stage_reserving-c.stage_started,
+                                           c.following_sync_us,c.reused_intent};
                 sample->images[index] = c.image;
                 sample->stored = index+1;
             }

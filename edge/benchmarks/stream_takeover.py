@@ -617,6 +617,14 @@ def validate_handoffs(result, stderr, mode):
                                           window_sync_us=window))
             if offset:
                 result["storage"][-1]["reserve_offset_us"] = offset[0]
+    stages = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["intent_stage"]]
+    if stages:
+        if len(stages) != len(storage):
+            raise ValueError("incomplete intent staging trace")
+        for phase, (version, kind, extra) in zip(result["storage"], stages):
+            if int(version) != phase["version"]:
+                raise ValueError("out-of-order intent staging trace")
+            phase.update(intent_stage=kind, following_sync_us=int(extra))
     images = [line.split()[1:] for line in stderr.splitlines() if line.split()[:1] == ["image_bytes"]]
     if images:
         result["images"] = []
@@ -785,10 +793,23 @@ def check_storage(result, mode):
         raise ValueError("incomplete storage trace")
     fields = ("version", "stage_us", "staged_lead_us", "wait_to_collect_us",
               "intent_sync_us", "window_sync_us")
+    pending = False
     for i, row in enumerate(rows, 1):
         if (not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields)
                 or row["version"] != i or row["intent_sync_us"] + row["window_sync_us"] > row["stage_us"]):
             raise ValueError("invalid storage phase")
+        if ("intent_stage" in row) != ("intent_stage" in rows[0]) or (
+                ("intent_stage" in row) != ("following_sync_us" in row)):
+            raise ValueError("partial intent staging trace")
+        if "intent_stage" in row:
+            kind, extra = row["intent_stage"], row["following_sync_us"]
+            if (kind not in ("single", "paired", "reused") or type(extra) is not int or
+                    (not 0 <= extra <= row["intent_sync_us"] if kind == "paired" else extra != -1) or
+                    (kind == "reused") != pending or (pending and row["intent_sync_us"]) or
+                    (kind != "single" and row["window_sync_us"])):
+                raise ValueError("inconsistent intent staging trace")
+            # A final pair may be discarded without a further successful save.
+            pending = kind == "paired"
         if ("reserve_offset_us" in row) != ("reserve_offset_us" in rows[0]):
             raise ValueError("partial reservation trace")
         if "reserve_offset_us" in row:

@@ -522,6 +522,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         observed, events = 0, Counter()
         syncs = defaultdict(list)
         prewrites = defaultdict(lambda: defaultdict(list))
+        intent_stages = defaultdict(lambda: defaultdict(list))
         activities = defaultdict(list)
         seals = defaultdict(list)
         latencies = defaultdict(lambda: defaultdict(list))
@@ -697,6 +698,18 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     prep = prewrite_sample(row, version, target)
                     prewrites[group][bucket].append(prep)
                     if prep is not None:
+                        phase = row["storage"][version-1]
+                        if "intent_stage" in phase:
+                            kind = phase["intent_stage"]
+                            entry = intent_stages[(*group, kind)]
+                            entry["staging_sync"].append(phase["intent_sync_us"])
+                            if kind == "paired":
+                                entry["following_sync"].append(phase["following_sync_us"])
+                            entry["file"].append(file)
+                            if "stage_end_to_file_us" in prep:
+                                entry["stage_end_to_file"].append(prep["stage_end_to_file_us"])
+                            if h is not None and "intent_directory_sync_us" in h:
+                                entry["directory"].append(h["intent_directory_sync_us"])
                         # Include the wait for the planner *on this window*.
                         # A later prewrite may shorten save by blocking collection.
                         wait = row["storage"][version-1]["wait_to_collect_us"]
@@ -710,8 +723,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         costs["request_to_durable"].append(wait + collect + elapsed)
                         if h is not None:
                             if "intent_directory_sync_us" in h:
-                                # The marker belongs to the successor, but its anonymous
-                                # file was staged by this window before the save.
+                                # Join the work paid in this window to the next publication.
+                                # A reused page has no new anonymous sync here.
                                 bucket = "at_least" if prep["intent_sync_us"] >= sync_threshold_us else "below"
                                 joined = handoff_sync[group[:3] + (bucket,)]
                                 joined["prewrite"].append(prep["intent_sync_us"])
@@ -802,6 +815,11 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     dict(side=side, layout=layout,
                          **{phase: latency_stats(values, sync_threshold_us) for phase, values in costs.items()})
                     for (side, layout), costs in sorted(standby_latencies.items())]
+            if intent_stages:
+                report["intent_stages"] = [
+                    dict(side=side, layout=layout, version=version, target=target, stage=kind,
+                         **{name: latency_stats(values, sync_threshold_us) for name, values in costs.items()})
+                    for (side, layout, version, target, kind), costs in sorted(intent_stages.items())]
             report["checkpoint_sync"] = []
             for (side, layout, version, target), samples in sorted(syncs.items()):
                 stats = dict(side=side, layout=layout, version=version, target=target, saves=len(samples))
