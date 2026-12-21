@@ -162,9 +162,8 @@ class Journal:
         return attempt+1, next((e["observed_us"] for e in events if e["state"] == "reaped"), observed)
 
     def stage(self, state, attempt, **fields):
-        # Reaped and lost are evidence, never permission to launch. Keep
-        # their files durable, publishing one inventory before the next
-        # grant (or with the terminal state). Interrupted tails block resume.
+        # Sync each event's contents before exposing its final name. Names
+        # are staged until record() fences the batch. No stage grants work.
         if self.committed is not None and self.committed != (self.path / "head").read_bytes():
             raise ValueError("journal head changed")
         event = dict(state=state, attempt=attempt, at_us=now(), **fields)
@@ -178,20 +177,24 @@ class Journal:
             os.fsync(f.fileno())
         os.link(pending, path)
         pending.unlink()
-        self.sync(self.path)
         self.records[path] = hashlib.sha256(data).hexdigest()
         return event
 
     def record(self, state, attempt, **fields):
         event = self.stage(state, attempt, **fields)
+        # Persist all staged names (including adopted logs) before publishing
+        # a head that refers to them. Keep both directory barriers, even if
+        # the batch contains a single event. A surviving tail blocks resume.
+        self.sync(self.path)
         pending = self.path / ".pending"
-        self.committed = self.head()
+        inventory = self.head()
         with pending.open("xb") as f:
-            f.write(self.committed)
+            f.write(inventory)
             f.flush()
             os.fsync(f.fileno())
         os.replace(pending, self.path / "head")
         self.sync(self.path)
+        self.committed = inventory
         return event
 
 

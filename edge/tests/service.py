@@ -164,11 +164,17 @@ with TemporaryDirectory() as tmp:
     try:
         journal.record("running", 0)
         old = (staged / "head").read_bytes()
-        journal.stage("reaped", 0)
-        journal.stage("lost", 0)
-        journal.check()
-        assert (staged / "head").read_bytes() == old
-        journal.record("intent", 1, mode="fresh_mock")
+        barriers = []
+        def observe_barrier(path):
+            barriers.append(((path / "head").read_bytes(), len(list(path.glob("*.json")))))
+            service["Journal"].sync(path)
+        with patch.object(journal, "sync", side_effect=observe_barrier):
+            journal.stage("reaped", 0)
+            journal.stage("lost", 0)
+            journal.check()
+            assert not barriers and (staged / "head").read_bytes() == old
+            journal.record("intent", 1, mode="fresh_mock")
+        assert barriers == [(old, 4), (journal.head(), 4)]
         assert sorted(read(staged / "head")) == [
             "000-running.json", "001-reaped.json", "002-lost.json", "003-intent.json"]
         journal.check()
@@ -182,6 +188,42 @@ with TemporaryDirectory() as tmp:
             raise AssertionError("changed batch accepted")
     finally:
         os.close(journal.lease)
+
+    # Fail either side of publishing the prepared attempt. Even a visible
+    # replacement head cannot authorize a grant after a failed barrier.
+    for fail_at in (1, 2):
+        state = root / f"failed-sync-{fail_at}"
+        journal = service["Journal"](state, [Path(binary), *files], False)
+        command = [binary, "deploy", *files, "--windows", "6", "--service-events"]
+        spare = service["PreparedRetry"](journal, command)
+        try:
+            journal.record("running", 0)
+            old = journal.committed
+            spare.prepare(service["now"]() + 5000000)
+            child = spare.child
+            for name in ("reaped", "lost", "intent"):
+                journal.stage(name, int(name == "intent"))
+            calls = []
+            def fail_barrier(path):
+                calls.append(path)
+                if len(calls) == fail_at:
+                    raise OSError("injected barrier failure")
+                service["Journal"].sync(path)
+            with patch.object(journal, "sync", side_effect=fail_barrier), \
+                    patch.object(spare, "control", wraps=spare.control) as control:
+                try:
+                    service["attempt_run"](journal, 1, command, 5, set(), spare, False)
+                except OSError as exc:
+                    assert str(exc) == "injected barrier failure"
+                else:
+                    raise AssertionError("grant after failed journal sync")
+                control.sendall.assert_not_called()
+            assert journal.committed == old and child.returncode is not None
+            assert (state / "head").read_bytes() == (old if fail_at == 1 else journal.head())
+            assert not (state / "master-1.jsonl").read_bytes()
+        finally:
+            spare.close()
+            os.close(journal.lease)
 
     assert subprocess.check_output([binary, "--service-probe"], timeout=5) == b"andormu-edge-service-v1\n"
     fake = root / "bad-loader"
