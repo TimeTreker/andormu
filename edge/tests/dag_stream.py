@@ -1024,6 +1024,37 @@ with TemporaryDirectory() as tmp:
             else:
                 raise AssertionError("inconsistent CPU masks accepted")
 
+        poll_layout = dict(control, stream_prepare_poll_us="20", stream_prepare_lead_us="30",
+                           stream_prepare_poll_processes=["z"])
+        policy = placement.prepare_policy(poll_layout)
+        assert policy == {"a": None, "z": (-30, -10)}
+        assert placement.prepare_policy(dict(control, stream_prepare_poll_us=1)) == dict(a=(0, 1), z=(0, 1))
+
+        def prepare_wait(send, wait, received=100, name="z"):
+            return placement.prepare_wait(dict(preparation=dict(waiting_us=wait, sending_us=send),
+                                               prepare_received_us=received), 100, policy[name])
+
+        assert prepare_wait(69, 30)["phase"] == "early"
+        assert prepare_wait(70, 30) == dict(phase="inside", sending_us=-30, worker_lag_us=0, delivery_us=30)
+        assert prepare_wait(30, 89)["phase"] == "inside"
+        assert prepare_wait(70, 90) == dict(phase="expired", sending_us=-30, worker_lag_us=20, delivery_us=10)
+        assert prepare_wait(70, 90, name="a")["phase"] == "blocking"
+        values = [("z", prepare_wait(70, t)) for t in (30, 80, 90)]
+        expired, inside = placement.prepare_stats(values, 30)
+        assert expired["phase"] == "expired" and expired["count"] == 1
+        assert inside["delivery_us"] == dict(p50=20, p99=30, maximum=30, at_least=1)
+        for invalid in (lambda: prepare_wait(101, 0), lambda: prepare_wait(10, 101),
+                        lambda: prepare_wait(None, 0), lambda: prepare_wait(1, True),
+                        lambda: placement.prepare_policy(dict(poll_layout, stream_prepare_poll_us=0)),
+                        lambda: placement.prepare_policy(dict(control, stream_prepare_lead_us=1)),
+                        lambda: placement.prepare_policy(dict(poll_layout, stream_prepare_poll_processes=["q"]))):
+            try:
+                invalid()
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid Prepare sample accepted")
+
         def split_wait(start):
             return placement.load_wait(dict(preparation=dict(load_waiting_us=start),
                                             register_received_us=10, load_sending_us=12, load_received_us=14))

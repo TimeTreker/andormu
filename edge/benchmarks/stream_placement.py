@@ -1,4 +1,4 @@
-"""Audit rolling dispatcher CPU samples and split the wait for Load."""
+"""Audit rolling dispatcher CPU samples and split successor Prepare and Load waits."""
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -49,6 +49,53 @@ def masks(spec, cpus):
     if not mask:
         raise ValueError("empty dispatcher mask")
     return master, [(name, mask if name in subset else allowed) for name in names]
+
+
+def prepare_policy(spec):
+    """Return each domain's configured interval relative to the next boundary."""
+    budget = int(spec.get("stream_prepare_poll_us", 0))
+    lead = int(spec.get("stream_prepare_lead_us", 0))
+    names = sorted(spec["processes"])
+    key = "stream_prepare_poll_processes"
+    targets = spec.get(key, names)
+    if (not 0 <= budget <= 1000 or lead < 0 or (not budget and (lead or key in spec)) or
+            not isinstance(targets, list) or not targets or not all(isinstance(n, str) for n in targets) or
+            len(set(targets)) != len(targets) or not set(targets) <= set(names)):
+        raise ValueError("invalid Prepare polling policy")
+    return {n: (-lead, budget-lead) if budget and n in targets else None for n in names}
+
+
+def prepare_wait(d, boundary, interval):
+    """The first possible rendezvous need not coincide with a running receiver."""
+    sending = d["preparation"]["sending_us"]
+    waiting = d["preparation"]["waiting_us"]
+    received = d["prepare_received_us"]
+    if (any(type(t) is not int for t in (sending, waiting, received, boundary)) or
+            boundary <= 0 or sending > received or waiting > received):
+        raise ValueError("invalid successor Prepare timestamps")
+    earliest = max(sending, waiting)
+    phase = "blocking"
+    if interval is not None:
+        start, end = interval
+        if not 0 <= boundary + start < boundary + end:
+            raise ValueError("invalid Prepare interval")
+        offset = earliest - boundary
+        phase = "early" if offset < start else "inside" if offset < end else "expired"
+    return dict(phase=phase, sending_us=sending-boundary, worker_lag_us=earliest-sending,
+                delivery_us=received-earliest)
+
+
+def prepare_stats(samples, slow_us):
+    groups = defaultdict(list)
+    for name, point in samples:
+        groups[name, point["phase"]].append(point)
+    for (name, phase), rows in sorted(groups.items()):
+        stats = {}
+        for key in ("sending_us", "worker_lag_us", "delivery_us"):
+            values = sorted(r[key] for r in rows)
+            stats[key] = dict(p50=values[(len(values)-1)//2], p99=values[(99*len(values)-1)//100],
+                              maximum=values[-1], at_least=sum(t >= slow_us for t in values))
+        yield dict(process=name, phase=phase, count=len(rows), **stats)
 
 
 def load_wait(d):
@@ -129,15 +176,18 @@ def verify(directory, batch, a, b, slow_us):
     if (not batch.get("audit_worker_queue") or not batch.get("audit_master_queue") or
             type(slow_us) is not int or slow_us <= 0):
         raise ValueError("need both queue audits and a positive threshold")
-    placement = {}
+    placement, policies = {}, {}
     for side, path in (("a", a), ("b", b)):
         raw = path.read_bytes()
         if sha(raw) != batch["inputs"][side+"_processes"]:
             raise ValueError("process layout hash mismatch")
-        placement[side] = masks(yaml.load(raw, Loader=yaml.BaseLoader)["spec"], batch["cpus"])
+        spec = yaml.load(raw, Loader=yaml.BaseLoader)["spec"]
+        placement[side] = masks(spec, batch["cpus"])
+        policies[side] = prepare_policy(spec)
     if summarize(directory, batch) != batch["groups"]:
         raise ValueError("changed pressure aggregate")
     grouped = defaultdict(list)
+    preparing = defaultdict(list)
     checked = 0
     for run in batch["runs"]:
         side = run["deployment"]
@@ -145,9 +195,15 @@ def verify(directory, batch, a, b, slow_us):
             row = observe(w, placement[side])
             checked += sum(r["endpoints"] for r in row[1])
             if w["window"]:
-                grouped[run["load"], side].append(row)
+                key = run["load"], side
+                grouped[key].append(row)
+                for d, reading in zip(w["domains"], row[1]):
+                    name = reading["process"]
+                    point = prepare_wait(d, w["begin_us"], policies[side][name])
+                    preparing[key].append((name, point))
     return dict(inputs=batch["inputs"], checked_endpoints=checked, slow_us=slow_us,
-                successors=[dict(load=load, deployment=side, **totals(rows, slow_us))
+                successors=[dict(load=load, deployment=side, **totals(rows, slow_us),
+                                 prepare=list(prepare_stats(preparing[load, side], slow_us)))
                             for (load, side), rows in sorted(grouped.items())])
 
 
