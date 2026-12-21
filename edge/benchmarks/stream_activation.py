@@ -130,6 +130,42 @@ def worker_path(window, domain):
                 register_return_us=p["register_sent_us"]-d["registered_us"])
 
 
+def peer_progress(domain, limit):
+    """Compare independent dispatcher and Master observations at the same limit.
+
+    The Master can already be sending Load while the worker is still
+    inside Register. Never clip the sender to the receiver here.
+    """
+    prep = domain["preparation"]
+    local = (("prepare", domain["prepare_received_us"]),
+             ("register_setup", domain["registered_us"]),
+             ("register_send", prep["register_sent_us"]),
+             ("load_setup", prep["load_waiting_us"]),
+             ("load_wait", domain["load_received_us"]),
+             ("ready_setup", domain["ready_sent_us"]),
+             ("ready_delivery", domain["ready_received_us"]))
+    master = (("registration", domain["register_received_us"]),
+              ("load_setup", domain["load_sending_us"]),
+              ("ready", domain["ready_received_us"]))
+
+    def at_limit(points):
+        if points[-1][1] < limit or any(b < a for (_, a), (_, b) in zip(points, points[1:])):
+            raise ValueError("invalid peer timeline or completed Ready")
+        return next(stage for stage, at in points if at >= limit)
+
+    worker = at_limit(local)
+    row = dict(worker=worker, master=at_limit(master),
+               register_return_margin_us=limit-prep["register_sent_us"],
+               load_start_margin_us=limit-domain["load_sending_us"],
+               load_receive_margin_us=limit-domain["load_received_us"])
+    if worker in ("register_send", "load_wait"):
+        op = domain["sends"]["registration" if worker == "register_send" else "load"]
+        if not op["begin_us"] <= limit <= op["end_us"]:
+            raise ValueError("crossing outside dispatcher sample")
+        row.update(queue_ns=op["queue_ns"], begin_cpu=op["begin_cpu"], end_cpu=op["end_cpu"])
+    return row
+
+
 def readiness_crossings(window, limit, batches):
     """Keep every domain still outstanding at the limit, including tied receivers."""
     def locate(start, intervals):
@@ -149,6 +185,8 @@ def readiness_crossings(window, limit, batches):
         path = worker_path(window, domain)
         stage = locate(window["preparing_us"], path["intervals_us"])
         row = dict(domain=domain, stage=stage)
+        if "load" in d.get("sends", {}):
+            row["peer"] = peer_progress(d, limit)
         if stage in ("register_receive", "ready_receive"):
             kind = stage.split("_")[0]
             batch, msg = next((b, m) for b in batches for m in b["messages"]

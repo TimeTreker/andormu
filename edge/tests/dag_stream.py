@@ -915,6 +915,28 @@ with TemporaryDirectory() as tmp:
         assert overlap["same_cpu"] and overlap["return_after_load_start_us"] == 1
         assert overlap["register"]["queue_ns"] == 900 and overlap["load"]["queue_ns"] == 0
         assert overlap["load"]["begin_cpu"] == 3 and overlap["load"]["end_cpu"] == 4
+        # The first dispatcher has not recorded its send return even
+        # though the Master has already begun Load. Preserve both facts.
+        audited = dispatcher_rows[1]
+        late = stream_activation.readiness_crossings(audited, 13, stream_activation.master_path(audited))
+        assert late[0]["stage"] == "load_entry"
+        assert late[0]["peer"] == dict(worker="register_send", master="ready", queue_ns=900,
+                                       begin_cpu=3, end_cpu=3, register_return_margin_us=0,
+                                       load_start_margin_us=1, load_receive_margin_us=-1)
+        assert late[1]["peer"]["worker"] == "load_wait" and late[1]["peer"]["queue_ns"] is None
+        assert late[1]["peer"]["master"] == "registration"
+        assert stream_activation.peer_progress(dest, 14)["worker"] == "load_setup"
+        assert stream_activation.peer_progress(dest, 15)["worker"] == "ready_setup"
+        assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
+        for changed, limit in ((dest, 17), (dict(dest, load_received_us=16), 13),
+                               (dict(dest, load_sending_us=11), 13),
+                               (dict(dest, preparation=dict(dest["preparation"], register_sent_us=14)), 14)):
+            try:
+                stream_activation.peer_progress(changed, limit)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid dispatcher crossing accepted")
         assert [b["batch"] for b in stream_activation.master_path(rx_windows[0])] == [1, 2, 3, 4]
         first_rx, second_rx, ready_rx = stream_activation.master_path(rx_windows[1])
         assert sum(first_rx["messages"][0]["intervals_us"].values()) == 0
