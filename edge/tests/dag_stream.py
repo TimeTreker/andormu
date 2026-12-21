@@ -654,6 +654,34 @@ with TemporaryDirectory() as tmp:
             (activated / f"{i:02d}-{r['load']}-{r['deployment']}.txt").write_bytes(recorded)
             replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
         assert pressure.summarize(activated, replay) == data["groups"]
+        import stream_activation
+        rows = stream_activation.verify(activated, replay, "c", 1, "c")["samples"]
+        assert len(rows) == 12
+        assert all(s["crossing"] is None and s["margin_us"] == 2 and
+                   s["ready_domains"] == [1, 2] and s["last_ready_us"] is None and
+                   s["intervals_us"]["ready"] == 4 and not s["consumers"] for s in rows)
+        for limit, key in ((4, "drained"), (11, "plan_taken"), (16, "ready"), (19, "received")):
+            assert stream_activation.trace(first_window, shifted_window, 2, limit)["crossing"] == key
+        moved = dict(shifted_window, domains=[dict(shifted_window["domains"][0], ready_received_us=15),
+                                              shifted_window["domains"][1]])
+        assert stream_activation.trace(first_window, moved, 2, 17)["last_ready_us"]["load_received"] == 1
+        def shift(row):
+            return {k: v+20 if k.endswith("_us") else v for k, v in row.items()}
+        third = dict(shift(shifted_window), window=2, domains=list(map(shift, shifted_window["domains"])))
+        sparse = dict(parsed_transitions, deployment="b", load=1, transitions=[first_window, shifted_window,
+                      third], missing_bindings={"c/1": {"root": "a/2"}})
+        selected, = stream_activation.samples([sparse], {"a/2": (40, (1, 2)), "a/3": (41, (1, 2))},
+                                              "a", 3, "c")
+        assert selected["window"] == selected["domain"] == 2 and selected["consumers"] == 1
+        for batch, node, threshold, consumer in ((data, "c", 1, None), (replay, "c", 0, None),
+                                                  (replay, "unknown", 1, None), (replay, "c", 1, "unknown"),
+                                                  (dict(replay, groups=[]), "c", 1, None)):
+            try:
+                stream_activation.verify(activated, batch, node, threshold, consumer)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid activation query accepted")
         replay["runs"][0]["transitions"] = []
         try:
             pressure.summarize(activated, replay)

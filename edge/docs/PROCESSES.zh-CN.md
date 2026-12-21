@@ -350,6 +350,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 - 同窗各域并行。最后一个 Ready 之前不能发送任何 Activate。已向一个域发送许可后，该域可能早于其余域的发许可时刻接受激活。主进程和工作进程对准备命令的处理可能重叠。逐域握手时长不可相加当作整窗时长。
 - 复算会拒绝缺窗、重复、域数变化、时刻倒序、提前发放和与任务回执不一致的开窗记录。采样不延长执行预算。采集和格式化也消耗时间，需与关闭额外采样对照。
 
+用 `python3 benchmarks/stream_activation.py DIR NODE THRESHOLD_US --consumer CONSUMER` 复核原始审计。对每次运行中有该节点预约的每个后续窗，取首个计划时刻加阈值，给出最早达到或越过该时刻的观察点、目标进程确认激活时的剩余量与关联缺输入数。空窗跳过。只在所属运行内按首缺根实例关联消费者。相邻时刻之差以终点命名。最后 Ready 的域有多个时保留所有并列域，不指定唯一最慢分支。阈值不修改部署策略。
+
 用 `--processes-b` 比较不同进程数时，`--move-owner NODE DOMAIN_A DOMAIN_B` 只允许声明一个节点跨域，同时开启换窗观测。域号按进程名排序从 1 开始。每侧每个实例必须属于指定域，其他所有节点的域号、本地和跨域绑定、预约时间、发布上限仍须完全一致。默认不允许变域。`stream_opening.py --first-release` 按运行侧选择该节点所属进程。
 
 [独立进程布局](../applications/autodrive/processes-receipt-chassis.yaml)在[独立唤醒](../applications/autodrive/processes-receipt-split.yaml)的基础上把 `chassis_io` 移到第四个进程 `vehicle`。正序使用 `--move-owner vehicle_status 1 4`，反序为 `4 1`。额外进程有独立的派发线程和规划线程。未改变任务周期、超时处理及输入契约。
