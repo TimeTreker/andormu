@@ -420,11 +420,45 @@ def owner_contract(owners, move, side):
     return {**owners, **moved}
 
 
+def worker_preparation(fields, window, previous):
+    """Worker-side return need not precede receipt by the other process."""
+    if len(fields) != len(window["domains"])*10:
+        raise ValueError("incomplete worker preparation")
+    sending_floor = window["preparing_us"]
+    for i, domain in enumerate(window["domains"]):
+        key, prior, *rest = fields[i*10:i*10+10]
+        served = None if prior == "-" else int(prior)
+        waiting, sending, planned, sent, loading, *usage = map(int, rest)
+        if (int(key) != domain["domain"] or not -2**63 <= waiting <= domain["prepare_received_us"] or
+                not sending_floor <= sending <= min(window["prepare_sent_us"], domain["prepare_received_us"]) or
+                not domain["prepare_received_us"] <= planned <= domain["registered_us"] or
+                not domain["registered_us"] <= sent <= loading <= domain["load_received_us"]):
+            raise ValueError("invalid worker preparation")
+        sending_floor = sending
+        if previous is None:
+            if served is not None or usage != [-1, -1, -1]:
+                raise ValueError("unexpected cold retirement")
+            activity = None
+        else:
+            if served is None or not previous["domains"][i]["drained_received_us"] <= served <= waiting:
+                raise ValueError("invalid previous worker retirement")
+            activity = thread_activity(usage, served, waiting)
+        domain["preparation"] = dict(previous_served_us=served, waiting_us=waiting, sending_us=sending,
+                                     planned_us=planned, register_sent_us=sent, load_waiting_us=loading,
+                                     activity=activity)
+
+
 def activation_row(line, previous):
     """Parse one drained window. Worker branches can overlap each other and planning."""
     fields = line.split()
     if len(fields) < 11:
         raise ValueError("short activation row")
+    worker_fields = None
+    if "workers" in fields:
+        mark = fields.index("workers")
+        fields, worker_fields = fields[:mark], fields[mark+1:]
+    if previous and ("preparation" in previous["domains"][0]) != (worker_fields is not None):
+        raise ValueError("inconsistent worker observation")
     _, index, begin, returned, *rest = fields
     index, begin = int(index), int(begin)
     phases = ("preparing", "prepare_sent", "plan_taken", "supervising", "supervised", "retiring")
@@ -457,6 +491,8 @@ def activation_row(line, previous):
         if d["activate_sending_us"] < barrier:
             raise ValueError("out-of-order activation or incomplete Ready barrier")
         barrier = d["activate_sending_us"]
+    if worker_fields is not None:
+        worker_preparation(worker_fields, result, previous)
     return result
 
 

@@ -627,10 +627,11 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     Message m{};
     Time registered = 0;
     auto status = link.send(Kind::Register,0,{},0,false,&registered);
+    auto* opening = rotation ? rotation->polling.opening : nullptr;
+    if (opening) rotation->preparation.register_sent = now();
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
     Time activation = 0, load_received = 0, activate_received = 0;
-    auto* opening = rotation ? rotation->polling.opening : nullptr;
     const auto boundary = plan.boundary().at;
     if (exchange && (!receipt_directory.empty() || (boundary && !rotation))) return {Status::Invalid,{}};
     if (rotation && (!exchange || bool(rotation->origin)!=bool(boundary) ||
@@ -730,6 +731,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         // Charge send time and retries to one non-renewable polling interval.
         const auto budget = prepared && boundary && !rotation->restore ? rotation->load_poll_us : 0;
         const auto until = budget>0 && budget<=1000 && registered<=INT64_MAX-budget ? registered+budget : 0;
+        if (opening) rotation->preparation.load_waiting = now();
         status = link.expect(Kind::Load,m,timeout,until);
         if (status!=Status::Ok) return {status,{}};
         if (opening) load_received = now();
@@ -741,6 +743,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         if (status==Status::Ok && std::get<CpuReport>(execution).supervision_stopped)
             status = Status::Timeout;
         if (opening) {
+            opening->preparation = rotation->preparation;
             opening->prepare_received = rotation->prepare_received;
             opening->load_received = load_received;
             opening->activate_received = activate_received;

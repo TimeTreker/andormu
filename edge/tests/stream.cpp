@@ -458,7 +458,16 @@ void exercise(Fault f) {
         for (const auto& [id,t] : frame.openings) {
             CHECK(workers.count(id) && t.accepted && t.accepted<=t.opened);
             const auto& domain = frame.runtime.domains.at(id);
-            CHECK(w.preparing<=t.prepare_received && t.prepare_received<=domain.registered_us);
+            const auto& prep = t.preparation;
+            CHECK(i ? prep.previous_served>0 && prep.previous_served<=prep.waiting : !prep.previous_served);
+            CHECK(prep.waiting<=t.prepare_received && w.preparing<=prep.sending && prep.sending<=w.prepare_sent);
+            CHECK(prep.sending<=t.prepare_received && t.prepare_received<=prep.planned);
+            CHECK(prep.planned<=domain.registered_us && domain.registered_us<=prep.register_sent);
+            CHECK(prep.register_sent<=prep.load_waiting && prep.load_waiting<=t.load_received);
+            if (prep.cpu_ns>=0) {
+                CHECK(i && prep.cpu_ns<(prep.waiting-prep.previous_served+1)*1000);
+                CHECK(prep.voluntary>=0 && prep.involuntary>=0);
+            } else CHECK(prep.voluntary==-1 && prep.involuntary==-1);
             CHECK(std::max(w.supervising,domain.registered_us)<=domain.register_received_us);
             CHECK(domain.register_received_us<=domain.load_sending_us && domain.load_sending_us<=t.load_received);
             CHECK(t.load_received<=domain.ready_sent_us && domain.ready_sent_us<=domain.ready_received_us);

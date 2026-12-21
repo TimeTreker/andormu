@@ -88,6 +88,16 @@ int main(int argc,char** argv) {
                                        t.activate_received,t.accepted,d.drained_received_us,d.stopped_received_us})
                         std::cout << ' ' << stamp-origin;
                 }
+                std::cout << " workers";
+                for (const auto& [id,t] : frame.openings) {
+                    const auto& p = t.preparation;
+                    std::cout << ' ' << id << ' ';
+                    if (index) std::cout << p.previous_served-origin;
+                    else std::cout << '-';
+                    for (auto stamp : {p.waiting,p.sending,p.planned,p.register_sent,p.load_waiting})
+                        std::cout << ' ' << stamp-origin;
+                    std::cout << ' ' << p.cpu_ns << ' ' << p.voluntary << ' ' << p.involuntary;
+                }
                 std::cout << '\n';
             }
             struct Inputs {

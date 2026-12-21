@@ -85,6 +85,14 @@ struct OpeningTrace {
     // Rolling worker only, recorded before Drained. Activate reception
     // precedes local checks and reacquiring the scheduler mutex.
     Time prepare_received = 0, load_received = 0, activate_received = 0;
+    struct Preparation {
+        // Previous serve return through the next command wait, on one
+        // dispatcher. Includes any checkpoint work. Missing on cold start.
+        Time previous_served = 0, waiting = 0;
+        Time cpu_ns = -1, voluntary = -1, involuntary = -1;
+        Time sending = 0; // Master, before sending this domain's command
+        Time planned = 0, register_sent = 0, load_waiting = 0;
+    } preparation{};
 };
 
 // Handoff samples, relative to the window opening. The worker

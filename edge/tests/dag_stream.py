@@ -610,6 +610,34 @@ first_window, shifted_window = parsed_transitions["transitions"]
 assert first_window["previous_retired_us"] is None
 assert shifted_window["previous_retired_us"] == 8
 assert shifted_window["domains"][1]["activate_received_us"] == 19
+# The Master can observe Register while the sending dispatcher is
+# preempted. The following wait can begin before Stopped is observed.
+def with_workers(prefix, suffix):
+    return prefix.rstrip()+b" workers "+suffix+b"\n"
+
+
+cold_workers = with_workers(initial_transition,
+                            b"1 - -51 -50 -48 -44 -42 -1 -1 -1 2 - -49 -49 -47 -44 -43 -1 -1 -1")
+hot_workers = with_workers(next_transition, b"1 4 4 9 10 13 14 300 0 1 2 5 10 10 11 12 12 -1 -1 -1")
+extended = cold_workers + hot_workers + traced
+worker_rows = pressure.parse(extended, False, 2, {}, 3, 0, activation=True)["transitions"]
+assert worker_rows[0]["domains"][0]["preparation"]["previous_served_us"] is None
+assert worker_rows[1]["domains"][0]["preparation"]["activity"]["involuntary"] == 1
+assert worker_rows[1]["domains"][1]["preparation"]["activity"] is None
+for invalid in (cold_workers+next_transition+traced, initial_transition+hot_workers+traced,
+                extended.replace(b"1 - -51", b"1 0 -51"), extended.replace(b"1 4 4 9", b"1 3 4 9"),
+                extended.replace(b"1 4 4 9", b"1 5 4 9"), extended.replace(b"2 5 10 10", b"2 5 11 10"),
+                extended.replace(b"1 4 4 9", b"1 4 4 10"), extended.replace(b"10 13 14", b"11 13 14"),
+                extended.replace(b"10 13 14", b"10 9 14"), extended.replace(b"10 13 14", b"10 13 15"),
+                extended.replace(b"300 0 1", b"1000 0 1"), extended.replace(b"300 0 1", b"300 -1 1"),
+                extended.replace(b"300 0 1", b"300 0"), extended.replace(b"2 5 10 10", b"1 5 10 10")):
+    try:
+        pressure.parse(invalid, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("bad worker timeline accepted")
+
 for bad in (traced, next_transition+traced, initial_transition+recorded,
             recorded.replace(b"0 0 - -50", b"0 0 0 -50"),
             recorded.replace(b"20 8 9", b"20 6 9"), recorded.replace(b"20 8 9", b"21 8 9"),
@@ -655,6 +683,19 @@ with TemporaryDirectory() as tmp:
             replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
         assert pressure.summarize(activated, replay) == data["groups"]
         import stream_activation
+        path = stream_activation.worker_path(worker_rows[1], 1)
+        assert path["wait_lead_us"] == 5 and path["retirement_us"] == 0
+        assert path["register_return_us"] == 3 and path["activity"]["cpu_ns"] == 300
+        assert sum(path["intervals_us"].values()) == 7
+        assert path["intervals_us"]["register_send"] == 0 and path["intervals_us"]["load_entry"] == 2
+        for window, number in ((worker_rows[0], 1), (shifted_window, 1), (worker_rows[1], 0),
+                               (worker_rows[1], 3)):
+            try:
+                stream_activation.worker_path(window, number)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid preparation query accepted")
         rows = stream_activation.verify(activated, replay, "c", 1, "c")["samples"]
         assert len(rows) == 12
         assert all(s["crossing"] is None and s["margin_us"] == 2 and

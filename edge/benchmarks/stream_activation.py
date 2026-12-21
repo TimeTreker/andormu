@@ -8,6 +8,41 @@ from pathlib import Path
 from stream_pressure import summarize
 
 
+def worker_path(window, domain):
+    """Disjoint wall intervals through Ready. Clip overlaps, keep full send time separately."""
+    if type(domain) is not int or not 1 <= domain <= len(window["domains"]):
+        raise ValueError("unknown worker domain")
+    d = window["domains"][domain-1]
+    p = d.get("preparation")
+    if not p or p["previous_served_us"] is None:
+        raise ValueError("missing successor preparation")
+    # Register may already be queued when the Master begins supervising.
+    # A preempted sender can return long after the peer received the packet.
+    master = max(d["registered_us"], window["supervising_us"])
+    sent = max(master, min(p["register_sent_us"], d["register_received_us"]))
+    phases = [
+        ("preparing", window["preparing_us"]),
+        ("order", p["sending_us"]),
+        ("wait_entry", max(p["waiting_us"], p["sending_us"])),
+        ("prepare", d["prepare_received_us"]),
+        ("plan", p["planned_us"]),
+        ("register_setup", d["registered_us"]),
+        ("master_entry", master),
+        ("register_send", sent),
+        ("register_receive", d["register_received_us"]),
+        ("load_setup", d["load_sending_us"]),
+        ("load_entry", max(d["load_sending_us"], p["load_waiting_us"])),
+        ("load_receive", d["load_received_us"]),
+        ("ready_setup", d["ready_sent_us"]),
+        ("ready_receive", d["ready_received_us"]),
+    ]
+    intervals = {key: at-start for (_, start), (key, at) in zip(phases, phases[1:])}
+    return dict(domain=domain, intervals_us=intervals, activity=p["activity"],
+                retirement_us=p["waiting_us"]-p["previous_served_us"],
+                wait_lead_us=p["sending_us"]-p["waiting_us"],
+                register_return_us=p["register_sent_us"]-d["registered_us"])
+
+
 def trace(previous, current, domain, limit):
     """Master's serial observations and a separate, overlapping worker handshake."""
     target = current["domains"][domain-1]
@@ -44,7 +79,7 @@ def trace(previous, current, domain, limit):
                 ready_domains=[d["domain"] for d in latest], margin_us=limit-target["accepted_us"])
 
 
-def samples(runs, contract, node, threshold, consumer=None):
+def samples(runs, contract, node, threshold, consumer=None, worker=None):
     if type(threshold) is not int or threshold <= 0:
         raise ValueError("expected positive threshold")
     tasks = sorted((plan[0], task, plan[-1]) for task, plan in contract.items()
@@ -66,13 +101,15 @@ def samples(runs, contract, node, threshold, consumer=None):
                 continue
             domain = owner[0 if run["deployment"] == "a" else 1] if isinstance(owner, tuple) else owner
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
+            if worker is not None:
+                row["worker"] = worker_path(windows[j], worker)
             if consumer is not None:
                 row["consumers"] = affected[task]
             result.append(dict(run=i, window=j, task=task, domain=domain, **row))
     return result
 
 
-def verify(directory, data, node, threshold, consumer=None):
+def verify(directory, data, node, threshold, consumer=None, worker=None):
     if not data.get("audit_activation"):
         raise ValueError("missing activation audit")
     groups, contract = summarize(directory, data, with_contract=True)
@@ -80,8 +117,13 @@ def verify(directory, data, node, threshold, consumer=None):
         raise ValueError("changed aggregate")
     if consumer is not None and not all(consumer in g["nodes"] for g in groups):
         raise ValueError("unknown consumer")
+    if worker is not None:
+        for run in data["runs"]:
+            first = run["transitions"][0]["domains"]
+            if type(worker) is not int or not 1 <= worker <= len(first) or "preparation" not in first[worker-1]:
+                raise ValueError("missing worker domain or extended preparation audit")
     return dict(node=node, threshold_us=threshold, consumer=consumer, inputs=data["inputs"],
-                samples=samples(data["runs"], contract, node, threshold, consumer))
+                samples=samples(data["runs"], contract, node, threshold, consumer, worker))
 
 
 if __name__ == "__main__":
@@ -90,6 +132,7 @@ if __name__ == "__main__":
     parser.add_argument("node")
     parser.add_argument("threshold_us", type=int)
     parser.add_argument("--consumer")
+    parser.add_argument("--worker", type=int, help="also report this domain’s preparation path (1-based)")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
-    print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer)))
+    print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer, args.worker)))

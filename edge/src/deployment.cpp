@@ -7,6 +7,7 @@
 #include "worker_window.hpp"
 #include "rolling_team.hpp"
 #include "cpu_wait.hpp"
+#include "thread_reading.hpp"
 #include "stream_cut.hpp"
 
 #include <algorithm>
@@ -917,8 +918,23 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
         auto begin = initial.plan.boundary().at;
         bool first = true;
+        steady_clock::time_point served;
+        detail::ThreadReading before;
+        bool measured = false;
         for (;;) {
             ipc::Packet command;
+            if (opening) {
+                auto& sample = rotation.preparation;
+                sample = {};
+                detail::ThreadReading after;
+                const bool sampled = measured && after.sample();
+                const auto waiting = steady_clock::now();
+                sample.waiting = duration_cast<microseconds>(waiting.time_since_epoch()).count();
+                if (!first) {
+                    sample.previous_served = duration_cast<microseconds>(served.time_since_epoch()).count();
+                    if (sampled) after.record(before,duration_cast<nanoseconds>(waiting-served).count(),sample);
+                }
+            }
             if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"lost stream owner"};
             if (command==ipc::Packet{0}) return {};
@@ -938,6 +954,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                     return Diagnostic{Error::PlanMismatch,initial.name,"missing local slice"};
                 slice = &next.front();
             }
+            if (opening) rotation.preparation.planned = now_us();
             if (first) exchange.rotate(plan.rings,plan.required);
             first = false;
             auto current = std::move(successor);
@@ -964,6 +981,10 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (report.status!=ipc::Status::Ok || !report.execution ||
                 !std::holds_alternative<CpuReport>(*report.execution))
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"supervision failed"};
+            if (opening) {
+                served = steady_clock::now();
+                measured = before.sample();
+            }
             if (!checkpoint_bound) {
                 current.reset();
                 report.execution.reset();
@@ -1412,9 +1433,12 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
             auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
             if (handoff) handoff->preparing = now_us();
             if (openings.data()) frame.transition.preparing = now_us();
-            for (auto& link : links)
-                if (link.send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
+            Time sending[16]{}; // placement caps the process count before launch
+            for (std::size_t i=0; i<links.size(); ++i) {
+                if (openings.data()) sending[i] = now_us();
+                if (links[i].send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
                     return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
+            }
             if (handoff) handoff->prepare_sent = now_us();
             if (openings.data()) frame.transition.prepare_sent = now_us();
             // Only an incumbent with an activation guard can overlap these
@@ -1584,7 +1608,11 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 const auto& d = item.second;
                 if (!d.drained || !d.stopped)
                     return Diagnostic{Error::Invariant,{},"stream drain not confirmed"};
-                if (openings.data()) frame.openings[item.first] = openings.data()[item.first-1].sample;
+                if (openings.data()) {
+                    auto& sample = frame.openings[item.first];
+                    sample = openings.data()[item.first-1].sample;
+                    sample.preparation.sending = sending[item.first-1];
+                }
                 total.tasks += d.records.size();
                 if (handoffs.data()) {
                     // Workers index cells by (planned time, task id), even

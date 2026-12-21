@@ -86,5 +86,6 @@ struct CpuRotation {
     std::pair<Time,Time>* control_check = nullptr; // dispatcher only, logical microseconds
     Time prepare_received = 0; // dispatcher only, optional opening audit
     Time load_poll_us = 0;
+    OpeningTrace::Preparation preparation{};
 };
 }  // namespace andormu::edge::detail
