@@ -98,6 +98,59 @@ def prepare_stats(samples, slow_us):
         yield dict(process=name, phase=phase, count=len(rows), **stats)
 
 
+def load_policy(spec):
+    """Pin each successor's effective Load budget to the hashed process manifest."""
+    names = sorted(spec["processes"])
+    budget = int(spec.get("stream_load_poll_us", 0))
+    key = "stream_load_poll_processes"
+    selected = spec.get(key, names)
+    if (not 0 <= budget <= 1000 or (key in spec and not budget) or
+            not isinstance(selected, list) or not selected or not all(isinstance(n, str) for n in selected) or
+            len(set(selected)) != len(selected) or not set(selected) <= set(names)):
+        raise ValueError("invalid Load polling policy")
+    return {name: budget if name in selected else 0 for name in names}
+
+
+def load_sample(d, budget):
+    """Relate the validated receive path to the signed send margins, not CPU residency."""
+    poll = d.get("load_poll")
+    if poll is None:
+        return None  # Older probes did not record actual receive decisions.
+    if poll["budget_us"] != budget:
+        raise ValueError("Load budget disagrees with process selection")
+    if not budget:
+        return dict(path="disabled")
+    until = d["registered_us"] + budget
+    path = ("expired" if poll["first_us"] is None else
+            "fallback" if poll["fallback_us"] is not None else "nonblocking")
+    return dict(path=path, entry=until-d["preparation"]["load_waiting_us"],
+                register=until-d["register_received_us"], sending=until-d["load_sending_us"],
+                received=until-d["load_received_us"])
+
+
+def load_stats(samples, slow_us):
+    groups = defaultdict(Counter)
+    for name, decision, reading in samples:
+        if decision is None:
+            continue
+        counts = groups[name, decision["path"]]
+        counts["samples"] += 1
+        for key in ("entry", "register", "sending", "received"):
+            if key in decision:
+                counts[key + "_expired"] += int(decision[key] <= 0)
+        delay = reading["wait_us"]
+        if sum(delay.values()) >= slow_us:
+            counts["slow"] += 1
+            if reading["queue_ns"] is None:
+                counts["queue_unknown"] += 1
+            elif reading["queue_ns"] >= slow_us*1000:
+                counts["queued"] += 1
+        if delay["delivery"] >= slow_us:
+            counts["slow_delivery"] += 1
+    return [dict(process=name, path=path, counts=dict(c))
+            for (name, path), c in sorted(groups.items())]
+
+
 def load_wait(d):
     """Intersect the worker's local wait with the Master timeline, including overlap."""
     start, end = d["preparation"]["load_waiting_us"], d["load_received_us"]
@@ -176,7 +229,8 @@ def verify(directory, batch, a, b, slow_us):
     if (not batch.get("audit_worker_queue") or not batch.get("audit_master_queue") or
             type(slow_us) is not int or slow_us <= 0):
         raise ValueError("need both queue audits and a positive threshold")
-    placement, policies = {}, {}
+    placement, policies, budgets = {}, {}, {}
+    require_load_trace = False
     for side, path in (("a", a), ("b", b)):
         raw = path.read_bytes()
         if sha(raw) != batch["inputs"][side+"_processes"]:
@@ -184,10 +238,14 @@ def verify(directory, batch, a, b, slow_us):
         spec = yaml.load(raw, Loader=yaml.BaseLoader)["spec"]
         placement[side] = masks(spec, batch["cpus"])
         policies[side] = prepare_policy(spec)
+        budgets[side] = load_policy(spec)
+        require_load_trace |= "stream_load_poll_processes" in spec
     if summarize(directory, batch) != batch["groups"]:
         raise ValueError("changed pressure aggregate")
     grouped = defaultdict(list)
     preparing = defaultdict(list)
+    decisions = defaultdict(list)
+    observed = set()
     checked = 0
     for run in batch["runs"]:
         side = run["deployment"]
@@ -201,9 +259,15 @@ def verify(directory, batch, a, b, slow_us):
                     name = reading["process"]
                     point = prepare_wait(d, w["begin_us"], policies[side][name])
                     preparing[key].append((name, point))
+                    decision = load_sample(d, budgets[side][name])
+                    observed.add(decision is not None)
+                    decisions[key].append((name, decision, reading))
+    if len(observed) > 1 or (require_load_trace and False in observed):
+        raise ValueError("incomplete Load decision coverage")
     return dict(inputs=batch["inputs"], checked_endpoints=checked, slow_us=slow_us,
                 successors=[dict(load=load, deployment=side, **totals(rows, slow_us),
-                                 prepare=list(prepare_stats(preparing[load, side], slow_us)))
+                                 prepare=list(prepare_stats(preparing[load, side], slow_us)),
+                                 load_poll=load_stats(decisions[load, side], slow_us))
                             for (load, side), rows in sorted(grouped.items())])
 
 

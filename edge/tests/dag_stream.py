@@ -823,9 +823,9 @@ wait_windows = pressure.parse(wait_log, False, 2, {}, 3, 0, activation=True)["tr
 poll_cold = wait_cold.replace(b" receptions", b" load_poll 1 0 - - 2 0 - - receptions")
 poll_hot = wait_hot.replace(b" receptions", b" load_poll 1 4 - 14 2 3 12 14 receptions")
 load_log = poll_cold + poll_hot + traced
-polled = pressure.parse(load_log, False, 2, {}, 3, 0, activation=True)["transitions"]
-assert polled[1]["domains"][0]["load_poll"] == dict(budget_us=4, first_us=None, fallback_us=14)
-assert polled[1]["domains"][1]["load_poll"] == dict(budget_us=3, first_us=12, fallback_us=14)
+load_windows = pressure.parse(load_log, False, 2, {}, 3, 0, activation=True)["transitions"]
+assert load_windows[1]["domains"][0]["load_poll"] == dict(budget_us=4, first_us=None, fallback_us=14)
+assert load_windows[1]["domains"][1]["load_poll"] == dict(budget_us=3, first_us=12, fallback_us=14)
 for invalid in (wait_cold+poll_hot+traced, poll_cold+wait_hot+traced,
                 load_log.replace(b"load_poll 1 0 - -", b"load_poll 1 1 - -"),
                 load_log.replace(b"load_poll 1 4", b"load_poll 2 4"),
@@ -844,7 +844,7 @@ for invalid in (wait_cold+poll_hot+traced, poll_cold+wait_hot+traced,
     else:
         raise AssertionError("invalid Load polling evidence accepted")
 try:
-    pressure.load_poll_trace("1 5 14 - 2 3 12 14".split(), wait_windows[1], polled[1])
+    pressure.load_poll_trace("1 5 14 - 2 3 12 14".split(), wait_windows[1], load_windows[1])
 except ValueError:
     pass
 else:
@@ -1084,6 +1084,33 @@ with TemporaryDirectory() as tmp:
                 pass
             else:
                 raise AssertionError("invalid Prepare sample accepted")
+
+        loads = dict(control, stream_load_poll_us="3", stream_load_poll_processes=["z"])
+        assert placement.load_policy(loads) == dict(a=0, z=3)
+        assert placement.load_policy(dict(control, stream_load_poll_us=3)) == dict(a=3, z=3)
+        a, b = load_windows[1]["domains"]
+        assert placement.load_sample(a, 4)["path"] == "expired"
+        point = placement.load_sample(b, 3)
+        assert point["path"] == "fallback" and point["entry"] == 2 and point["received"] == 0
+        direct = dict(b, load_poll=dict(b["load_poll"], fallback_us=None))
+        assert placement.load_sample(direct, 3)["path"] == "nonblocking"
+        assert placement.load_sample(wait_windows[0]["domains"][0], 0) is None
+        assert placement.load_sample(load_windows[0]["domains"][0], 0) == dict(path="disabled")
+        reading = dict(wait_us=dict(registration=1, before_send=0, delivery=1), queue_ns=2000)
+        one_load, = placement.load_stats([("z", point, reading)], 2)
+        assert one_load["counts"]["queued"] == one_load["counts"]["slow"] == 1
+        assert one_load["counts"]["received_expired"] == 1 and "slow_delivery" not in one_load["counts"]
+        assert not placement.load_stats([("z", None, reading)], 2)
+        for invalid in (lambda: placement.load_sample(b, 0), lambda: placement.load_sample(b, 4),
+                        lambda: placement.load_policy(dict(loads, stream_load_poll_us="0")),
+                        lambda: placement.load_policy(dict(loads, stream_load_poll_processes=["a", "a"])),
+                        lambda: placement.load_policy(dict(loads, stream_load_poll_processes=["bad"]))):
+            try:
+                invalid()
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("wrong Load budget accepted")
 
         def split_wait(start):
             return placement.load_wait(dict(preparation=dict(load_waiting_us=start),
