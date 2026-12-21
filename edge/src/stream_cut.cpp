@@ -112,6 +112,13 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_start_on_dispatch.size());
         for (const auto& process : layout.stream_start_on_dispatch) h.add(process);
     }
+    if (layout.stream_prepare_poll_us) {
+        h.add("stream-prepare-poll-us");
+        h.add(layout.stream_prepare_poll_us);
+        h.add(layout.stream_prepare_lead_us);
+        h.add(layout.stream_prepare_poll_processes.size());
+        for (const auto& process : layout.stream_prepare_poll_processes) h.add(process);
+    }
     if (layout.stream_load_poll_us) {
         h.add("stream-load-poll-us");
         h.add(layout.stream_load_poll_us);
@@ -480,7 +487,7 @@ bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
     // The preview fixes an absolute polling interval, never a right to
     // restore. An earlier message must still wake us and pass credentials.
     const auto status = restore_poll_us ?
-        receive_checkpoint(link,parent,packet,std::chrono::steady_clock::now()+timeout,
+        receive_with_poll(link,parent,packet,std::chrono::steady_clock::now()+timeout,
                            origin+expected_boundary-restore_poll_us,restore_poll_us) :
         link.receive_packet(parent,packet,timeout);
     if (status!=ipc::Status::Ok) return false;
@@ -511,7 +518,7 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
         // Every reply shares the workers' one fixed interval. Delayed
         // responses do not restart the budget or move the activation.
         const auto status = restore_poll_us ?
-            receive_checkpoint(links[i],peer,ack,deadline,origin+expected_boundary-restore_poll_us,
+            receive_with_poll(links[i],peer,ack,deadline,origin+expected_boundary-restore_poll_us,
                                restore_poll_us) :
             links[i].receive_packet(peer,ack,left);
         if (status!=ipc::Status::Ok || ack.size()!=1 || ack.front()!=5) return false;
@@ -588,7 +595,7 @@ bool StreamCut::begin(RunId run,SyncTimes* times) {
     return file->save(intent(run,sealed),times,defer_checkpoint_reclaim);
 }
 
-ipc::Status receive_checkpoint(const ipc::Channel& channel,pid_t peer,ipc::Packet& packet,
+ipc::Status receive_with_poll(const ipc::Channel& channel,pid_t peer,ipc::Packet& packet,
                                std::chrono::steady_clock::time_point deadline,Time at,Time budget) {
     using namespace std::chrono;
     if (peer<=0 || at<0 || budget<1 || budget>1000) return ipc::Status::Invalid;
@@ -665,7 +672,7 @@ bool StreamCut::commit(const DeploymentReport& frame,const std::vector<ipc::Chan
             deadline-std::chrono::steady_clock::now());
         if (left.count()<=0) return false;
         const auto peer = frame.children.at(i+1);
-        const auto status = poll_us ? receive_checkpoint(links[i],peer,packet,deadline,polling_from,poll_us)
+        const auto status = poll_us ? receive_with_poll(links[i],peer,packet,deadline,polling_from,poll_us)
                                     : links[i].receive_packet(peer,packet,left);
         if (status!=ipc::Status::Ok) return false;
         Reader r{packet};

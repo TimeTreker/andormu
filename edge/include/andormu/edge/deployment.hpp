@@ -65,6 +65,9 @@ struct ProcessLayout {
     std::set<std::string> stream_start_on_dispatch{}; // warmed private blocking lanes only
     bool stream_share_master_cpus = false; // share the Master set with dispatchers, workers unchanged
     std::set<std::string> stream_shared_dispatchers{}; // empty selects all in shared mode
+    Time stream_prepare_poll_us = 0; // once per expected successor, measured from its boundary minus lead
+    Time stream_prepare_lead_us = 0;
+    std::set<std::string> stream_prepare_poll_processes{}; // empty selects every domain
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

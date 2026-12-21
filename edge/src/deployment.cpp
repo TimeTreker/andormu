@@ -141,6 +141,12 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"stream Ready polling outside window"};
     if (layout.stream_stop_poll_us<0 || layout.stream_stop_poll_us>1000 || layout.stream_stop_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"stream Stop polling outside window"};
+    if (layout.stream_prepare_poll_us<0 || layout.stream_prepare_poll_us>1000 ||
+        layout.stream_prepare_poll_us>=shortest || layout.stream_prepare_lead_us<0 ||
+        layout.stream_prepare_lead_us>=shortest ||
+        (!layout.stream_prepare_poll_us &&
+         (layout.stream_prepare_lead_us || !layout.stream_prepare_poll_processes.empty())))
+        return Diagnostic{Error::InvalidProgram,{},"invalid stream Prepare polling window"};
     if (layout.stream_load_poll_us<0 || layout.stream_load_poll_us>1000 || layout.stream_load_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"stream Load polling outside window"};
     if (layout.interior_poll_us<0 || layout.interior_poll_us>1000 || layout.interior_poll_us>=shortest)
@@ -201,6 +207,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         for (const auto& process : *subset)
             if (!names.count(process))
                 return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto& process : layout.stream_prepare_poll_processes)
+        if (!names.count(process))
+            return Diagnostic{Error::InvalidProgram,process,"unknown Prepare polling process"};
     for (const auto& process : layout.stream_notify_after_ready)
         if (!names.count(process))
             return Diagnostic{Error::InvalidProgram,process,"unknown worker notification process"};
@@ -1045,6 +1054,10 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
         if (!MasterPlacement::place_dispatcher(layout,initial.name))
             return Diagnostic{Error::WorkerUnavailable,initial.name,"cannot place stream dispatcher"};
+        const bool poll_prepare = layout.stream_prepare_poll_us &&
+            (layout.stream_prepare_poll_processes.empty() ||
+             layout.stream_prepare_poll_processes.count(initial.name));
+        bool expecting_successor = false;
         auto begin = initial.plan.boundary().at;
         bool first = true;
         steady_clock::time_point served;
@@ -1066,7 +1079,17 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                     if (sampled) after.record(before,duration_cast<nanoseconds>(waiting-served).count(),sample);
                 }
             }
-            if (channel.receive_packet(parent,command,timeout)!=ipc::Status::Ok)
+            // Never spin for initial startup, restore or a terminal Stop.
+            // All deadlines use the established epoch, even after preemption.
+            auto received = ipc::Status::Invalid;
+            if (poll_prepare && expecting_successor) {
+                if (begin<layout.stream_prepare_lead_us || rotation.origin>INT64_MAX-begin)
+                    return Diagnostic{Error::Overflow,initial.name,"stream Prepare poll time"};
+                const auto at = rotation.origin+begin-layout.stream_prepare_lead_us;
+                received = detail::receive_with_poll(channel,parent,command,steady_clock::now()+timeout,
+                                                     at,layout.stream_prepare_poll_us);
+            } else received = channel.receive_packet(parent,command,timeout);
+            if (received!=ipc::Status::Ok)
                 return Diagnostic{Error::WorkerUnavailable,initial.name,"lost stream owner"};
             if (command==ipc::Packet{0}) return {};
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
@@ -1096,7 +1119,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             const auto end = plan.boundary.at;
             // Copy this window's global release before the planner advances.
             const auto last_release = plan.last_release;
-            if (command[0]==1) {
+            expecting_successor = command[0]==1;
+            if (expecting_successor) {
                 if (!prebind || rotation.restore) ahead.request(rotation.origin,begin);
                 else ahead.request(rotation.origin,begin,{},[&prepare,&successor,run](
                         std::vector<Slice>& parts) -> std::optional<Diagnostic> {
@@ -1127,7 +1151,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 auto status = ipc::Status::Invalid;
                 if (!layout.checkpoint_poll_us) status = channel.receive_packet(parent,command,timeout);
                 else if (last_release<=INT64_MAX-rotation.origin)
-                    status = detail::receive_checkpoint(channel,parent,command,steady_clock::now()+timeout,
+                    status = detail::receive_with_poll(channel,parent,command,steady_clock::now()+timeout,
                                                         rotation.origin+last_release,layout.checkpoint_poll_us);
                 if (status!=ipc::Status::Ok || command!=ipc::Packet{3})
                     return Diagnostic{Error::WorkerUnavailable,initial.name,"missing checkpoint request"};
@@ -1150,6 +1174,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
+                            "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
@@ -1335,6 +1360,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         for (const auto& [key,names] : {
                 std::pair{"stream_separate_dispatchers",&layout.stream_separate_dispatchers},
                 std::pair{"stream_shared_dispatchers",&layout.stream_shared_dispatchers},
+                std::pair{"stream_prepare_poll_processes",&layout.stream_prepare_poll_processes},
                 std::pair{"stream_notify_after_ready",&layout.stream_notify_after_ready},
                 std::pair{"stream_start_on_dispatch",&layout.stream_start_on_dispatch}}) {
             const auto processes = doc["spec"][key];
@@ -1363,6 +1389,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.stream_ready_poll_us = number(doc["spec"],"stream_ready_poll_us");
         if (doc["spec"]["stream_stop_poll_us"])
             layout.stream_stop_poll_us = number(doc["spec"],"stream_stop_poll_us");
+        if (doc["spec"]["stream_prepare_poll_us"])
+            layout.stream_prepare_poll_us = number(doc["spec"],"stream_prepare_poll_us");
+        if (doc["spec"]["stream_prepare_lead_us"])
+            layout.stream_prepare_lead_us = number(doc["spec"],"stream_prepare_lead_us");
         if (doc["spec"]["stream_load_poll_us"])
             layout.stream_load_poll_us = number(doc["spec"],"stream_load_poll_us");
         if (doc["spec"]["planner_delay_us"])

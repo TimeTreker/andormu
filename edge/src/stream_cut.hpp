@@ -4,9 +4,9 @@
 #include "exchange.hpp"
 
 namespace andormu::edge::detail {
-// Wait around a predicted snapshot exchange. Every packet, including an
+// Wait around a predicted stream exchange. Every packet, including an
 // early arrival, must still pass the channel's credential checks.
-ipc::Status receive_checkpoint(const ipc::Channel&,pid_t,ipc::Packet&,
+ipc::Status receive_with_poll(const ipc::Channel&,pid_t,ipc::Packet&,
                                std::chrono::steady_clock::time_point deadline,Time at,Time budget);
 
 // Owned by the standby Master. Only the immutable run identity is known

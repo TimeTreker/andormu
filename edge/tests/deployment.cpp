@@ -317,6 +317,18 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(stop+"1000")).stream_stop_poll_us==1000);
     for (const auto* invalid : {"-1","1001","true","1000\n  handoff_advance_us: 99000"})
         CHECK(std::holds_alternative<Diagnostic>(parse(stop+invalid)));
+    const std::string preparing = "{x: [io], y: [cpu]}\n  stream_prepare_poll_us: ";
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_prepare_poll_us);
+    auto selective = std::get<ProcessLayout>(parse(preparing+
+        "1000\n  stream_prepare_lead_us: 1500\n  stream_prepare_poll_processes: [y]"));
+    CHECK(selective.stream_prepare_poll_us==1000 && selective.stream_prepare_lead_us==1500);
+    CHECK(selective.stream_prepare_poll_processes==std::set<std::string>{"y"});
+    for (auto invalid : {"-1","1001","true","[]","null","1000\n  handoff_advance_us: 99000",
+                         "0\n  stream_prepare_lead_us: 1","10\n  stream_prepare_lead_us: -1",
+                         "10\n  stream_prepare_lead_us: 100000","0\n  stream_prepare_poll_processes: [y]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(preparing+invalid)));
+    for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(preparing+"10\n  stream_prepare_poll_processes: "+invalid)));
     const std::string load = "{x: [io,cpu]}\n  stream_load_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_load_poll_us);
     CHECK(std::get<ProcessLayout>(parse(load+"1000")).stream_load_poll_us==1000);

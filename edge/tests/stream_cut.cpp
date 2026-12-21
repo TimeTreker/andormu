@@ -110,7 +110,7 @@ void snapshot_poll() {
     auto now = [] { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); };
     auto receive = [&](pid_t peer,Time at,Time budget,milliseconds timeout) {
         ipc::Packet command;
-        const auto result = detail::receive_checkpoint(rx,peer,command,steady_clock::now()+timeout,at,budget);
+        const auto result = detail::receive_with_poll(rx,peer,command,steady_clock::now()+timeout,at,budget);
         if (result==ipc::Status::Ok) CHECK(command==ipc::Packet{3});
         else CHECK(command.empty());
         return result;
@@ -597,6 +597,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.stream_notify_after_ready = {groups.processes.begin()->second};
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.stream_prepare_poll_us = 100;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     changed.stream_load_poll_us = 100;
