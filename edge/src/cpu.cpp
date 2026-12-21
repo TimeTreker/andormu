@@ -133,8 +133,12 @@ struct Lane {
     // Each still owns a distinct pending command and claim.
     Lane* wake_gate = nullptr;
     std::mutex& mailbox() { return wake_gate ? wake_gate->inbox : inbox; }
+    detail::WindowTeam::Assignment first;
     void signal() {
-        if (wake_gate) wake_gate->ready.notify_all();
+        // The inbox already contains the grant. A staged receiver has
+        // never been installed on its worker, even after a spurious wake.
+        if (first) first.launch();
+        else if (wake_gate) wake_gate->ready.notify_all();
         else ready.notify_one();
     }
     Command* pending = nullptr;
@@ -1527,6 +1531,13 @@ struct LocalScheduler::Impl {
             Lock inbox(item.second.mailbox());
             item.second.closed = true;
             item.second.decided.store(std::numeric_limits<std::size_t>::max(),std::memory_order_relaxed);
+            // Rejected slots may leave a lane without any grant. Do not
+            // launch such a job just to observe close. An outstanding
+            // grant still has to drain, even on an exceptional exit.
+            if (item.second.first && !item.second.pending) {
+                item.second.first.cancel();
+                continue;
+            }
             inbox.unlock();
             item.second.signal();
         }
@@ -1586,8 +1597,14 @@ struct LocalScheduler::Impl {
                 if (trace) trace->submitting = timestamp();
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
-                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane,true); },true);
-                    else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
+                    if (prepared) {
+                        // Hints, timers and shared wakes need a waiting
+                        // receiver even before a command uses this inbox.
+                        const bool blocking = !direct && !worker_hints() && !lane.wake_gate &&
+                                              lane.simultaneous.empty() && !timer_lane(lane);
+                        team->submit(item.first,[this,&lane]{ receive(lane,true); },true,
+                                     blocking ? &lane.first : nullptr);
+                    } else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
                 if (trace) trace->submitted = timestamp();

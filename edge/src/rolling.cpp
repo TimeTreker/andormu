@@ -31,7 +31,24 @@ WindowTeam::Worker::~Worker() {
     thread.join();
 }
 
-std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool notify_after_ready) {
+void WindowTeam::Worker::install(std::function<void()>&& next) {
+    std::lock_guard lock(mutex);
+    job = std::move(next);
+}
+
+void WindowTeam::Assignment::launch() {
+    if (!worker) return;
+    auto* target = worker;
+    target->install(std::move(job));
+    worker = nullptr;
+    target->changed.notify_one();
+}
+
+std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool notify_after_ready,
+                                             bool on_dispatch) {
+    if (notify_after_ready && on_dispatch)
+        return Diagnostic{Error::InvalidProgram,{},"conflicting team wake policies"};
+    start_on_dispatch = on_dispatch;
     for (const auto& task : graph.tasks) {
         auto [it,first] = workers.try_emplace(task.lane);
         if (!first) continue;
@@ -48,16 +65,18 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool noti
     return configure_dispatcher(graph.cpu);
 }
 
-void WindowTeam::submit(const std::string& lane,std::function<void()> job,bool prepared) {
+void WindowTeam::submit(const std::string& lane,std::function<void()> job,bool prepared,Assignment* first) {
     auto& worker = workers.at(lane);
+    if (prepared && first && start_on_dispatch) {
+        first->worker = &worker;
+        first->job = std::move(job);
+        return;
+    }
     const bool defer = prepared && defer_notifications;
     // Reserve the wake before publishing the job. Spurious wakes remain
     // harmless: receive() still needs an authenticated dispatcher grant.
     if (defer) pending.push_back(&worker);
-    {
-        std::lock_guard lock(worker.mutex);
-        worker.job = std::move(job);
-    }
+    worker.install(std::move(job));
     if (!defer) worker.changed.notify_one();
 }
 

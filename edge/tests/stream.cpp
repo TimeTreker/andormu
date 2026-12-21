@@ -833,6 +833,27 @@ int main() {
         }
         CHECK(ran==5);
     }
+    {
+        detail::WindowTeam team;
+        CHECK(team.start(dag.graph,true,true));
+        CHECK(!team.start(dag.graph,false,true));
+        detail::WindowTeam::Assignment first;
+        std::atomic<int> ran{0};
+        team.submit("io",[&] { ++ran; },false,&first);
+        team.drain();
+        CHECK(!first && ran==1);
+        team.submit("io",[] { CHECK(false); },true,&first);
+        CHECK(first && !team.notifications_pending());
+        first.cancel();
+        team.drain();
+        CHECK(!first && ran==1);
+        team.submit("io",[&] { ++ran; },true,&first);
+        CHECK(first && ran==1);
+        first.launch();
+        first.launch(); // no second job on a repeated signal
+        team.drain();
+        CHECK(!first && ran==2);
+    }
     master_placement();
     stale_worker();
     capacity();

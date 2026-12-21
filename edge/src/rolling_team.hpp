@@ -57,6 +57,7 @@ class WindowTeam {
         bool closing = false;
         std::thread thread;
 
+        void install(std::function<void()>&& next);
         void work();
         ~Worker();
     };
@@ -67,12 +68,28 @@ class WindowTeam {
     PressureMonitor pressure;
     bool degraded = false;
     bool warmed = false;
-    bool defer_notifications = false;
+    bool defer_notifications = false, start_on_dispatch = false;
     std::vector<Worker*> pending; // dispatcher only, reserved before the first window
 public:
+    // Dispatcher-owned. Resolve the worker and build the receive job
+    // before Ready. Only a real mailbox signal needs to wake a thread.
+    class Assignment {
+        friend class WindowTeam;
+        Worker* worker = nullptr;
+        std::function<void()> job;
+    public:
+        Assignment() = default;
+        Assignment(const Assignment&) = delete;
+        Assignment& operator=(const Assignment&) = delete;
+        explicit operator bool() const { return worker!=nullptr; }
+        void launch();
+        void cancel() { worker = nullptr; job = {}; }
+    };
     bool ready() const { return warmed; }
-    std::optional<Diagnostic> start(const TemplateGraph& graph,bool notify_after_ready=false);
-    void submit(const std::string& lane,std::function<void()> job,bool prepared=false);
+    std::optional<Diagnostic> start(const TemplateGraph& graph,bool notify_after_ready=false,
+                                    bool on_dispatch=false);
+    void submit(const std::string& lane,std::function<void()> job,bool prepared=false,
+                Assignment* first=nullptr);
     bool notifications_pending() const { return !pending.empty(); }
     void notify_pending() noexcept;
     void drain();
