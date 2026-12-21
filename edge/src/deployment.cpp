@@ -182,6 +182,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    if (!layout.stream_prepare_order.empty() &&
+        (layout.stream_prepare_order.size()!=names.size() ||
+         std::set<std::string>(layout.stream_prepare_order.begin(),layout.stream_prepare_order.end())!=names))
+        return Diagnostic{Error::InvalidProgram,{},"stream_prepare_order must list every process exactly once"};
     for (const auto& lane : layout.interior_poll_lanes)
         if (!layout.interior_poll_us || !lanes.count(lane))
             return Diagnostic{Error::InvalidProgram,lane,"interior polling needs a positive budget and known lanes"};
@@ -1089,7 +1093,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
-                            "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
+                            "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
@@ -1247,6 +1251,11 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             for (const auto& lane : lanes)
                 if (!layout.interior_poll_lanes.insert(name(lane)).second)
                     return Diagnostic{Error::InvalidProgram,{},"repeated interior polling lane"};
+        }
+        if (auto order = doc["spec"]["stream_prepare_order"]) {
+            if (!order.IsSequence() || !order.size() || order.size()>16)
+                return Diagnostic{Error::InvalidProgram,{},"expected one to sixteen process names"};
+            for (const auto& process : order) layout.stream_prepare_order.push_back(name(process));
         }
         if (auto lanes = doc["spec"]["stream_tiebreak_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
@@ -1519,6 +1528,17 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             }
             return {};
         };
+        // Resolve names once, before activation. Preserve domain IDs,
+        // planner offsets, credential routing and the Ready/Activate order.
+        std::array<std::size_t,16> prepare_order{};
+        for (std::size_t pos=0; pos<layout.stream_prepare_order.size(); ++pos) {
+            const auto& name = layout.stream_prepare_order[pos];
+            auto found = std::find_if(frame.names.begin(),frame.names.end(),
+                                      [&](const auto& item){ return item.second==name; });
+            if (found==frame.names.end() || !found->first || found->first>links.size())
+                return Diagnostic{Error::PlanMismatch,name,"missing stream preparation domain"};
+            prepare_order[pos] = found->first-1;
+        }
         std::unique_ptr<detail::StreamMaster> successor;
         std::unique_ptr<RetiredFrame> previous;
         // Outlive the planner even when timing rejection skips storage_ready().
@@ -1543,8 +1563,13 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             if (handoff) handoff->preparing = now_us();
             if (openings.data()) frame.transition.preparing = now_us();
             Time sending[16]{}; // placement caps the process count before launch
-            for (std::size_t i=0; i<links.size(); ++i) {
-                if (openings.data()) sending[i] = now_us();
+            const bool reorder = total.windows && !layout.stream_prepare_order.empty();
+            for (std::size_t pos=0; pos<links.size(); ++pos) {
+                const auto i = reorder ? prepare_order[pos] : pos;
+                if (openings.data()) {
+                    frame.transition.prepare_order[pos] = i+1;
+                    sending[i] = now_us();
+                }
                 if (links[i].send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
                     return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
             }

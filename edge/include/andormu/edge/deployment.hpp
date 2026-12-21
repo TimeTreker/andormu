@@ -57,6 +57,7 @@ struct ProcessLayout {
     bool ready_poll_after_load = false; // wait for all current Load observations before polling
     bool release_only_on_signal = false; // timer fallback when the exact waiter is absent
     Time receipt_timer_spin_us = 0; // selected timer only, bounded from the original release
+    std::vector<std::string> stream_prepare_order{}; // successor Prepare only, complete process permutation
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -113,6 +114,7 @@ struct DeploymentReport {
     struct Transition {
         Time previous_retired = 0, preparing = 0, prepare_sent = 0, plan_taken = 0;
         Time supervising = 0, supervised = 0, retiring = 0;
+        std::array<std::size_t,16> prepare_order{}; // one-based domains in actual send order
     } transition{};
 };
 

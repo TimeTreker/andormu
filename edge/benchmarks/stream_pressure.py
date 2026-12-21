@@ -445,17 +445,15 @@ def worker_preparation(fields, window, previous):
     """Worker-side return need not precede receipt by the other process."""
     if len(fields) != len(window["domains"])*10:
         raise ValueError("incomplete worker preparation")
-    sending_floor = window["preparing_us"]
     for i, domain in enumerate(window["domains"]):
         key, prior, *rest = fields[i*10:i*10+10]
         served = None if prior == "-" else int(prior)
         waiting, sending, planned, sent, loading, *usage = map(int, rest)
         if (int(key) != domain["domain"] or not -2**63 <= waiting <= domain["prepare_received_us"] or
-                not sending_floor <= sending <= min(window["prepare_sent_us"], domain["prepare_received_us"]) or
+                not window["preparing_us"] <= sending <= min(window["prepare_sent_us"], domain["prepare_received_us"]) or
                 not domain["prepare_received_us"] <= planned <= domain["registered_us"] or
                 not domain["registered_us"] <= sent <= loading <= domain["load_received_us"]):
             raise ValueError("invalid worker preparation")
-        sending_floor = sending
         if previous is None:
             if served is not None or usage != [-1, -1, -1]:
                 raise ValueError("unexpected cold retirement")
@@ -467,6 +465,10 @@ def worker_preparation(fields, window, previous):
         domain["preparation"] = dict(previous_served_us=served, waiting_us=waiting, sending_us=sending,
                                      planned_us=planned, register_sent_us=sent, load_waiting_us=loading,
                                      activity=activity)
+    order = window.get("prepare_order", range(1, len(window["domains"])+1))
+    times = [window["domains"][i-1]["preparation"]["sending_us"] for i in order]
+    if times != sorted(times):
+        raise ValueError("Prepare timestamps disagree with send order")
 
 
 def operation(values, low, high):
@@ -634,6 +636,14 @@ def activation_row(line, previous):
         fields, stop_fields = fields[:mark], fields[mark+1:]
         if len(stop_fields) != 4 or "workers" not in fields:
             raise ValueError("incomplete stop poll")
+    order = None
+    if "prepare_order" in fields:
+        mark = fields.index("prepare_order")
+        fields, order = fields[:mark], list(map(int, fields[mark+1:]))
+        if not previous or "workers" not in fields:
+            raise ValueError("unexpected successor Prepare order")
+    if previous and previous["window"] and previous.get("prepare_order") != order:
+        raise ValueError("changed successor Prepare order")
     worker_fields = None
     if "workers" in fields:
         mark = fields.index("workers")
@@ -672,6 +682,10 @@ def activation_row(line, previous):
         if d["activate_sending_us"] < barrier:
             raise ValueError("out-of-order activation or incomplete Ready barrier")
         barrier = d["activate_sending_us"]
+    if order is not None:
+        if sorted(order) != list(range(1, n+1)):
+            raise ValueError("incomplete successor Prepare order")
+        result["prepare_order"] = order
     if worker_fields is not None:
         worker_preparation(worker_fields, result, previous)
     if sends is not None:

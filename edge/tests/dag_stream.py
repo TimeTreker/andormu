@@ -624,6 +624,28 @@ worker_rows = pressure.parse(extended, False, 2, {}, 3, 0, activation=True)["tra
 assert worker_rows[0]["domains"][0]["preparation"]["previous_served_us"] is None
 assert worker_rows[1]["domains"][0]["preparation"]["activity"]["involuntary"] == 1
 assert worker_rows[1]["domains"][1]["preparation"]["activity"] is None
+
+
+def check_prepare_order():
+    cold = pressure.activation_row(cold_workers.decode(), None)
+    hot = hot_workers.decode().strip()
+    tied = hot.replace("2 5 10 10 11", "2 5 10 9 11")
+    assert pressure.activation_row(tied+" prepare_order 2 1", cold)["prepare_order"] == [2, 1]
+    assert pressure.activation_row(hot+" prepare_order 1 2", cold)["prepare_order"] == [1, 2]
+    for line, prior in [(hot+" prepare_order "+order, cold)
+                        for order in ("", "2", "1 1", "0 1", "2 1", "1 2 3")] + [
+            (cold_workers.decode().strip()+" prepare_order 2 1", None),
+            (hot, dict(cold, window=1, prepare_order=[1, 2]))]:
+        try:
+            pressure.activation_row(line, prior)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid Prepare order accepted")
+
+
+check_prepare_order()
+
 # The sender may return before or after the Master observes Stopped.
 cold_send = (cold_workers.rstrip()+b" sends 1 2 3 4 -47 -43 2 3 3500 0 1"
              b" 2 -1 7 4 -46 -44 -1 -1 -1 -1 -1\n")

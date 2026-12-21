@@ -62,6 +62,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         if (layout.deferred_pair) h.add("deferred-pair-signals");
         if (layout.timed_pair) h.add("timed-pair-mailboxes");
     }
+    if (!layout.stream_prepare_order.empty()) {
+        h.add("stream-prepare-order");
+        h.add(layout.stream_prepare_order.size());
+        for (const auto& process : layout.stream_prepare_order) h.add(process);
+    }
     if (!layout.stream_tiebreak_lanes.empty()) {
         h.add("stream-tiebreak-lanes");
         h.add(layout.stream_tiebreak_lanes.size());

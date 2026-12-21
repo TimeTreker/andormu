@@ -223,6 +223,11 @@ int main() {
     for (auto invalid : {"[]","[io,io]","[bad]","[io,cpu,io]","cpu","null","{}"})
         CHECK(std::holds_alternative<Diagnostic>(parse(ranked+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_tiebreak_lanes: [cpu]")));
+    const std::string preparation = "{x: [io], y: [cpu]}\n  stream_prepare_order: ";
+    CHECK(std::get<ProcessLayout>(parse(preparation+"[y,x]")).stream_prepare_order==
+          std::vector<std::string>({"y","x"}));
+    for (auto bad : {"[]","null","x","[x]","[x,x]","[x,y,x]","[x,z]","[x,[y]]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(preparation+bad)));
     auto interior = parse("{x: [io,cpu]}\n  interior_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(interior).interior_poll_us==1000);
     CHECK(std::get<ProcessLayout>(interior).interior_poll_lanes.empty());

@@ -521,6 +521,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.intent_poll_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.stream_prepare_order = {"two","one"};
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.stream_tiebreak_lanes = {"reader","writer"};
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;

@@ -421,6 +421,7 @@ void exercise(Fault f) {
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
         processes.stream_stop_poll_us = 50;
+        processes.stream_prepare_order = {"b","a"};
         processes.stream_ready_poll_us = 200;
         processes.ready_poll_after_load = true;
     }
@@ -479,6 +480,11 @@ void exercise(Fault f) {
         const auto& w = frame.transition;
         CHECK((!i && !w.previous_retired) || (i && w.previous_retired>=previous_retiring));
         CHECK(w.previous_retired<=w.preparing && w.preparing<=w.prepare_sent);
+        const bool reversed = i && f==Fault::Drop;
+        CHECK(w.prepare_order[0]==(reversed ? 2u : 1u));
+        CHECK(w.prepare_order[1]==(reversed ? 1u : 2u));
+        CHECK(frame.openings.at(w.prepare_order[0]).preparation.sending<=
+              frame.openings.at(w.prepare_order[1]).preparation.sending);
         CHECK(w.prepare_sent<=w.plan_taken && w.plan_taken<=w.supervising);
         CHECK(w.supervising<=w.supervised && w.supervised<=w.retiring);
         previous_retiring = w.retiring;

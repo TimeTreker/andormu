@@ -98,6 +98,11 @@ int main(int argc,char** argv) {
                         std::cout << ' ' << stamp-origin;
                     std::cout << ' ' << p.cpu_ns << ' ' << p.voluntary << ' ' << p.involuntary;
                 }
+                if (index) {
+                    std::cout << " prepare_order";
+                    for (std::size_t i=0; i<frame.runtime.domains.size(); ++i)
+                        std::cout << ' ' << w.prepare_order[i];
+                }
                 const auto& tail = frame.runtime.stop_poll;
                 if (tail.domain)
                     std::cout << " stop_poll " << tail.domain << ' ' << tail.until_us-origin

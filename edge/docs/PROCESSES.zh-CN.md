@@ -279,6 +279,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 该选项不独占 CPU。已有算子线程保留原调度设置，之后创建的规划线程继承各自创建者的集合。主进程回调也在收窄后的集合内执行。示例只在允许 CPU 12–19 的普通调度试验中选择 19，不更改宿主机设置、工作负载或调度策略。回退时去掉字段并为不同签名使用独立的恢复状态。
 
+[优先准备 driving](../applications/autodrive/processes-receipt-driving-first.yaml) 和[优先准备 perception](../applications/autodrive/processes-receipt-perception-first.yaml) 用 `stream_prepare_order` 指定后继窗的准备顺序。例如 `[driving, capture, perception]`。省略时保持原域顺序。指定时须列出全部进程且各一次，禁止空列表、重复与未知名称。只在同次连续部署第二窗及之后生效，首次启动和恢复首窗仍按域号。域号、凭据、规划偏移、全部 Ready 屏障、原时钟和逐域 Activate 不变。配置计入恢复签名，调用方需重编。
+
+激活采样在后继窗 `workers` 记录后输出 `prepare_order` 及实际发送域号序列。按该序列检查发送时间单调性，允许同一微秒内发送。未带序列的旧记录仍按域号校验。后继窗之间不得增删或修改顺序。
+
 [主进程等齐 Ready](../applications/autodrive/processes-receipt-ready.yaml)可配置 `stream_ready_poll_us`，默认 0，最大 1000 微秒且小于最短窗口。非零时纳入恢复签名。仅在本次连续部署的第二窗及以后启用，冷启动和接管首窗均不启用。在主进程收到全部已鉴权的 Register 并成功发送最后一份 Load 后，利用原监督循环短暂进行零超时 poll。全部域共用一次预算，从最后一次受理 Register 的时戳起算，包括发送、抢占、重试和处理其他域的开销。每次检查仍按原进展期限，预算耗尽即恢复阻塞等待。必须收到每个域的有效 Ready 才允许激活。重复登记不能重置预算，故障和迟到仍按原规则处理。
 
 [等工作进程收到 Load 再轮询](../applications/autodrive/processes-receipt-loaded.yaml)设置 `stream_ready_poll_start: loaded`，需要正的 `stream_ready_poll_us`、可无锁操作的 64 位原子量，模式计入恢复签名。省略时取 `registered`，保留收齐 Register 后的原行为。新模式为每次部署按域建立单独的共享槽。工作进程核对 Load 后写入当前版本号，主进程只在所有域观察到同一当前版本时才可进入短轮询。检查点恢复重新分配，槽内提示不能代替鉴权、续期或激活。旧版本或缺少读数时沿用原阻塞等待。写入提示不会唤醒主进程，下一次监督循环才复查。所有等待仍计入自最后一次受理 Register 起算的原预算。
