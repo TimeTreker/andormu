@@ -871,6 +871,8 @@ T372 · [后继窗准备顺序与父进程等待](../review/STREAM_PREPARE.zh-CN
 
 T373 · [主进程等待 Register](PROCESSES.zh-CN.md)。可选的 `stream_register_poll_us` 仅在连续部署的后继窗使用。每窗一次总预算，非阻塞尝试不改变鉴权、进展期限、Load、Ready 和激活顺序。冷启动、接管首窗与默认配置不启用。
 
+T374 · [主进程阻塞等待的运行队列](PROCESSES.zh-CN.md)。按原始成功 poll 批次关联 Linux 线程排队增量、墙钟、线程 CPU 和消息处理区间。锁审计首批 12 次完整复核，反向测试拒绝错误开关，上轮无此字段的记录仍可核对。
+
 ## 剩余工作
 
 1. [主进程等待 Register 与 Ready](../review/STREAM_PREPARE.zh-CN.md)。满载下在等齐 Ready 时越界的 67 窗中，32 窗的三个域都未按时就绪。19 次关联 Register 的主进程 poll 中，18 次在至少一个域发送返回且主进程开始监督后仍重叠至少 1 毫秒。先测主进程的唤醒、调度和消息处理开销，复核同刻 GNSS、车辆状态和 IMU 的错槽、回执、发布及下游输入完整性。

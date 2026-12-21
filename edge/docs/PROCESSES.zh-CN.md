@@ -287,6 +287,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 当查询上限在等齐 Ready 的阶段耗尽，带主进程消息采样的 `stream_activation.py` 在 `outstanding` 中列出此时所有尚未受理 Ready 的域。恰好在上限受理也列入。每一项的 `stage` 来自该域准备的串行时间线。若落在 Register 或 Ready 的接收段，同时记录主进程的 `batch` 和 `master_stage`。同一运行、同一窗内相同批次共享一次 poll。区间内可能有发送者和接收者的并发活动，不根据时间重叠判断因果。
 
+可选 `stream_pressure.py --audit-master-queue` 同时启用激活采样。对应 `edge_process_receipts --stream-openings --activation --master-queue` 或 `StreamHooks::audit_master_queue`。只在派生工作进程后由主线程打开一次 `/proc/thread-self/schedstat`，用固定缓冲区读取阻塞 poll 前后的线程排队计数。激活行 `master_queue` 按域记录域号、Register 和 Ready 所在批次的纳秒增量。无有效计数、计数回退或非阻塞调用记为 -1，离线还原为 null。采样失败不改变调度。调用方需重编。
+
+`stream_activation.py` 在每个成功批次的 `wait.queue_ns` 中保留原始增量。计数器可能未启用或延迟更新，增量为零不能证明没有调度等待。同一批多条消息只计一次。线程 CPU、墙钟、运行队列和发送后重叠区间可能相交，不能相加，也不能据此确定唤醒发生的准确时刻。不从原时限扣除采样耗时。
+
 [主进程等待 Register](../applications/autodrive/processes-receipt-register.yaml) 用 `stream_register_poll_us` 配置后继窗登记轮询，默认 0，最大 1000 微秒且小于最短窗口。收齐登记或用完预算立即恢复原等待策略。每窗在监督循环前读一次单调时钟，从该时刻起所有域共享一段预算，包含抢占、处理其他消息和发送 Load。非零值写入恢复签名。冷启动和接管首窗不启用。调用方需重编。
 
 [同时启用两段轮询](../applications/autodrive/processes-receipt-register-ready.yaml) 时，按 poll 入口分段。收齐登记之前，已完成登记的域也可能发来 Ready。即使一批同时收到最后一份 Register 和其他域的 Ready，该批也只计一次登记轮询。激活行 `register_poll` 依次输出相对起点、截止、尝试数、通过非阻塞调用取得的有效登记数。后一阶段 `ready_poll` 仅统计收齐登记后新发起的调用。进展期限、凭据、全部域 Ready 屏障与逐域授权不变。磁盘接管对照使用[仅登记](../applications/autodrive/processes-page-register.yaml)与[登记加就绪](../applications/autodrive/processes-page-register-ready.yaml)。

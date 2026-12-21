@@ -280,6 +280,7 @@ struct StreamHooks {
     bool audit_locks = false; // includes receipts, worker post and supervision relock activity
     std::uint64_t sample_hint_version = 0; // with commit_trace only, zero disables sampling
     std::uint64_t sample_stop_version = 0; // checkpoint only, per-launch version, zero disables sampling
+    bool audit_master_queue = false; // include openings and sample blocking Master polls only
 };
 struct StreamReport {
     Time windows = 0;

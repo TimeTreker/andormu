@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <climits>
 #include <fcntl.h>
 #include <new>
@@ -269,7 +270,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
                  const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us,
-                 detail::LoadNotices loads,Time register_poll_us) {
+                 detail::LoadNotices loads,Time register_poll_us,const detail::MasterQueue* queue) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -315,6 +316,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
     std::uint64_t batch = 0;
     std::optional<ActivityObservation> waiting,processing;
     OpeningTrace::Operation observed_wait;
+    Time observed_queue = -1;
     std::size_t registered = 0, ready = 0, stopped = 0;
     // One interval for all registration polls, including handling earlier
     // messages and sending Load. No duplicate or EINTR can restart it.
@@ -368,6 +370,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
         }
         const bool opening = audit && !result.activation;
         if (opening) waiting.emplace();
+        const auto queued = opening && !polling && queue ? queue->sample() : -1;
         const int n = ::poll(wait.data(),wait.size(),polling ? 0 : static_cast<int>(left));
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) return fault(Status::Lost,SupervisionFault::Worker);
@@ -376,6 +379,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             continue;
         }
         if (opening) {
+            const auto after = queued>=0 ? queue->sample() : -1;
+            observed_queue = queued>=0 && after>=queued ? after-queued : -1;
             observed_wait = waiting->read();
             processing.emplace();
             ++batch;
@@ -419,7 +424,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
             if (opening && (m.kind==Kind::Register || m.kind==Kind::Ready)) {
                 auto& point = m.kind==Kind::Register ? p.report.registration : p.report.readiness;
-                point = {batch,polling,observed_wait,processing->read(),receiving};
+                point = {batch,polling,observed_wait,processing->read(),receiving,observed_queue};
             }
             status = p.apply(m,result.activation);
             if (status!=Status::Ok && status!=Status::Duplicate)
@@ -522,6 +527,7 @@ struct MasterWindow {
     bool prepared = false;
     Time stop_poll_us = 0, ready_poll_us = 0, register_poll_us = 0;
     LoadNotices loads;
+    const MasterQueue* queue = nullptr;
     struct Publication {
         const CpuExchange& exchange;
         const std::string& id;
@@ -584,6 +590,23 @@ bool MasterWindow::inspect(bool rolling,bool guarded,bool allow_remote) {
     return true;
 }
 
+MasterQueue::MasterQueue() : fd_(::open("/proc/thread-self/schedstat",O_RDONLY|O_CLOEXEC)) {}
+MasterQueue::~MasterQueue() { if (fd_>=0) ::close(fd_); }
+
+Time MasterQueue::sample() const {
+    if (fd_<0) return -1;
+    char line[128];
+    const auto n = ::pread(fd_,line,sizeof(line),0);
+    if (n<=0) return -1;
+    const auto end = line+n;
+    Time runtime = 0, queued = 0;
+    auto first = std::from_chars(line,end,runtime);
+    if (first.ec!=std::errc{} || first.ptr==end || *first.ptr!=' ' || runtime<0) return -1;
+    auto second = std::from_chars(first.ptr+1,end,queued);
+    if (second.ec!=std::errc{} || second.ptr==end || *second.ptr!=' ' || queued<0) return -1;
+    return queued;
+}
+
 StreamMaster::StreamMaster() = default;
 StreamMaster::~StreamMaster() = default;
 
@@ -600,7 +623,8 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
                                   milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends,
-                                  Time ready_poll_us,LoadNotices loads,Time register_poll_us) {
+                                  Time ready_poll_us,LoadNotices loads,Time register_poll_us,
+                                  const MasterQueue* queue) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
@@ -608,6 +632,7 @@ RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,millisecon
     if (loads.cells ? (!ready_poll_us || loads.count!=window->peers.size()) : loads.count!=0)
         return {};
     if (register_poll_us<0 || register_poll_us>1000) return {};
+    window->queue = queue;
     window->register_poll_us = register_poll_us;
     window->loads = loads;
     window->ready_poll_us = ready_poll_us;
@@ -702,7 +727,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
                               permit,timing,target,before_activate,window.stop_poll_us,window.ready_poll_us,
-                              window.loads,window.register_poll_us);
+                              window.loads,window.register_poll_us,window.queue);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& binding : window.publications) {

@@ -436,6 +436,7 @@ void exercise(Fault f) {
     Time previous_retiring = 0;
     std::map<std::uint64_t,Time> previous_stop;
     hooks.audit_locks = f==Fault::Drop;
+    hooks.audit_master_queue = f==Fault::Drop;
     hooks.audit_receipts = !hooks.audit_locks;
     hooks.audit_bindings = true;
     hooks.audit_dispatch = f==Fault::Drop;
@@ -521,6 +522,8 @@ void exercise(Fault f) {
             CHECK(reg_rx.work.end<=domain.register_received_us && ready_rx.work.end<=domain.ready_received_us);
             for (auto rx : {&reg_rx,&ready_rx}) {
                 CHECK(rx->wait.begin<=rx->wait.end && rx->wait.end<=rx->work.begin);
+                CHECK(rx->wait_queue_ns>=-1);
+                if (rx->nonblocking || !hooks.audit_master_queue) CHECK(rx->wait_queue_ns==-1);
                 CHECK(rx->work.begin<=rx->receiving_us && rx->receiving_us<=rx->work.end);
             }
             CHECK(domain.drained_received_us<=domain.stopped_sent_us && domain.stopped_sent_us<=domain.stopped_received_us);

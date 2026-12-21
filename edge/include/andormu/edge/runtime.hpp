@@ -44,6 +44,7 @@ struct DomainReport {
         bool nonblocking = false;
         OpeningTrace::Operation wait{}, work{};
         Time receiving_us = 0;
+        Time wait_queue_ns = -1; // per batch, unavailable on nonblocking calls
     };
     Reception registration{}, readiness{};
     Time stop_sending_us = 0;

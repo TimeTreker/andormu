@@ -1451,7 +1451,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         DeploymentReport frame;
         struct alignas(64) OpeningCell { OpeningTrace sample; };
         const bool trace_commands = hooks.audit_handoffs || hooks.audit_activity || hooks.audit_dispatch;
-        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || trace_commands ? slices.size() : 0);
+        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || hooks.audit_master_queue || trace_commands ? slices.size() : 0);
         // Keep disjoint writable slices. The opening needs one cell per lane.
         // A full trace must also fit the extended last window, before fork.
         std::vector<std::size_t> offsets;
@@ -1544,6 +1544,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 return Diagnostic{Error::PlanMismatch,name,"missing stream preparation domain"};
             prepare_order[pos] = found->first-1;
         }
+        std::optional<detail::MasterQueue> queue;
+        if (hooks.audit_master_queue) queue.emplace();
         std::unique_ptr<detail::StreamMaster> successor;
         std::unique_ptr<RetiredFrame> previous;
         // Outlive the planner even when timing rejection skips storage_ready().
@@ -1730,7 +1732,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                                           total.windows ? layout.stream_ready_poll_us : 0,
                                           total.windows && loads.data() ? detail::LoadNotices{loads.data(),links.size()}
                                                                         : detail::LoadNotices{},
-                                          total.windows ? layout.stream_register_poll_us : 0);
+                                          total.windows ? layout.stream_register_poll_us : 0,queue ? &*queue : nullptr);
             if (openings.data()) frame.transition.supervised = now_us();
             if (promoting && hooks.takeover_trace) {
                 auto& trace = *hooks.takeover_trace;

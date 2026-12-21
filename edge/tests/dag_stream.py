@@ -723,6 +723,27 @@ for bad in (cold_rx+hot_send+traced, cold_send+hot_rx+traced,
     else:
         raise AssertionError("invalid Master batch accepted")
 
+queue_cold = cold_rx.replace(b" receptions", b" master_queue 1 45 -1 2 123 99 receptions")
+queue_hot = hot_rx.replace(b" receptions", b" master_queue 1 -1 110 2 0 110 receptions")
+queue_raw = queue_cold+queue_hot+traced
+queue_rows = pressure.parse(queue_raw, False, 2, {}, 3, 0, activation=True)["transitions"]
+queue_points = [d["receptions"] for d in queue_rows[1]["domains"]]
+assert queue_points[0]["register"]["wait"]["queue_ns"] is None
+assert queue_points[1]["register"]["wait"]["queue_ns"] == 0
+assert all(p["ready"]["wait"]["queue_ns"] == 110 for p in queue_points)
+for bad in (queue_cold+hot_rx+traced, cold_rx+queue_hot+traced,
+            queue_raw.replace(b"2 0 110 receptions", b"2 0 111 receptions"),
+            queue_raw.replace(b"1 -1 110", b"1 -2 110"),
+            queue_raw.replace(b"1 -1 110", b"1 9223372036854775808 110"),
+            queue_raw.replace(b"1 -1 110", b"2 -1 110"),
+            queue_raw.replace(b"1 -1 110", b"1 110")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Master queue evidence accepted")
+
 # A shared nonblocking poll can receive two Ready messages in one attempt.
 hot_poll = hot_rx.replace(b" receptions", b" ready_poll 213 1 2 receptions")
 hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14", b" 3 1 16 14")
@@ -759,7 +780,8 @@ for bad in (both.replace(b" register_poll 12 112 3 2", b""),
         raise AssertionError("invalid Register poll accepted")
 expired = cold_rx+hot_rx.replace(b" receptions", b" ready_poll 14 0 0 receptions")+traced
 assert pressure.parse(expired, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]["budget_us"] == 1
-for bad in (ready_record.replace(b" ready_poll 213 1 2", b""),
+for bad in (queue_cold+hot_poll.replace(b" receptions", b" master_queue 1 45 0 2 123 0 receptions")+traced,
+            ready_record.replace(b" ready_poll 213 1 2", b""),
             ready_record.replace(b"213 1 2", b"213 0 2"), ready_record.replace(b"213 1 2", b"213 1 1"),
             ready_record.replace(b"213 1 2", b"13 1 2"), ready_record.replace(b"213 1 2", b"1014 1 2"),
             ready_record.replace(b"2 0 13 12", b"2 1 13 12"),
