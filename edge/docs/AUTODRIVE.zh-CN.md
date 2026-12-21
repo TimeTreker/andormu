@@ -27,7 +27,7 @@ p=applications/autodrive
 python3 -B tools/check_dag_diagram.py docs/autodrive-8cpu.zh-CN.svg \
   "$p"/{dag,deployment-window-brief}.yaml "$p"/processes-disk-8cpu*.yaml
 python3 -B tools/check_dag_diagram.py docs/autodrive-chassis.zh-CN.svg \
-  "$p"/{dag,deployment-window-brief,processes-disk-chassis}.yaml
+  "$p"/{dag,deployment-window-brief}.yaml "$p"/processes-disk-chassis*.yaml
 ```
 
 ## 数据流

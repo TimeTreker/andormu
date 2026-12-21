@@ -299,6 +299,32 @@ python3 -B benchmarks/stream_boundary.py review/disk-chassis-seamless.jsonl \
   --timing --slack --exits --sync-threshold-us 2000
 ```
 
+### 窗内唤醒和连续漏槽
+
+`stream_profiles.py` 的 `missed_slot_runs` 只统计带逻辑序号的 `missed_slot`。每轮按节点去重和排序，报告有漏槽的轮次、至少连续两槽的轮次以及最长连续槽数。预算和截止超限只计入原事件统计。不同尝试之间不拼接。先前[车辆状态同进程对照](#车辆状态与下游同进程)每侧 256 次，IMU 连续漏槽轮次 15 → 11，最长 16 → 4。车辆状态连续漏槽轮次 9 → 18，最长均为 7。单轮漏槽总数与连续长度有别。
+
+[全窗自适应等待试验](../review/disk-8cpu-activation.jsonl)两侧均选择 [deployment-activation.yaml](../applications/autodrive/deployment-activation.yaml)，窗内也允许自适应等待，每进程最多三个工作线程参与轮询。每侧 128 次，从原布局到车辆状态同进程布局，IMU 事件 50 → 49，车辆状态事件 19 → 35，车辆状态连续漏槽轮次 0 → 1。收集 P95 从 1,128 降至 487 µs，请求至持久化 P95 从 2,186 升至 2,826 µs。提交 72 → 78，按时 10 → 14。另有[独立验收](../review/disk-activation-recovery.jsonl)，[64 次](../review/disk-activation-seamless.jsonl)中 48 次到达注入点，8 次按时。没有同期交叉比较两种 Deployment，不能据此断言全窗自适应等待更好。
+
+[只改提前等待范围](../review/disk-8cpu-narrow.jsonl)的试验回到 [deployment-window-brief.yaml](../applications/autodrive/deployment-window-brief.yaml)。对照车辆状态同进程配置和[只给 IMU 增加窗内提前量](../applications/autodrive/processes-disk-chassis-imu.yaml)。两份 YAML 仅 `interior_poll_lanes` 不同，均不提前执行。此处的提前量针对派发器。
+
+| 每侧 96 轮 | IMU 受影响轮次 / 事件 | 车辆状态受影响轮次 / 事件 | 车辆状态连续漏槽轮次 / 最长 | 提交 | 收集 P95 | 请求至持久化 P95 | 按时 |
+|---|---|---|---|---|---|---|---|
+| IMU 和车辆状态 | 14 / 15 | 14 / 26 | 6 / 5 | 68 | 500 | 1,837 | 15 |
+| 仅 IMU | 8 / 20 | 16 / 25 | 3 / 5 | 72 | 583 | 2,763 | 18 |
+
+IMU 最长连续漏槽从 1 增至 10。收集与请求至持久化 P95 的单位均为 µs，仅统计已提交样本。
+
+[仅 IMU 提前与原布局对照](../review/disk-8cpu-isolated.jsonl)每侧 128 次，IMU 事件 36 → 29，车辆状态事件 23 → 28。收集 P95 从 1,365 降至 519 µs，但正文同步 P95 从 666 升至 2,183 µs，请求至持久化 P95 从 2,701 升至 2,845 µs。提交 89 → 98，按时 12 → 15。[独立验收](../review/disk-imu-only-recovery.jsonl)的 [64 次尝试](../review/disk-imu-only-seamless.jsonl)中，44 次注入，9 次按时。18 次在意图发布时耗尽余量，10 次在旧主退出时耗尽。
+
+本轮四组独立验收都是同一 100 ms Mock 图，CPU 12–19，使用磁盘上的全新目录。各组均未达标。它们在不同时间运行，不能按通过数给配置排名。继续保留默认配置、原有任务时限及所有持久化检查。下一步需要在固定的同机竞争负载下分离线程等待和文件系统等待，重点复核车辆状态连续漏槽、旧主退出和意图目录同步。
+
+```bash
+for run in activation narrow isolated
+do
+  python3 -B benchmarks/stream_profiles.py "review/disk-8cpu-$run.jsonl"
+done
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

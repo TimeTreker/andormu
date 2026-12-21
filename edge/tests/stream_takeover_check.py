@@ -673,6 +673,8 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["passed"], 7)
             self.assertEqual(result[key]["timing_attempts"], {"group/a": 1})
             self.assertEqual(result[key]["timing_events"], {"group/a": 2})
+            self.assertEqual(result[key]["missed_slot_runs"], {
+                "group/a": dict(attempts=1, consecutive_attempts=1, longest=2)})
             self.assertEqual(result[key]["latency"]["save_us"]["n"], 7)
             # A legacy sample with no storage trace is not a zero wait.
             self.assertEqual(result[key]["latency"]["prewrite_sync_us"], distribution([20]))
@@ -685,6 +687,20 @@ class Takeover(unittest.TestCase):
                 compare(map(json.dumps, batch + [bad, *rows, totals]))
         with self.assertRaises(ValueError):
             compare(map(json.dumps, batch[:-1]))
+
+    def test_missed_slot_runs(self):
+        from stream_profiles import profile
+
+        def missed(*ticks):
+            return dict(result="no_cut", timing_details=[
+                dict(task=f"source/{i}", constraint="missed_slot") for i in ticks])
+
+        first = missed(4, 1, 4, 3, 6)
+        first["timing_details"].append(dict(task="source/2", constraint="deadline"))
+        result = profile([first, missed(7, 9), dict(result="no_cut")])
+        self.assertEqual(result["missed_slot_runs"], {
+            "source": dict(attempts=2, consecutive_attempts=1, longest=2)})
+        self.assertEqual(result["timing_events"], {"source": 8})
 
     def test_timing_offsets(self):
         header = dict(rounds=4, max_first_start_us=80, mode="paired", sha256={})

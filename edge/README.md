@@ -4,6 +4,8 @@ Follow the [delivery checklist](docs/DELIVERY.zh-CN.md) for verified scope and o
 
 **C++17 · Architecture v0.11 · Host reference implementation**
 
+[Runtime and standby diagram](docs/architecture.zh-CN.svg) · [8 CPU data flow with local IMU](docs/autodrive-8cpu.zh-CN.svg) · [8 CPU data flow with local vehicle status](docs/autodrive-chassis.zh-CN.svg) · [Host measurements](docs/ACCEPTANCE.zh-CN.md#车辆状态与下游同进程)
+
 Andormu Edge targets real-time computation on a vehicle computer. The host reference expands periodic templates, compiles finite graphs, independently checks static reservations and runs either virtual replay or real C++ callbacks on explicitly registered CPU lanes. Linux hosts can run CPU slices in separate processes. A static Global Scheduler controls exclusive grants. GPU Exec supports a scripted backend and an optional CUDA backend in one exclusive GPU lane, including a Linux worker in a separate process. This reference sends no vehicle commands.
 
 The [autonomous driving DAG](docs/AUTODRIVE.zh-CN.md) separates [topology](applications/autodrive/dag.yaml), [deployment](applications/autodrive/deployment.yaml) and [mock data](applications/autodrive/mock.yaml). All 15 modules use test data. Each JSON line identifies the task, upstream instances, logical time and output fields. See the [DAG review and diagrams](review/DAG.zh-CN.md) for the original C++ test graphs and CUDA process assignments.

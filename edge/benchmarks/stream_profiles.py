@@ -18,19 +18,37 @@ def distribution(samples):
     return dict(n=n, median=median(ordered), p95=ordered[(95*n-1)//100], maximum=ordered[-1])
 
 
+def longest_run(ticks):
+    # Task IDs carry logical ticks. Receipts can arrive out of order.
+    previous = None
+    run = longest = 0
+    for tick in sorted(ticks):
+        run = run + 1 if previous is not None and tick == previous + 1 else 1
+        longest = max(longest, run)
+        previous = tick
+    return longest
+
+
 def profile(rows):
     # One failure can generate multiple receipts on the same node. Keep
     # module incidence separate from the event count and the trial total.
     affected, events, costs = Counter(), Counter(), defaultdict(list)
+    misses = defaultdict(list)
     committed = passed = traced = 0
     for row in rows:
         if row["result"] == "no_cut":
             if "timing_details" in row:
                 traced += 1
                 nodes = []
+                missed = defaultdict(set)
                 for event in row["timing_details"]:
                     name, _, tick = event["task"].rpartition("/")
-                    nodes.append(name if name and tick.isdecimal() else event["task"])
+                    indexed = name and tick.isdecimal()
+                    nodes.append(name if indexed else event["task"])
+                    if indexed and event["constraint"] == "missed_slot":
+                        missed[name].add(int(tick))
+                for name, ticks in missed.items():
+                    misses[name].append(longest_run(ticks))
                 affected.update(set(nodes))
                 events.update(nodes)
             continue
@@ -55,6 +73,8 @@ def profile(rows):
             costs["intent_directory_us"].append(intent["directory_end_us"] - intent["directory_begin_us"])
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
                 timing_attempts=dict(affected), timing_events=dict(events),
+                missed_slot_runs={k: dict(attempts=len(runs), consecutive_attempts=sum(n > 1 for n in runs),
+                                          longest=max(runs)) for k, runs in misses.items()},
                 latency={k: distribution(v) for k, v in costs.items()})
 
 
