@@ -26,6 +26,32 @@ def send_path(prior, current):
                 after_close_us=current["preparation"]["previous_served_us"]-close["end_us"])
 
 
+def master_path(window):
+    """Keep one wait per successful poll and independent message intervals.
+
+    Register's observed sender return and entry to supervision may overlap
+    this poll. Clip the diagnostic split, not the measured thread activity.
+    """
+    batches = {}
+    for domain in window["domains"]:
+        for kind, point in domain["receptions"].items():
+            wait = point["wait"]
+            accepted = domain[kind+"_received_us"]
+            start = domain["ready_sent_us"]
+            if kind == "register":
+                start = min(accepted, max(window["supervising_us"], domain["preparation"]["register_sent_us"]))
+            polling = max(start, wait["begin_us"])
+            returned = max(start, wait["end_us"])
+            receiving = max(start, point["receiving_us"])
+            spans = dict(before_poll=polling-start, poll=returned-polling,
+                         dispatch=receiving-returned, receive=accepted-receiving)
+            batch = batches.setdefault(point["batch"], dict(batch=point["batch"], wait=wait,
+                                                            nonblocking=point["nonblocking"], messages=[]))
+            batch["messages"].append(dict(domain=domain["domain"], kind=kind, start_us=start,
+                                          accepted_us=accepted, intervals_us=spans, work=point["work"]))
+    return [batches[key] for key in sorted(batches)]
+
+
 def worker_path(window, domain):
     """Disjoint wall intervals through Ready. Clip overlaps, keep full send time separately."""
     if type(domain) is not int or not 1 <= domain <= len(window["domains"]):
@@ -119,6 +145,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                 continue
             domain = owner[0 if run["deployment"] == "a" else 1] if isinstance(owner, tuple) else owner
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
+            if "receptions" in windows[j]["domains"][0]:
+                row["master"] = master_path(windows[j])
             if worker is not None:
                 path = worker_path(windows[j], worker)
                 prior = windows[j-1]

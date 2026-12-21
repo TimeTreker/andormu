@@ -448,19 +448,62 @@ def worker_preparation(fields, window, previous):
                                      activity=activity)
 
 
+def operation(values, low, high):
+    start, end, first, last, *usage = values
+    if (not low <= start <= end <= high or not -1 <= first < 2**31 or not -1 <= last < 2**31):
+        raise ValueError("invalid operation interval or CPU")
+    # Cold registration can precede the logical origin.
+    return dict(begin_us=start, end_us=end, begin_cpu=first, end_cpu=last,
+                activity=thread_activity(usage, 0, end-start))
+
+
+def reception_trace(fields, window):
+    """Each successful poll covers a batch of peers in descriptor order."""
+    width = 35
+    if len(fields) != width * len(window["domains"]):
+        raise ValueError("incomplete Master reception trace")
+    batches = defaultdict(list)
+    for i, domain in enumerate(window["domains"]):
+        key, *fields_for_peer = map(int, fields[i*width:(i+1)*width])
+        if key != domain["domain"]:
+            raise ValueError("unexpected Master reception domain")
+        domain["receptions"] = {}
+        for kind, values in (("register", fields_for_peer[:17]), ("ready", fields_for_peer[17:])):
+            batch, polling, receiving = values[:3]
+            sent = domain["registered_us" if kind == "register" else "ready_sent_us"]
+            accepted = domain[kind+"_received_us"]
+            floor = window["supervising_us"] if kind == "register" else domain["load_sending_us"]
+            wait = operation(values[3:10], floor, receiving)
+            work = operation(values[10:], wait["end_us"], accepted)
+            if (not 1 <= batch < 2**64 or polling not in (0, 1) or
+                    not sent <= wait["end_us"] or not work["begin_us"] <= receiving <= work["end_us"]):
+                raise ValueError("invalid Master reception")
+            current = dict(batch=batch, nonblocking=bool(polling), receiving_us=receiving, wait=wait, work=work)
+            domain["receptions"][kind] = current
+            last = domain["load_sending_us"] if kind == "register" else accepted
+            batches[batch].append((current, last))
+        if domain["receptions"]["register"]["batch"] >= domain["receptions"]["ready"]["batch"]:
+            raise ValueError("Ready must follow Register in a later poll")
+
+    end = window["supervising_us"]
+    for _, peers in sorted(batches.items()):
+        first = peers[0][0]
+        if first["wait"]["begin_us"] < end:
+            raise ValueError("overlapping Master polls")
+        for point, last in peers:
+            if (point["wait"] != first["wait"] or point["nonblocking"] != first["nonblocking"] or
+                    point["work"]["begin_us"] != first["work"]["begin_us"] or
+                    point["work"]["begin_cpu"] != first["work"]["begin_cpu"] or
+                    point["receiving_us"] < end):
+                raise ValueError("inconsistent Master poll batch")
+            end = last
+
+
 def send_trace(fields, window, previous):
     """Join the previous Stopped and descriptor close only on the next drain."""
     width = 25 if previous else 11
     if len(fields) != width*len(window["domains"]):
         raise ValueError("incomplete send trace")
-
-    def operation(values, low, high):
-        start, end, first, last, *usage = values
-        if (not low <= start <= end <= high or not -1 <= first < 2**31 or not -1 <= last < 2**31):
-            raise ValueError("invalid operation interval or CPU")
-        # Cold registration can precede the logical origin.
-        return dict(begin_us=start, end_us=end, begin_cpu=first, end_cpu=last,
-                    activity=thread_activity(usage, 0, end-start))
 
     for i, domain in enumerate(window["domains"]):
         key, register_cpu, stopped_cpu, stopped_sent, *values = map(int, fields[i*width:(i+1)*width])
@@ -488,6 +531,14 @@ def activation_row(line, previous):
     fields = line.split()
     if len(fields) < 11:
         raise ValueError("short activation row")
+    receptions = None
+    if "receptions" in fields:
+        mark = fields.index("receptions")
+        fields, receptions = fields[:mark], fields[mark+1:]
+        if "sends" not in fields:
+            raise ValueError("missing Master reception context")
+    if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
+        raise ValueError("inconsistent Master reception trace")
     sends = None
     if "sends" in fields:
         mark = fields.index("sends")
@@ -544,6 +595,8 @@ def activation_row(line, previous):
         worker_preparation(worker_fields, result, previous)
     if sends is not None:
         send_trace(sends, result, previous)
+    if receptions is not None:
+        reception_trace(receptions, result)
     if stop_fields is not None:
         domain, until, attempts, received = map(int, stop_fields)
         if (not 1 <= domain <= n or not 0 <= attempts < 2**64 or received not in (0, 1) or

@@ -32,6 +32,15 @@ struct DomainReport {
     Time activate_sending_us = 0, drained_received_us = 0, stopped_received_us = 0;
     Time stopped_sent_us = 0;
     int register_cpu = -1, stopped_cpu = -1; // Master at acceptance, opening audit only
+    // Several peers can share one successful poll. Work is cumulative from
+    // its return through this message's inbox check, never additive by peer.
+    struct Reception {
+        std::uint64_t batch = 0;
+        bool nonblocking = false;
+        OpeningTrace::Operation wait{}, work{};
+        Time receiving_us = 0;
+    };
+    Reception registration{}, readiness{};
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling

@@ -99,20 +99,31 @@ using namespace std::chrono;
 using Clock = steady_clock;
 Time now() { return duration_cast<microseconds>(Clock::now().time_since_epoch()).count(); }
 
+class ActivityObservation {
+    Clock::time_point start = Clock::now();
+    int cpu = sched_getcpu();
+    detail::ThreadReading before;
+    bool sampled = before.sample();
+public:
+    OpeningTrace::Operation read() const {
+        OpeningTrace::Operation trace;
+        detail::ThreadReading after;
+        const bool measured = sampled && after.sample();
+        trace.end_cpu = sched_getcpu();
+        const auto finish = Clock::now();
+        trace.begin_cpu = cpu;
+        trace.begin = duration_cast<microseconds>(start.time_since_epoch()).count();
+        trace.end = duration_cast<microseconds>(finish.time_since_epoch()).count();
+        if (measured) after.record(before,duration_cast<nanoseconds>(finish-start).count(),trace);
+        return trace;
+    }
+};
+
 template<class Fn>
 void observe_operation(OpeningTrace::Operation& trace,Fn fn) {
-    detail::ThreadReading before,after;
-    trace = {};
-    const auto start = Clock::now();
-    trace.begin_cpu = sched_getcpu();
-    const bool sampled = before.sample();
+    const ActivityObservation observation;
     fn();
-    const bool measured = sampled && after.sample();
-    trace.end_cpu = sched_getcpu();
-    const auto finish = Clock::now();
-    trace.begin = duration_cast<microseconds>(start.time_since_epoch()).count();
-    trace.end = duration_cast<microseconds>(finish.time_since_epoch()).count();
-    if (measured) after.record(before,duration_cast<nanoseconds>(finish-start).count(),trace);
+    trace = observation.read();
 }
 
 struct Link {
@@ -299,6 +310,10 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
         ++result.renewals;
         return Status::Ok;
     };
+    const bool audit = !peers.empty() && peers.front().audit_sends;
+    std::uint64_t batch = 0;
+    std::optional<ActivityObservation> waiting,processing;
+    OpeningTrace::Operation observed_wait;
     std::size_t ready = 0, stopped = 0;
     while (stopped < peers.size()) {
         const auto at = now();
@@ -326,12 +341,19 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
         auto& tail = result.stop_poll;
         const bool polling = tail.domain && checking<tail.until_us;
         if (polling) ++tail.attempts;
+        const bool opening = audit && !result.activation;
+        if (opening) waiting.emplace();
         const int n = ::poll(wait.data(),wait.size(),polling ? 0 : static_cast<int>(left));
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) return fault(Status::Lost,SupervisionFault::Worker);
         if (!n) {
             if (polling) detail::pause_worker();
             continue;
+        }
+        if (opening) {
+            observed_wait = waiting->read();
+            processing.emplace();
+            ++batch;
         }
         // Supervision wins ties with progress. No worker or monitor traffic
         // can extend another worker's deadline.
@@ -349,6 +371,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 return fault(Status::Timeout,SupervisionFault::Supervisor);
             if (now()>=p.deadline) return fault(Status::Timeout,SupervisionFault::ProgressTimeout,domain);
             Message m{};
+            const auto receiving = opening ? now() : 0;
             auto status = p.link.channel.receive(p.link.peer,m,milliseconds(0));
             if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
             if (m.kind==Kind::Timing) {
@@ -369,6 +392,10 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             status = p.link.inbox.accept(m);
             if (status==Status::Duplicate) continue;
             if (status!=Status::Ok) return fault(status,SupervisionFault::Worker,domain);
+            if (opening && (m.kind==Kind::Register || m.kind==Kind::Ready)) {
+                auto& point = m.kind==Kind::Register ? p.report.registration : p.report.readiness;
+                point = {batch,polling,observed_wait,processing->read(),receiving};
+            }
             status = p.apply(m,result.activation);
             if (status!=Status::Ok && status!=Status::Duplicate)
                 return fault(status,SupervisionFault::Worker,domain);

@@ -645,6 +645,36 @@ for bad in (cold_send+hot_workers+traced, cold_workers+hot_send+traced,
         pass
     else:
         raise AssertionError("invalid send evidence accepted")
+# The first two registrations arrive in opposite batches. Later a
+# single poll observes both Ready messages, processed in domain order.
+def reception(batch, begin, end, at, done):
+    return (f" {batch} 0 {at} {begin} {end} 2 2 90 0 0 {end} {done} 2 3 130 0 1").encode()
+
+cold_rx = (cold_send.rstrip()+b" receptions 1"+reception(2, -43, -43, -43, -43)+
+           reception(3, -42, -35, -34, -33)+b" 2"+reception(1, -47, -45, -44, -44)+
+           reception(4, -32, -30, -29, -28)+b"\n")
+hot_rx = (hot_send.rstrip()+b" receptions 1"+reception(1, 12, 12, 12, 12)+
+          reception(3, 14, 15, 15, 16)+b" 2"+reception(2, 12, 12, 13, 13)+
+          reception(3, 14, 15, 16, 16)+b"\n")
+rx_record = cold_rx+hot_rx+traced
+rx_windows = pressure.parse(rx_record, False, 2, {}, 3, 0, activation=True)["transitions"]
+for bad in (cold_rx+hot_send+traced, cold_send+hot_rx+traced,
+            rx_record.replace(b"receptions 1", b"receptions 2"),
+            rx_record.replace(b"1 0 -44 -47", b"1 0 -44 -48"),
+            rx_record.replace(b"3 0 16 14 15", b"3 0 16 13 15"),
+            rx_record.replace(b"3 0 16 14", b"3 0 15 14"),
+            rx_record.replace(b"3 0 16 14", b"2 0 16 14"),
+            rx_record.replace(b"3 0 16 14", b"3 2 16 14"),
+            rx_record.replace(b"2 0 13 12", b"2 0 13 11"),
+            rx_record.replace(b"2 2 90", b"2 2 2000"),
+            rx_record.replace(b"130 0 1\n", b"130 0\n")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Master batch accepted")
+
 last_drain = cold_workers.replace(b"-20 1 4 6", b"-20 1 5 6")
 polled = last_drain.rstrip()+b" stop_poll 2 55 4 1\n"+hot_workers+traced
 stop = pressure.parse(polled, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]
@@ -721,6 +751,13 @@ with TemporaryDirectory() as tmp:
             replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
         assert pressure.summarize(activated, replay) == data["groups"]
         import stream_activation
+        assert [b["batch"] for b in stream_activation.master_path(rx_windows[0])] == [1, 2, 3, 4]
+        first_rx, second_rx, ready_rx = stream_activation.master_path(rx_windows[1])
+        assert sum(first_rx["messages"][0]["intervals_us"].values()) == 0
+        assert second_rx["messages"][0]["intervals_us"]["dispatch"] == 1
+        assert [m["domain"] for m in ready_rx["messages"]] == [1, 2]
+        assert ready_rx["wait"]["activity"]["cpu_ns"] == 90
+        assert ready_rx["messages"][1]["work"]["activity"]["involuntary"] == 1
         observed, = stream_activation.samples([dict(parsed_transitions, transitions=sent_windows, deployment="a")],
                                                 {"c/0": (20, 2)}, "c", 1, worker=1)
         ops = observed["worker"]["operations"]

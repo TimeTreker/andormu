@@ -118,6 +118,16 @@ int main(int argc,char** argv) {
                         operation(p.previous_close);
                     }
                 }
+                std::cout << " receptions";
+                for (const auto& [id,d] : frame.runtime.domains) {
+                    std::cout << ' ' << id;
+                    for (auto point : {&d.registration,&d.readiness}) {
+                        std::cout << ' ' << point->batch << ' ' << point->nonblocking
+                                  << ' ' << point->receiving_us-origin;
+                        operation(point->wait);
+                        operation(point->work);
+                    }
+                }
                 std::cout << '\n';
             }
             struct Inputs {

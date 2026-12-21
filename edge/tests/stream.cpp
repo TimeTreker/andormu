@@ -476,6 +476,15 @@ void exercise(Fault f) {
             CHECK(prep.planned<=domain.registered_us && domain.registered_us<=prep.register_sent);
             CHECK(prep.register_sent<=prep.load_waiting && prep.load_waiting<=t.load_received);
             CHECK(domain.register_cpu>=-1 && domain.stopped_cpu>=-1);
+            const auto& reg_rx = domain.registration;
+            const auto& ready_rx = domain.readiness;
+            CHECK(reg_rx.batch && reg_rx.batch<ready_rx.batch);
+            CHECK(w.supervising<=reg_rx.wait.begin && domain.load_sending_us<=ready_rx.wait.begin);
+            CHECK(reg_rx.work.end<=domain.register_received_us && ready_rx.work.end<=domain.ready_received_us);
+            for (auto rx : {&reg_rx,&ready_rx}) {
+                CHECK(!rx->nonblocking && rx->wait.begin<=rx->wait.end && rx->wait.end<=rx->work.begin);
+                CHECK(rx->work.begin<=rx->receiving_us && rx->receiving_us<=rx->work.end);
+            }
             CHECK(domain.drained_received_us<=domain.stopped_sent_us && domain.stopped_sent_us<=domain.stopped_received_us);
             const auto& reg = prep.registration;
             CHECK(prep.planned<=reg.begin && reg.begin<=domain.registered_us);
