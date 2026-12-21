@@ -437,6 +437,7 @@ void exercise(Fault f) {
     std::map<std::uint64_t,Time> previous_stop;
     hooks.audit_locks = f==Fault::Drop;
     hooks.audit_master_queue = f==Fault::Drop;
+    hooks.audit_worker_queue = f==Fault::Drop;
     hooks.audit_receipts = !hooks.audit_locks;
     hooks.audit_bindings = true;
     hooks.audit_dispatch = f==Fault::Drop;
@@ -530,6 +531,14 @@ void exercise(Fault f) {
             const auto& reg = prep.registration;
             CHECK(prep.planned<=reg.begin && reg.begin<=domain.registered_us);
             CHECK(prep.register_sent<=reg.end && reg.end<=prep.load_waiting);
+            const auto& load = prep.load;
+            CHECK(load.queue_ns>=-1 && reg.queue_ns>=-1);
+            if (hooks.audit_worker_queue) {
+                CHECK(reg.end<=load.begin && load.begin<=prep.load_waiting);
+                CHECK(t.load_received<=load.end && load.end<=domain.ready_sent_us);
+                CHECK(load.begin_cpu>=-1 && load.end_cpu>=-1);
+                if (load.cpu_ns>=0) CHECK(load.cpu_ns<(load.end-load.begin+1)*1000);
+            } else CHECK(!load.begin && !load.end && load.queue_ns==-1 && reg.queue_ns==-1);
             if (i) {
                 CHECK(prep.previous_stop.begin<=previous_stop.at(id) && previous_stop.at(id)<=prep.previous_stop.end);
                 CHECK(prep.previous_stop.end<=prep.previous_close.begin && prep.previous_close.end<=prep.previous_served);

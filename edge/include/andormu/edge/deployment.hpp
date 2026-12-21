@@ -283,6 +283,7 @@ struct StreamHooks {
     std::uint64_t sample_hint_version = 0; // with commit_trace only, zero disables sampling
     std::uint64_t sample_stop_version = 0; // checkpoint only, per-launch version, zero disables sampling
     bool audit_master_queue = false; // include openings and sample blocking Master polls only
+    bool audit_worker_queue = false; // include openings and sample dispatcher Register and Load
 };
 struct StreamReport {
     Time windows = 0;

@@ -89,6 +89,7 @@ struct OpeningTrace {
         Time begin = 0, end = 0;
         int begin_cpu = -1, end_cpu = -1;
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
+        Time queue_ns = -1; // optional thread run queue delta on Register and Load
     };
     struct Preparation {
         // Previous serve return through the next command wait, on one
@@ -99,7 +100,7 @@ struct OpeningTrace {
         Time planned = 0, register_sent = 0, load_waiting = 0;
         // Stopped can reach the Master before the sending call returns.
         // Publish those observations only with the next window's drain.
-        Operation registration{}, previous_stop{}, previous_close{};
+        Operation registration{}, previous_stop{}, previous_close{}, load{};
     } preparation{};
 };
 

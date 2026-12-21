@@ -20,16 +20,21 @@ struct LoadNotices {
     }
 };
 
-// Owned by the dispatching thread after fork. Only the live Master
-// observes it. Unavailable procfs counters never enter the control path.
-class MasterQueue {
+// Opened by the measured thread after fork. Keep this thread's fd
+// private. Unavailable procfs counters never enter the control path.
+class ThreadQueue {
     int fd_ = -1;
 public:
-    MasterQueue();
-    ~MasterQueue();
-    MasterQueue(const MasterQueue&) = delete;
-    MasterQueue& operator=(const MasterQueue&) = delete;
+    ThreadQueue();
+    ~ThreadQueue();
+    ThreadQueue(const ThreadQueue&) = delete;
+    ThreadQueue& operator=(const ThreadQueue&) = delete;
     Time sample() const;
+    Time delta(Time before) const {
+        if (before<0) return -1;
+        const auto after = sample();
+        return after>=before ? after-before : -1;
+    }
 };
 
 // Single-use window for a rolling stream. The planner owns successor plans,
@@ -45,6 +50,6 @@ public:
     RuntimeReport start(RunId,Time boundary,Time origin,std::chrono::milliseconds timeout,
                         std::chrono::milliseconds lead,const ActivationGuard&,Time stop_poll_us=0,
                         bool audit_sends=false,Time ready_poll_us=0,LoadNotices loads={},
-                        Time register_poll_us=0,const MasterQueue* queue=nullptr);
+                        Time register_poll_us=0,const ThreadQueue* queue=nullptr);
 };
 }  // namespace andormu::edge::detail

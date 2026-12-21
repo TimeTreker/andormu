@@ -943,7 +943,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
                   const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs,
                   std::size_t capacity,bool audit_activity,bool audit_dispatch,bool audit_locks,
-                  detail::LoadNotice* load_notice,WorkerStop* stop_trace,std::uint64_t sample_stop_version) {
+                  bool audit_worker_queue,detail::LoadNotice* load_notice,
+                  WorkerStop* stop_trace,std::uint64_t sample_stop_version) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -951,7 +952,10 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         TemplateGraph local{dag.graph.revision,{},dag.graph.cpu};
         for (const auto& t : dag.graph.tasks)
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
+        std::optional<detail::ThreadQueue> queue;
+        if (audit_worker_queue) queue.emplace();
         detail::CpuRotation rotation;
+        if (queue) rotation.queue = &*queue;
         rotation.control_check = exchange.control_check();
         rotation.load_notice = load_notice;
         rotation.audit_bindings = plan.bindings;
@@ -1491,7 +1495,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         DeploymentReport frame;
         struct alignas(64) OpeningCell { OpeningTrace sample; };
         const bool trace_commands = hooks.audit_handoffs || hooks.audit_activity || hooks.audit_dispatch;
-        PhaseBuffer<OpeningCell> openings(hooks.audit_openings || hooks.audit_master_queue || trace_commands ? slices.size() : 0);
+        const bool trace_openings = hooks.audit_openings || hooks.audit_master_queue || hooks.audit_worker_queue;
+        PhaseBuffer<OpeningCell> openings(trace_openings || trace_commands ? slices.size() : 0);
         // Keep disjoint writable slices. The opening needs one cell per lane.
         // A full trace must also fit the extended last window, before fork.
         std::vector<std::size_t> offsets;
@@ -1537,6 +1542,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                                           handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr,
                                           trace_commands ? offsets.at(owner.domain)-offsets.at(owner.domain-1) : 0,
                                           hooks.audit_activity,hooks.audit_dispatch,hooks.audit_locks,
+                                          hooks.audit_worker_queue,
                                           loads.data() ? &loads.data()[owner.domain-1] : nullptr,
                                           stops.data() ? &stops.data()[owner.domain-1] : nullptr,
                                           hooks.sample_stop_version)); }
@@ -1584,7 +1590,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 return Diagnostic{Error::PlanMismatch,name,"missing stream preparation domain"};
             prepare_order[pos] = found->first-1;
         }
-        std::optional<detail::MasterQueue> queue;
+        std::optional<detail::ThreadQueue> queue;
         if (hooks.audit_master_queue) queue.emplace();
         std::unique_ptr<detail::StreamMaster> successor;
         std::unique_ptr<RetiredFrame> previous;

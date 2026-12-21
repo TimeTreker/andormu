@@ -121,10 +121,13 @@ public:
 };
 
 template<class Fn>
-void observe_operation(OpeningTrace::Operation& trace,Fn fn) {
+void observe_operation(OpeningTrace::Operation& trace,Fn fn,const detail::ThreadQueue* queue=nullptr) {
     const ActivityObservation observation;
+    const auto before = queue ? queue->sample() : -1;
     fn();
+    const auto delta = queue ? queue->delta(before) : -1;
     trace = observation.read();
+    trace.queue_ns = delta;
 }
 
 struct Link {
@@ -270,7 +273,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
                  const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us,
-                 detail::LoadNotices loads,Time register_poll_us,const detail::MasterQueue* queue) {
+                 detail::LoadNotices loads,Time register_poll_us,const detail::ThreadQueue* queue) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -379,8 +382,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             continue;
         }
         if (opening) {
-            const auto after = queued>=0 ? queue->sample() : -1;
-            observed_queue = queued>=0 && after>=queued ? after-queued : -1;
+            observed_queue = queued>=0 ? queue->delta(queued) : -1;
             observed_wait = waiting->read();
             processing.emplace();
             ++batch;
@@ -527,7 +529,7 @@ struct MasterWindow {
     bool prepared = false;
     Time stop_poll_us = 0, ready_poll_us = 0, register_poll_us = 0;
     LoadNotices loads;
-    const MasterQueue* queue = nullptr;
+    const ThreadQueue* queue = nullptr;
     struct Publication {
         const CpuExchange& exchange;
         const std::string& id;
@@ -590,10 +592,10 @@ bool MasterWindow::inspect(bool rolling,bool guarded,bool allow_remote) {
     return true;
 }
 
-MasterQueue::MasterQueue() : fd_(::open("/proc/thread-self/schedstat",O_RDONLY|O_CLOEXEC)) {}
-MasterQueue::~MasterQueue() { if (fd_>=0) ::close(fd_); }
+ThreadQueue::ThreadQueue() : fd_(::open("/proc/thread-self/schedstat",O_RDONLY|O_CLOEXEC)) {}
+ThreadQueue::~ThreadQueue() { if (fd_>=0) ::close(fd_); }
 
-Time MasterQueue::sample() const {
+Time ThreadQueue::sample() const {
     if (fd_<0) return -1;
     char line[128];
     const auto n = ::pread(fd_,line,sizeof(line),0);
@@ -624,7 +626,7 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
                                   milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends,
                                   Time ready_poll_us,LoadNotices loads,Time register_poll_us,
-                                  const MasterQueue* queue) {
+                                  const ThreadQueue* queue) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
@@ -774,7 +776,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         observe_operation(rotation->preparation.registration,[&] {
             status = link.send(Kind::Register,0,{},0,false,&registered);
             rotation->preparation.register_sent = now();
-        });
+        },rotation->queue);
     } else status = link.send(Kind::Register,0,{},0,false,&registered);
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
@@ -878,10 +880,15 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         // Charge send time and retries to one non-renewable polling interval.
         const auto budget = prepared && boundary && !rotation->restore ? rotation->load_poll_us : 0;
         const auto until = budget>0 && budget<=1000 && registered<=INT64_MAX-budget ? registered+budget : 0;
-        if (opening) rotation->preparation.load_waiting = now();
-        status = link.expect(Kind::Load,m,timeout,until);
+        auto load = [&] {
+            if (opening) rotation->preparation.load_waiting = now();
+            status = link.expect(Kind::Load,m,timeout,until);
+            if (opening && status==Status::Ok) load_received = now();
+        };
+        if (opening && rotation->queue)
+            observe_operation(rotation->preparation.load,load,rotation->queue);
+        else load();
         if (status!=Status::Ok) return {status,{}};
-        if (opening) load_received = now();
         if (rotation->load_notice)
             rotation->load_notice->version.store(slice.run.version,std::memory_order_release);
     }

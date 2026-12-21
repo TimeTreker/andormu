@@ -16,6 +16,8 @@ int reject(const Diagnostic& issue) {
 }  // namespace
 
 int main(int argc,char** argv) {
+    const bool worker_queue = (argc==9 || argc==10) && std::string_view(argv[argc-1])=="--worker-queue";
+    if (worker_queue) --argc;
     const bool queue = argc==9 && std::string_view(argv[8])=="--master-queue";
     if (queue) --argc;
     const bool activation = argc==8 && std::string_view(argv[7])=="--activation";
@@ -34,8 +36,8 @@ int main(int argc,char** argv) {
     const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
-    if ((argc!=6 && !phases && !stream) || (activation && !openings) || (queue && !activation)) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch|--stream-waits|--stream-locks] [--activation [--master-queue]]\n";
+    if ((argc!=6 && !phases && !stream) || (activation && !openings) || ((queue || worker_queue) && !activation)) {
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch|--stream-waits|--stream-locks] [--activation [--master-queue] [--worker-queue]]\n";
         return 2;
     }
     Time windows = 0;
@@ -66,12 +68,13 @@ int main(int argc,char** argv) {
         hooks.audit_bindings = bindings;
         hooks.audit_openings = openings;
         hooks.audit_master_queue = queue;
+        hooks.audit_worker_queue = worker_queue;
         hooks.audit_handoffs = handoffs;
         hooks.audit_activity = activity;
         hooks.audit_dispatch = dispatch;
         hooks.audit_locks = locks;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,waits,locks,activation,queue,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,waits,locks,activation,queue,worker_queue,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
             // One row per window, separate from the per-task receipt format.
             // Align all stamps to the first activation, including early work.
@@ -143,6 +146,14 @@ int main(int argc,char** argv) {
                     std::cout << " master_queue";
                     for (const auto& [id,d] : frame.runtime.domains)
                         std::cout << ' ' << id << ' ' << d.registration.wait_queue_ns << ' ' << d.readiness.wait_queue_ns;
+                }
+                if (worker_queue) {
+                    std::cout << " worker_queue";
+                    for (const auto& [id,t] : frame.openings) {
+                        const auto& p = t.preparation;
+                        std::cout << ' ' << id << ' ' << p.registration.queue_ns << ' ' << p.load.queue_ns;
+                        operation(p.load);
+                    }
                 }
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {

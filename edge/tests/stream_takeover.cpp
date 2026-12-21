@@ -526,7 +526,7 @@ int main(int argc,char** argv) {
             const bool measured = audit_parent && before.sample();
             // Keep the same thread counter open across waitid. Include both
             // open and close in the sampled interval, before consuming status.
-            std::optional<detail::MasterQueue> queue;
+            std::optional<detail::ThreadQueue> queue;
             if (audit_parent) queue.emplace();
             const auto queued = queue ? queue->sample() : -1;
             if (audit_parent) wait_entry = now();
@@ -534,15 +534,14 @@ int main(int argc,char** argv) {
             while (observed_status<0 && errno==EINTR);
             wait_observed = now();
             if (audit_parent) {
-                const auto end_queue = queue->sample();
+                const auto delta = queue->delta(queued);
                 queue.reset();
                 const bool sampled = measured && after_wait.sample();
                 const auto end = steady_clock::now();
                 wait_sampled = duration_cast<microseconds>(end.time_since_epoch()).count();
                 const auto elapsed = duration_cast<nanoseconds>(end-start).count();
                 if (sampled) after_wait.record(before,elapsed,wait_activity);
-                if (queued>=0 && end_queue>=queued && end_queue-queued<=elapsed)
-                    queued_ns = end_queue-queued;
+                if (delta>=0 && delta<=elapsed) queued_ns = delta;
             }
         }
         do { child = wait4(pid,&status,0,&after); } while (child<0 && errno==EINTR);

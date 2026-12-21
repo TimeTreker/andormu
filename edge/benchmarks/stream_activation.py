@@ -14,16 +14,27 @@ def send_path(prior, current):
         first, last = sample["begin_cpu"], sample["end_cpu"]
         value = dict(elapsed_us=sample["end_us"]-sample["begin_us"], activity=sample["activity"],
                      begin_cpu=first, end_cpu=last)
+        if "queue_ns" in sample:
+            value["queue_ns"] = sample["queue_ns"]
         if receiver is not None:
             value.update(master_cpu=receiver, end_after_receive_us=sample["end_us"]-received)
         return value
 
     sends = current["sends"]
     stop, close = sends["previous_stop"], sends["previous_close"]
+    extra = {}
+    if "load" in sends:
+        reg = sends["registration"]
+        cpus = reg["begin_cpu"], reg["end_cpu"], sends["register_cpu"]
+        # These observations may be on different threads and can overlap.
+        # Equal endpoint readings cannot exclude migration in the middle.
+        extra = dict(load=interval(sends["load"]),
+                     same_cpu=None if min(cpus)<0 else len(set(cpus))==1,
+                     return_after_load_start_us=current["preparation"]["register_sent_us"]-current["load_sending_us"])
     return dict(register=interval(sends["registration"], sends["register_cpu"], current["register_received_us"]),
                 stopped=interval(stop, prior["sends"]["stopped_cpu"], prior["stopped_received_us"]),
                 before_close_us=close["begin_us"]-stop["end_us"], close=interval(close),
-                after_close_us=current["preparation"]["previous_served_us"]-close["end_us"])
+                after_close_us=current["preparation"]["previous_served_us"]-close["end_us"], **extra)
 
 
 def master_path(window):

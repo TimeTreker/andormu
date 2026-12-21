@@ -744,6 +744,32 @@ for bad in (queue_cold+hot_rx+traced, cold_rx+queue_hot+traced,
     else:
         raise AssertionError("invalid Master queue evidence accepted")
 
+worker_cold = queue_cold.replace(b" receptions",
+    b" worker_queue 1 120 100 -43 -41 2 2 100 1 0 2 -1 0 -44 -41 7 7 900 0 1 receptions")
+worker_hot = queue_hot.replace(b" receptions",
+    b" worker_queue 1 900 0 13 15 3 4 500 0 1 2 -1 -1 12 14 -1 -1 -1 -1 -1 receptions")
+with_queue = worker_cold+worker_hot+traced
+dispatcher_rows = pressure.parse(with_queue, False, 2, {}, 3, 0, activation=True)["transitions"]
+assert dispatcher_rows[1]["domains"][0]["sends"]["registration"]["queue_ns"] == 900
+assert dispatcher_rows[1]["domains"][0]["sends"]["load"]["queue_ns"] == 0
+assert dispatcher_rows[1]["domains"][1]["sends"]["load"]["queue_ns"] is None
+worker_only = with_queue.replace(b" master_queue 1 45 -1 2 123 99", b"").replace(
+    b" master_queue 1 -1 110 2 0 110", b"")
+assert pressure.parse(worker_only, False, 2, {}, 3, 0, activation=True)["transitions"][0][
+    "domains"][0]["sends"]["load"]["queue_ns"] == 100
+for bad in (queue_cold+worker_hot+traced, worker_cold+queue_hot+traced,
+            with_queue.replace(b"1 900 0", b"1 -2 0"), with_queue.replace(b"1 900 0", b"2 900 0"),
+            with_queue.replace(b"1 900 0", b"1 900 9223372036854775808"),
+            with_queue.replace(b"1 900 0", b"1 900"), with_queue.replace(b"13 15 3 4", b"12 15 3 4"),
+            with_queue.replace(b"13 15 3 4", b"13 16 3 4"), with_queue.replace(b"13 15 3 4", b"13 13 3 4"),
+            with_queue.replace(b"12 14 -1 -1 -1", b"13 14 -1 -1 -1")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid worker queue evidence accepted")
+
 # A shared nonblocking poll can receive two Ready messages in one attempt.
 hot_poll = hot_rx.replace(b" receptions", b" ready_poll 213 1 2 receptions")
 hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14", b" 3 1 16 14")
@@ -884,6 +910,11 @@ with TemporaryDirectory() as tmp:
             replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
         assert pressure.summarize(activated, replay) == data["groups"]
         import stream_activation
+        source, dest = (row["domains"][0] for row in dispatcher_rows)
+        overlap = stream_activation.send_path(source, dest)
+        assert overlap["same_cpu"] and overlap["return_after_load_start_us"] == 1
+        assert overlap["register"]["queue_ns"] == 900 and overlap["load"]["queue_ns"] == 0
+        assert overlap["load"]["begin_cpu"] == 3 and overlap["load"]["end_cpu"] == 4
         assert [b["batch"] for b in stream_activation.master_path(rx_windows[0])] == [1, 2, 3, 4]
         first_rx, second_rx, ready_rx = stream_activation.master_path(rx_windows[1])
         assert sum(first_rx["messages"][0]["intervals_us"].values()) == 0

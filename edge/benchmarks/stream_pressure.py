@@ -655,6 +655,23 @@ def send_trace(fields, window, previous):
         domain["sends"] = sends
 
 
+def worker_queue_trace(fields, window):
+    width = 10
+    if len(fields) != width * len(window["domains"]):
+        raise ValueError("incomplete worker queue trace")
+    for i, d in enumerate(window["domains"]):
+        domain, register_queue, load_queue, *span = map(int, fields[i*width:(i+1)*width])
+        if domain != d["domain"] or not all(-1 <= q < 2**63 for q in (register_queue, load_queue)):
+            raise ValueError("invalid dispatcher queue observation")
+        reg = d["sends"]["registration"]
+        load = operation(span, reg["end_us"], d["ready_sent_us"])
+        if not load["begin_us"] <= d["preparation"]["load_waiting_us"] <= d["load_received_us"] <= load["end_us"]:
+            raise ValueError("unmatched Load observation")
+        reg["queue_ns"] = None if register_queue == -1 else register_queue
+        load["queue_ns"] = None if load_queue == -1 else load_queue
+        d["sends"]["load"] = load
+
+
 def activation_row(line, previous):
     """Parse one drained window. Worker branches can overlap each other and planning."""
     fields = line.split()
@@ -668,6 +685,12 @@ def activation_row(line, previous):
             raise ValueError("missing Master reception context")
     if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
         raise ValueError("inconsistent Master reception trace")
+    worker_queue = None
+    if "worker_queue" in fields:
+        mark = fields.index("worker_queue")
+        fields, worker_queue = fields[:mark], fields[mark+1:]
+        if receptions is None:
+            raise ValueError("missing worker queue context")
     queue_fields = None
     if "master_queue" in fields:
         mark = fields.index("master_queue")
@@ -754,6 +777,10 @@ def activation_row(line, previous):
         worker_preparation(worker_fields, result, previous)
     if sends is not None:
         send_trace(sends, result, previous)
+        if previous and ("load" in previous["domains"][0]["sends"]) != (worker_queue is not None):
+            raise ValueError("changed worker queue sampling")
+        if worker_queue is not None:
+            worker_queue_trace(worker_queue, result)
     if receptions is not None:
         reception_trace(receptions, result)
         if previous:
@@ -814,6 +841,8 @@ def measure(args, binary, deployment, processes, count, output, expected, side):
         cmd.append("--activation")
         if args.audit_master_queue:
             cmd.append("--master-queue")
+        if args.audit_worker_queue:
+            cmd.append("--worker-queue")
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
@@ -1255,6 +1284,9 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
     activation = data.get("audit_activation", False)
     if type(activation) is not bool or (activation and not openings):
         raise ValueError("activation audit requires openings")
+    worker_queue = data.get("audit_worker_queue", False)
+    if type(worker_queue) is not bool or (worker_queue and not activation):
+        raise ValueError("worker queue audit requires activation")
     queue = data.get("audit_master_queue", False)
     if type(queue) is not bool or (queue and not activation):
         raise ValueError("Master queue audit requires activation")
@@ -1314,7 +1346,10 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
             if run.get("handoffs") != checked.get("handoffs"):
                 raise ValueError("changed handoff trace")
             if activation:
-                observed = checked["transitions"][0]["domains"][0].get("receptions", {})
+                domain = checked["transitions"][0]["domains"][0]
+                if worker_queue != ("load" in domain.get("sends", {})):
+                    raise ValueError("changed worker queue audit")
+                observed = domain.get("receptions", {})
                 if queue != ("queue_ns" in observed.get("register", {}).get("wait", {})):
                     raise ValueError("changed Master queue audit")
             if run.get("transitions") != checked.get("transitions"):
@@ -1406,6 +1441,8 @@ def main():
                    help="include publication stages and trace receipt enqueue, signal and collection")
     p.add_argument("--audit-bindings", action="store_true",
                    help="include receipt queue, local bindings and first missing port at freeze")
+    p.add_argument("--audit-worker-queue", action="store_true",
+                   help="include activation and dispatcher thread run queue counters around Register and Load")
     p.add_argument("--audit-master-queue", action="store_true",
                    help="include activation and Linux run queue deltas during blocking Master polls")
     p.add_argument("--audit-activation", action="store_true",
@@ -1438,7 +1475,7 @@ def main():
         except ValueError as error:
             p.error(str(error))
         args.audit_openings = True
-    args.audit_activation = args.audit_activation or args.audit_master_queue
+    args.audit_activation = args.audit_activation or args.audit_master_queue or args.audit_worker_queue
     args.audit_waits = args.audit_waits or args.audit_locks
     args.audit_dispatch = args.audit_dispatch or args.audit_waits
     args.audit_activity = args.audit_activity or args.audit_dispatch
@@ -1502,6 +1539,8 @@ def main():
         data["audit_activation"] = True
     if args.audit_master_queue:
         data["audit_master_queue"] = True
+    if args.audit_worker_queue:
+        data["audit_worker_queue"] = True
     if args.audit_openings:
         data["audit_openings"] = True
     if args.audit_handoffs:
