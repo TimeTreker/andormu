@@ -1,6 +1,6 @@
 # Edge 交付清单
 
-基线 `0ccae3f`。按序推进。每次交付在本页更新实现、证据和未通过的检查。只有整项验收条件都有对应证据时才标为完成。主机功能、时限、目标硬件三类证据分别记录。当前生产状态为**未通过**，见[同刻等待与车辆状态发布](../review/STREAM_COINCIDENT.zh-CN.md)、[退出采样与第 4 窗](../review/STREAM_RETIRING_HINT.zh-CN.md)、[其他源的邮箱释放与回执](../review/STREAM_PEER_RELEASE.zh-CN.md)、[规划提示上限和目录同步](../review/STREAM_PLANNER_PARK.zh-CN.md)、[同刻预约和控制缺输入](../review/STREAM_PEER.zh-CN.md)、[提前链接和旧主退出](../review/STREAM_PRELINK.zh-CN.md)、[定时等待与邮箱释放](../review/STREAM_TIMER_MATCHED.zh-CN.md)、[封存前唤醒规划线程](../review/STREAM_HINT_SEAL.zh-CN.md)、[邮箱释放与通知](../review/STREAM_MAILBOX_RELEASE.zh-CN.md)、[规划提示起点](../review/STREAM_HINT_START.zh-CN.md)、[投递重试与解锁](../review/STREAM_POST.zh-CN.md)、[恢复确认与目录同步](../review/STREAM_RESTORE_POLL.zh-CN.md)、[异 CPU 轮询与监督前等待](../review/STREAM_PLACEMENT.zh-CN.md)、[规划通知、正文和逐域授权](../review/STREAM_PLANNER_NOTIFY.zh-CN.md)、[领取与发布](../review/STREAM_CLAIM.zh-CN.md)、[第四窗与首域授权](../review/STREAM_WIDER_PREWRITE.zh-CN.md)、[定时与回执轮询](../review/STREAM_TIMER_POLL.zh-CN.md)、[单项预约](../review/STREAM_SINGLE_RELEASE.zh-CN.md)、[规划等待与激活](../review/STREAM_PLANNER_PAUSE.zh-CN.md)、[双定时与回执通知](../review/STREAM_DUAL_TIMER.zh-CN.md)、[第四窗预写与接管](../review/STREAM_STAGE_CYCLE.zh-CN.md)、[同刻通知与派发迟醒](../review/STREAM_DEFERRED_WAKE.zh-CN.md)、[定时预写前回收](../review/STREAM_RETIRED_PIN.zh-CN.md)、[工作线程提前提示](../review/STREAM_EARLY_WAKE.zh-CN.md)、[规划线程交接](../review/STREAM_PLANNER_HANDOFF.zh-CN.md)、[独立通知与定时等待](../review/STREAM_MAILBOX_WAKE.zh-CN.md)、[同目标预写对照](../review/STREAM_MATCHED_STORAGE.zh-CN.md)、[三进程对照](../review/STREAM_PERCEPTION_OWNER.zh-CN.md)、[按通道唤醒](../review/STREAM_FOCUSED_DISPATCH.zh-CN.md)、[规划预唤醒](../review/STREAM_INTENT_POLL.zh-CN.md)、[车辆状态独立进程](../review/STREAM_CHASSIS_PROCESS.zh-CN.md)、[预定位与直接链接](../review/STREAM_CARRY_LINK.zh-CN.md)、[回执排队](../review/STREAM_RECEIPT_LOCKS.zh-CN.md)、[备组接管余量](../review/STREAM_STANDBY_INTENT.zh-CN.md)、[回执分项对照](../review/STREAM_RECEIPT_ISOLATION.zh-CN.md)、[Ready 后的目录同步](../review/STREAM_READY_SYNC.zh-CN.md)、[规划等待](../review/STREAM_PLANNER.zh-CN.md)、[车辆状态回执](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)、[预写时刻](../review/STREAM_STAGING.zh-CN.md)、[联合唤醒](../review/STREAM_PAIR.zh-CN.md)、[传感器与激活](../review/STREAM_SENSORS.zh-CN.md)、[单页封存](../review/STREAM_SEAL.zh-CN.md)、[磁盘预建与备组同步](../review/STREAM_PRESYNC.zh-CN.md)和[综合复测](../review/STREAM_CLOSE.zh-CN.md)。
+基线 `0ccae3f`。按序推进。每次交付在本页更新实现、证据和未通过的检查。只有整项验收条件都有对应证据时才标为完成。主机功能、时限、目标硬件三类证据分别记录。当前生产状态为**未通过**，见[双标记预写和接管](../review/STREAM_PAIRED_INTENT.zh-CN.md)、[同刻等待与车辆状态发布](../review/STREAM_COINCIDENT.zh-CN.md)、[退出采样与第 4 窗](../review/STREAM_RETIRING_HINT.zh-CN.md)、[其他源的邮箱释放与回执](../review/STREAM_PEER_RELEASE.zh-CN.md)、[规划提示上限和目录同步](../review/STREAM_PLANNER_PARK.zh-CN.md)、[同刻预约和控制缺输入](../review/STREAM_PEER.zh-CN.md)、[提前链接和旧主退出](../review/STREAM_PRELINK.zh-CN.md)、[定时等待与邮箱释放](../review/STREAM_TIMER_MATCHED.zh-CN.md)、[封存前唤醒规划线程](../review/STREAM_HINT_SEAL.zh-CN.md)、[邮箱释放与通知](../review/STREAM_MAILBOX_RELEASE.zh-CN.md)、[规划提示起点](../review/STREAM_HINT_START.zh-CN.md)、[投递重试与解锁](../review/STREAM_POST.zh-CN.md)、[恢复确认与目录同步](../review/STREAM_RESTORE_POLL.zh-CN.md)、[异 CPU 轮询与监督前等待](../review/STREAM_PLACEMENT.zh-CN.md)、[规划通知、正文和逐域授权](../review/STREAM_PLANNER_NOTIFY.zh-CN.md)、[领取与发布](../review/STREAM_CLAIM.zh-CN.md)、[第四窗与首域授权](../review/STREAM_WIDER_PREWRITE.zh-CN.md)、[定时与回执轮询](../review/STREAM_TIMER_POLL.zh-CN.md)、[单项预约](../review/STREAM_SINGLE_RELEASE.zh-CN.md)、[规划等待与激活](../review/STREAM_PLANNER_PAUSE.zh-CN.md)、[双定时与回执通知](../review/STREAM_DUAL_TIMER.zh-CN.md)、[第四窗预写与接管](../review/STREAM_STAGE_CYCLE.zh-CN.md)、[同刻通知与派发迟醒](../review/STREAM_DEFERRED_WAKE.zh-CN.md)、[定时预写前回收](../review/STREAM_RETIRED_PIN.zh-CN.md)、[工作线程提前提示](../review/STREAM_EARLY_WAKE.zh-CN.md)、[规划线程交接](../review/STREAM_PLANNER_HANDOFF.zh-CN.md)、[独立通知与定时等待](../review/STREAM_MAILBOX_WAKE.zh-CN.md)、[同目标预写对照](../review/STREAM_MATCHED_STORAGE.zh-CN.md)、[三进程对照](../review/STREAM_PERCEPTION_OWNER.zh-CN.md)、[按通道唤醒](../review/STREAM_FOCUSED_DISPATCH.zh-CN.md)、[规划预唤醒](../review/STREAM_INTENT_POLL.zh-CN.md)、[车辆状态独立进程](../review/STREAM_CHASSIS_PROCESS.zh-CN.md)、[预定位与直接链接](../review/STREAM_CARRY_LINK.zh-CN.md)、[回执排队](../review/STREAM_RECEIPT_LOCKS.zh-CN.md)、[备组接管余量](../review/STREAM_STANDBY_INTENT.zh-CN.md)、[回执分项对照](../review/STREAM_RECEIPT_ISOLATION.zh-CN.md)、[Ready 后的目录同步](../review/STREAM_READY_SYNC.zh-CN.md)、[规划等待](../review/STREAM_PLANNER.zh-CN.md)、[车辆状态回执](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)、[预写时刻](../review/STREAM_STAGING.zh-CN.md)、[联合唤醒](../review/STREAM_PAIR.zh-CN.md)、[传感器与激活](../review/STREAM_SENSORS.zh-CN.md)、[单页封存](../review/STREAM_SEAL.zh-CN.md)、[磁盘预建与备组同步](../review/STREAM_PRESYNC.zh-CN.md)和[综合复测](../review/STREAM_CLOSE.zh-CN.md)。
 
 | 顺序 | 范围 | 关闭条件 | 进度 |
 |---|---|---|---|
@@ -8,7 +8,7 @@
 | 2 | 通用算子注册和生命周期 | YAML 只选受信实现，类型与端口启动前校验，实例可跨窗保存状态，启动失败回滚，停止按逆序释放，无在途销毁 | 主机功能通过 |
 | 3 | YAML 多进程部署 | 声明进程、通道和节点归属，启动前发现漏配与冲突，Master 统一激活与监督多个工作进程，失联可检测，未获许可不能执行 | 主机功能通过 |
 | 4 | 跨进程数据与内存池 | 端到端运行带跨域依赖的图，验证有界共享缓冲、读写权限、代次、背压、迟到与失联回收，不串用载荷 | 主机功能通过，按窗统一回收 |
-| 5 | 服务恢复 | 注入工作进程与 Master 故障，确认旧入口失效、状态与日志对账、重新激活、失败封锁，测量中断和恢复 | 同次启动 CPU 双组正常换组已验证，本轮主图磁盘接管 42/384（171 次到达目标），此前 114/416（299 次到达目标）、6/576（306 次到达目标，其中资源采样组通过 0/128）、14/448（217 次到达目标）、20/448（248 次到达目标）、28/544（327 次到达目标）、18/448（235 次到达目标）、4/160（58 次到达目标）、3/160（52 次到达目标）、11/320（122 次到达目标）、3/160（54 次到达目标）、4/160（86 次到达目标）、6/160（62 次到达目标）、4/320、4/384（最终版 1/64），此前分别为 1/160、0/160，更早 79/512（含压力配置），提前准备的正常布局 7/64，前轮小图 12/12，仍有间断，业务对账仍开放 |
+| 5 | 服务恢复 | 注入工作进程与 Master 故障，确认旧入口失效、状态与日志对账、重新激活、失败封锁，测量中断和恢复 | 同次启动 CPU 双组正常换组已验证，本轮主图磁盘接管 23/384（274 次到达目标），此前 42/384（171 次到达目标）、114/416（299 次到达目标）、6/576（306 次到达目标，其中资源采样组通过 0/128）、14/448（217 次到达目标）、20/448（248 次到达目标）、28/544（327 次到达目标）、18/448（235 次到达目标）、4/160（58 次到达目标）、3/160（52 次到达目标）、11/320（122 次到达目标）、3/160（54 次到达目标）、4/160（86 次到达目标）、6/160（62 次到达目标）、4/320、4/384（最终版 1/64），此前分别为 1/160、0/160，更早 79/512（含压力配置），提前准备的正常布局 7/64，前轮小图 12/12，仍有间断，业务对账仍开放 |
 | 6 | 生产验收与发布 | 可复现构建和发布包、运行文档、可执行验收与回退流程，按约定负载和预算通过目标机长测、故障及[硬件验证](../review/GPU_COLD_RECOVERY.md) | 本地候选流程通过，生产封锁 |
 
 本轮范围为通用 DAG 引擎和 Mock 验证应用。保持现有预算、输入契约和失败记录。当前机器不进行设备复位或物理断电。
@@ -765,7 +765,9 @@ T332 · [退出采样与第 4 窗](../review/STREAM_RETIRING_HINT.zh-CN.md)完�
 
 从 `2d88c76` 起第 18/18 轮 · 本轮基线 `c1ade2e`。仅运行本机 CPU Mock。Release、ASan + UBSan 和启用 CUDA 编译的主机回归各 70/70，排除 CUDA 设备用例。严格计时 16/72，零竞争 14/24、半载 2/24、满载 0/24。主图磁盘接管 42/384（171 次到达目标）。两份报告的复核命令均已在本轮数据上运行。未调整默认唤醒策略、原时限或任何持久化与故障封锁条件。
 
-**已达到 18 轮上限，停止自动续跑。生产验收未通过。** 第 1 至 4 项仅通过主机功能检查。第 5 项服务恢复和第 6 项生产验收与发布仍开放。缺失证据和建议顺序如下。
+**从 `2d88c76` 开始的第一批已结束，生产验收未通过。** 第 1 至 4 项仅通过主机功能检查。第 5 项服务恢复和第 6 项生产验收与发布仍开放。
+
+## 第二批 · 从 `7300b7b` 继续
 
 T333 · [持久化文件](../src/durable.cpp)增加一次只保留一个后续匿名标记的双标记预写。每个文件单独同步，跨窗使用前核对完整运行身份。Release 的 durable 和 fault_campaign 通过。尚未改变部署默认值。
 
@@ -777,11 +779,13 @@ T336 · [双标记预写对照](../review/STREAM_PAIRED_INTENT.zh-CN.md)按时�
 
 T337 · [满载长排队复查](../review/STREAM_COINCIDENT.zh-CN.md)按原始回执文件复算上一批 24 次完整审计。12 次车辆状态长排队中，6 次计时等待均记录主动切换，4 次解锁和 2 次观察回调均记录被动切换。原统计一致，本次未新增压力计时。
 
+从 `7300b7b` 起第 1/18 轮 · 本轮基线 `7300b7b`。本机 CPU Mock。Release、ASan + UBSan 与启用 CUDA 编译的主机回归各 70/70，排除 CUDA 设备用例。按原条件接管 23/384，274 次到达目标。双标记预写未改善整体通过率，继续默认单次预写。本轮只复核上一批完整压力记录，未新增压力计时。第 5、6 项仍未通过。第 2 轮先区分车辆状态长排队的计时等待、通知和调度锁重取，再按初始余量量化旧主退出与进程回收对备组目录同步的影响。保持全部安全和持久化检查。
+
 ## 剩余工作
 
-1. [同刻源定时等待](../review/STREAM_COINCIDENT.zh-CN.md)未稳定改善车辆状态发布或控制缺输入。满载完整审计中，已发布车辆状态回执排队与派发通知重叠最大值为 0，仍有 12 次排队达到 50 微秒。按解锁、计时等待和观察回调分别核对派发线程的抢占、线程 CPU 与真实锁等待。保持逐条监督和原时限，在完整、低采样和无额外采样下复核错槽、未发、迟交及缺输入。
+1. [车辆状态长排队](../review/STREAM_COINCIDENT.zh-CN.md)的 12 条满载记录中，计时等待 6 条，解锁和观察回调共 6 条。先核对工作线程发通知、派发线程等待返回及重取锁的先后，区分计时阻塞与被动抢占。保持逐条监督和原时限，在完整、低采样和无额外采样下复核错槽、未发、迟交及缺输入。
 2. 资源和端到端采样已接入。按认可的目标机负载、时长和资源上限持续运行，核对工作集、计时、输入完整性和端到端时限。
-3. [旧主退出与第 4 窗保存](../review/STREAM_RETIRING_HINT.zh-CN.md)中，169/223 次第 4 窗正文同步达到 2 毫秒。优先核查预写与正文之间的实际间隔、文件系统等待和第 5 窗的授权余量。另核查 47 次在备组目录同步期间越界的尝试，区分进入前余量与同步耗时。保留独占、对账、全部屏障、原时钟和逐域授权。服务管理、备组重建、连续故障与真实业务对账仍待验证。
+3. [双标记预写](../review/STREAM_PAIRED_INTENT.zh-CN.md)未稳定减少第 4 窗慢同步。195 次备组目录同步中有 156 次在同步期间越界。按初始余量区分旧主退出、回收、对账和目录同步的影响，复核可并行的步骤。保留独占、对账、全部屏障、原时钟和逐域授权。服务管理、备组重建、连续故障与真实业务对账仍待验证。
 4. 在目标平台验证实际工作负载、独立见证、GPU 隔离与存储掉电恢复。[此前候选的连续故障试验](../review/STREAM_PRESYNC.zh-CN.md#候选包验证)计时通过 3/4，重新激活中位 195,913 微秒。上批为 1/4 和 211,439.5 微秒，负载未固定。有限部署 30 窗分区中位 28,968.5 微秒，Master 检查 16,459.5 微秒，握手 16,833 微秒。继续检查分区中重复生成计划和工作进程收到 Load 后的准备耗时。复查目标机动态库、安装、签发与实机回退。当前主机不执行复位或断电。
 
 <details>
