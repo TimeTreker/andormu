@@ -332,6 +332,25 @@ def check_worker_exits(result, audit_stops=None):
             raise ValueError("inconsistent worker Stop trace")
 
 
+def check_master_wait(result, required=None):
+    present = "master_wait" in result
+    if required is not None and present != (required and result["result"] != "no_cut"):
+        raise ValueError("Master wait sampling mismatch")
+    if not present:
+        return
+    wait = result["master_wait"]
+    elapsed = result.get("master_exit_us")
+    if (result["result"] == "no_cut" or type(elapsed) is not int or not isinstance(wait, dict)
+            or set(wait) != {"begin_us", "observed_us"} or any(type(v) is not int for v in wait.values())):
+        raise ValueError("invalid Master wait trace")
+    begin, observed = wait["begin_us"], wait["observed_us"]
+    # A hot standby can start waiting well before the final commit.
+    notice = result.get("promotion", {}).get("loss_notice_us", -1)
+    if (not -(2**63) < begin <= observed or not 0 <= observed <= elapsed < 2**63
+            or (notice >= 0 and begin < notice)):
+        raise ValueError("inconsistent Master wait ordering")
+
+
 def check_exit_usage(result):
     if "exit_usage" not in result:
         return  # Older probes did not collect exit accounting.
@@ -368,6 +387,11 @@ def validate_trace(result, stderr, mode):
             result["exit_usage"] = {key: dict(zip(EXIT_FIELDS, map(int, fields[pos:pos+n])))
                                     for key, pos in (("before", 1), ("after", n+1))}
             check_exit_usage(result)
+        if fields and fields[0] == "master_wait_us":
+            if "master_wait" in result or len(fields) != 3:
+                raise ValueError("invalid Master wait fields")
+            begin, observed = map(int, fields[1:])
+            result["master_wait"] = dict(begin_us=begin, observed_us=observed)
         if fields and fields[0] == "worker_stop_us":
             if len(fields) != len(STOP_FIELDS)+1:
                 raise ValueError("incomplete worker Stop trace")
@@ -428,7 +452,8 @@ def validate_trace(result, stderr, mode):
     if any(k in result for k in PROMOTION_DETAILS) and not promotions:
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
-        if ("worker_exits" in result or "worker_stops" in result or "master_footprint" in result
+        if ("worker_exits" in result or "worker_stops" in result or "master_wait" in result
+                or "master_footprint" in result
                 or exits or windows or promotions or len(failures) > 1
                 or len(predecessors) > len(failures)):
             raise ValueError("uncommitted attempt has a final cut trace")
@@ -481,6 +506,7 @@ def validate_trace(result, stderr, mode):
             raise ValueError("invalid promotion fields")
         result["promotion"] = dict(zip(PROMOTION, promotions[0]))
         check_promotion(result, mode)
+    check_master_wait(result)
     expected = WINDOWS[mode] if mode.startswith("paired") else 0
     if len(windows) != expected:
         raise ValueError("incomplete standby coverage")
@@ -918,6 +944,8 @@ def main():
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
     parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth", "paired-layout"),
                         default="follow")
+    parser.add_argument("--audit-wait", action="store_true",
+                        help="observe direct Master exit with waitid before reaping with wait4")
     parser.add_argument("--audit-stops", action="store_true",
                         help="trace final Stop and per-window duplicate close before checkpoint replies")
     parser.add_argument("--audit-master", action="store_true",
@@ -942,6 +970,9 @@ def main():
 
     original = identity()
     env = dict(os.environ, EDGE_TAKEOVER_TRACE="1", EDGE_TAKEOVER_TMPDIR=str(args.directory.resolve()))
+    env.pop("EDGE_TAKEOVER_WAIT", None)
+    if args.audit_wait:
+        env["EDGE_TAKEOVER_WAIT"] = "1"
     env.pop("EDGE_TAKEOVER_STOPS", None)
     if args.audit_stops:
         env["EDGE_TAKEOVER_STOPS"] = "1"
@@ -951,7 +982,7 @@ def main():
     counts = Counter()
     passed = 0
     print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
-                          audit_stops=args.audit_stops,
+                          audit_stops=args.audit_stops, audit_wait=args.audit_wait,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
         binary, processes, tags = trial(index, args.binary_b, args.alternate_processes, args.mode)
@@ -964,6 +995,7 @@ def main():
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
         validate_trace(result, probe.stderr, mode)
         check_worker_exits(result, args.audit_stops)
+        check_master_wait(result, args.audit_wait)
         check_footprint(result, args.audit_master)
         validate_handoffs(result, probe.stderr, mode)
         counts[result["result"]] += 1

@@ -154,6 +154,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 使用 `stream_takeover.py --audit-stops` 时，探针只对原组目标窗设置 `StreamHooks::sample_stop_version`。默认零关闭，非零要求启用检查点，版本号按本次启动计算。每域记录主进程发送 Stop、工作进程收到 Stop、发送 Stopped 的起点和返回、关闭本窗通道副本、主进程受理 Stopped、工作进程收到检查点请求。所有时间均以目标提交完成为零点向前计微秒。只有提交成功后才能读出完整样本，未到目标不产生 `worker_stops`。采样成本计入实测。
 
+接管探针另可启用 `--audit-wait`。测试父进程通过 `waitid(P_PID, ..., WEXITED | WNOWAIT)` 观察旧主，随后用原 `wait4` 回收并核对 PID 和退出状态。额外调用和调度耗时都计入接管时间。只有到达目标提交后才输出 `master_wait`，以旧主执行 `_exit` 前的采样为零点。单备组开始等待可为负值。有丢主通知时，等待不得早于该通知。父进程首次观察到退出不代表内核实际结束进程的时刻。
+
+`stream_boundary.py --exits` 将旧主退出总时间分为开始等待前的时间 `exit_to_wait_us`、等待至观察到退出的时间 `exit_wait_us`、观察到退出至回收的时间 `wait_to_reap_us`。只计算零点起的部分。三段之和等于 `master_exit_us`，不能重复扣减。等待开始较早时仍须核对提交、工作组清空、独占、对账、目录同步及激活授权。
+
 `--slack --exits` 按域号和 `worker_exits` 关联。分别统计 Stop 送达、Stopped 返回相对主进程受理的有符号差、发送返回到关闭副本、关闭到检查点请求、提交及父进程观察到回收的时间。主进程可能在工作进程发送返回前就收到消息。这里关闭的只是每窗副本，会话通道仍用于检查点等通信。回收时刻是父进程的观察上界，无法据此确定内核关闭最后一个描述符或进程实际退出的时刻。
 
 同一次接管的 `worker_N_slack_us` 为父进程观察到域 N 回收时的剩余微秒，等于旧组清空时余量加清空前最后这段等待。存在备组标记读数时，`directory_begin_slack_us` 和 `directory_end_slack_us` 以原激活边界为零，等于零也已超时。`worker_N_to_directory_us`、`reap_to_directory_us`、`notice_to_directory_us` 分别从该域回收、全组清空和观察到失联算至开始同步。它们相互重叠，均不含 `standby_directory_us`。缺少对应端点时不填该项。父进程完成 waitpid 的先后不能证明各进程关闭通道或退出的实际顺序。

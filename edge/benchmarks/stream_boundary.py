@@ -7,9 +7,9 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_promotion, check_storage, check_worker_exits, trial
+    from .stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_master_wait, check_promotion, check_storage, check_worker_exits, trial
 else:
-    from stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_promotion, check_storage, check_worker_exits, trial
+    from stream_takeover import WINDOWS, block_size, check_events, check_exit_usage, check_footprint, check_master_wait, check_promotion, check_storage, check_worker_exits, trial
 
 
 def boundary(row, limit):
@@ -509,6 +509,13 @@ def exit_sample(row):
         return "no_cut", {}
     sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
                                   "reap_us", "release_slack_us")}
+    if wait := row.get("master_wait"):
+        # Partition the existing interval. Ignore pre-exit waiting, without
+        # subtracting the observer or double-counting the loss notice.
+        entry = max(0, wait["begin_us"])
+        sample["exit_to_wait_us"] = entry
+        sample["exit_wait_us"] = wait["observed_us"] - entry
+        sample["wait_to_reap_us"] = row["master_exit_us"] - wait["observed_us"]
     if hint := row.get("retiring_hint"):
         sample["commit_to_sample_us"] = row["observer_us"] - hint["to_exit_us"]
         sample["sample_to_exit_us"] = hint["to_exit_us"]
@@ -637,6 +644,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
         by_hint = defaultdict(list)
+        if type(header.get("audit_wait", False)) is not bool:
+            raise ValueError("invalid Master wait sampling mode")
         if type(header.get("audit_stops", False)) is not bool:
             raise ValueError("invalid worker Stop sampling mode")
         if type(header.get("audit_master", False)) is not bool:
@@ -664,6 +673,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             check_footprint(row, header.get("audit_master", False))
             check_storage(row, tags.get("cut_mode", mode))
             check_promotion(row, tags.get("cut_mode", mode))
+            check_master_wait(row, header.get("audit_wait", False))
             if (result not in ("no_cut", "rejected", "resumed") or
                     row["exit"] != (0 if result == "resumed" else 3)):
                 raise ValueError("inconsistent outcome")

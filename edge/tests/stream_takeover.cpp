@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 #include <thread>
 
 using namespace andormu::edge;
@@ -366,6 +367,7 @@ int main(int argc,char** argv) {
     }
     const bool audit_master = std::getenv("EDGE_TAKEOVER_MASTER")!=nullptr;
     const bool audit_stops = std::getenv("EDGE_TAKEOVER_STOPS")!=nullptr;
+    const bool audit_wait = std::getenv("EDGE_TAKEOVER_WAIT")!=nullptr;
     const auto parent = getpid();
     const auto pid = fork();
     CHECK(pid>=0);
@@ -503,9 +505,20 @@ int main(int argc,char** argv) {
     struct Reaped { pid_t pid; int status; Time at; };
     std::array<Reaped,16> observed{};
     std::size_t count = 0;
+    Time wait_started = 0, wait_observed = 0;
     auto reap = [&] {
         int status;
         pid_t child;
+        // WNOWAIT leaves the direct child waitable. This timestamp includes
+        // the parent's scheduling delay. Only wait4 consumes the status.
+        siginfo_t info{};
+        int observed_status = -1;
+        if (audit_wait) {
+            wait_started = now();
+            do { observed_status = waitid(P_PID,static_cast<id_t>(pid),&info,WEXITED|WNOWAIT); }
+            while (observed_status<0 && errno==EINTR);
+            wait_observed = now();
+        }
         do { child = wait4(pid,&status,0,&after); } while (child<0 && errno==EINTR);
         CHECK(child==pid && WIFEXITED(status));
         master = now();
@@ -520,6 +533,9 @@ int main(int argc,char** argv) {
         } while (child>0 || (child<0 && errno==EINTR));
         CHECK(child<0 && errno==ECHILD);
         reaped = released = now();
+        if (audit_wait)
+            CHECK(observed_status==0 && info.si_pid==pid && info.si_code==CLD_EXITED &&
+                  info.si_status==WEXITSTATUS(status));
         CHECK(WEXITSTATUS(status)==3 || WEXITSTATUS(status)==23);
         committed = WEXITSTATUS(status)==23;
         if (!committed) CHECK(!inspect_stream_checkpoint(dir.path));
@@ -619,6 +635,13 @@ int main(int argc,char** argv) {
         CHECK(c.durable<=sample->exiting && sample->exiting<=master && master<=reaped);
         std::cerr << "reap_us " << sample->exiting-c.durable << ' '
                   << master-sample->exiting << ' ' << reaped-master << '\n';
+        if (audit_wait) {
+            CHECK(wait_started>0 && wait_started<=wait_observed);
+            CHECK(sample->exiting<=wait_observed && wait_observed<=master);
+            CHECK(!noticed || noticed<=wait_started);
+            std::cerr << "master_wait_us " << wait_started-sample->exiting << ' '
+                      << wait_observed-sample->exiting << '\n';
+        }
         const auto& hint = c.retiring_hint;
         CHECK(c.durable<=c.hint_sampled && c.hint_sampled<=sample->exiting);
         CHECK(!hint.issued || (hint.issued<hint.until && hint.issued<=c.hint_sampled));

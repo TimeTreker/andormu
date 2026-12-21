@@ -781,6 +781,50 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore_margins([({}, False, None)], [])
 
+    def test_master_wait_observations(self):
+        from stream_boundary import exit_sample
+        trace = "reap_us 90 1100 310\npromotion_us 600 5 10 20 140 25\n"
+
+        def parse_trace(lines, mode="follow"):
+            item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(item, lines, mode)
+            return item
+
+        probe = "master_wait_us 605 1090\n"
+        original = parse_trace(trace)
+        measured = parse_trace(trace+probe)
+        self.assertNotIn("exit_wait_us", exit_sample(original)[1])
+        self.assertEqual(exit_sample(original)[0], exit_sample(measured)[0])
+        fields = ("exit_to_wait_us", "exit_wait_us", "wait_to_reap_us")
+        self.assertEqual([exit_sample(measured)[1][k] for k in fields], [605, 485, 10])
+        early = trace.replace("promotion_us 600", "promotion_us -1")
+        hot = parse_trace(early+"master_wait_us -3012 1090\n", "hot")
+        self.assertEqual([exit_sample(hot)[1][k] for k in fields], [0, 1090, 10])
+        for bad in ("599 780", "700 699", "600 1101", "601", "601 602 603"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_trace(trace+"master_wait_us "+bad+"\n")
+        with self.assertRaises(ValueError):
+            parse_trace(trace+probe+probe)
+        with self.assertRaises(ValueError):
+            parse_trace(early+"master_wait_us -3012 -1\n", "hot")
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), probe, "hot")
+
+        def read(item, flag):
+            header = dict(rounds=1, mode="hot", max_first_start_us=80, sha256={}, audit_wait=flag)
+            totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+            return next(summarize(map(json.dumps, [header, item, totals]), exits=True))["exits"][0]["metrics"]
+
+        self.assertEqual(read(hot, True)["exit_wait_us"]["median"], 1090)
+        for flag in (False, 1, None):
+            with self.assertRaises(ValueError):
+                read(hot, flag)
+        with self.assertRaises(ValueError):
+            read(parse_trace(early, "hot"), True)
+        for value in (None, {}, dict(begin_us=True, observed_us=1), dict(begin_us=1, observed_us=1101)):
+            with self.assertRaises(ValueError):
+                read(dict(hot, master_wait=value), True)
+
     def test_worker_stop_observations(self):
         from stream_boundary import exit_sample
         trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"
