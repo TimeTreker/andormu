@@ -62,6 +62,8 @@ def crossings(runs, nodes, limit_us, consumer=None):
                 key = run["load"], run["deployment"], node
                 counts = totals[key]
                 counts["samples"] += 1
+                if entry.get("start_limit_us", limit_us) != limit_us:
+                    raise ValueError("opening disagrees with supplied start limit")
                 outcome = opening["misses"].get(task)
                 claimed = entry["claimed_us"]
                 if not outcome:
@@ -115,6 +117,8 @@ def later_crossings(runs, nodes, limit_us, consumer=None):
             counts = totals[key]
             counts["missed"] += 1
             threshold = entry["offset_us"] + limit_us
+            if entry.get("start_limit_us", threshold) != threshold:
+                raise ValueError("interior slot disagrees with supplied start limit")
             if entry["claimed_us"] >= 0:
                 if entry["claimed_us"] < threshold or entry["decision_us"] >= threshold:
                     raise ValueError("worker miss disagrees with limit")
@@ -174,6 +178,8 @@ def coincident_counts(log, nodes, limit_us):
         counts["same_start"] += 1
         threshold = offset + limit_us
         for node, (_, missed, entry) in release.items():
+            if entry.get("start_limit_us", threshold) != threshold:
+                raise ValueError("simultaneous slots disagree with common start limit")
             claim = entry["claimed_us"]
             if claim >= 0:
                 if (claim >= threshold) != missed or entry["decision_us"] >= threshold:

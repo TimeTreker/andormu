@@ -236,6 +236,60 @@ def dispatcher_interval(sample):
     return result
 
 
+def grant_stats(rows, threshold):
+    """Join each bound producer to its own release, including rejected slots."""
+    counts = defaultdict(Counter)
+    costs = defaultdict(lambda: defaultdict(list))
+    for offset, cmd, sample in rows:
+        origin = sample["planned"] - offset
+        sent, claim = cmd["dispatched_us"], cmd["claimed_us"]
+        limit = cmd["start_limit_us"]
+        started = sample["start"] >= 0
+        received = sample["start"] if started else sample["finish"]
+        if (origin < 0 or (received >= 0) != (claim >= 0) or
+                (claim >= 0 and (origin + claim != received or started != (claim < limit))) or
+                (not started and sample["published"] >= 0)):
+            raise ValueError("receipt does not match producer start limit")
+        timer = cmd.get("receipt_timer")
+        timed = cmd.get("timer_wake", False)
+        if sent < 0:
+            key = "rejected"
+        elif not offset:
+            key = "opening"
+        elif not timer:
+            key = "other"
+        elif timer["until_us"] >= 0:
+            key = "spin_matched" if timed else "spin_fallback"
+            costs[key]["relock"].append(timer["relocked_us"] - timer["relocking_us"])
+            costs[key]["past_budget"].append(max(0, timer["relocking_us"] - timer["until_us"]))
+        elif timed:
+            key = "matched"
+        elif timer["expired_us"] >= 0:
+            key = "expired"
+        else:
+            key = "unarmed" if timer["armed_us"] < 0 else "interrupted"
+        group = counts[key]
+        group["bound"] += 1
+        group["absent"] += int(sample["published"] < 0)
+        group["late"] += int(sample["published"] > sample["deadline"])
+        if sent < 0:
+            continue
+        group["expired_at_grant"] += int(sent >= limit)
+        group["expired_in_transit"] += int(sent < limit <= claim)
+        group["delayed_claim"] += int(claim - sent >= threshold)
+        elapsed = costs[key]
+        elapsed["release_to_grant"].append(sent - offset)
+        elapsed["grant_to_claim"].append(claim - sent)
+        elapsed["margin_at_grant"].append(limit - sent)
+        if timer and timer["expired_us"] >= 0:
+            elapsed["expiry_to_grant"].append(sent - timer["expired_us"])
+        if sample["published"] >= 0:
+            queued, _, acquired, _, _ = sample["queue"]
+            group["slow_queue"] += int(acquired - queued >= threshold)
+    return {key: dict(group, latency={k: percentiles(v) for k, v in costs[key].items()})
+            for key, group in counts.items()}
+
+
 def poll_stats(rows, threshold):
     """Group by point samples. A shared CPU ID does not prove preemption."""
     counts = defaultdict(Counter)
@@ -280,6 +334,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     slow = defaultdict(lambda: defaultdict(list))
     lock_counts = defaultdict(Counter)
     polls = defaultdict(list)
+    grants = defaultdict(list)
     executions = defaultdict(list)
     slow_signals = defaultdict(list)
     slow_intervals = defaultdict(list)
@@ -308,6 +363,9 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 executions[key].append((commands[producer][1]["execution"], sample))
             if dispatch and "peer_releasing_us" in commands[producer][1]:
                 total["peer_released"] += 1
+            if dispatch and "start_limit_us" in commands[producer][1]:
+                offset, cmd = commands[producer]
+                grants[key].append((offset, cmd, sample))
             if dispatch and "receipt_poll" in commands[producer][1]:
                 polls[key].append((commands[producer][1], sample))
             if dispatch and "receipt_post" in commands[producer][1]:
@@ -436,6 +494,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                     groups[-1]["slow_queue"]["dispatcher_intervals"] = slow_intervals[key]
                 if executions[key]:
                     groups[-1]["worker_execution"] = execution_stats(executions[key], queue_threshold_us)
+                if grants[key]:
+                    groups[-1]["grants"] = grant_stats(grants[key], queue_threshold_us)
                 if polls[key]:
                     groups[-1]["receipt_poll"] = poll_stats(polls[key], queue_threshold_us)
                 if slow[key]:

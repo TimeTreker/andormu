@@ -1109,6 +1109,24 @@ def check_receipt_timer():
     command = log[0][3]
     assert command["start_limit_us"] == 50 and command["receipt_timer"] == dict(
         budget_us=40, armed_us=4, expired_us=21, until_us=50, relocking_us=22, relocked_us=23)
+    sample = dict(planned=120, start=123, finish=128, deadline=140, published=141, queue=(129, 130, 135, 0, 1))
+    absent = dict(sample, start=-1, finish=150, published=-1)
+    rows = [(20, command, sample), (20, dict(command, claimed_us=50), absent),
+            (20, dict(claimed_us=50, dispatched_us=50, start_limit_us=50), absent),
+            (20, dict(claimed_us=-1, dispatched_us=-1, start_limit_us=50), dict(absent, finish=-1))]
+    groups = stream_publication.grant_stats(rows, 5)
+    matched = groups["spin_matched"]
+    assert matched["bound"] == 2 and matched["late"] == matched["slow_queue"] == 1
+    assert matched["expired_in_transit"] == matched["absent"] == matched["delayed_claim"] == 1
+    assert matched["latency"]["margin_at_grant"]["max_us"] == 27
+    assert groups["other"]["expired_at_grant"] == groups["rejected"]["absent"] == 1
+    assert groups["rejected"]["latency"] == {}
+    try:
+        stream_publication.grant_stats([(20, command, dict(sample, planned=121))], 5)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unrelated producer accepted")
     assert pressure.receipt_timer([8, 1, 22, 28, 29, 30], 20, 60, 31, 35, 31)["until_us"] == 28
     assert pressure.receipt_timer([0, 1, 21, -1, -1, -1], 20, 60, 31, 35, 31)["until_us"] == -1
     assert pressure.receipt_timer([0, 0, -1, -1, -1, -1], 20, 60, 31, 35, -3)["armed_us"] == 0
@@ -1270,6 +1288,14 @@ for first_timer, second_timer, kind in ((False, False, "neither"), (True, False,
     log = [("z/0", 20, True, observation(0, first_timer)),
            ("a/0", 20, True, observation(1, second_timer))]
     stats = handoff.coincident_counts(log, ["a", "z"], 8)
+    log[0][3]["start_limit_us"] = 27
+    try:
+        handoff.coincident_counts(log, ["a", "z"], 8)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("mismatched simultaneous slot limits accepted")
+    log[0][3]["start_limit_us"] = 28
     assert stats["interior_grants"] == stats[f"timer_{kind}"] == stats[f"missed_timer_{kind}"] == 1
     denied = dict(log[1][3], claimed_us=-1, decision_us=28, timer_wake=False,
                   notifying_us=-1, notified_us=-1)

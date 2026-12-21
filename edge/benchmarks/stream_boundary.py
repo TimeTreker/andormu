@@ -516,6 +516,11 @@ def exit_sample(row):
         sample["exit_to_wait_us"] = entry
         sample["exit_wait_us"] = wait["observed_us"] - entry
         sample["wait_to_reap_us"] = row["master_exit_us"] - wait["observed_us"]
+        # Reconstruct signed margins backwards from the same wait4 return.
+        # For an early waiter, entry is the start of the exit interval.
+        reaped = row["release_slack_us"] + row["worker_reap_us"]
+        sample["observed_slack_us"] = reaped + sample["wait_to_reap_us"]
+        sample["wait_entry_slack_us"] = sample["observed_slack_us"] + sample["exit_wait_us"]
     if hint := row.get("retiring_hint"):
         sample["commit_to_sample_us"] = row["observer_us"] - hint["to_exit_us"]
         sample["sample_to_exit_us"] = hint["to_exit_us"]
@@ -604,14 +609,27 @@ def exit_sample(row):
 def exit_stats(observations):
     samples = defaultdict(list)
     crossings = Counter()
+    master = Counter()
     for stage, sample in observations:
         crossings[stage] += 1
+        if stage == "master":
+            if "wait_entry_slack_us" not in sample:
+                master["untraced"] += 1
+            elif sample["wait_entry_slack_us"] <= 0:
+                master["before_wait"] += 1
+            elif sample["observed_slack_us"] <= 0:
+                master["waiting"] += 1
+            else:
+                master["after_observation"] += 1
         for field, value in sample.items():
             samples[field].append(value)
     attempts = sum(crossings.values())
-    return dict(attempts=attempts, committed=attempts-crossings["no_cut"], margin=dict(crossings),
-                metrics={key: dict(observed=len(v), minimum=min(v), median=median(v), maximum=max(v))
-                         for key, v in samples.items()})
+    result = dict(attempts=attempts, committed=attempts-crossings["no_cut"], margin=dict(crossings),
+                  metrics={key: dict(observed=len(v), minimum=min(v), median=median(v), maximum=max(v))
+                           for key, v in samples.items()})
+    if master:
+        result["master_crossing"] = dict(master)
+    return result
 
 
 def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False, exits=False):

@@ -800,6 +800,18 @@ class Takeover(unittest.TestCase):
         early = trace.replace("promotion_us 600", "promotion_us -1")
         hot = parse_trace(early+"master_wait_us -3012 1090\n", "hot")
         self.assertEqual([exit_sample(hot)[1][k] for k in fields], [0, 1090, 10])
+        from stream_boundary import exit_stats
+        # Move the exclusive limit to wait entry, observation and wait4
+        # respectively. A waiter already blocked at exit incurs no lead.
+        cuts = [dict(measured, release_slack_us=t-1410) for t in (605, 1090, 1100)]
+        cuts.extend([dict(hot, release_slack_us=-1410), dict(hot, release_slack_us=-1409),
+                     dict(original, release_slack_us=-310), dict(measured, release_slack_us=-309)])
+        self.assertEqual(exit_sample(cuts[0])[1]["wait_entry_slack_us"], 0)
+        self.assertEqual(exit_sample(cuts[1])[1]["observed_slack_us"], 0)
+        phases = exit_stats(map(exit_sample, cuts))
+        self.assertEqual(phases["master_crossing"], dict(before_wait=1, waiting=2,
+                                                         after_observation=1, untraced=1))
+        self.assertEqual(phases["margin"]["master"], sum(phases["master_crossing"].values()))
         for bad in ("599 780", "700 699", "600 1101", "601", "601 602 603"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_trace(trace+"master_wait_us "+bad+"\n")
