@@ -38,7 +38,8 @@ class StreamCut {
     std::size_t body_bytes = DurableFile::window_bytes;
     Time poll_us = 0, restore_poll_us = 0;
     ipc::Packet load_buffer;
-    std::optional<std::pair<RunId,ipc::wire::Writer>> standby_intent;
+    // One expected marker, built before publication for both owner paths.
+    std::optional<std::pair<RunId,ipc::wire::Writer>> prepared_intent;
     bool standby = false;
     // An exact wire prefix per carried generation. Build once while the
     // primary runs, then compare against the leased image in canonical order.

@@ -849,6 +849,41 @@ void dispatcher_preview() {
     CHECK(accepts(selected));
 }
 
+void prepared_marker(bool paired) {
+    Directory dir;
+    auto groups = layout;
+    groups.checkpoint_sealed_4k = true;
+    groups.checkpoint_reserve_bytes = 4096;
+    groups.paired_intent_prewrite = paired;
+    const auto codec = mock_codec();
+    detail::Exchange pool({},groups,codec,first);
+    detail::StreamCut primary;
+    BoundaryState boundary;
+    std::map<std::string,Time> expires;
+    CHECK(primary.open({dir.path,"staged",false},dag,groups,first,{},boundary,expires,pool,nullptr));
+    CHECK(primary.begin(first));
+    auto run = first;
+    for (int i=0;i<2;++i) {
+        CHECK(primary.stage_next_intent(run,nullptr,i==0));
+        CHECK(!primary.stage_next_intent(run,nullptr,false));
+        CHECK(primary.reserve_window(run,nullptr));
+        auto successor = run;
+        ++successor.version;
+        CHECK(!primary.begin(successor)); // staged but not sealed
+        boundary.at += dag.window_us;
+        CHECK(primary.commit({}, {},run,1,boundary,expires,pool,std::chrono::seconds(1),nullptr,{}));
+        for (auto field : {&RunId::session,&RunId::master_boot,&RunId::epoch,&RunId::version}) {
+            auto wrong = successor;
+            ++(wrong.*field);
+            CHECK(!primary.begin(wrong));
+        }
+        detail::SyncTimes times;
+        CHECK(primary.begin(successor,&times));
+        CHECK(times.directory_span.begin && times.directory_span.end>=times.directory_span.begin);
+        run = successor;
+    }
+}
+
 void expired_promotion() {
     using namespace std::chrono;
     Directory dir;
@@ -1553,6 +1588,8 @@ int main(int argc,char** argv) {
     takeover();
     hot_standby();
     dispatcher_preview();
+    prepared_marker(false);
+    prepared_marker(true);
     expired_promotion();
     follow(false);
     follow(true);

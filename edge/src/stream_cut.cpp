@@ -570,9 +570,9 @@ static ipc::wire::Writer intent(RunId run,bool sealed) {
 }
 
 bool StreamCut::stage_intent(RunId run) {
-    if (!standby || standby_intent) return false;
-    standby_intent.emplace(run,intent(run,sealed));
-    if (!file->prewrite(standby_intent->second)) return false;
+    if (!standby || prepared_intent) return false;
+    prepared_intent.emplace(run,intent(run,sealed));
+    if (!file->prewrite(prepared_intent->second)) return false;
     for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
@@ -581,10 +581,16 @@ bool StreamCut::stage_intent(RunId run) {
 }
 
 bool StreamCut::stage_next_intent(RunId run,StageTimes* times,bool allow_following) {
-    if (run.version==UINT64_MAX) return false;
+    if (standby || prepared_intent || run.version==UINT64_MAX) return false;
     ++run.version;
-    if (paired_intent_prewrite) return file->stage_marker_pair(run,times,allow_following);
-    return file->stage_next_intent(intent(run,sealed),body_bytes,times,direct_4k);
+    // Keep the exact writer through the drain. In particular, do not
+    // allocate and zero another page between Prepare and directory sync.
+    auto marker = intent(run,sealed);
+    const bool staged = paired_intent_prewrite
+        ? file->stage_marker_pair(run,times,allow_following)
+        : file->stage_next_intent(marker,body_bytes,times,direct_4k);
+    if (staged) prepared_intent.emplace(run,std::move(marker));
+    return staged;
 }
 
 bool StreamCut::reserve_window(RunId run,StageTimes* times) {
@@ -595,12 +601,12 @@ bool StreamCut::reserve_window(RunId run,StageTimes* times) {
 bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
-    // Reuse the exact prewritten marker once, after promotion. DurableFile
+    // Consume a staged marker once, after seal or promotion. DurableFile
     // still compares every byte and enforces ownership and directory sync.
-    if (standby_intent) {
-        if (standby || !(standby_intent->first==run) ||
-            !file->save(standby_intent->second,times,defer_checkpoint_reclaim)) return false;
-        standby_intent.reset();
+    if (prepared_intent) {
+        if (standby || !(prepared_intent->first==run) ||
+            !file->save(prepared_intent->second,times,defer_checkpoint_reclaim)) return false;
+        prepared_intent.reset();
         return true;
     }
     return file->save(intent(run,sealed),times,defer_checkpoint_reclaim);
