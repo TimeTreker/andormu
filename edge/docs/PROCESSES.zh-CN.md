@@ -287,6 +287,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 可选 `stream_dispatcher_placement` 与 `stream_master_cpus` 一起使用。默认 `separate` 沿用上述排除策略。设为 `shared` 则让主进程和所有域的调度线程使用同一个允许集合，可取完整启动集合。此时不能指定 `stream_separate_dispatchers`、单独的 `stream_master_cpu` 或 DAG 的显式 dispatcher CPU。主进程派生各域后、各域创建常驻线程和规划线程后才分别缩小自身集合并回读，失败时拒绝运行。主进程离开部署时恢复原集合，调用方需重编。共享集合和分开部署的恢复签名不同。共享单核会串行化控制握手，也会使长轮询或抢占影响全部域。该设置不提供算力预留，算子线程仍受自身配置约束，原 CPU 准入和计时检查不变。
 
+普通调度 CPU 12–19 上的共享集合对照有[回执单核](../applications/autodrive/processes-receipt-shared-one.yaml)、[回执四核](../applications/autodrive/processes-receipt-shared-four.yaml)、[磁盘单核](../applications/autodrive/processes-page-shared-one.yaml)、[磁盘四核](../applications/autodrive/processes-page-shared-four.yaml)。前者选 CPU 18，后者选 12、14、16、18。半载竞争进程占用 12–15，两个布局面临的竞争不同，必须单列满载结果。
+
 `stream_separate_dispatchers` 只能配合 `stream_master_cpus` 使用，列出需要从调度线程中排除该集合的进程名。省略时对所有进程生效，指定时必须非空、进程存在且各出现一次。两个集合排序后计入恢复签名。调用方需重编。[只分开 driving](../applications/autodrive/processes-receipt-split-driving.yaml)和[分开全部调度线程](../applications/autodrive/processes-receipt-split-all.yaml)用于普通用户 CPU 12–19 对照，接管配置分别为[按域](../applications/autodrive/processes-page-split-driving.yaml)与[全部](../applications/autodrive/processes-page-split-all.yaml)。不改变调度优先级、Load/Ready 鉴权或时限。
 
 [分开主进程和域调度线程](../applications/autodrive/processes-receipt-separate.yaml)的 `stream_master_cpu` 是可选 Linux 逻辑 CPU 编号，0 有效，省略时不作调整。仅滚动部署启用，显式值计入恢复签名。配置必须小于 CPU_SETSIZE，不能与域 dispatcher 显式绑定同一 CPU。启动线程的允许集合必须包含目标和至少另一个 CPU。先派生工作进程，再把主进程调用线程限制在目标 CPU 上。各域启动常驻工作线程之后，从本域调度线程允许集合中排除该 CPU。双方按线程回读核对，失败则中止。返回前恢复并核对调用线程的原集合，包括观察者失败路径。
