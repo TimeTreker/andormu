@@ -1314,6 +1314,20 @@ with TemporaryDirectory() as tmp:
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(chain)
             data["runs"].append(dict(load=load, deployment=label, **linked))
     import stream_impact
+    shifted = {1: dict(window=4, begin_us=90, accepted_us=8, opened_us=9, checked_us=11),
+               2: dict(window=4, begin_us=90, accepted_us=15, opened_us=17, checked_us=18)}
+    missed = dict(window=4, domain=1, offset_us=10, decision_us=12)
+    assert stream_impact.opening_delays(shifted, missed, 100) == dict(
+        observed_domains=2, first_accepted_us=-2, last_accepted_us=5, accepted_us=-2,
+        opened_us=-1, checked_us=1, decision_us=2)
+    assert stream_impact.opening_delays(shifted, dict(domain=2, window=4, decision_us=20), 90)["accepted_us"] == 15
+    for change in (dict(domain=3), dict(window=5), dict(offset_us=11), dict(decision_us=10)):
+        try:
+            stream_impact.opening_delays(shifted, {**missed, **change}, 100)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("wrong root opening")
     data["groups"] = pressure.summarize(root, data)
     data["inputs"] = {}
     for group in data["groups"]:

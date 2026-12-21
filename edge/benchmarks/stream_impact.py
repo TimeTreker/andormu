@@ -61,6 +61,26 @@ def reservations(runs, contract, node, peer):
     return rows
 
 
+def opening_delays(openings, handoff, planned):
+    """Use the missed root's own window, including interior and shifted slots."""
+    domain = handoff["domain"]
+    offset = handoff.get("offset_us", 0)
+    if domain not in openings or offset < 0 or any(
+            row["begin_us"] + offset != planned or row["window"] != handoff["window"]
+            for row in openings.values()):
+        raise ValueError("opening does not match missed root")
+    owner = openings[domain]
+    if not owner["accepted_us"] <= owner["opened_us"] <= owner["checked_us"] <= handoff["decision_us"]:
+        raise ValueError("invalid opening order for missed root")
+    # Only domains with observations in this window count. Negative
+    # values mean the domain was activated ahead of this reservation.
+    accepted = [row["accepted_us"] - offset for row in openings.values()]
+    return dict(observed_domains=len(accepted), first_accepted_us=min(accepted),
+                last_accepted_us=max(accepted), accepted_us=owner["accepted_us"]-offset,
+                opened_us=owner["opened_us"]-offset, checked_us=owner["checked_us"]-offset,
+                decision_us=handoff["decision_us"]-offset)
+
+
 def verify(directory, data, node, *, peer=None):
     if not data.get("audit_bindings"):
         raise ValueError("missing binding audit")
@@ -76,6 +96,10 @@ def verify(directory, data, node, *, peer=None):
         signals = by_run.pop(index) if trace_signals else None
         affected = Counter(link["root"] for task, link in run["missing_bindings"].items()
                            if task.rsplit("/", 1)[0] == node)
+        windows = defaultdict(dict)
+        if data.get("audit_dispatch") and affected:
+            for sample in run["openings"]:
+                windows[sample["window"]][sample["domain"]] = sample
         for root, consumers in sorted(affected.items()):
             item = dict(run=index, root=root, consumers=consumers, **roots[root])
             if data.get("audit_dispatch") and "missed_slot" in item["limits"]:
@@ -83,6 +107,8 @@ def verify(directory, data, node, *, peer=None):
                 # Both are checked against original receipts by summarize().
                 dispatch = run["missed_dispatches"].get(root)
                 item["handoff"] = dispatch if dispatch is not None else run["handoffs"][root]
+                handoff = item["handoff"]
+                item["opening_delays"] = opening_delays(windows[handoff["window"]], handoff, item["planned_us"])
             if signals is not None and "execution" in item:
                 item["post_signals"] = signals.overlaps(root, item["planned_us"], item["execution"]["posting_us"],
                                                         item["finish_us"])
