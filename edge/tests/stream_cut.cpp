@@ -4,6 +4,7 @@
 #include "../src/durable.hpp"
 #include "../src/stream_cut.hpp"
 #include <cerrno>
+#include <cstdio>
 #include <fcntl.h>
 #include <sched.h>
 #include <fstream>
@@ -1083,19 +1084,37 @@ void intent_failure() {
 // The planner is joined before collection. Linux can still count an
 // exited task in /proc briefly after join returns. Bound the observation
 // retry here only, without moving any runtime deadline or commit stamp.
-bool single_threaded() {
+bool single_threaded(bool diagnose=true) {
     using namespace std::chrono;
-    const auto limit = steady_clock::now()+2ms;
+    const auto start = steady_clock::now();
+    const auto limit = start+2ms;
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    int count = 0, samples = 0;
     do {
-        std::ifstream status("/proc/self/status");
-        std::string line;
+        status.clear();
+        status.seekg(0);
         while (std::getline(status,line) && line.rfind("Threads:",0)!=0) {}
         CHECK(line.rfind("Threads:",0)==0);
-        const int count = std::stoi(line.substr(8));
+        count = std::stoi(line.substr(8));
         CHECK(count>0);
+        ++samples;
         if (count==1) return true;
         std::this_thread::yield();
     } while (steady_clock::now()<limit);
+    if (diagnose) {
+        // A delayed task-directory snapshot can explain a failure but
+        // must never turn a missed observation into a pass.
+        const auto elapsed = duration_cast<microseconds>(steady_clock::now()-start).count();
+        std::fprintf(stderr,"Threads=%d after %d samples in %lld us\n",count,samples,
+                     static_cast<long long>(elapsed));
+        for (auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
+            std::ifstream info(task.path()/"status");
+            while (std::getline(info,line) && line.rfind("State:",0)!=0) {}
+            std::fprintf(stderr,"task %s %s\n",task.path().filename().c_str(),
+                         line.rfind("State:",0)==0 ? line.c_str() : "unavailable");
+        }
+    }
     return false;
 }
 
@@ -1103,7 +1122,7 @@ void check_thread_observation() {
     std::promise<void> release;
     auto done = release.get_future();
     std::thread held([&] { done.wait(); });
-    CHECK(!single_threaded());
+    CHECK(!single_threaded(false));
     release.set_value();
     held.join();
     CHECK(single_threaded());

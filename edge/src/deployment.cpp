@@ -651,6 +651,9 @@ public:
         if (!per_window) ensure_thread();
     }
     ~Lookahead() { stop(); }
+    // Only the Master owns this handle. A per-window planner must be
+    // joined before collection, even if its job has already returned.
+    bool joined() const { return !thread.joinable(); }
     void stop() {
         if (!thread.joinable()) return;
         {
@@ -1895,7 +1898,11 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 // A finite last window can have an asynchronous intent
                 // but no planning request. Its guard already joined the
                 // publication, so no further jobs can reach this thread.
-                if (!more && layout.checkpoint_planner_per_window) ahead.stop();
+                if (layout.checkpoint_planner_per_window) {
+                    if (!more) ahead.stop();
+                    if (!ahead.joined())
+                        return reject(CutFailure::Staging,"window planner still joinable before collection");
+                }
                 // The planner has already staged the successor. A hint
                 // carries no job and cannot publish on a rejected save,
                 // failed observer or stop. Only take() installs the intent.
