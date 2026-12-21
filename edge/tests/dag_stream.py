@@ -646,6 +646,32 @@ def check_prepare_order():
 
 check_prepare_order()
 
+
+def check_dispatch_path():
+    import stream_activation
+    opening = dict(window=1, domain=2, accepted_us=-10, opened_us=2)
+    command = dict(window=1, domain=2, rank=0, checking_us=24, checked_us=25, decision_us=25,
+                   dispatched_us=26, claimed_us=28, start_limit_us=28,
+                   wait=dict(kind="timeout", begin_us=5, until_us=18, returned_us=22))
+    for threshold, stage in [(2, "wait_return"), (4, "checking"), (5, "checked"),
+                             (6, "dispatched"), (8, "claimed"), (9, None)]:
+        path = stream_activation.dispatch_path(opening, 20, True, command, threshold)
+        assert path["crossing"] == stage and path["missed"]
+        assert sum(path["intervals_us"].values()) == 38 and path["start_limit_us"] == 28
+    denied = dict(command, dispatched_us=-1, claimed_us=-1, wait=None)
+    path = stream_activation.dispatch_path(dict(opening, accepted_us=22, opened_us=23), 20, True, denied, 2)
+    assert path["crossing"] == "activation" and "claimed" not in path["margin_us"]
+    for bad in (dict(opening, window=2), dict(opening, opened_us=6)):
+        try:
+            stream_activation.dispatch_path(bad, 20, True, command, 5)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("inconsistent dispatch accepted")
+
+
+check_dispatch_path()
+
 # The sender may return before or after the Master observes Stopped.
 cold_send = (cold_workers.rstrip()+b" sends 1 2 3 4 -47 -43 2 3 3500 0 1"
              b" 2 -1 7 4 -46 -44 -1 -1 -1 -1 -1\n")

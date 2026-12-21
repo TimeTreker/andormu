@@ -165,10 +165,42 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
     return result
 
 
+def dispatch_path(opening, offset, missed, command, threshold):
+    """Locate the first crossing from acceptance to claim on the window clock."""
+    if (opening["window"], opening["domain"]) != (command["window"], command["domain"]):
+        raise ValueError("unrelated activation and dispatch")
+    # Only the last wait before this command is sampled. A condition
+    # variable return already includes taking the scheduler lock again.
+    points = [("activation", opening["accepted_us"]), ("opened", opening["opened_us"])]
+    wait = command.get("wait")
+    if wait:
+        points.extend([("wait_entry", wait["begin_us"]), ("wait_return", wait["returned_us"])])
+    for key in ("checking", "checked", "decision", "dispatched", "claimed"):
+        at = command[key+"_us"]
+        if at >= 0:
+            points.append((key, at))
+    limit = offset + threshold
+    margins = {key: limit-at for key, at in points}
+    spans = {key: end-start for (_, start), (key, end) in zip(points, points[1:])}
+    if min(spans.values()) < 0:
+        raise ValueError("unordered activation and dispatch")
+    crossing = next((key for key, slack in margins.items() if slack <= 0), None)
+    return dict(rank=command["rank"], missed=missed, limit_us=limit,
+                start_limit_us=command.get("start_limit_us"), margin_us=margins,
+                intervals_us=spans, crossing=crossing, wait=wait)
+
+
 def verify(directory, data, node, threshold, consumer=None, worker=None):
     if not data.get("audit_activation"):
         raise ValueError("missing activation audit")
-    groups, contract = summarize(directory, data, with_contract=True)
+    handoffs = {}
+
+    def observe(index, log):
+        handoffs[index] = {task: (offset, missed, command) for task, offset, missed, command in log
+                           if task.rsplit("/", 1)[0] == node}
+
+    groups, contract = summarize(directory, data, with_contract=True,
+                                 on_dispatch=observe if data.get("audit_waits") else None)
     if groups != data["groups"]:
         raise ValueError("changed aggregate")
     if consumer is not None and not all(consumer in g["nodes"] for g in groups):
@@ -178,8 +210,19 @@ def verify(directory, data, node, threshold, consumer=None, worker=None):
             first = run["transitions"][0]["domains"]
             if type(worker) is not int or not 1 <= worker <= len(first) or "preparation" not in first[worker-1]:
                 raise ValueError("missing worker domain or extended preparation audit")
-    return dict(node=node, threshold_us=threshold, consumer=consumer, inputs=data["inputs"],
-                samples=samples(data["runs"], contract, node, threshold, consumer, worker))
+    rows = samples(data["runs"], contract, node, threshold, consumer, worker)
+    if data.get("audit_waits"):
+        openings = {(i, x["window"], x["domain"]): x for i, run in enumerate(data["runs"])
+                    for x in run["openings"]}
+        for row in rows:
+            i, j, task = row["run"], row["window"], row["task"]
+            offset, missed, command = handoffs[i][task]
+            opening = openings[i, j, row["domain"]]
+            path = dispatch_path(opening, offset, missed, command, threshold)
+            if path["margin_us"]["activation"] != row["margin_us"]:
+                raise ValueError("activation and dispatch margins disagree")
+            row["dispatch"] = path
+    return dict(node=node, threshold_us=threshold, consumer=consumer, inputs=data["inputs"], samples=rows)
 
 
 if __name__ == "__main__":

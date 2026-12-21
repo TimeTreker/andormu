@@ -283,6 +283,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 激活采样在后继窗 `workers` 记录后输出 `prepare_order` 及实际发送域号序列。按该序列检查发送时间单调性，允许同一微秒内发送。未带序列的旧记录仍按域号校验。后继窗之间不得增删或修改顺序。
 
+对同时有 `--audit-activation` 和 `--audit-waits` 的批次运行 `stream_activation.py DIRECTORY gnss 500 --consumer control`。每个后继窗取目标节点的首个预约，`dispatch` 对齐该域的激活受理、开窗、最后一次等待、监督、派发和领取。`margin_us` 由预约加查询阈值减去各时点得到，恰好为零视为越界。`start_limit_us` 另列有记录的实际排他上限。等待返回已包含调度锁重取，不能据此将延迟全部归因于定时器。没有等待或没有派发不填零时延。
+
 [主进程等齐 Ready](../applications/autodrive/processes-receipt-ready.yaml)可配置 `stream_ready_poll_us`，默认 0，最大 1000 微秒且小于最短窗口。非零时纳入恢复签名。仅在本次连续部署的第二窗及以后启用，冷启动和接管首窗均不启用。在主进程收到全部已鉴权的 Register 并成功发送最后一份 Load 后，利用原监督循环短暂进行零超时 poll。全部域共用一次预算，从最后一次受理 Register 的时戳起算，包括发送、抢占、重试和处理其他域的开销。每次检查仍按原进展期限，预算耗尽即恢复阻塞等待。必须收到每个域的有效 Ready 才允许激活。重复登记不能重置预算，故障和迟到仍按原规则处理。
 
 [等工作进程收到 Load 再轮询](../applications/autodrive/processes-receipt-loaded.yaml)设置 `stream_ready_poll_start: loaded`，需要正的 `stream_ready_poll_us`、可无锁操作的 64 位原子量，模式计入恢复签名。省略时取 `registered`，保留收齐 Register 后的原行为。新模式为每次部署按域建立单独的共享槽。工作进程核对 Load 后写入当前版本号，主进程只在所有域观察到同一当前版本时才可进入短轮询。检查点恢复重新分配，槽内提示不能代替鉴权、续期或激活。旧版本或缺少读数时沿用原阻塞等待。写入提示不会唤醒主进程，下一次监督循环才复查。所有等待仍计入自最后一次受理 Register 起算的原预算。
