@@ -92,6 +92,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.stream_register_poll_us) {
         h.add("stream-register-poll-us");
         h.add(layout.stream_register_poll_us);
+        if (layout.register_poll_after_first) h.add("poll-after-first-register");
     }
     if (layout.stream_ready_poll_us) {
         h.add("stream-ready-poll-us");

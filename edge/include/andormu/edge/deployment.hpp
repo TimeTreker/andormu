@@ -69,6 +69,7 @@ struct ProcessLayout {
     Time stream_prepare_lead_us = 0;
     std::set<std::string> stream_prepare_poll_processes{}; // empty selects every domain
     std::set<std::string> stream_load_poll_processes{}; // empty preserves all-domain Load polling
+    bool register_poll_after_first = false; // start the shared interval at the first verified Register
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -81,6 +81,7 @@ struct RuntimeReport {
     struct RegisterPoll {
         Time begin_us = 0, until_us = 0;
         std::uint64_t attempts = 0, received = 0; // authenticated Registers only
+        bool after_first = false;
     } register_poll{};
 };
 

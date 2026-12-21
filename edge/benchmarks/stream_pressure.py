@@ -554,16 +554,27 @@ def register_poll_trace(fields, window, previous, final_batch):
         if polled or (previous and "register_poll" in previous):
             raise ValueError("missing Register poll")
         return
-    if not previous or len(fields) != 4:
+    after_first = len(fields) == 5 and fields[-1] == "first"
+    if not previous or (len(fields) != 4 and not after_first):
         raise ValueError("unexpected Register poll")
-    start, until, attempts, received = map(int, fields)
+    start, until, attempts, received = map(int, fields[:4])
     budget = until-start
     hits = sum(kind == "register" for peers in polled for kind, _, _ in peers)
     if (not window["supervising_us"] <= start < until < 2**63 or budget > 1000 or
             not len(polled) <= attempts < 2**64 or received != hits or
-            (previous["window"] and previous.get("register_poll", {}).get("budget_us") != budget)):
+            (previous["window"] and
+             (previous.get("register_poll", {}).get("budget_us") != budget or
+              previous["register_poll"].get("after_first", False) != after_first))):
         raise ValueError("invalid Register poll budget or counts")
     last = start
+    if after_first:
+        # The first successful batch was selected before the first Register
+        # was authenticated. Its peers share that blocking decision.
+        first = events.pop(min(events))
+        if (first[0][1]["nonblocking"] or (not events and attempts) or
+                start != min(d["register_received_us"] for d in window["domains"])):
+            raise ValueError("invalid first Register trigger")
+        last = first[-1][2]
     for _, peers in sorted(events.items()):
         point = peers[0][1]
         begin = point["wait"]["begin_us"]
@@ -571,6 +582,8 @@ def register_poll_trace(fields, window, previous, final_batch):
             raise ValueError("inconsistent Register poll mode")
         last = peers[-1][2]
     window["register_poll"] = dict(start_us=start, budget_us=budget, attempts=attempts, received=received)
+    if after_first:
+        window["register_poll"]["after_first"] = True
 
 
 def ready_poll_trace(fields, window, previous, final_batch):

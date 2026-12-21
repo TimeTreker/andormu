@@ -300,6 +300,14 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(register_poll+"1000")).stream_register_poll_us==1000);
     for (auto invalid : {"-1","1001","true","[]","null","1000\n  handoff_advance_us: 99000"})
         CHECK(std::holds_alternative<Diagnostic>(parse(register_poll+invalid)));
+    const auto first = register_poll+"500\n  stream_register_poll_start: ";
+    CHECK(!std::get<ProcessLayout>(parse(register_poll+"500")).register_poll_after_first);
+    CHECK(!std::get<ProcessLayout>(parse(first+"supervision")).register_poll_after_first);
+    CHECK(std::get<ProcessLayout>(parse(first+"first")).register_poll_after_first);
+    for (auto invalid : {"partial","[]","null","false"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(first+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(register_poll+"0\n  stream_register_poll_start: first")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_register_poll_start: first")));
     const std::string ready_poll = "{x: [io,cpu]}\n  stream_ready_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_ready_poll_us);
     CHECK(std::get<ProcessLayout>(parse(ready_poll+"1000")).stream_ready_poll_us==1000);

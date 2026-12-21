@@ -37,6 +37,11 @@ public:
     }
 };
 
+struct RegisterPolling {
+    Time budget_us = 0;
+    bool after_first = false;
+};
+
 // Single-use window for a rolling stream. The planner owns successor plans,
 // descriptors and empty receipt ledgers. No IPC, deadline, permit or shared
 // generation is consumed until the dispatcher takes the whole window.
@@ -50,6 +55,6 @@ public:
     RuntimeReport start(RunId,Time boundary,Time origin,std::chrono::milliseconds timeout,
                         std::chrono::milliseconds lead,const ActivationGuard&,Time stop_poll_us=0,
                         bool audit_sends=false,Time ready_poll_us=0,LoadNotices loads={},
-                        Time register_poll_us=0,const ThreadQueue* queue=nullptr);
+                        RegisterPolling registration={},const ThreadQueue* queue=nullptr);
 };
 }  // namespace andormu::edge::detail

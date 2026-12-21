@@ -130,6 +130,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.register_poll_after_first && !layout.stream_register_poll_us)
+        return Diagnostic{Error::InvalidProgram,{},"first Register polling requires a positive budget"};
     if (layout.stream_register_poll_us<0 || layout.stream_register_poll_us>1000 ||
         layout.stream_register_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"stream Register polling outside window"};
@@ -1182,7 +1184,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
-                            "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
+                            "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
+                            "stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
@@ -1389,6 +1392,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (mode!="registered" && mode!="loaded")
                 return Diagnostic{Error::InvalidProgram,{},"unknown stream_ready_poll_start"};
             layout.ready_poll_after_load = mode=="loaded";
+        }
+        if (doc["spec"]["stream_register_poll_start"]) {
+            const auto mode = name(doc["spec"]["stream_register_poll_start"]);
+            if (mode!="supervision" && mode!="first")
+                return Diagnostic{Error::InvalidProgram,{},"unknown stream_register_poll_start"};
+            layout.register_poll_after_first = mode=="first";
         }
         if (doc["spec"]["stream_register_poll_us"])
             layout.stream_register_poll_us = number(doc["spec"],"stream_register_poll_us");
@@ -1852,7 +1861,10 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                                           total.windows ? layout.stream_ready_poll_us : 0,
                                           total.windows && loads.data() ? detail::LoadNotices{loads.data(),links.size()}
                                                                         : detail::LoadNotices{},
-                                          total.windows ? layout.stream_register_poll_us : 0,queue ? &*queue : nullptr);
+                                          total.windows ? detail::RegisterPolling{layout.stream_register_poll_us,
+                                                                                  layout.register_poll_after_first}
+                                                        : detail::RegisterPolling{},
+                                          queue ? &*queue : nullptr);
             if (openings.data()) frame.transition.supervised = now_us();
             if (promoting && hooks.takeover_trace) {
                 auto& trace = *hooks.takeover_trace;

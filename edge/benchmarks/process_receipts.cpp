@@ -130,9 +130,11 @@ int main(int argc,char** argv) {
                     }
                 }
                 const auto& reg = frame.runtime.register_poll;
-                if (reg.until_us)
+                if (reg.until_us) {
                     std::cout << " register_poll " << reg.begin_us-origin << ' ' << reg.until_us-origin
                               << ' ' << reg.attempts << ' ' << reg.received;
+                    if (reg.after_first) std::cout << " first";
+                }
                 const auto& ready = frame.runtime.ready_poll;
                 if (ready.until_us)
                     std::cout << " ready_poll " << ready.until_us-origin << ' '

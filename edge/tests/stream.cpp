@@ -430,6 +430,7 @@ void exercise(Fault f,bool first_dispatch=false) {
         processes.stream_stop_poll_us = 50;
         processes.stream_prepare_order = {"b","a"};
         processes.stream_register_poll_us = 100;
+        processes.register_poll_after_first = first_dispatch;
         processes.stream_ready_poll_us = 200;
         processes.ready_poll_after_load = true;
     }
@@ -468,22 +469,29 @@ void exercise(Fault f,bool first_dispatch=false) {
                 CHECK(id==stop.domain || report.stopped_received_us<=drained);
         } else CHECK(!stop.attempts && !stop.until_us && !stop.received);
         const auto& poll = frame.runtime.ready_poll;
-        Time last_register = 0;
+        Time first_register = INT64_MAX, last_register = 0;
         const auto& registration = frame.runtime.register_poll;
         std::uint64_t hits = 0, registrations = 0, final_batch = 0;
         for (const auto& [id,d] : frame.runtime.domains) {
+            first_register = std::min(first_register,d.register_received_us);
             last_register = std::max(last_register,d.register_received_us);
             final_batch = std::max(final_batch,d.registration.batch);
             registrations += d.registration.nonblocking;
-            if (d.registration.wait.begin<registration.until_us) CHECK(d.registration.nonblocking);
+            if (registration.after_first && d.registration.batch==1) CHECK(!d.registration.nonblocking);
+            else if (d.registration.wait.begin<registration.until_us) CHECK(d.registration.nonblocking);
         }
         for (const auto& [id,d] : frame.runtime.domains)
             if (d.readiness.batch>final_batch) hits += d.readiness.nonblocking;
         if (i && f==Fault::Drop) {
             CHECK(frame.transition.supervising<=registration.begin_us && registration.begin_us<=last_register);
+            CHECK(registration.after_first==first_dispatch);
+            if (first_dispatch) {
+                CHECK(registration.begin_us==first_register);
+                if (final_batch==1) CHECK(!registration.attempts);
+            }
             CHECK(registration.until_us==registration.begin_us+100);
             CHECK(registration.received==registrations && (!registrations || registration.attempts));
-        } else CHECK(!registration.begin_us && !registration.until_us && !registration.attempts &&
+        } else CHECK(!registration.after_first && !registration.begin_us && !registration.until_us && !registration.attempts &&
                      !registration.received && !registrations);
         if (i && f==Fault::Drop) {
             CHECK(poll.after_load && poll.until_us==last_register+200 && poll.received==hits);

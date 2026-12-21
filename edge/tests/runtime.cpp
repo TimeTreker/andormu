@@ -250,7 +250,7 @@ void backpressure() {
 
 enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop,
                    LateReady, StaleLoad, MissingReady, MissingRegister, StaleRegister };
-void inject(Fault fault,Status expected) {
+void inject(Fault fault,Status expected,bool first=false) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
     auto [a,b] = Channel::pair();
@@ -328,9 +328,13 @@ void inject(Fault fault,Status expected) {
         // A current Load hint cannot bypass a missing or stale registration.
         detail::LoadNotice hint;
         hint.version.store(run.version);
-        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,{&hint,1},100);
+        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,{&hint,1},{100,first});
         const auto& d = result.domains.at(owner.domain);
-        CHECK(result.register_poll.begin_us && result.register_poll.until_us==result.register_poll.begin_us+100);
+        CHECK(result.register_poll.after_first==first);
+        if (first) {
+            CHECK(!result.register_poll.begin_us && !result.register_poll.until_us);
+            CHECK(!result.register_poll.attempts);
+        } else CHECK(result.register_poll.begin_us && result.register_poll.until_us==result.register_poll.begin_us+100);
         CHECK(!result.register_poll.received && !result.ready_poll.until_us && !result.ready_poll.attempts);
         CHECK(!d.register_received_us && !d.load_sending_us && !d.confirmed && !result.activation);
         CHECK(result.failed_domain==owner.domain);
@@ -347,13 +351,19 @@ void inject(Fault fault,Status expected) {
         hint.version.store(fault==Fault::MissingReady ? run.version : run.version-1);
         const bool gated = fault!=Fault::LateReady;
         result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,
-                                 gated ? detail::LoadNotices{&hint,1} : detail::LoadNotices{},100);
+                                 gated ? detail::LoadNotices{&hint,1} : detail::LoadNotices{},{100,first});
         CHECK(result.ready_poll.after_load==gated);
         const auto& d = result.domains.at(owner.domain);
         CHECK(result.register_poll.until_us==result.register_poll.begin_us+100);
         CHECK(result.register_poll.received==d.registration.nonblocking);
-        CHECK(result.register_poll.begin_us<=d.registration.wait.begin);
-        if (d.registration.wait.begin<result.register_poll.until_us) CHECK(d.registration.nonblocking);
+        CHECK(result.register_poll.after_first==first);
+        if (first) {
+            CHECK(result.register_poll.begin_us==d.register_received_us);
+            CHECK(!result.register_poll.attempts && !d.registration.nonblocking);
+        } else {
+            CHECK(result.register_poll.begin_us<=d.registration.wait.begin);
+            if (d.registration.wait.begin<result.register_poll.until_us) CHECK(d.registration.nonblocking);
+        }
         CHECK(result.ready_poll.until_us==d.register_received_us+200);
         if (fault==Fault::MissingReady) {
             CHECK(!d.ready && !result.activation && result.fault==SupervisionFault::ProgressTimeout);
@@ -424,6 +434,9 @@ int main() {
     inject(Fault::MissingReady,Status::Timeout);
     inject(Fault::MissingRegister,Status::Timeout);
     inject(Fault::StaleRegister,Status::Stale);
+    inject(Fault::MissingRegister,Status::Timeout,true);
+    inject(Fault::StaleRegister,Status::Stale,true);
+    inject(Fault::MissingReady,Status::Timeout,true);
     inject(Fault::LateStop,Status::Ok);
     inject(Fault::MissingStop,Status::Timeout);
 }

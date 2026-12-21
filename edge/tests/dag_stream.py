@@ -885,6 +885,31 @@ both = cold_rx+register_rx+traced
 both_window = pressure.parse(both, False, 2, {}, 3, 0, activation=True)["transitions"][1]
 assert both_window["register_poll"] == dict(start_us=12, budget_us=100, attempts=3, received=2)
 assert both_window["ready_poll"] == poll_info
+first_rx = hot_poll.replace(b" ready_poll", b" register_poll 12 112 1 1 first ready_poll")
+first_rx = first_rx.replace(b" 2 0 13 12", b" 2 1 13 12")
+first_log = cold_rx+first_rx+traced
+first_reg = pressure.parse(first_log, False, 2, {}, 3, 0, activation=True)["transitions"][1]
+assert first_reg["register_poll"] == dict(start_us=12, budget_us=100, attempts=1, received=1, after_first=True)
+assert first_reg["ready_poll"] == poll_info
+for invalid in (first_log.replace(b"12 112 1 1 first", b"13 113 1 1 first"),
+                first_log.replace(b"1 1 first", b"1 1 bogus"),
+                first_log.replace(b"1 1 first", b"1 2 first"),
+                both.replace(b"3 2 ready_poll", b"3 2 first ready_poll")):
+    try:
+        pressure.parse(invalid, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid first Register trace accepted")
+single_reg = dict(first_reg, domains=first_reg["domains"][:1])
+pressure.register_poll_trace([12, 112, 0, 0, "first"], single_reg, first_window, 1)
+for fields, previous in (([12, 112, 1, 0, "first"], first_window), ([12, 112, 0, 0, "first"], both_window)):
+    try:
+        pressure.register_poll_trace(fields, single_reg, previous, 1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unexpected single-batch Register polling")
 # In the last Register batch a fast peer can also reach Ready. Its
 # nonblocking Ready belongs to neither phase's count of target messages.
 mixed = dict(both_window)

@@ -279,7 +279,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
                  const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us,
-                 detail::LoadNotices loads,Time register_poll_us,const detail::ThreadQueue* queue) {
+                 detail::LoadNotices loads,detail::RegisterPolling policy,const detail::ThreadQueue* queue) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -330,12 +330,15 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
     // One interval for all registration polls, including handling earlier
     // messages and sending Load. No duplicate or EINTR can restart it.
     auto& registration = result.register_poll;
-    if (register_poll_us) {
-        registration.begin_us = now();
-        if (registration.begin_us>INT64_MAX-register_poll_us)
-            return fault(Status::Invalid,SupervisionFault::Worker);
-        registration.until_us = registration.begin_us+register_poll_us;
-    }
+    registration.after_first = policy.after_first;
+    auto start_registration = [&](Time at) {
+        if (at>INT64_MAX-policy.budget_us) return false;
+        registration.begin_us = at;
+        registration.until_us = at+policy.budget_us;
+        return true;
+    };
+    if (policy.budget_us && !policy.after_first && !start_registration(now()))
+        return fault(Status::Invalid,SupervisionFault::Worker);
     auto& startup = result.ready_poll;
     startup.after_load = loads.cells!=nullptr;
     bool loaded = !startup.after_load;
@@ -444,6 +447,10 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             // interval. Duplicate messages never reach this point. The poll
             // mode cannot replace or extend a peer's progress deadline.
             if (m.kind==Kind::Register) {
+                // The triggering batch was already selected by a blocking poll.
+                // Charge its Load send and any remaining peers to the same budget.
+                if (!registered && policy.after_first && !start_registration(p.report.register_received_us))
+                    return fault(Status::Invalid,SupervisionFault::Worker,domain);
                 if (polling_register) ++registration.received;
                 if (++registered==peers.size() && ready_poll_us &&
                     p.report.register_received_us<=INT64_MAX-ready_poll_us)
@@ -533,7 +540,8 @@ struct MasterWindow {
     std::set<pid_t> pids;
     std::vector<Peer> peers;
     bool prepared = false;
-    Time stop_poll_us = 0, ready_poll_us = 0, register_poll_us = 0;
+    Time stop_poll_us = 0, ready_poll_us = 0;
+    RegisterPolling registration;
     LoadNotices loads;
     const ThreadQueue* queue = nullptr;
     struct Publication {
@@ -631,7 +639,7 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
                                   milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends,
-                                  Time ready_poll_us,LoadNotices loads,Time register_poll_us,
+                                  Time ready_poll_us,LoadNotices loads,RegisterPolling registration,
                                   const ThreadQueue* queue) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
@@ -639,9 +647,10 @@ RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,millisecon
     if (stop_poll_us<0 || stop_poll_us>1000 || ready_poll_us<0 || ready_poll_us>1000) return {};
     if (loads.cells ? (!ready_poll_us || loads.count!=window->peers.size()) : loads.count!=0)
         return {};
-    if (register_poll_us<0 || register_poll_us>1000) return {};
+    if (registration.budget_us<0 || registration.budget_us>1000 ||
+        (registration.after_first && !registration.budget_us)) return {};
     window->queue = queue;
-    window->register_poll_us = register_poll_us;
+    window->registration = registration;
     window->loads = loads;
     window->ready_poll_us = ready_poll_us;
     window->stop_poll_us = stop_poll_us;
@@ -735,7 +744,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
                               permit,timing,target,before_activate,window.stop_poll_us,window.ready_poll_us,
-                              window.loads,window.register_poll_us,window.queue);
+                              window.loads,window.registration,window.queue);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& binding : window.publications) {
