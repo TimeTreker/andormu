@@ -48,7 +48,30 @@ def masks(spec, cpus):
     mask = master if mode == "shared" else allowed - selected
     if not mask:
         raise ValueError("empty dispatcher mask")
+    if "stream_exclude_dispatcher_lanes" in spec:
+        lanes = spec["stream_exclude_dispatcher_lanes"]
+        if (mode != "shared" or not allowed - selected or not isinstance(lanes, list) or not lanes or
+                not all(isinstance(lane, str) for lane in lanes) or len(set(lanes)) != len(lanes)):
+            raise ValueError("invalid worker exclusion")
+        for lane in lanes:
+            owners = [name for name in names if lane in spec["processes"][name]]
+            if len(owners) != 1 or owners[0] not in subset:
+                raise ValueError("excluded lane needs a shared dispatcher")
     return master, [(name, mask if name in subset else allowed) for name in names]
+
+
+def check_receipt_placement(rows, master, allowed):
+    """Only receipt-lane grants have worker CPU samples in a lock audit."""
+    checked = 0
+    workers = allowed - master
+    for _, _, _, command in rows:
+        if "receipt_poll" not in command:
+            continue
+        poll = command["receipt_poll"]
+        if poll["dispatch_cpu"] not in master or poll["claim_cpu"] not in workers:
+            raise ValueError("receipt grant outside the separated CPU sets")
+        checked += 1
+    return checked
 
 
 def prepare_policy(spec):
@@ -289,17 +312,28 @@ def verify(directory, batch, a, b, slow_us):
         raise ValueError("need both queue audits and a positive threshold")
     placement, policies, budgets, triggers = {}, {}, {}, {}
     require_load_trace = False
+    separated = set()
     for side, path in (("a", a), ("b", b)):
         raw = path.read_bytes()
         if sha(raw) != batch["inputs"][side+"_processes"]:
             raise ValueError("process layout hash mismatch")
         spec = yaml.load(raw, Loader=yaml.BaseLoader)["spec"]
         placement[side] = masks(spec, batch["cpus"])
+        if spec.get("stream_receipt_lane") in spec.get("stream_exclude_dispatcher_lanes", []):
+            separated.add(side)
         policies[side] = prepare_policy(spec)
         budgets[side] = load_policy(spec)
         triggers[side] = register_policy(spec)
         require_load_trace |= "stream_load_poll_processes" in spec
-    if summarize(directory, batch) != batch["groups"]:
+    grants = Counter()
+
+    def check(index, rows):
+        side = batch["runs"][index]["deployment"]
+        if side in separated:
+            grants[side] += check_receipt_placement(rows, placement[side][0], set(batch["cpus"]))
+
+    audit = check if separated and batch.get("audit_locks") else None
+    if summarize(directory, batch, on_dispatch=audit) != batch["groups"]:
         raise ValueError("changed pressure aggregate")
     grouped = defaultdict(list)
     preparing = defaultdict(list)
@@ -326,6 +360,7 @@ def verify(directory, batch, a, b, slow_us):
     if len(observed) > 1 or (require_load_trace and False in observed):
         raise ValueError("incomplete Load decision coverage")
     return dict(inputs=batch["inputs"], checked_endpoints=checked, slow_us=slow_us,
+                checked_separated_grants=dict(grants),
                 successors=[dict(load=load, deployment=side, **totals(rows, slow_us),
                                  prepare=list(prepare_stats(preparing[load, side], slow_us)),
                                  register=registration_stats(registering[load, side], slow_us),

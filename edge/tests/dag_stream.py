@@ -1079,6 +1079,32 @@ with TemporaryDirectory() as tmp:
             else:
                 raise AssertionError("inconsistent CPU masks accepted")
 
+        separated = dict(one, stream_exclude_dispatcher_lanes=["a"])
+        assert placement.masks(separated, range(1, 5)) == placement.masks(one, range(1, 5))
+        exclusions = [(separated, [2, 3]), (dict(control, stream_exclude_dispatcher_lanes=["a"]), [1, 2, 3])]
+        for bad in ([], "a", ["a", "a"], ["b"], ["missing"]):
+            exclusions.append((dict(one, stream_exclude_dispatcher_lanes=bad), [1, 2, 3]))
+        for spec, cpus in exclusions:
+            try:
+                placement.masks(spec, cpus)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid worker exclusion accepted")
+
+        def check_cpus(dispatch, claim):
+            poll = dict(dispatch_cpu=dispatch, claim_cpu=claim)
+            rows = [("a/0", 0, True, {}), ("a/1", 10, False, dict(receipt_poll=poll))]
+            return placement.check_receipt_placement(rows, {2, 3}, {1, 2, 3, 4})
+
+        assert check_cpus(2, 4) == 1
+        for cpus in ((1, 4), (2, 3), (3, -1), (2, 5)):
+            try:
+                check_cpus(*cpus)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid worker CPU accepted")
         poll_layout = dict(control, stream_prepare_poll_us="20", stream_prepare_lead_us="30",
                            stream_prepare_poll_processes=["z"])
         policy = placement.prepare_policy(poll_layout)

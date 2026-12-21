@@ -301,6 +301,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 启动时先应用原有线程配置，再缩小所选线程的允许集合并回读验证。已有的显式绑核与排除集合冲突、没有可用核或内核拒绝时，启动失败。省略名单时保持旧行为。选项不分配独占核，不更改优先级，不限制其他算子和规划线程。集合按通道名排序计入恢复签名，变更后须重新生成匹配的预览和检查点。新增结构字段后需重新编译调用方。
 
+[位置复核工具](../benchmarks/stream_placement.py)读取两份匹配摘要的进程配置。若回执通道在排除名单中，锁审计中的每个 `receipt_poll` 都应显示派发 CPU 在共享集合内，领取 CPU 在启动集合内且在共享集合外。未知或越界采样拒绝通过复核。`checked_separated_grants` 按布局侧报告实际检查的授权数量，未采样时不能证明线程分离。其他工作线程没有该采样，仍须验证启动回读。
+
 普通调度 CPU 12–19 上的共享集合对照有[回执单核](../applications/autodrive/processes-receipt-shared-one.yaml)、[回执四核](../applications/autodrive/processes-receipt-shared-four.yaml)、[磁盘单核](../applications/autodrive/processes-page-shared-one.yaml)、[磁盘四核](../applications/autodrive/processes-page-shared-four.yaml)。前者选 CPU 18，后者选 12、14、16、18。半载竞争进程占用 12–15，两个布局面临的竞争不同，必须单列满载结果。
 
 只让采集域与主进程共享 CPU 18 的配置见[回执](../applications/autodrive/processes-receipt-shared-capture.yaml)与[磁盘](../applications/autodrive/processes-page-shared-capture.yaml)。同时选择采集、感知的配置见[回执双域](../applications/autodrive/processes-receipt-shared-sensors.yaml)与[磁盘双域](../applications/autodrive/processes-page-shared-sensors.yaml)。两者的驾驶域均保留 CPU 12–19。
