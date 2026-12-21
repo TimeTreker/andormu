@@ -6,6 +6,7 @@
 #include "../src/worker_window.hpp"
 #include "check.hpp"
 
+#include <atomic>
 #include <cerrno>
 #include <sched.h>
 #include <future>
@@ -420,6 +421,7 @@ void exercise(Fault f) {
         processes.stream_receipt_lane = "io";
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
+        processes.stream_notify_after_ready = {"a","b"};
         processes.stream_stop_poll_us = 50;
         processes.stream_prepare_order = {"b","a"};
         processes.stream_register_poll_us = 100;
@@ -813,6 +815,24 @@ void stale_worker() {
 }  // namespace
 
 int main() {
+    {
+        detail::WindowTeam team;
+        CHECK(!team.start(dag.graph,true));
+        std::atomic<int> ran{0};
+        team.submit("io",[&] { ++ran; });
+        CHECK(!team.notifications_pending());
+        team.drain();
+        for (bool failed_arm : {true,false}) {
+            team.submit("io",[&] { ++ran; },true);
+            team.submit("cpu",[&] { ++ran; },true);
+            CHECK(team.notifications_pending());
+            if (!failed_arm) team.notify_pending();
+            CHECK(team.notifications_pending()==failed_arm);
+            team.drain();
+            CHECK(!team.notifications_pending());
+        }
+        CHECK(ran==5);
+    }
     master_placement();
     stale_worker();
     capacity();

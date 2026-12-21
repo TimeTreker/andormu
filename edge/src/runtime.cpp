@@ -803,6 +803,9 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
                 trace_ready->ready_returned = now();
             },rotation->queue);
         } else status = link.send(Kind::Ready);
+        // All jobs are installed. Wake before waiting for Activate, even
+        // on a failed send. No worker may self-dispatch.
+        if (rotation && rotation->team.notifications_pending()) rotation->team.notify_pending();
         if (status==Status::Ok && rotation && rotation->restore) {
             auto restore = std::exchange(rotation->restore,{});
             if (!restore()) return {};

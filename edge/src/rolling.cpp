@@ -31,7 +31,7 @@ WindowTeam::Worker::~Worker() {
     thread.join();
 }
 
-std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph) {
+std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool notify_after_ready) {
     for (const auto& task : graph.tasks) {
         auto [it,first] = workers.try_emplace(task.lane);
         if (!first) continue;
@@ -43,19 +43,33 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph) {
         if (config!=graph.cpu.workers.end())
             if (auto d = configure_thread(config->second,task.lane,&worker.thread)) return d;
     }
+    defer_notifications = notify_after_ready;
+    if (defer_notifications) pending.reserve(workers.size());
     return configure_dispatcher(graph.cpu);
 }
 
-void WindowTeam::submit(const std::string& lane,std::function<void()> job) {
+void WindowTeam::submit(const std::string& lane,std::function<void()> job,bool prepared) {
     auto& worker = workers.at(lane);
+    const bool defer = prepared && defer_notifications;
+    // Reserve the wake before publishing the job. Spurious wakes remain
+    // harmless: receive() still needs an authenticated dispatcher grant.
+    if (defer) pending.push_back(&worker);
     {
         std::lock_guard lock(worker.mutex);
         worker.job = std::move(job);
     }
-    worker.changed.notify_one();
+    if (!defer) worker.changed.notify_one();
+}
+
+void WindowTeam::notify_pending() noexcept {
+    for (auto* worker : pending) worker->changed.notify_one();
+    pending.clear();
 }
 
 void WindowTeam::drain() {
+    // Arm can fail or throw before Ready. Never wait on a parked worker
+    // whose assignment has been published without a notification.
+    if (notifications_pending()) notify_pending();
     for (auto& item : workers) {
         auto& worker = item.second;
         std::unique_lock lock(worker.mutex);

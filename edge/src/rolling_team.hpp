@@ -6,6 +6,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <vector>
 
 namespace andormu::edge { struct WorkerStop; }
 namespace andormu::edge::detail {
@@ -66,10 +67,14 @@ class WindowTeam {
     PressureMonitor pressure;
     bool degraded = false;
     bool warmed = false;
+    bool defer_notifications = false;
+    std::vector<Worker*> pending; // dispatcher only, reserved before the first window
 public:
     bool ready() const { return warmed; }
-    std::optional<Diagnostic> start(const TemplateGraph& graph);
-    void submit(const std::string& lane,std::function<void()> job);
+    std::optional<Diagnostic> start(const TemplateGraph& graph,bool notify_after_ready=false);
+    void submit(const std::string& lane,std::function<void()> job,bool prepared=false);
+    bool notifications_pending() const { return !pending.empty(); }
+    void notify_pending() noexcept;
     void drain();
     static std::optional<Diagnostic> prepare(LocalScheduler&,const CpuHooks&,Rotation&);
     static std::optional<Diagnostic> prepare_supervised(LocalScheduler&,Rotation&);

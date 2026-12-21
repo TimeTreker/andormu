@@ -266,6 +266,11 @@ int main() {
     for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(selected+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_separate_dispatchers: [x]")));
+    const std::string team_notify = "{x: [io], y: [cpu]}\n  stream_notify_after_ready: ";
+    CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_notify_after_ready.empty());
+    CHECK(std::get<ProcessLayout>(parse(team_notify+"[y]")).stream_notify_after_ready==std::set<std::string>{"y"});
+    for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(team_notify+invalid)));
     const std::string register_poll = "{x: [io,cpu]}\n  stream_register_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_register_poll_us);
     CHECK(std::get<ProcessLayout>(parse(register_poll+"1000")).stream_register_poll_us==1000);

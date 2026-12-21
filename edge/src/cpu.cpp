@@ -1586,7 +1586,7 @@ struct LocalScheduler::Impl {
                 if (trace) trace->submitting = timestamp();
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
-                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane,true); });
+                    if (prepared) team->submit(item.first,[this,&lane]{ receive(lane,true); },true);
                     else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }

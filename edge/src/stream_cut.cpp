@@ -96,6 +96,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("stream-stop-poll-us");
         h.add(layout.stream_stop_poll_us);
     }
+    if (!layout.stream_notify_after_ready.empty()) {
+        h.add("stream-notify-after-ready");
+        h.add(layout.stream_notify_after_ready.size());
+        for (const auto& process : layout.stream_notify_after_ready) h.add(process);
+    }
     if (layout.stream_load_poll_us) {
         h.add("stream-load-poll-us");
         h.add(layout.stream_load_poll_us);
