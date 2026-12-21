@@ -10,7 +10,25 @@ Linux 多进程运行还需 [processes.yaml](../applications/autodrive/processes
 
 [打开矢量图](autodrive-8cpu.zh-CN.svg) · [运行架构](DESIGN.zh-CN.md#当前实现与评审入口) · [进程配置](../applications/autodrive/processes-disk-8cpu.yaml) · [通道映射](../applications/autodrive/deployment-window-brief.yaml)
 
-上图展示可选的 8 CPU 布局。IMU 与定位同进程，车辆状态与 GNSS 共用采集进程，摄像头和激光雷达与各自的预处理同进程。每个节点的颜色表示进程归属。虚线按消费者端口分别绘制，一条样本可由多个端口读取。图中频率来自声明，首次触发、滞后量、传输和时限以 YAML 为准。下图给出对应的输入端口。
+上图展示可选的 8 CPU 布局。IMU 与定位同进程，车辆状态与 GNSS 共用采集进程，摄像头和激光雷达与各自的预处理同进程。每个节点的颜色表示进程归属。虚线按消费者端口分别绘制，一条样本可由多个端口读取。图中频率来自声明，首次触发、滞后量、传输和时限以 YAML 为准。完整的[输入端口图](#数据流)适用于两种布局。
+
+### 车辆状态与消费者同进程
+
+[另一份进程配置](../applications/autodrive/processes-disk-chassis.yaml)把车辆状态放到驾驶进程，定位、规划和控制都在本域取车辆状态。IMU 与 GNSS 在采集进程，改为向驾驶进程发布两路数据。跨进程的输入端口从 6 个减到 4 个。两图共用同一份 DAG，依赖和输入版本选择不变。不能用跨进程端口数直接推算字节数或等待时间。
+
+![车辆状态与下游同进程](autodrive-chassis.zh-CN.svg)
+
+[打开矢量图](autodrive-chassis.zh-CN.svg) · [查看主机对照与独立验收](ACCEPTANCE.zh-CN.md#车辆状态与下游同进程)
+
+维护图时可在 Edge 目录运行[离线核对](../tools/check_dag_diagram.py)，需要 PyYAML。它检查标注的节点、频率、输入端口、进程归属和跨进程虚线。布局和连线的实际位置仍需目视检查。
+
+```bash
+p=applications/autodrive
+python3 -B tools/check_dag_diagram.py docs/autodrive-8cpu.zh-CN.svg \
+  "$p"/{dag,deployment-window-brief}.yaml "$p"/processes-disk-8cpu*.yaml
+python3 -B tools/check_dag_diagram.py docs/autodrive-chassis.zh-CN.svg \
+  "$p"/{dag,deployment-window-brief,processes-disk-chassis}.yaml
+```
 
 ## 数据流
 

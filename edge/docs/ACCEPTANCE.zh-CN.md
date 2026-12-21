@@ -277,6 +277,28 @@ python3 -B benchmarks/stream_boundary.py review/disk-8cpu-seamless.jsonl \
   --timing --slack --exits --sync-threshold-us 2000
 ```
 
+### 车辆状态与下游同进程
+
+[车辆状态同进程布局](../applications/autodrive/processes-disk-chassis.yaml)把车辆状态和三个消费者放在驾驶进程，IMU 和 GNSS 共用采集进程，同一开始限制下先派发 IMU。见[端口与进程图](AUTODRIVE.zh-CN.md#车辆状态与消费者同进程)。本次用 77.5 ms 预写，工作进程快照请求轮询 340 µs，Master 回包轮询 60 µs，提交后提示。用 [deployment-window-brief.yaml](../applications/autodrive/deployment-window-brief.yaml) 与[原布局](../applications/autodrive/processes-disk-workers.yaml)做同一探针、CPU 12–19、两组共四批交叉对照。比较整套配置，不推断单项因果。
+
+[第一组](../review/disk-8cpu-chassis.jsonl)每侧 128 次，按时 28 → 41，快照请求至持久化 P95 从 2,082 降至 1,731 µs。[反向复测](../review/disk-8cpu-local.jsonl)每侧 128 次，按时 6 → 8，该 P95 从 2,473 升至 2,678 µs。主机负载未固定。合并两组的分母均为 256。单位为 µs。
+
+| 配置 | IMU 轮次 / 事件 | 车辆状态轮次 / 事件 | GNSS 轮次 / 事件 | 提交 | 收集中位 / P95 | 保存 P95 | 请求至持久化 P95 | 按时 |
+|---|---|---|---|---|---|---|---|---|
+| 原布局 | 69 / 157 | 47 / 88 | 29 / 34 | 157 | 130 / 1,078 | 1,520 | 2,473 | 34 |
+| 车辆状态同进程 | 32 / 53 | 35 / 99 | 4 / 4 | 198 | 185 / 575 | 1,342 | 1,947 | 49 |
+
+车辆状态有 19 轮报告多次事件，单轮最多 8 次。预写同步 P95 为 2,073 → 1,758，正文同步 597 → 795，封存同步 465 → 393。备组目录同步 P95 为 720 → 914，分别观察 72 和 101 次。正文与目录尾延迟未稳定改善。
+
+[单独验收](../review/disk-chassis-recovery.jsonl)仍按 1,000 µs 首次启动上限。[64 次](../review/disk-chassis-seamless.jsonl)中有 23 次首窗未提交，41 次注入，14 次按时接管。13 次在旧主退出阶段耗尽余量，8 次在意图发布，3 次在发布之后，另外 3 次分布在保存、身份检查与校验。验收不通过。
+
+```bash
+cat review/disk-8cpu-{chassis,local}.jsonl > build/compare-chassis.jsonl
+python3 -B benchmarks/stream_profiles.py build/compare-chassis.jsonl
+python3 -B benchmarks/stream_boundary.py review/disk-chassis-seamless.jsonl \
+  --timing --slack --exits --sync-threshold-us 2000
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
