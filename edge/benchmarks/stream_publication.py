@@ -303,6 +303,19 @@ def poll_stats(rows, threshold):
         group["grants"] += 1
         delays[key].append(claim - sent)
         group["claim_delayed"] += int(claim - sent >= threshold)
+        # One observation per bound grant, even when several receipts
+        # returned during the same check. Unknown activity is not zero.
+        unlock = command.get("control_unlock")
+        if unlock:
+            slow = unlock["released_us"] - unlock["releasing_us"] >= threshold
+            group["control_unlocks"] += 1
+            group["slow_unlocks"] += int(slow)
+            activity = unlock["activity"]
+            if activity is not None:
+                switched = activity["involuntary"] > 0
+                group["sampled_unlocks"] += 1
+                group["involuntary_unlocks"] += int(switched)
+                group["slow_involuntary_unlocks"] += int(slow and switched)
         group["skipped_unclaimed"] += int(poll["skipped"] > 0)
         if poll.get("other_cpu"):
             group["different_cpu_policy"] += 1
@@ -322,6 +335,9 @@ def poll_stats(rows, threshold):
             group["late"] += int(sample["published"] > sample["deadline"])
             queued, _, acquired, _, _ = sample["queue"]
             group["slow_queue"] += int(acquired - queued >= threshold)
+            if unlock:
+                overlap = min(acquired, unlock["released_us"]) - max(queued, unlock["releasing_us"])
+                group["slow_unlock_overlap"] += int(overlap >= threshold)
     return {k: dict(group, grant_to_claim=percentiles(delays[k])) for k, group in counts.items()}
 
 

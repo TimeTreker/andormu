@@ -1834,6 +1834,19 @@ for placement in ("same", "unknown"):
     assert cpu_stats[placement]["absent"] == cpu_stats[placement]["claim_delayed"] == 1
     assert cpu_stats[placement]["grant_to_claim"]["max_us"] == 50
     assert cpu_stats[placement]["claim_after_poll"] == 1
+# CPU labels describe the two endpoints. Only the activity sample can
+# establish an involuntary switch in the surrounding unlock observation.
+observations = []
+for release, switches, sample in ((78, 2, poll_sample), (77, 1, poll_sample),
+                                  (88, 0, dict(published=-1)), (88, None, poll_sample)):
+    unlock = dict(releasing_us=28, released_us=release,
+                  activity=None if switches is None else dict(involuntary=switches))
+    observations.append((dict(poll_log[0][3], control_unlock=unlock), sample))
+stats = stream_publication.poll_stats(observations, 50)["different"]
+assert stats["control_unlocks"] == 4 and stats["sampled_unlocks"] == 3
+assert stats["slow_unlocks"] == 3 and stats["involuntary_unlocks"] == 2
+assert stats["slow_involuntary_unlocks"] == 1 and stats["slow_unlock_overlap"] == 2
+assert stats["absent"] == 1 and stats["slow_queue"] == 3
 empty_poll = [-1, -1, 100, 1, 2, 0, -1, -1, -1, 0, -1, -1]
 assert "exit" not in pressure.receipt_poll(empty_poll, 23, 24)
 record = [12, 12, 100, 1, 0, 1, 24, 123, 130, 2, 12, 12]
