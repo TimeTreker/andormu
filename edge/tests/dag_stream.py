@@ -1003,6 +1003,53 @@ with TemporaryDirectory() as tmp:
         assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
         two = [dict(transitions=dispatcher_rows, deployment=side, load=4) for side in "ab"]
         selected = [dict(run=i, window=1) for i in (0, 1)]
+        import stream_placement as placement
+        from copy import deepcopy
+        control = dict(processes={"z": ["a"], "a": ["b"]}, stream_master_cpus=["2", "3"])
+        mask = placement.masks(dict(control, stream_separate_dispatchers=["z"]), range(1, 5))
+        assert mask == ({2, 3}, [("a", {1, 2, 3, 4}), ("z", {1, 4})])
+        shared = dict(control, stream_dispatcher_placement="shared")
+        assert placement.masks(shared, [2, 3]) == ({2, 3}, [("a", {2, 3}), ("z", {2, 3})])
+        for bad in (dict(shared, stream_separate_dispatchers=["z"]), dict(shared, stream_master_cpu=2),
+                    dict(shared, stream_master_cpus=[4]), dict(shared, stream_master_cpus=[2, 2]), control):
+            try:
+                placement.masks(bad, [2, 3])
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("inconsistent CPU masks accepted")
+
+        def split_wait(start):
+            return placement.load_wait(dict(preparation=dict(load_waiting_us=start),
+                                            register_received_us=10, load_sending_us=12, load_received_us=14))
+        assert split_wait(8) == dict(registration=2, before_send=2, delivery=2)
+        assert split_wait(11) == dict(registration=0, before_send=1, delivery=2)
+        assert split_wait(13) == dict(registration=0, before_send=0, delivery=1)
+        observed = deepcopy(wait_windows[1])
+        for index, d in enumerate(observed["domains"]):
+            for rx in d["receptions"].values():
+                rx["batch"] = 1 if rx["batch"] <= 2 else 2
+                rx["wait"].update(begin_cpu=2, end_cpu=3, queue_ns=1000)
+            d["sends"]["load"].update(begin_cpu=3, end_cpu=4, queue_ns=1000 if index else None)
+        normal = placement.masks(dict(processes=control["processes"]), range(1, 10))
+        readings = placement.observe(observed, normal)
+        sample = placement.totals([readings], 1)
+        assert sample["counts"] == dict(endpoints=52, polls=2, poll_cpu_changed=2, poll_queued=2,
+                                        poll_changed_and_queued=2, slow_delivery=1, also_queued=1)
+        assert sample["p99_us"] == dict(registration=1, before_send=0, delivery=1)
+        for change in (observed["domains"][0]["receptions"]["ready"]["work"],
+                       observed["domains"][1]["sends"]["previous_close"]):
+            old = change["end_cpu"]
+            for invalid in (-1, 10):
+                change["end_cpu"] = invalid
+                try:
+                    placement.observe(observed, normal)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("unverified placement accepted")
+            change["end_cpu"] = old
+
         import stream_first_dispatch as first_dispatch
 
         def command(task, rank, sent, claimed, domain=1):

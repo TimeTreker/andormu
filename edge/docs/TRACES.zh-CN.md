@@ -805,6 +805,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **共享调度集合的主机对照（T396）。** 主进程接收 Register 和 Stopped，各域发送 Register、接收 Load、提交、发送 Ready、通知及等待 Activate 的采样应落在所选集合。端点相同不能证明期间没有迁移。缺少 CPU 时必须拒绝，不能自动改用其他核。
 
+**核对控制通道 CPU 读数与 Load 等待（T397）。** 逐窗检查主进程和各域调度线程端点，包含上次 Stopped 和关闭操作。按工作进程开始接收的时刻截取登记、发 Load 前和交付三段。排队读数缺失保留为未知，不解释为零等待。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
