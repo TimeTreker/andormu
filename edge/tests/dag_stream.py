@@ -1003,6 +1003,33 @@ with TemporaryDirectory() as tmp:
         assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
         two = [dict(transitions=dispatcher_rows, deployment=side, load=4) for side in "ab"]
         selected = [dict(run=i, window=1) for i in (0, 1)]
+        activate = stream_activation.activation_wait_path
+        observed_domain = wait_windows[1]["domains"][0]
+        assert activate(observed_domain, 18)["wait_after_send_us"] == 2
+        assert activate(observed_domain, 18)["crossing"] == "through_ready"
+        assert activate(observed_domain, 19)["crossing"] is None
+        sample = dict(observed_domain, sends=dict(ready=dict(end_us=10)),
+                      preparation=dict(activate_waiting_us=15), accepted_us=22, activate_received_us=21,
+                      activation=dict(aw, notification=dict(begin_us=11, end_us=13, queue_ns=None),
+                                      wait=dict(begin_us=14, end_us=20, queue_ns=0), returned_us=19))
+        for index, stage in enumerate(("before_notify", "notify", "notify", "before_wait", "wait_sample",
+                                       "waiting_for_master", "receiving", "receiving", "receiving",
+                                       "after_receive", "before_check", "check_and_relock"), 11):
+            path = activate(sample, index)
+            assert path["crossing"] == stage and path["wait_after_send_us"] == -1
+            assert sum(path["intervals_us"].values()) == 12
+        early = activate(dict(sample, activate_sending_us=12), 16)
+        assert early["intervals_us"]["waiting_for_master"] == 0 and early["crossing"] == "receiving"
+        try:
+            activate(dict(sample, activate_sending_us=20), 16)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Activate returned before send")
+        logged = [dict(transitions=wait_windows, deployment="a", load=4)]
+        counters = stream_activation.worker_stats(logged, selected[:1], 1)[0]
+        assert counters["staged"] == counters["wait_after_send"] == 1 and counters["unused"] == 0
+        assert counters["activate_wait"]["max_us"] == counters["notification"]["max_us"] == 0
         operations = stream_activation.send_path(work_windows[0]["domains"][1], work)
         assert operations["setup"]["elapsed_us"] == 1 and operations["ready"]["queue_ns"] == 500
         spans = stream_activation.ready_path(work, 15)

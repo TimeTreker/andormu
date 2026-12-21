@@ -163,6 +163,35 @@ def ready_path(domain, limit):
                 return_after_receive_us=p["ready_returned_us"]-domain["ready_received_us"])
 
 
+def activation_wait_path(domain, limit):
+    """Split the local wait at the Master send, retaining the original signed order."""
+    a, p = domain["activation"], domain["preparation"]
+    notice, wait = a["notification"], a["wait"]
+    sending, waiting = domain["activate_sending_us"], p["activate_waiting_us"]
+    start = domain["sends"]["ready"]["end_us"]
+    phases = (("before_notify", notice["begin_us"]),
+              ("notify", notice["end_us"]),
+              ("before_wait", wait["begin_us"]),
+              ("wait_sample", waiting),
+              ("waiting_for_master", max(sending, waiting)),
+              ("receiving", a["returned_us"]),
+              ("after_receive", wait["end_us"]),
+              ("before_check", domain["activate_received_us"]),
+              ("check_and_relock", domain["accepted_us"]))
+    crossing = "through_ready" if start >= limit else None
+    spans = {}
+    for name, end in phases:
+        if end < start:
+            raise ValueError("inverted Activate wait interval")
+        spans[name] = end-start
+        if crossing is None and end >= limit:
+            crossing = name
+        start = end
+    return dict(intervals_us=spans, crossing=crossing, wait_after_send_us=waiting-sending,
+                notification_queue_ns=notice["queue_ns"], wait_queue_ns=wait["queue_ns"],
+                staged=a["staged"], unused=a["unused"])
+
+
 def peer_progress(domain, limit):
     """Compare independent dispatcher and Master observations at the same limit.
 
@@ -291,6 +320,9 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                 continue
             domain = owner[0 if run["deployment"] == "a" else 1] if isinstance(owner, tuple) else owner
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
+            target = windows[j]["domains"][domain-1]
+            if "activation" in target:
+                row["activate_wait"] = activation_wait_path(target, planned+threshold)
             if "receptions" in windows[j]["domains"][0]:
                 row["master"] = master_path(windows[j])
                 row["supervision"] = master_timeline(windows[j], row["master"], planned+threshold)
@@ -312,6 +344,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                     row["worker"]["operations"] = send_path(prior["domains"][worker-1], current)
                     if "setup" in current["sends"]:
                         row["worker"]["ready_work"] = ready_path(current, planned+threshold)
+                    if "activation" in current:
+                        row["worker"]["activate_wait"] = activation_wait_path(current, planned+threshold)
             if consumer is not None:
                 row["consumers"] = affected[task]
             result.append(dict(run=i, window=j, task=task, domain=domain, **row))
@@ -366,13 +400,15 @@ def worker_stats(runs, rows, slow_us):
         for d in points:
             p = d["preparation"]
             sends = d["sends"]
-            op = sends[kind]
+            op = d["activation"][kind] if kind in ("notification", "wait") else sends[kind]
             if reg:
                 elapsed = p["register_sent_us"]-d["registered_us"]
             elif kind == "load":
                 elapsed = d["load_received_us"]-p["load_waiting_us"]
-            elif kind == "setup":
+            elif kind in ("setup", "notification"):
                 elapsed = op["end_us"]-op["begin_us"]
+            elif kind == "wait":
+                elapsed = d["activation"]["returned_us"]-p["activate_waiting_us"]
             else:
                 elapsed = p["ready_returned_us"]-d["ready_sent_us"]
             waits.append(elapsed)
@@ -409,6 +445,15 @@ def worker_stats(runs, rows, slow_us):
             if measured != len(points):
                 raise ValueError("mixed Ready work sampling")
             group.update(setup=stage(points, "setup"), ready=stage(points, "ready"))
+        audited = sum("activation" in d for d in points)
+        if audited:
+            if audited != len(points):
+                raise ValueError("mixed Activate wait sampling")
+            group.update(notification=stage(points, "notification"), activate_wait=stage(points, "wait"),
+                         staged=sum(d["activation"]["staged"] for d in points),
+                         unused=sum(d["activation"]["unused"] for d in points),
+                         wait_after_send=sum(d["preparation"]["activate_waiting_us"] > d["activate_sending_us"]
+                                             for d in points))
         output.append(group)
     return output
 
@@ -461,7 +506,7 @@ if __name__ == "__main__":
     parser.add_argument("--consumer")
     parser.add_argument("--worker", type=int, help="also report this domain’s preparation path (1-based)")
     parser.add_argument("--slow-worker-us", type=int,
-                        help="summarize Register, Load, setup and Ready wall time by deployment, load and domain")
+                        help="summarize dispatcher operations through Activate by deployment, load and domain")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
     print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer, args.worker,
