@@ -341,6 +341,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 接管复核中 `stream_boundary.py --exits` 的 `master_crossing` 只细分已归入旧主退出阶段的首次越界。进入等待前、等待至首次观察、观察后至回收、缺少观察分别列出。提前进入等待时从退出前的采样点计时，恰好归零归入刚结束的区间。首次观察的余量为 `observed_slack_us`，包含旧组工作进程回收前还剩的时间。不能由等待时长直接推断旧主耗费的 CPU 时间。
 
+接管测试可选 `stream_takeover.py --audit-parent`，自动开启 `--audit-wait`。仅父进程在 `waitid` 前后读取自身线程 CPU、上下文切换和 Linux `/proc/thread-self/schedstat` 的运行队列累计时长。记录 `parent_wait` 的开始等待和读数完成时刻，均以旧主退出前采样为零点，单位微秒。CPU、队列增量为纳秒，缺失读数单列为 null。未启用调度统计时即便读到零也不能据此排除排队。
+
+`stream_boundary.py CAPTURE --exits` 的 `parent_before_us`、`parent_waitid_us` 和 `parent_after_us` 覆盖整次观测，包括退出前已经阻塞的时间。退出阶段的 `exit_to_wait_us` 以实际进入等待的时刻计算，等待读数和后续回收仍计入原时限。单独的 `parent_queue_ns` 与 `parent_cpu_ns` 不能从旧主退出时间中扣除。保留状态验证和原进程组清空要求。
+
 使用上面的 `stream_impact.py` 命令并启用全窗交接审计时，发生错槽的首个缺失实例会附带 `opening_delays`。各项时间均减去该实例自己的预约时刻，负值表示早于预约。工具按本次运行、生产者窗口及域关联，跨窗消费仍按生产者的预约计算。记录本域接受激活、开窗、首次监督结束、派发决定，以及同一窗口中有记录的域数和最早、最晚接受时刻。接受读数在工作进程完成激活检查并重新取得调度锁后采集。所有域均晚也不能据此推断 Master 的发送时刻。
 
 完整锁审计的 `slow_queue.dispatcher_intervals` 为达到阈值且具备测量区间的每个已发布实例保留一条记录。`phase` 取 `timer`、`observer` 或 `unlock`。`overlap_us` 只保留该回执排队与测量段的交集。`until_return_us` 在计时等待阶段取测量段终点，其他阶段截到观察回调或解锁返回，若返回早于入队则为零。缺少回调返回读数时省略该字段。线程 CPU 和切换计数始终覆盖整个测量段，缺测为 `null`。同一测量段可以覆盖多条回执，不能累加为线程总开销。

@@ -332,8 +332,11 @@ def check_worker_exits(result, audit_stops=None):
             raise ValueError("inconsistent worker Stop trace")
 
 
-def check_master_wait(result, required=None):
+def check_master_wait(result, required=None, parent_required=None):
     present = "master_wait" in result
+    parent = "parent_wait" in result
+    if (parent and not present) or (parent_required is not None and parent != (parent_required and present)):
+        raise ValueError("parent wait sampling mismatch")
     if required is not None and present != (required and result["result"] != "no_cut"):
         raise ValueError("Master wait sampling mismatch")
     if not present:
@@ -349,6 +352,17 @@ def check_master_wait(result, required=None):
     if (not -(2**63) < begin <= observed or not 0 <= observed <= elapsed < 2**63
             or (notice >= 0 and begin < notice)):
         raise ValueError("inconsistent Master wait ordering")
+    if parent:
+        sample = result["parent_wait"]
+        if (not isinstance(sample, dict) or set(sample) != {"entered_us", "sampled_us", "queue_ns", "activity"}
+                or type(sample["entered_us"]) is not int or type(sample["sampled_us"]) is not int
+                or not begin <= sample["entered_us"] <= observed <= sample["sampled_us"] <= elapsed):
+            raise ValueError("invalid parent wait interval")
+        duration = sample["sampled_us"] - begin
+        queue = sample["queue_ns"]
+        if queue is not None and (type(queue) is not int or not 0 <= queue < (duration+1)*1000):
+            raise ValueError("invalid parent run-queue counter")
+        check_activity(sample["activity"], duration)
 
 
 def check_exit_usage(result):
@@ -392,6 +406,13 @@ def validate_trace(result, stderr, mode):
                 raise ValueError("invalid Master wait fields")
             begin, observed = map(int, fields[1:])
             result["master_wait"] = dict(begin_us=begin, observed_us=observed)
+        if fields and fields[0] == "parent_wait":
+            if "parent_wait" in result or len(fields) != 7:
+                raise ValueError("invalid parent wait fields")
+            entered, sampled, queue, *activity = map(int, fields[1:])
+            result["parent_wait"] = dict(entered_us=entered, sampled_us=sampled,
+                                         queue_ns=None if queue == -1 else queue,
+                                         activity=sync_activity(*activity))
         if fields and fields[0] == "worker_stop_us":
             if len(fields) != len(STOP_FIELDS)+1:
                 raise ValueError("incomplete worker Stop trace")
@@ -453,7 +474,7 @@ def validate_trace(result, stderr, mode):
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
         if ("worker_exits" in result or "worker_stops" in result or "master_wait" in result
-                or "master_footprint" in result
+                or "master_footprint" in result or "parent_wait" in result
                 or exits or windows or promotions or len(failures) > 1
                 or len(predecessors) > len(failures)):
             raise ValueError("uncommitted attempt has a final cut trace")
@@ -946,6 +967,8 @@ def main():
                         default="follow")
     parser.add_argument("--audit-wait", action="store_true",
                         help="observe direct Master exit with waitid before reaping with wait4")
+    parser.add_argument("--audit-parent", action="store_true",
+                        help="include waitid and sample the parent thread around the entire wait")
     parser.add_argument("--audit-stops", action="store_true",
                         help="trace final Stop and per-window duplicate close before checkpoint replies")
     parser.add_argument("--audit-master", action="store_true",
@@ -970,6 +993,10 @@ def main():
 
     original = identity()
     env = dict(os.environ, EDGE_TAKEOVER_TRACE="1", EDGE_TAKEOVER_TMPDIR=str(args.directory.resolve()))
+    env.pop("EDGE_TAKEOVER_PARENT", None)
+    if args.audit_parent:
+        args.audit_wait = True
+        env["EDGE_TAKEOVER_PARENT"] = "1"
     env.pop("EDGE_TAKEOVER_WAIT", None)
     if args.audit_wait:
         env["EDGE_TAKEOVER_WAIT"] = "1"
@@ -983,6 +1010,7 @@ def main():
     passed = 0
     print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
                           audit_stops=args.audit_stops, audit_wait=args.audit_wait,
+                          audit_parent=args.audit_parent,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
         binary, processes, tags = trial(index, args.binary_b, args.alternate_processes, args.mode)
@@ -995,7 +1023,7 @@ def main():
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
         validate_trace(result, probe.stderr, mode)
         check_worker_exits(result, args.audit_stops)
-        check_master_wait(result, args.audit_wait)
+        check_master_wait(result, args.audit_wait, args.audit_parent)
         check_footprint(result, args.audit_master)
         validate_handoffs(result, probe.stderr, mode)
         counts[result["result"]] += 1

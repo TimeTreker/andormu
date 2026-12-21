@@ -97,6 +97,21 @@ class Takeover(unittest.TestCase):
                 self.assertEqual([r["side"] for r in rows], list("abba"))
                 self.assertEqual({r["layout"] for r in rows}, {"a"})
 
+                parent = subprocess.CompletedProcess([], 0, self.sample, good.stderr+
+                    "\nmaster_wait_us -100 1090\nparent_wait -80 1099 3000 9000 1 0")
+                child.side_effect = [parent, good, good]
+                code, (h, result, _) = run(1, "--audit-parent")
+                self.assertTrue(code == 0 and h["audit_wait"] and h["audit_parent"])
+                self.assertEqual(result["parent_wait"]["queue_ns"], 3000)
+                for flag in ("EDGE_TAKEOVER_PARENT", "EDGE_TAKEOVER_WAIT"):
+                    self.assertEqual(child.call_args.kwargs["env"][flag], "1")
+                with self.assertRaises(ValueError):
+                    run(1, "--audit-parent")
+                with patch.dict("os.environ", EDGE_TAKEOVER_PARENT="1", EDGE_TAKEOVER_WAIT="1"):
+                    run(1)
+                    for flag in ("EDGE_TAKEOVER_PARENT", "EDGE_TAKEOVER_WAIT"):
+                        self.assertNotIn(flag, child.call_args.kwargs["env"])
+
                 mixed = ("--mode", "paired-mixed")
                 for n, opts in ((1, ()), (4, second), (8, second + other)):
                     with self.assertRaises(SystemExit):
@@ -836,6 +851,53 @@ class Takeover(unittest.TestCase):
         for value in (None, {}, dict(begin_us=True, observed_us=1), dict(begin_us=1, observed_us=1101)):
             with self.assertRaises(ValueError):
                 read(dict(hot, master_wait=value), True)
+
+    def test_parent_wait_counters(self):
+        from stream_boundary import exit_sample
+        trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        wait = "master_wait_us -3012 1090\n"
+        probe = "parent_wait -3000 1095 1500000 12000 1 0\n"
+
+        def read(text):
+            result = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(result, text, "hot")
+            return result
+
+        item = read(trace+wait+probe)
+        stage, sample = exit_sample(item)
+        self.assertEqual(stage, exit_sample(read(trace+wait))[0])
+        self.assertEqual(sample["parent_queue_ns"], 1500000)
+        self.assertEqual(sample["parent_cpu_ns"], 12000)
+        self.assertEqual(sample["parent_pre_exit_us"], 3012)
+        late = exit_sample(read(trace+"master_wait_us 100 1090\nparent_wait 130 1095 0 12000 1 0\n"))[1]
+        self.assertEqual((late["exit_to_wait_us"], late["exit_wait_us"], late["wait_to_reap_us"]),
+                         (130, 960, 10))
+        self.assertEqual(sample["parent_before_us"]+sample["parent_waitid_us"]+
+                         sample["parent_after_us"], 3012+1095)
+        missing = exit_sample(read(trace+wait+"parent_wait -3012 1090 -1 -1 -1 -1\n"))[1]
+        self.assertNotIn("parent_queue_ns", missing)
+        self.assertNotIn("parent_cpu_ns", missing)
+        for bad in (probe, wait+probe+probe, wait+probe.replace("-3000", "-3013"),
+                    wait+probe.replace("1095", "1101"), wait+probe.replace("1095", "1089"),
+                    wait+probe.replace("1500000", "-2"), wait+probe.replace("1500000", "4108000"),
+                    wait+probe.replace("12000", "4108000"), wait+probe.replace("12000", "-1")):
+            with self.assertRaises(ValueError):
+                read(trace+bad)
+
+        def replay(row, flag=True, observed=True):
+            header = dict(rounds=1, mode="hot", max_first_start_us=80, sha256={},
+                          audit_parent=flag, audit_wait=observed)
+            totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+            return next(summarize(map(json.dumps, [header, row, totals]), exits=True))["exits"][0]["metrics"]
+
+        self.assertEqual(replay(item)["parent_cpu_ns"]["median"], 12000)
+        for row, flag, observed in [(item, False, True), (item, 1, True), (read(trace), True, False),
+                                    (read(trace+wait), True, True)]:
+            with self.assertRaises(ValueError):
+                replay(row, flag, observed)
+        for change in ({"entered_us": False}, {"queue_ns": -1}, {"queue_ns": True}, {"activity": {}}):
+            with self.assertRaises(ValueError):
+                replay(dict(item, parent_wait=dict(item["parent_wait"], **change)))
 
     def test_worker_stop_observations(self):
         from stream_boundary import exit_sample

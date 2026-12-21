@@ -512,7 +512,8 @@ def exit_sample(row):
     if wait := row.get("master_wait"):
         # Partition the existing interval. Ignore pre-exit waiting, without
         # subtracting the observer or double-counting the loss notice.
-        entry = max(0, wait["begin_us"])
+        # With parent sampling, charge pre-read time before waitid.
+        entry = max(0, row.get("parent_wait", {}).get("entered_us", wait["begin_us"]))
         sample["exit_to_wait_us"] = entry
         sample["exit_wait_us"] = wait["observed_us"] - entry
         sample["wait_to_reap_us"] = row["master_exit_us"] - wait["observed_us"]
@@ -521,6 +522,17 @@ def exit_sample(row):
         reaped = row["release_slack_us"] + row["worker_reap_us"]
         sample["observed_slack_us"] = reaped + sample["wait_to_reap_us"]
         sample["wait_entry_slack_us"] = sample["observed_slack_us"] + sample["exit_wait_us"]
+        if parent := row.get("parent_wait"):
+            # Counter deltas include pre-exit waiting and sampling. Do not
+            # subtract them from the post-exit path or impute missing data.
+            sample["parent_before_us"] = parent["entered_us"] - wait["begin_us"]
+            sample["parent_waitid_us"] = wait["observed_us"] - parent["entered_us"]
+            sample["parent_after_us"] = parent["sampled_us"] - wait["observed_us"]
+            sample["parent_pre_exit_us"] = max(0, -wait["begin_us"])
+            if parent["queue_ns"] is not None:
+                sample["parent_queue_ns"] = parent["queue_ns"]
+            for name, value in (parent["activity"] or {}).items():
+                sample["parent_" + name] = value
     if hint := row.get("retiring_hint"):
         sample["commit_to_sample_us"] = row["observer_us"] - hint["to_exit_us"]
         sample["sample_to_exit_us"] = hint["to_exit_us"]
@@ -662,6 +674,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
         by_hint = defaultdict(list)
+        parent = header.get("audit_parent", False)
+        if type(parent) is not bool or (parent and not header.get("audit_wait")):
+            raise ValueError("invalid parent wait sampling mode")
         if type(header.get("audit_wait", False)) is not bool:
             raise ValueError("invalid Master wait sampling mode")
         if type(header.get("audit_stops", False)) is not bool:
@@ -691,7 +706,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             check_footprint(row, header.get("audit_master", False))
             check_storage(row, tags.get("cut_mode", mode))
             check_promotion(row, tags.get("cut_mode", mode))
-            check_master_wait(row, header.get("audit_wait", False))
+            check_master_wait(row, header.get("audit_wait", False), parent)
             if (result not in ("no_cut", "rejected", "resumed") or
                     row["exit"] != (0 if result == "resumed" else 3)):
                 raise ValueError("inconsistent outcome")
