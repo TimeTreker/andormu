@@ -4,6 +4,7 @@
 #include "andormu/edge/mock.hpp"
 #include "recovery_fixture.hpp"
 #include "../src/thread_reading.hpp"
+#include "../src/master_window.hpp"
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -20,14 +21,6 @@ using namespace andormu::edge;
 using namespace std::chrono;
 namespace {
 Time now() { return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count(); }
-
-// Optional Linux run-queue counter for the waiting parent thread. The
-// kernel may not expose or enable this accounting on every target.
-Time queue_ns() {
-    std::ifstream stats("/proc/thread-self/schedstat");
-    Time runtime, queued;
-    return stats>>runtime>>queued && queued>=0 ? queued : -1;
-}
 
 // Preserve each operator's next tick across Master loss. Binding may occur
 // ahead of time, but only execution on the owning lane advances the count.
@@ -531,13 +524,18 @@ int main(int argc,char** argv) {
             const auto start = steady_clock::now();
             wait_started = duration_cast<microseconds>(start.time_since_epoch()).count();
             const bool measured = audit_parent && before.sample();
-            const auto queued = audit_parent ? queue_ns() : -1;
+            // Keep the same thread counter open across waitid. Include both
+            // open and close in the sampled interval, before consuming status.
+            std::optional<detail::MasterQueue> queue;
+            if (audit_parent) queue.emplace();
+            const auto queued = queue ? queue->sample() : -1;
             if (audit_parent) wait_entry = now();
             do { observed_status = waitid(P_PID,static_cast<id_t>(pid),&info,WEXITED|WNOWAIT); }
             while (observed_status<0 && errno==EINTR);
             wait_observed = now();
             if (audit_parent) {
-                const auto end_queue = queue_ns();
+                const auto end_queue = queue->sample();
+                queue.reset();
                 const bool sampled = measured && after_wait.sample();
                 const auto end = steady_clock::now();
                 wait_sampled = duration_cast<microseconds>(end.time_since_epoch()).count();

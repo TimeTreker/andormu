@@ -353,6 +353,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 接管复核中 `stream_boundary.py --exits` 的 `master_crossing` 只细分已归入旧主退出阶段的首次越界。进入等待前、等待至首次观察、观察后至回收、缺少观察分别列出。提前进入等待时从退出前的采样点计时，恰好归零归入刚结束的区间。首次观察的余量为 `observed_slack_us`，包含旧组工作进程回收前还剩的时间。不能由等待时长直接推断旧主耗费的 CPU 时间。
 
+接管探针复用同一父线程的计数器描述符，在等待前打开，等待后读取并关闭。两次读取都从偏移零开始，固定缓冲区不会在 waitid 返回后新建输入流。打开、关闭和计数读取均落在原观察区间内。
+
 接管测试可选 `stream_takeover.py --audit-parent`，自动开启 `--audit-wait`。仅父进程在 `waitid` 前后读取自身线程 CPU、上下文切换和 Linux `/proc/thread-self/schedstat` 的运行队列累计时长。记录 `parent_wait` 的开始等待和读数完成时刻，均以旧主退出前采样为零点，单位微秒。CPU、队列增量为纳秒，缺失读数单列为 null。未启用调度统计时即便读到零也不能据此排除排队。
 
 `stream_boundary.py CAPTURE --exits` 的 `parent_before_us`、`parent_waitid_us` 和 `parent_after_us` 覆盖整次观测，包括退出前已经阻塞的时间。退出阶段的 `exit_to_wait_us` 以实际进入等待的时刻计算，等待读数和后续回收仍计入原时限。单独的 `parent_queue_ns` 与 `parent_cpu_ns` 不能从旧主退出时间中扣除。保留状态验证和原进程组清空要求。
