@@ -76,6 +76,26 @@ ctest --test-dir build --output-on-failure -R '^(timeout_policies|runtime_timing
 
 [监督回归](../tests/runtime_timing.cpp)另覆盖截止时间、端到端超时、跨域停止、重复、伪造和缺失的事件。图加载器禁止在预算以外的约束上配置 `warn`。
 
+## 低延迟进程配置
+
+在 Edge 目录运行以下 100 ms 自动驾驶 Mock。保留原配置作基线。该组合沿用 [20–90 µs 的窗首预唤醒](../applications/autodrive/deployment-window-brief.yaml)，最多三个工作线程轮询。[进程布局](../applications/autodrive/processes-low-latency.yaml)在同刻先派发启动时限更紧的任务，时限也相同时优先 GNSS、车辆状态、IMU。GNSS 的单次缺失会影响整窗内的定位。主进程及三个工作进程从本窗 2,500 µs 开始，间隔 10,000 µs 规划下一窗，避开窗首采集。该配置不指定 CPU，不修改任务的周期、输入版本、预算、时限或丢弃策略。
+
+```sh
+p=applications/autodrive
+build/edge_dag stream "$p/dag.yaml" "$p/deployment-window-brief.yaml" "$p/mock.yaml" \
+  "$p/processes-low-latency.yaml" --windows 20 --acceptance "$p/acceptance.yaml" --audit
+```
+
+[正反序对照](../review/input-dispatch-trials.json)使用同一 Release 探针，CPU 12–19，每个负载按 ABBA、BAAB 各一批，每侧共 4 次，每次 20 窗、1,592 个任务。`benchmarks/stream_pressure.py --audit-schedule` 核对两侧预约、跨域绑定和发布时限，并从逐次日志重新核算汇总。A 为原始 deployment 和 processes，B 为上面组合。文件中 ab 的 a 和 ba 的 b 对应原配置。下表均为次数，左为原配置，右为低延迟配置。
+
+| 竞争进程 | 任务缺输入 | 错过时隙 | 所需跨域输出缺失 | 跨域发布迟到 |
+|---|---|---|---|---|
+| 0 | 1,408 → 261 | 245 → 50 | 1,061 → 158 | 0 → 0 |
+| 4 | 2,089 → 379 | 409 → 95 | 1,609 → 241 | 2 → 0 |
+| 8 | 1,559 → 992 | 305 → 206 | 1,208 → 519 | 20 → 26 |
+
+每个消费者实例只计一次缺输入，跨域输出按绑定计数。背景负载未固定，不能把组合收益归因于某个单项。满载迟到发布增加，双方严格计时都为 0/12，暂保留显式选择。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

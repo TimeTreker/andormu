@@ -36,6 +36,18 @@ p = subprocess.run([*cmd, "--windows", "8"], text=True, capture_output=True, tim
 assert p.returncode in (0, 3), p.stderr
 summary = check(p.stdout.splitlines(), p.returncode)
 assert summary["windows"] == 8 and not summary["requested_stop"]
+# A tighter polling window and prioritized sensor dispatch must keep
+# the same time base, task instances and remote requirements.
+for deployment, layout in (("deployment", "processes"), ("deployment-window-brief", "processes-low-latency")):
+    args = [exe, "stream", cmd[2], app / f"{deployment}.yaml", cmd[4], app / f"{layout}.yaml",
+            "--windows", "4", "--audit"]
+    p = subprocess.run(args, text=True, capture_output=True, timeout=8)
+    lines = p.stdout.splitlines()
+    check(lines, p.returncode)
+    windows = [json.loads(line) for line in lines[:-1]]
+    assert [row["remote_required"] for row in windows] == [71, 79, 79, 79]
+    assert [row["end_to_end_tasks"] for row in windows] == [2, 10, 10, 10]
+
 # Moving a source should preserve every planned input and keep one
 # persistent process for it across the same rolling activation boundaries.
 for name, workers in (("split", 3), ("chassis", 4)):
