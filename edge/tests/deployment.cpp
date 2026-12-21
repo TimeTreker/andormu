@@ -234,6 +234,11 @@ int main() {
         CHECK(std::get<ProcessLayout>(parse(master+std::to_string(cpu))).stream_master_cpu==cpu);
     for (auto invalid : {"-1","1024","4294967296","true","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(parse(master+invalid)));
+    const std::string ready_poll = "{x: [io,cpu]}\n  stream_ready_poll_us: ";
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_ready_poll_us);
+    CHECK(std::get<ProcessLayout>(parse(ready_poll+"1000")).stream_ready_poll_us==1000);
+    for (auto invalid : {"-1","1001","true","[]","null","1000\n  handoff_advance_us: 99000"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(ready_poll+invalid)));
     const std::string stop = "{x: [io,cpu]}\n  stream_stop_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_stop_poll_us);
     CHECK(std::get<ProcessLayout>(parse(stop+"1000")).stream_stop_poll_us==1000);

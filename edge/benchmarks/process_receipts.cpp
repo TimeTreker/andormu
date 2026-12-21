@@ -118,6 +118,10 @@ int main(int argc,char** argv) {
                         operation(p.previous_close);
                     }
                 }
+                const auto& ready = frame.runtime.ready_poll;
+                if (ready.until_us)
+                    std::cout << " ready_poll " << ready.until_us-origin << ' '
+                              << ready.attempts << ' ' << ready.received;
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {
                     std::cout << ' ' << id;

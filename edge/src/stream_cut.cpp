@@ -71,6 +71,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("stream-master-cpu");
         h.add(*layout.stream_master_cpu);
     }
+    if (layout.stream_ready_poll_us) {
+        h.add("stream-ready-poll-us");
+        h.add(layout.stream_ready_poll_us);
+    }
     if (layout.stream_stop_poll_us) {
         h.add("stream-stop-poll-us");
         h.add(layout.stream_stop_poll_us);

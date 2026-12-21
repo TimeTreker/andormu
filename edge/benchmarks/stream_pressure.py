@@ -499,6 +499,41 @@ def reception_trace(fields, window):
             end = last
 
 
+def ready_poll_trace(fields, window, previous):
+    observed = [d["receptions"] for d in window["domains"]]
+    hits = [r["ready"] for r in observed if r["ready"]["nonblocking"]]
+    if any(r["register"]["nonblocking"] for r in observed):
+        raise ValueError("nonblocking Register before last Load")
+    if fields is None:
+        if hits or (previous and "ready_poll" in previous):
+            raise ValueError("missing Ready poll")
+        return
+    if not previous or len(fields) != 3:
+        raise ValueError("unexpected Ready poll")
+    until, attempts, received = map(int, fields)
+    final_batch = max(r["register"]["batch"] for r in observed)
+    budget = until-max(d["register_received_us"] for d in window["domains"])
+    if (not 1 <= budget <= 1000 or until >= 2**63 or not 0 <= attempts < 2**64 or
+            received != len(hits) or len({r["batch"] for r in hits}) > attempts or
+            (previous["window"] and previous.get("ready_poll", {}).get("budget_us") != budget)):
+        raise ValueError("invalid Ready poll budget or counts")
+    # A zero-timeout syscall can itself be preempted. Validate its mode
+    # against the preceding batch, never a deadline on its return time.
+    events = defaultdict(list)
+    for d in window["domains"]:
+        ready = d["receptions"]["ready"]
+        events[ready["batch"]].append((ready, d["ready_received_us"]))
+    last = max(d["load_sending_us"] for d in window["domains"])
+    for batch, peers in sorted(events.items()):
+        first = peers[0][0]
+        polling, begin = first["nonblocking"], first["wait"]["begin_us"]
+        if ((polling and (batch <= final_batch or last >= until)) or
+                (not polling and batch > final_batch and begin < until)):
+            raise ValueError("inconsistent Ready poll mode")
+        last = max(last, peers[-1][1])
+    window["ready_poll"] = dict(budget_us=budget, attempts=attempts, received=received)
+
+
 def send_trace(fields, window, previous):
     """Join the previous Stopped and descriptor close only on the next drain."""
     width = 25 if previous else 11
@@ -539,6 +574,12 @@ def activation_row(line, previous):
             raise ValueError("missing Master reception context")
     if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
         raise ValueError("inconsistent Master reception trace")
+    ready_fields = None
+    if "ready_poll" in fields:
+        mark = fields.index("ready_poll")
+        fields, ready_fields = fields[:mark], fields[mark+1:]
+        if receptions is None:
+            raise ValueError("missing Ready poll context")
     sends = None
     if "sends" in fields:
         mark = fields.index("sends")
@@ -597,6 +638,7 @@ def activation_row(line, previous):
         send_trace(sends, result, previous)
     if receptions is not None:
         reception_trace(receptions, result)
+        ready_poll_trace(ready_fields, result, previous)
     if stop_fields is not None:
         domain, until, attempts, received = map(int, stop_fields)
         if (not 1 <= domain <= n or not 0 <= attempts < 2**64 or received not in (0, 1) or

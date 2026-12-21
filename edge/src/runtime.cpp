@@ -268,7 +268,7 @@ struct Peer {
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
-                 const ActivationGuard& before_activate,Time stop_poll_us) {
+                 const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -314,7 +314,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
     std::uint64_t batch = 0;
     std::optional<ActivityObservation> waiting,processing;
     OpeningTrace::Operation observed_wait;
-    std::size_t ready = 0, stopped = 0;
+    std::size_t registered = 0, ready = 0, stopped = 0;
+    auto& startup = result.ready_poll;
     while (stopped < peers.size()) {
         const auto at = now();
         Time deadline = INT64_MAX;
@@ -339,8 +340,11 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
         const auto left = ceil<milliseconds>(microseconds(deadline-checking)).count();
         if (left<=0) continue;
         auto& tail = result.stop_poll;
-        const bool polling = tail.domain && checking<tail.until_us;
-        if (polling) ++tail.attempts;
+        const bool polling_stop = tail.domain && checking<tail.until_us;
+        const bool polling_ready = !result.activation && checking<startup.until_us;
+        const bool polling = polling_stop || polling_ready;
+        if (polling_stop) ++tail.attempts;
+        if (polling_ready) ++startup.attempts;
         const bool opening = audit && !result.activation;
         if (opening) waiting.emplace();
         const int n = ::poll(wait.data(),wait.size(),polling ? 0 : static_cast<int>(left));
@@ -402,6 +406,13 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             p.report.confirmed = m.seq;
             if (status==Status::Duplicate) continue;
             p.deadline = now()+budget;
+            // Charge the last Load send, preemption and every retry to one
+            // interval. Duplicate messages never reach this point. The poll
+            // mode cannot replace or extend a peer's progress deadline.
+            if (ready_poll_us && m.kind==Kind::Register && ++registered==peers.size() &&
+                p.report.register_received_us<=INT64_MAX-ready_poll_us)
+                startup.until_us = p.report.register_received_us+ready_poll_us;
+            if (polling_ready && m.kind==Kind::Ready) ++startup.received;
             if (m.kind == Kind::Ready && ++ready == peers.size()) {
                 if (gate) {
                     status = detail::qualify_storage(*gate,*manifest,result);
@@ -459,7 +470,7 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 tail.until_us = p.report.drained_received_us+stop_poll_us;
             }
             if (p.report.stopped) {
-                if (polling && domain==tail.domain) tail.received = true;
+                if (polling_stop && domain==tail.domain) tail.received = true;
                 wait[i].fd = -1;
                 ++stopped;
             }
@@ -485,7 +496,7 @@ struct MasterWindow {
     std::set<pid_t> pids;
     std::vector<Peer> peers;
     bool prepared = false;
-    Time stop_poll_us = 0;
+    Time stop_poll_us = 0, ready_poll_us = 0;
     struct Publication {
         const CpuExchange& exchange;
         const std::string& id;
@@ -563,11 +574,13 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 }
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
-                                  milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends) {
+                                  milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends,
+                                  Time ready_poll_us) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
-    if (stop_poll_us<0 || stop_poll_us>1000) return {};
+    if (stop_poll_us<0 || stop_poll_us>1000 || ready_poll_us<0 || ready_poll_us>1000) return {};
+    window->ready_poll_us = ready_poll_us;
     window->stop_poll_us = stop_poll_us;
     if (audit_sends) for (auto& peer : window->peers) peer.audit_sends = true;
     auto result = RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
@@ -658,7 +671,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
-                              permit,timing,target,before_activate,window.stop_poll_us);
+                              permit,timing,target,before_activate,window.stop_poll_us,window.ready_poll_us);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& binding : window.publications) {

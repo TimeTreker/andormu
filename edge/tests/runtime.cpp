@@ -234,7 +234,8 @@ void backpressure() {
     join(pid);
 }
 
-enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop };
+enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop,
+                   LateReady, MissingReady };
 void inject(Fault fault,Status expected) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
@@ -252,11 +253,12 @@ void inject(Fault fault,Status expected) {
         if (fault==Fault::WrongPlan || fault==Fault::OldBoot) _exit(0);
         Message m{};
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Load);
-        if (fault==Fault::Stall) {
+        if (fault==Fault::Stall || fault==Fault::MissingReady) {
             CHECK(b.receive(parent,m,2s)==Status::Lost);
             _exit(0);
         }
         CHECK(b.send(reg)==Status::Ok);
+        if (fault==Fault::LateReady) std::this_thread::sleep_for(5ms);
         CHECK(b.send({s,Kind::Ready,2,0})==Status::Ok);
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Activate);
         if (fault==Fault::Disconnect) _exit(0);
@@ -299,7 +301,25 @@ void inject(Fault fault,Status expected) {
     std::vector<CpuDomain> domains;
     domains.push_back({owner,pid,std::move(a),g,plan});
     RuntimeReport result;
-    if (fault==Fault::MissingStop || fault==Fault::LateStop) {
+    if (fault==Fault::MissingReady || fault==Fault::LateReady) {
+        Exchange pool;
+        domains.front().exchange = &pool;
+        detail::StreamMaster candidate;
+        CHECK(candidate.prepare(run,std::move(domains)));
+        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200);
+        const auto& d = result.domains.at(owner.domain);
+        CHECK(result.ready_poll.until_us==d.register_received_us+200);
+        if (fault==Fault::MissingReady) {
+            CHECK(!d.ready && !result.activation && result.fault==SupervisionFault::ProgressTimeout);
+            CHECK(!result.ready_poll.received);
+            CHECK(result.failed_domain==owner.domain);
+        } else {
+            CHECK(d.ready && d.ready_received_us>result.ready_poll.until_us);
+            // A nonblocking attempt may itself be preempted beyond the budget.
+            CHECK(result.activation && result.ready_poll.received==d.readiness.nonblocking);
+            if (d.readiness.wait.begin<result.ready_poll.until_us) CHECK(d.readiness.nonblocking);
+        }
+    } else if (fault==Fault::MissingStop || fault==Fault::LateStop) {
         Exchange pool;
         domains.front().exchange = &pool;
         detail::StreamMaster candidate;
@@ -353,6 +373,8 @@ int main() {
     inject(Fault::Disconnect,Status::Lost);
     inject(Fault::WrongInput,Status::Invalid);
     inject(Fault::NoOutput,Status::Invalid);
+    inject(Fault::LateReady,Status::Ok);
+    inject(Fault::MissingReady,Status::Timeout);
     inject(Fault::LateStop,Status::Ok);
     inject(Fault::MissingStop,Status::Timeout);
 }

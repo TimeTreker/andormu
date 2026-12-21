@@ -64,6 +64,10 @@ struct RuntimeReport {
         Time until_us = 0;
         bool received = false; // Stopped observed by a nonblocking poll
     } stop_poll{};
+    struct ReadyPoll {
+        Time until_us = 0; // one shared budget from the last authenticated Register
+        std::uint64_t attempts = 0, received = 0;
+    } ready_poll{};
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

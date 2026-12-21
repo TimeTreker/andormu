@@ -421,6 +421,7 @@ void exercise(Fault f) {
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
         processes.stream_stop_poll_us = 50;
+        processes.stream_ready_poll_us = 200;
     }
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;
@@ -454,6 +455,18 @@ void exercise(Fault f) {
             for (const auto& [id,report] : frame.runtime.domains)
                 CHECK(id==stop.domain || report.stopped_received_us<=drained);
         } else CHECK(!stop.attempts && !stop.until_us && !stop.received);
+        const auto& poll = frame.runtime.ready_poll;
+        Time last_register = 0;
+        std::uint64_t hits = 0;
+        for (const auto& [id,d] : frame.runtime.domains) {
+            last_register = std::max(last_register,d.register_received_us);
+            CHECK(!d.registration.nonblocking);
+            hits += d.readiness.nonblocking;
+        }
+        if (i && f==Fault::Drop) {
+            CHECK(poll.until_us==last_register+200 && poll.received==hits);
+            CHECK(!hits || poll.attempts);
+        } else CHECK(!poll.until_us && !poll.attempts && !poll.received && !hits);
         CHECK(frame.openings.size()==workers.size());
         const auto& w = frame.transition;
         CHECK((!i && !w.previous_retired) || (i && w.previous_retired>=previous_retiring));
@@ -482,7 +495,7 @@ void exercise(Fault f) {
             CHECK(w.supervising<=reg_rx.wait.begin && domain.load_sending_us<=ready_rx.wait.begin);
             CHECK(reg_rx.work.end<=domain.register_received_us && ready_rx.work.end<=domain.ready_received_us);
             for (auto rx : {&reg_rx,&ready_rx}) {
-                CHECK(!rx->nonblocking && rx->wait.begin<=rx->wait.end && rx->wait.end<=rx->work.begin);
+                CHECK(rx->wait.begin<=rx->wait.end && rx->wait.end<=rx->work.begin);
                 CHECK(rx->work.begin<=rx->receiving_us && rx->receiving_us<=rx->work.end);
             }
             CHECK(domain.drained_received_us<=domain.stopped_sent_us && domain.stopped_sent_us<=domain.stopped_received_us);

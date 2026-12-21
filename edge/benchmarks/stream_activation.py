@@ -147,6 +147,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
             if "receptions" in windows[j]["domains"][0]:
                 row["master"] = master_path(windows[j])
+                if "ready_poll" in windows[j]:
+                    row["ready_poll"] = windows[j]["ready_poll"]
             if worker is not None:
                 path = worker_path(windows[j], worker)
                 prior = windows[j-1]

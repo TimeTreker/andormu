@@ -675,6 +675,27 @@ for bad in (cold_rx+hot_send+traced, cold_send+hot_rx+traced,
     else:
         raise AssertionError("invalid Master batch accepted")
 
+# A shared nonblocking poll can receive two Ready messages in one attempt.
+hot_poll = hot_rx.replace(b" receptions", b" ready_poll 213 1 2 receptions")
+hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14", b" 3 1 16 14")
+ready_record = cold_rx+hot_poll+traced
+poll_info = pressure.parse(ready_record, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]
+assert poll_info == dict(budget_us=200, attempts=1, received=2)
+expired = cold_rx+hot_rx.replace(b" receptions", b" ready_poll 14 0 0 receptions")+traced
+assert pressure.parse(expired, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]["budget_us"] == 1
+for bad in (ready_record.replace(b" ready_poll 213 1 2", b""),
+            ready_record.replace(b"213 1 2", b"213 0 2"), ready_record.replace(b"213 1 2", b"213 1 1"),
+            ready_record.replace(b"213 1 2", b"13 1 2"), ready_record.replace(b"213 1 2", b"1014 1 2"),
+            ready_record.replace(b"2 0 13 12", b"2 1 13 12"),
+            ready_record.replace(b"3 1 15 14", b"3 0 15 14"),
+            expired.replace(b"14 0 0 receptions", b"15 0 0 receptions"),
+            cold_rx.replace(b" receptions", b" ready_poll 20 1 0 receptions")+hot_poll+traced):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Ready poll accepted")
 last_drain = cold_workers.replace(b"-20 1 4 6", b"-20 1 5 6")
 polled = last_drain.rstrip()+b" stop_poll 2 55 4 1\n"+hot_workers+traced
 stop = pressure.parse(polled, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]
