@@ -432,6 +432,10 @@ def commit_margins(rows, exits=None):
                 if (sample["observer_us"], sample["master_exit_us"], sample["worker_reap_us"],
                     sample["release_slack_us"]) != (start-master, master-exited, exited-reaped, reaped):
                     raise ValueError("unmatched commit and exit timing")
+                if "directory_begin_slack_us" in sample and (marker is None or
+                        sample["directory_begin_slack_us"] != marker["directory_begin"] or
+                        sample.get("directory_end_slack_us") != marker["directory_end"]):
+                    raise ValueError("unmatched directory and exit timing")
             if marker is None:
                 outcomes["untraced"] += 1
                 if exit_row is not None:
@@ -526,6 +530,18 @@ def exit_sample(row):
         for key in ("cpu_us", "voluntary", "involuntary", "minor_faults", "major_faults",
                     "input_blocks", "output_blocks"):
             sample["master_" + key] = pair["after"][key] - pair["before"][key]
+    # Join only observations of this attempt. Loss notification, waitpid
+    # returns and directory sync are endpoints on the original clock.
+    # Missing promotion or worker samples must not imply zero latency.
+    released = row["release_slack_us"]
+    if marker := row.get("standby_intent"):
+        restored = released - row["promotion"]["release_gap_us"] - row["verify_us"] - row["restore_us"]
+        begin = restored - marker["directory_begin_us"]
+        end = restored - marker["directory_end_us"]
+        sample.update(directory_begin_slack_us=begin, directory_end_slack_us=end,
+                      reap_to_directory_us=released-begin, standby_directory_us=begin-end)
+        if notice >= 0:
+            sample["notice_to_directory_us"] = sample["notice_slack_us"] - begin
     if workers := row.get("worker_exits"):
         first, last = workers[0]["after_master_us"], workers[-1]["after_master_us"]
         sample.update(first_worker_us=first, remaining_workers_us=last-first,
@@ -538,6 +554,10 @@ def exit_sample(row):
             current = worker["after_master_us"]
             sample[prefix + "_wait_us"] = current - previous
             sample[prefix + "_after_master_us"] = current
+            slack = released + row["worker_reap_us"] - current
+            sample[prefix + "_slack_us"] = slack
+            if marker:
+                sample[prefix + "_to_directory_us"] = slack - sample["directory_begin_slack_us"]
             previous = current
 
     # Walk backwards from ECHILD. Expiry at an exact boundary belongs

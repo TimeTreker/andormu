@@ -152,6 +152,8 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 同时使用 `--slack --exits` 会在每个提交余量区间的 `commit_margin_us` 中增加 `exits_by_outcome`。目录同步前已超时、在同步期间越界、同步后拒绝、原条件通过、缺少备组标记记录分别统计。未到目标提交的尝试没有该余量，仍在原始分母中。逐条核对退出状态、观察时长、主进程与工作组回收耗时及回收后余量。每个可选指标保留各自样本数。
 
+同一次接管的 `worker_N_slack_us` 为父进程观察到域 N 回收时的剩余微秒，等于旧组清空时余量加清空前最后这段等待。存在备组标记读数时，`directory_begin_slack_us` 和 `directory_end_slack_us` 以原激活边界为零，等于零也已超时。`worker_N_to_directory_us`、`reap_to_directory_us`、`notice_to_directory_us` 分别从该域回收、全组清空和观察到失联算至开始同步。它们相互重叠，均不含 `standby_directory_us`。缺少对应端点时不填该项。父进程完成 waitpid 的先后不能证明各进程关闭通道或退出的实际顺序。
+
 旧主进入退出前的读钟到失联通知属于旧主退出间隔。按每条记录从持久化完成起算，`commit_to_notice_us` 为观察时长加上旧主退出前读钟至失联通知的时长，`notice_slack_us` 为此时距离原边界的剩余微秒数。若有规划线程提示采样，观察时长还能拆成 `commit_to_sample_us` 与 `sample_to_exit_us`。通知、采样和进程 CPU 不能与主路径耗时重复相加。
 
 同一二进制比较两份进程配置时，在 `benchmarks/stream_takeover.py` 使用 `--mode paired-layout --alternate-processes B.yaml`，位置参数提供 A，不传 `--binary-b`。每 16 次尝试覆盖 8 对，第 3 至 6 窗各测一次 AB 和 BA。每一对相邻执行，两次使用独立检查点和相同目标窗。批内旋转首个目标窗。复算输出 `layout_pairs`，逐目标列出两边都成功、仅 A、仅 B、两边都失败的非零对数。`committed` 核对目标提交，`passed` 还要求原时钟恢复并按时首次启动。未提交也保留在分母中。旧版 `paired-depth` 仍按原顺序复算。

@@ -781,6 +781,33 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore_margins([({}, False, None)], [])
 
+    def test_worker_to_directory(self):
+        from stream_boundary import exit_sample
+        trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"
+                 "reap_us 90 1100 310\npromotion_us 600 5 10 20 140 25\n"
+                 "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n")
+        item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(item, trace, "follow")
+        stage, observed = exit_sample(item)
+        self.assertEqual(stage, "remaining")
+        self.assertEqual(observed["worker_2_slack_us"], 1090)
+        self.assertEqual(observed["worker_1_slack_us"], 1010)
+        self.assertEqual(observed["worker_2_to_directory_us"], 680)
+        self.assertEqual(observed["worker_1_to_directory_us"], 600)
+        self.assertEqual(observed["directory_begin_slack_us"], 410)
+        self.assertEqual(observed["directory_end_slack_us"], 340)
+        self.assertEqual(observed["standby_directory_us"], 70)
+        self.assertEqual(observed["notice_to_directory_us"], 1400)
+        self.assertEqual(observed["reap_to_directory_us"], 590)
+        legacy = {k: v for k, v in item.items() if k != "worker_exits"}
+        self.assertNotIn("worker_1_to_directory_us", exit_sample(legacy)[1])
+        del legacy["standby_intent"]
+        self.assertNotIn("directory_begin_slack_us", exit_sample(legacy)[1])
+        self.assertNotIn("notice_to_directory_us", exit_sample(legacy)[1])
+        del item["standby_intent"]
+        self.assertEqual(exit_sample(item)[1]["worker_1_slack_us"], 1010)
+        self.assertNotIn("worker_1_to_directory_us", exit_sample(item)[1])
+
     def test_commit_margin_boundaries(self):
         from stream_boundary import commit_margins
         def sample(start, marker=None, passed=False):
@@ -817,6 +844,11 @@ class Takeover(unittest.TestCase):
         for incorrect in (observations[:-1], observations[::-1]):
             with self.assertRaises(ValueError):
                 commit_margins(attempts, incorrect)
+        observations[3][1].update(directory_begin_slack_us=50, directory_end_slack_us=-1)
+        with self.assertRaisesRegex(ValueError, "unmatched directory"):
+            commit_margins(attempts, observations)
+        observations[3][1]["directory_end_slack_us"] = 0
+        self.assertEqual(commit_margins(attempts, observations)["2501_2750"]["passed"], 1)
         observations[2][1]["release_slack_us"] -= 1
         with self.assertRaises(ValueError):
             commit_margins(attempts, observations)
@@ -981,6 +1013,10 @@ class Takeover(unittest.TestCase):
             group = report_end["slack"][0]["restore_margin_us"]["1_250"]
             self.assertEqual((group["entered_positive"], group["crossed_directory"],
                               group["finished_positive"], group["passed"]), (1, 1, 0, 0))
+            from stream_boundary import exit_sample
+            self.assertEqual(exit_sample(end)[1]["directory_end_slack_us"], 0)
+            self.assertEqual(exit_sample(rejected)[1]["directory_end_slack_us"], -70)
+            self.assertNotIn("notice_to_directory_us", exit_sample(first)[1])
             self.assertEqual(details["directory_begin"]["positive"], 0)
             self.assertEqual(details["directory_end"]["median_us"], -70)
             self.assertEqual(list(failed["crossed_barriers"].values()), [{"standby_intent_before_directory": 1}])
