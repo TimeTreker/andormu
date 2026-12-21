@@ -50,6 +50,7 @@ struct ProcessLayout {
     std::string stream_peer_timer_lane{}; // independent timer only at matching receipt reservations
     bool paired_intent_prewrite = false; // one additional anonymous page for sealed checkpoints
     Time receipt_park_spin_us = 0; // once before a timed wait while the selected source is active
+    Time stream_load_poll_us = 0; // worker, after successor Register only
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -67,6 +67,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_tiebreak_lanes.size());
         for (const auto& lane : layout.stream_tiebreak_lanes) h.add(lane);
     }
+    if (layout.stream_load_poll_us) {
+        h.add("stream-load-poll-us");
+        h.add(layout.stream_load_poll_us);
+    }
     if (layout.checkpoint_planner_per_window) h.add("checkpoint-planner-per-window");
     if (!layout.checkpoint_stage_cycle_us.empty()) {
         h.add("checkpoint-stage-cycle-us");

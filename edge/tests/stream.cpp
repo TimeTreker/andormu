@@ -418,6 +418,7 @@ void exercise(Fault f) {
     if (f==Fault::Drop) {
         processes.stream_receipt_lane = "io";
         processes.receipt_park_spin_us = 8;
+        processes.stream_load_poll_us = 100;
     }
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;

@@ -112,6 +112,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.stream_load_poll_us<0 || layout.stream_load_poll_us>1000 || layout.stream_load_poll_us>=shortest)
+        return Diagnostic{Error::InvalidProgram,{},"stream Load polling outside window"};
     if (layout.interior_poll_us<0 || layout.interior_poll_us>1000 || layout.interior_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
@@ -923,6 +925,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
                 return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
             if (opening) rotation.prepare_received = now_us();
+            rotation.load_poll_us = first ? 0 : layout.stream_load_poll_us;
             std::vector<Slice> next;
             Slice* slice = &initial;
             if (!first) {
@@ -992,7 +995,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
-                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
+                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync","stream_load_poll_us",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1148,6 +1151,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 return Diagnostic{Error::InvalidProgram,{},"expected nonempty subset of lanes"};
             for (const auto& lane : lanes) layout.stream_tiebreak_lanes.push_back(name(lane));
         }
+        if (doc["spec"]["stream_load_poll_us"])
+            layout.stream_load_poll_us = number(doc["spec"],"stream_load_poll_us");
         if (doc["spec"]["planner_delay_us"])
             layout.planner_delay_us = number(doc["spec"],"planner_delay_us");
         if (doc["spec"]["planner_spacing_us"])

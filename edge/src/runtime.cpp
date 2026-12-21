@@ -8,6 +8,7 @@
 #include "admission.hpp"
 #include "storage.hpp"
 #include "rolling_team.hpp"
+#include "cpu_wait.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -124,7 +125,7 @@ struct Link {
         expires = m.valid_until;
         return Status::Ok;
     }
-    Status expect(Kind kind,Message& m,milliseconds timeout) {
+    Status expect(Kind kind,Message& m,milliseconds timeout,Time poll_until=0) {
         const auto deadline = Clock::now()+timeout;
         while (Clock::now() < deadline) {
             auto left = ceil<milliseconds>(deadline-Clock::now());
@@ -133,7 +134,12 @@ struct Link {
                 if (budget<=0) return Status::Timeout;
                 left = std::min(left,ceil<milliseconds>(microseconds(budget)));
             }
-            auto status = channel.receive(peer,m,left);
+            const bool polling = poll_until && now()<poll_until;
+            auto status = channel.receive(peer,m,polling ? milliseconds(0) : left);
+            if (polling && status==Status::Timeout) {
+                detail::pause_worker();
+                continue;
+            }
             if (status != Status::Ok) return status;
             status = inbox.accept(m);
             if (status == Status::Duplicate) continue;
@@ -619,7 +625,8 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
             if (!detail::receipt_size(link.slice,slot)) return {Status::Invalid,{}};
     }
     Message m{};
-    auto status = link.send(Kind::Register);
+    Time registered = 0;
+    auto status = link.send(Kind::Register,0,{},0,false,&registered);
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
     Time activation = 0, load_received = 0, activate_received = 0;
@@ -720,7 +727,10 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
             if (auto issue = detail::WindowTeam::prepare(local,hooks,rotation->polling))
                 return {Status::Invalid,Result<CpuReport>(*issue)};
         }
-        status = link.expect(Kind::Load,m,timeout);
+        // Charge send time and retries to one non-renewable polling interval.
+        const auto budget = prepared && boundary && !rotation->restore ? rotation->load_poll_us : 0;
+        const auto until = budget>0 && budget<=1000 && registered<=INT64_MAX-budget ? registered+budget : 0;
+        status = link.expect(Kind::Load,m,timeout,until);
         if (status!=Status::Ok) return {status,{}};
         if (opening) load_received = now();
     }

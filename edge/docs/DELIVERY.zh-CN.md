@@ -793,6 +793,8 @@ T341 · [等待前短轮询与 GNSS 激活](../review/STREAM_RECEIPT_PARK.zh-CN.
 
 T342 · [窗口交接审计](PROCESSES.zh-CN.md)在保留原鉴权和时限的条件下，关联主进程、逐域准备、Ready、Activate、工作进程接受和排空。Release 的 runtime、stream、stream_cut、dag_stream 通过。首批同配置 12 次完整审计严格计时 0/12，满载 76 个后续窗口中 12 次采集域接受激活时 GNSS 已无法启动。
 
+T343 · [滚动工作进程的 Load 短轮询](PROCESSES.zh-CN.md)仅用于后续已准备窗。默认关闭，非零预算计入恢复签名。试验布局设置 100 微秒。Release 的 runtime、deployment、stream 和 stream_cut 通过。
+
 ## 剩余工作
 
 1. [GNSS 激活与车辆状态回执](../review/STREAM_RECEIPT_PARK.zh-CN.md)中，15 个三域接受激活都晚的 GNSS 根实例影响 211 条控制。联合记录前一窗排空、规划、许可发送和接收时刻，区分共同时延与单域迟醒。对照完整、低采样及关闭额外采样，复核错槽、迟交、未发和控制缺输入。保留原有时限和输入契约。
