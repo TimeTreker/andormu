@@ -1523,7 +1523,7 @@ struct LocalScheduler::Impl {
         return {};
     }
 
-    void finish(Lock& lock,detail::WindowTeam* team) {
+    void finish(Lock& lock,detail::WindowTeam* team,OpeningTrace::Preparation* trace) {
         shutdown = true;
         if (direct) changed.notify_all();
         terminal_changed.notify_all();
@@ -1535,6 +1535,7 @@ struct LocalScheduler::Impl {
             // launch such a job just to observe close. An outstanding
             // grant still has to drain, even on an exceptional exit.
             if (item.second.first && !item.second.pending) {
+                if (trace) ++trace->unused_receivers;
                 item.second.first.cancel();
                 continue;
             }
@@ -1604,6 +1605,7 @@ struct LocalScheduler::Impl {
                                               lane.simultaneous.empty() && !timer_lane(lane);
                         team->submit(item.first,[this,&lane]{ receive(lane,true); },true,
                                      blocking ? &lane.first : nullptr);
+                        if (trace && lane.first) ++trace->staged_receivers;
                     } else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
@@ -1656,10 +1658,10 @@ struct LocalScheduler::Impl {
             issue = Diagnostic{Error::WorkerUnavailable,{},"CPU worker or wait unavailable"};
         } catch (...) {
             if (!lock.owns_lock()) lock.lock();
-            finish(lock,team);
+            finish(lock,team,trace);
             throw;
         }
-        finish(lock,team);
+        finish(lock,team,trace);
         discarded.clear();
         if (issue) return *issue;
         if (inline_receipts)

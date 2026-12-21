@@ -164,6 +164,15 @@ int main(int argc,char** argv) {
                         operation(p.setup);
                         operation(p.ready);
                     }
+                    std::cout << " activate_wait";
+                    for (const auto& [id,t] : frame.openings) {
+                        const auto& p = t.preparation;
+                        std::cout << ' ' << id << ' ' << p.staged_receivers << ' ' << p.unused_receivers
+                                  << ' ' << p.activate_returned-origin
+                                  << ' ' << p.notification.queue_ns << ' ' << p.activate_wait.queue_ns;
+                        operation(p.notification);
+                        operation(p.activate_wait);
+                    }
                 }
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {

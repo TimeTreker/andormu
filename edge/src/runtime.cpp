@@ -803,17 +803,28 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
                 trace_ready->ready_returned = now();
             },rotation->queue);
         } else status = link.send(Kind::Ready);
-        // All jobs are installed. Wake before waiting for Activate, even
-        // on a failed send. No worker may self-dispatch.
-        if (rotation && rotation->team.notifications_pending()) rotation->team.notify_pending();
+        // Flush the post-Ready notifications even on send failure.
+        // First-dispatch assignments remain private to the scheduler.
+        if (trace_ready) {
+            observe_operation(trace_ready->notification,[&] {
+                if (rotation->team.notifications_pending()) rotation->team.notify_pending();
+            },rotation->queue);
+        } else if (rotation && rotation->team.notifications_pending()) rotation->team.notify_pending();
         if (status==Status::Ok && rotation && rotation->restore) {
             auto restore = std::exchange(rotation->restore,{});
             if (!restore()) return {};
             detail::WindowTeam::import_history(local);
         }
-        if (trace_ready) trace_ready->activate_waiting = now();
-        if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
+        if (trace_ready) {
+            observe_operation(trace_ready->activate_wait,[&] {
+                trace_ready->activate_waiting = now();
+                status = link.expect(Kind::Activate,m,timeout);
+                trace_ready->activate_returned = now();
+            },rotation->queue);
+        } else status = link.expect(Kind::Activate,m,timeout);
+        if (status != Status::Ok) return {};
+        // Validate at the original check point, including all sampling.
         const auto at = now();
         if (opening) activate_received = at;
         // Subsequent CPU windows must match the established epoch exactly.

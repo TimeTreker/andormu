@@ -307,6 +307,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 启用 `--audit-worker-queue` 时，`ready_work` 记录收到 Load 之后的准备和发送 Ready 两段线程采样。每个域先输出编号、准备和发送排队纳秒、导入开始与结束、提交工作线程任务的开始与结束、Ready 发送返回、开始等待 Activate，再给出两段操作的墙钟起止、CPU 端点和线程活动。时刻为相对逻辑原点的微秒数。冷启动提交后可能还须等待工作线程就绪。兼容无此段的旧批次，同次运行禁止中途改变采样。
 
+同一审计还在 `activate_wait` 依次记录域编号、首次派发前暂存的接收任务数、未启动就撤销的任务数、Activate 接收返回时刻、延后通知和等待 Activate 的运行队列增量，再列出两段操作的时刻、CPU 端点及线程活动。冷启动两项计数必须为零。通知采样包围 Ready 之后的通知检查，即使没有待通知线程也有采样成本。首次派发的实际唤醒留在命令交接采样内。接收返回时刻在外层采样结束之前，原有激活时刻与许可检查不提前。
+
 工作进程排队审计用 `stream_pressure.py --audit-worker-queue`，同时开启激活采样。对应 `edge_process_receipts --stream-openings --activation --worker-queue` 和 `StreamHooks::audit_worker_queue`。与主进程采样同时使用时在探针中依次传 `--activation --master-queue --worker-queue`。工作进程派生后各自打开当前线程的计数器，每次发送 Register 和接收 Load 时单独取差值。不开启时没有这些文件读取。原进展期限、Load 提示和 Ready 屏障不变，采样开销计入原时限。
 
 激活行的 `worker_queue` 按域列出域号、Register 和 Load 排队增量（纳秒）以及 Load 操作的起止时刻（微秒）、起止 CPU、线程 CPU 耗时（纳秒）和两类切换次数。不可用增量记为 -1，离线为 null。`stream_activation.py --worker N` 的 `worker.operations` 增加 Load 读数，`same_cpu` 仅比较 Register 发送前后与主进程受理时的三个 CPU 编号，不能排除中途迁移。`return_after_load_start_us` 为发送返回时戳减去主进程开始发送 Load 的时戳。正值说明主进程已经开始回复，发送线程才记录返回。

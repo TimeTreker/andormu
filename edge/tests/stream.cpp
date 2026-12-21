@@ -415,13 +415,14 @@ void capacity() {
     CHECK(detail::window_releases(INT64_MAX-2,2,1,0)==INT64_MAX);
 }
 
-void exercise(Fault f) {
+void exercise(Fault f,bool first_dispatch=false) {
     auto processes = layout;
     if (f==Fault::Drop) {
         processes.stream_receipt_lane = "io";
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
-        processes.stream_notify_after_ready = {"a","b"};
+        if (first_dispatch) processes.stream_start_on_dispatch = {"a","b"};
+        else processes.stream_notify_after_ready = {"a","b"};
         processes.stream_stop_poll_us = 50;
         processes.stream_prepare_order = {"b","a"};
         processes.stream_register_poll_us = 100;
@@ -546,10 +547,19 @@ void exercise(Fault f) {
                 CHECK(domain.ready_sent_us<=prep.ready_returned && prep.ready_returned<=prep.ready.end);
                 CHECK(prep.ready.end<=prep.activate_waiting && prep.activate_waiting<=t.activate_received);
                 CHECK(prep.setup.queue_ns>=-1 && prep.ready.queue_ns>=-1);
+                CHECK(prep.ready.end<=prep.notification.begin && prep.notification.begin<=prep.notification.end);
+                CHECK(prep.notification.end<=prep.activate_wait.begin);
+                CHECK(prep.activate_wait.begin<=prep.activate_waiting);
+                CHECK(prep.activate_waiting<=prep.activate_returned && prep.activate_returned<=prep.activate_wait.end);
+                CHECK(domain.activate_sending_us<=prep.activate_returned && prep.activate_wait.end<=t.activate_received);
+                CHECK(prep.notification.queue_ns>=-1 && prep.activate_wait.queue_ns>=-1);
+                CHECK(prep.staged_receivers==(first_dispatch && i ? 1u : 0u));
+                CHECK(prep.unused_receivers<=prep.staged_receivers);
                 if (load.cpu_ns>=0) CHECK(load.cpu_ns<(load.end-load.begin+1)*1000);
             } else {
                 CHECK(!load.begin && !load.end && load.queue_ns==-1 && reg.queue_ns==-1);
                 CHECK(!prep.setup.begin && !prep.ready.begin && !prep.activate_waiting);
+                CHECK(!prep.notification.begin && !prep.activate_wait.begin && !prep.activate_returned);
             }
             if (i) {
                 CHECK(prep.previous_stop.begin<=previous_stop.at(id) && previous_stop.at(id)<=prep.previous_stop.end);
@@ -1118,6 +1128,7 @@ int main() {
                  Error::InvalidBoundary));
     CHECK(failed(deploy_stream(dag,registry(Fault::None),layout,{1,2,1,UINT64_MAX},2,mock_codec()),Error::InvalidProgram));
     exercise(Fault::Drop);
+    exercise(Fault::Drop,true);
     exercise(Fault::Lost);
     exercise(Fault::Bind);
     exercise(Fault::Late);

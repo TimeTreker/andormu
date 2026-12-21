@@ -807,6 +807,42 @@ for bad in (worker_cold+work_hot+traced, work_cold+worker_hot+traced,
     else:
         raise AssertionError("invalid Ready work accepted")
 
+def with_activate_wait(raw, row):
+    fields = ["activate_wait"]
+    for d in row["domains"]:
+        at = d["activate_received_us"]
+        fields.extend([d["domain"], row["window"], 0, at, -1, 300,
+                       at, at, 1, 1, 0, 0, 0, at, at, 2, 2, 0, 0, 1])
+    return raw.replace(b" receptions", (" "+" ".join(map(str, fields))+" receptions").encode())
+
+
+wait_cold = with_activate_wait(work_cold, work_windows[0])
+wait_hot = with_activate_wait(work_hot, work_windows[1])
+wait_log = wait_cold+wait_hot+traced
+wait_windows = pressure.parse(wait_log, False, 2, {}, 3, 0, activation=True)["transitions"]
+aw = wait_windows[1]["domains"][0]["activation"]
+assert aw["staged"] == 1 and aw["unused"] == 0 and aw["returned_us"] == 18
+assert aw["wait"]["queue_ns"] == 300 and aw["notification"]["queue_ns"] is None
+for bad in (work_cold+wait_hot+traced, wait_cold+work_hot+traced,
+            wait_log.replace(b"activate_wait 1 0 0", b"activate_wait 1 1 0"),
+            wait_log.replace(b"activate_wait 1 1 0", b"activate_wait 1 1 2"),
+            wait_log.replace(b"activate_wait 1 1 0", b"activate_wait 1 17 0"),
+            wait_log.replace(b"activate_wait 1 1 0", b"activate_wait 2 1 0"),
+            wait_log.replace(b"18 -1 300", b"18 -1 9223372036854775808"),
+            wait_log.replace(b"18 -1 300", b"18 -2 300"),
+            wait_log.replace(b"18 -1 300", b"17 -1 300"),
+            wait_log.replace(b"18 -1 300", b"19 -1 300"),
+            wait_log.replace(b"300 18 18", b"300 17 18"),
+            wait_log.replace(b"300 18 18", b"300 18 19"),
+            wait_log.replace(b"300 18 18", b"300 18")):
+    assert bad != wait_log
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Activate wait accepted")
+
 # A shared nonblocking poll can receive two Ready messages in one attempt.
 hot_poll = hot_rx.replace(b" receptions", b" ready_poll 213 1 2 receptions")
 hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14", b" 3 1 16 14")

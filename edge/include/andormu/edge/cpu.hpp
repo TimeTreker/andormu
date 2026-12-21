@@ -89,7 +89,7 @@ struct OpeningTrace {
         Time begin = 0, end = 0;
         int begin_cpu = -1, end_cpu = -1;
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
-        Time queue_ns = -1; // optional thread run queue delta on Register and Load
+        Time queue_ns = -1; // optional dispatcher run queue delta
     };
     struct Preparation {
         // Previous serve return through the next command wait, on one
@@ -106,6 +106,9 @@ struct OpeningTrace {
         Operation setup{}, ready{};
         Time importing = 0, imported = 0, submitting = 0, submitted = 0;
         Time ready_returned = 0, activate_waiting = 0;
+        Operation notification{}, activate_wait{};
+        Time activate_returned = 0;
+        std::size_t staged_receivers = 0, unused_receivers = 0;
     } preparation{};
 };
 

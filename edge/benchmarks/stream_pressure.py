@@ -695,6 +695,27 @@ def ready_work_trace(fields, window):
                                 submitted_us=submitted, ready_returned_us=returned, activate_waiting_us=waiting)
 
 
+def activate_wait_trace(fields, window):
+    """Check both sides of the Activate delivery and the disposition of staged jobs."""
+    width = 20
+    if len(fields) != width * len(window["domains"]):
+        raise ValueError("incomplete Activate wait trace")
+    for i, d in enumerate(window["domains"]):
+        domain, staged, unused, returned, notify_q, wait_q, *ops = map(int, fields[i*width:(i+1)*width])
+        if (domain != d["domain"] or not 0 <= unused <= staged <= 16 or
+                (not window["window"] and staged) or not all(-1 <= q < 2**63 for q in (notify_q, wait_q))):
+            raise ValueError("invalid Activate counters")
+        waiting = d["preparation"]["activate_waiting_us"]
+        notice = operation(ops[:7], d["sends"]["ready"]["end_us"], waiting)
+        wait = operation(ops[7:], notice["end_us"], d["activate_received_us"])
+        if not wait["begin_us"] <= waiting <= returned <= wait["end_us"] or returned < d["activate_sending_us"]:
+            raise ValueError("invalid Activate reception")
+        notice["queue_ns"] = None if notify_q == -1 else notify_q
+        wait["queue_ns"] = None if wait_q == -1 else wait_q
+        d["activation"] = dict(staged=staged, unused=unused, returned_us=returned,
+                               notification=notice, wait=wait)
+
+
 def activation_row(line, previous):
     """Parse one drained window. Worker branches can overlap each other and planning."""
     fields = line.split()
@@ -708,6 +729,14 @@ def activation_row(line, previous):
             raise ValueError("missing Master reception context")
     if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
         raise ValueError("inconsistent Master reception trace")
+    activate_wait = None
+    if "activate_wait" in fields:
+        mark = fields.index("activate_wait")
+        fields, activate_wait = fields[:mark], fields[mark+1:]
+        if "ready_work" not in fields:
+            raise ValueError("missing Activate wait context")
+    if previous and ("activation" in previous["domains"][0]) != (activate_wait is not None):
+        raise ValueError("changed Activate wait sampling")
     ready_work = None
     if "ready_work" in fields:
         mark = fields.index("ready_work")
@@ -814,6 +843,8 @@ def activation_row(line, previous):
                 raise ValueError("changed Ready work sampling")
             if ready_work is not None:
                 ready_work_trace(ready_work, result)
+                if activate_wait is not None:
+                    activate_wait_trace(activate_wait, result)
     if receptions is not None:
         reception_trace(receptions, result)
         if previous:
@@ -1475,7 +1506,7 @@ def main():
     p.add_argument("--audit-bindings", action="store_true",
                    help="include receipt queue, local bindings and first missing port at freeze")
     p.add_argument("--audit-worker-queue", action="store_true",
-                   help="include activation and dispatcher thread run queue counters around Register, Load, setup and Ready")
+                   help="include activation and dispatcher thread run queue counters around Register, Load, setup, Ready, notification and Activate")
     p.add_argument("--audit-master-queue", action="store_true",
                    help="include activation and Linux run queue deltas during blocking Master polls")
     p.add_argument("--audit-activation", action="store_true",
