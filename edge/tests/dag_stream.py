@@ -992,6 +992,38 @@ except ValueError:
     pass
 else:
     raise AssertionError("overlapping signals accepted")
+# Same-offset claims are relative to the producer window. Exclude a
+# different domain, offset and window, and preserve ungranted decisions.
+cohort = {
+    "sensor": (12, dict(signal_cmd(14, 20), rank=1, decision_us=12, dispatched_us=13,
+                        claimed_us=15, mailbox_releasing_us=14, execution=dict(posting_us=122),
+                        receipt_poll=dict(dispatch_cpu=7, claim_cpu=7),
+                        control_unlock=dict(releasing_us=117, released_us=129))),
+    "timer": (12, dict(signal_cmd(-3, -3), rank=0, decision_us=12, dispatched_us=12,
+                       claimed_us=14, timer_wake=True)),
+    "blocked": (12, dict(signal_cmd(-1, -1), rank=2, decision_us=21, dispatched_us=-1,
+                         claimed_us=-1)),
+    "later": (13, signal_cmd(-1, -1)),
+    "prior": (12, dict(signal_cmd(-1, -1), window=0)),
+    "remote": (12, signal_cmd(12, 16, 2)),
+}
+release_index = stream_publication.WakeSignals(cohort)
+receipt = dict(planned=112, start=115, locks=dict(posting=122))
+burst = release_index.release_group("sensor", receipt)
+assert [v["task"] for v in burst] == ["timer", "sensor", "blocked"]
+assert [v["wake"] for v in burst] == ["timer", "signal", "none"]
+assert burst[0]["notifying_us"] is None and burst[0]["claimed_us"] == 114
+assert burst[1]["claimed_us"] == 115 and burst[1]["mailbox_releasing_us"] == 114
+assert burst[1]["notified_us"] == 120 and burst[1]["posting_us"] == 122
+assert burst[1]["released_us"] == 129 and burst[1]["dispatch_cpu"] == burst[1]["claim_cpu"] == 7
+assert burst[2]["dispatched_us"] is None and burst[2]["posting_us"] is None
+for bad in (dict(receipt, start=116), dict(receipt, locks=dict(posting=123))):
+    try:
+        release_index.release_group("sensor", bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unrelated producer receipt accepted")
 # A due timer has no notification interval. It is only valid after
 # the opening, on an actual handoff, with no notification counters.
 timed_row = (b"0 z/0 1 0 3 0 0 0 0 20 28 1 -5 -1 0 0 1 "

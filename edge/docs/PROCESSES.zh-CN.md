@@ -321,6 +321,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 在原始压力批次上运行 `stream_impact.py "$batch" control --peer vehicle_status` 可查看错槽根实例的交接记录和已启动根实例的 `post_signals`。后者只列投递前时刻到完成之间重叠的派发通知。使用 `stream_publication.py "$batch" vehicle_status --queue-threshold-us 50` 后，`worker_execution` 区分已发布与未发布，`queue_during_dispatch_signals` 统计所有实际派发通知与已发布回执排队的交集。达到查询阈值的交集保留在 `slow_queue.dispatcher_signals` 中，含实际通知对象、原始线程计数和裁剪后的时长。完整锁审计还会给出其中按 `peer_mailbox_release` 开放后通知的交集。
 
+`stream_publication.py DIRECTORY vehicle_status --queue-threshold-us 500` 在完整锁审计下为达到排队阈值的已发布实例生成 `slow_queue.releases`。按运行下标和生产者定位，`commands` 按域内顺序列出同一窗同一域同一预约的命令。所有时刻按生产者的逻辑时钟对齐，未授权或没有相应读数的时间用 null 或省略。醒来方式 `timer` 表示匹配定时等待者，`signal` 表示实际发出通知，`shared` 表示依靠同伴通知，`none` 表示未交接。`posting_us` 在竞争回执锁之前读取。两个回执可能关联同一解锁区间，不能将区间重复累加。
+
 使用上面的 `stream_impact.py` 命令并启用全窗交接审计时，发生错槽的首个缺失实例会附带 `opening_delays`。各项时间均减去该实例自己的预约时刻，负值表示早于预约。工具按本次运行、生产者窗口及域关联，跨窗消费仍按生产者的预约计算。记录本域接受激活、开窗、首次监督结束、派发决定，以及同一窗口中有记录的域数和最早、最晚接受时刻。接受读数在工作进程完成激活检查并重新取得调度锁后采集。所有域均晚也不能据此推断 Master 的发送时刻。
 
 完整锁审计的 `slow_queue.dispatcher_intervals` 为达到阈值且具备测量区间的每个已发布实例保留一条记录。`phase` 取 `timer`、`observer` 或 `unlock`。`overlap_us` 只保留该回执排队与测量段的交集。`until_return_us` 在计时等待阶段取测量段终点，其他阶段截到观察回调或解锁返回，若返回早于入队则为零。缺少回调返回读数时省略该字段。线程 CPU 和切换计数始终覆盖整个测量段，缺测为 `null`。同一测量段可以覆盖多条回执，不能累加为线程总开销。

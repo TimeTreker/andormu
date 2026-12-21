@@ -78,7 +78,9 @@ class WakeSignals:
     def __init__(self, commands):
         self.commands = commands
         self.calls = defaultdict(list)
-        for task, (_, cmd) in commands.items():
+        self.releases = defaultdict(list)
+        for task, (offset, cmd) in commands.items():
+            self.releases[cmd["window"], cmd["domain"], offset].append(task)
             left, right = cmd["notifying_us"], cmd["notified_us"]
             # No independent call for a timer, a shared wake or a rejection.
             if left >= 0 and right > left:
@@ -87,6 +89,40 @@ class WakeSignals:
             calls.sort()
             if any(a[0] > b[1] for a, b in zip(calls, calls[1:])):
                 raise ValueError("overlapping dispatcher signals")
+
+    def release_group(self, task, sample):
+        """Align peers on the same dispatcher, window and planned release."""
+        offset, selected = self.commands[task]
+        origin = sample["planned"] - offset
+        if origin < 0 or origin + selected["claimed_us"] != sample["start"]:
+            raise ValueError("inconsistent release group origin")
+        rows = []
+        for name in self.releases[selected["window"], selected["domain"], offset]:
+            _, cmd = self.commands[name]
+            # Dispatch stamps are window-relative. Execution and unlock
+            # intervals have already been converted to the logical clock.
+            def absolute(field):
+                at = cmd.get(field, -1)
+                return None if at < 0 else origin + at
+
+            signal = cmd["notifying_us"]
+            wake = {-3: "timer", -2: "shared", -1: "none"}.get(signal, "signal")
+            row = dict(task=name, rank=cmd["rank"], wake=wake,
+                       decision_us=absolute("decision_us"), dispatched_us=absolute("dispatched_us"),
+                       notifying_us=absolute("notifying_us"), notified_us=absolute("notified_us"),
+                       claimed_us=absolute("claimed_us"),
+                       posting_us=cmd.get("execution", {}).get("posting_us"))
+            for field in ("mailbox_releasing_us", "peer_releasing_us"):
+                if field in cmd:
+                    row[field] = absolute(field)
+            if poll := cmd.get("receipt_poll"):
+                row.update(dispatch_cpu=poll["dispatch_cpu"], claim_cpu=poll["claim_cpu"])
+            if unlock := cmd.get("control_unlock"):
+                row.update(releasing_us=unlock["releasing_us"], released_us=unlock["released_us"])
+            if name == task and row["posting_us"] is not None and row["posting_us"] != sample["locks"]["posting"]:
+                raise ValueError("receipt and release group disagree on post")
+            rows.append(row)
+        return sorted(rows, key=lambda row: row["rank"])
 
     def overlaps(self, task, planned, begin, end):
         """Convert on the producer's window clock, even across a binding boundary."""
@@ -247,6 +283,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     executions = defaultdict(list)
     slow_signals = defaultdict(list)
     slow_intervals = defaultdict(list)
+    slow_releases = defaultdict(list)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
@@ -362,6 +399,11 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 costs["planned_to_publication"].append(published - sample["planned"])
                 if acquired - queued >= queue_threshold_us:
                     slow[key][DISPATCHER_ACTIVITY[state]].append(sample["queue"] + sample.get("worker_signal", ()))
+                    if dispatch and "locks" in sample:
+                        slow_releases[key].append(dict(
+                            run=index, producer=producer, planned_us=sample["planned"],
+                            activity=DISPATCHER_ACTIVITY[state], queued_us=queued, acquired_us=acquired,
+                            late=published > sample["deadline"], commands=signals.release_group(producer, sample)))
                     if interval := dispatcher_interval(sample):
                         slow_intervals[key].append(dict(run=index, producer=producer, **interval))
                     if (relocking := sample.get("locks", {}).get("relocking")) is not None:
@@ -388,6 +430,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                                                  by_activity={k: len(v) for k, v in slow[key].items()})
                 if slow_signals[key]:
                     groups[-1]["slow_queue"]["dispatcher_signals"] = slow_signals[key]
+                if slow_releases[key]:
+                    groups[-1]["slow_queue"]["releases"] = slow_releases[key]
                 if slow_intervals[key]:
                     groups[-1]["slow_queue"]["dispatcher_intervals"] = slow_intervals[key]
                 if executions[key]:
