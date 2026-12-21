@@ -56,6 +56,7 @@ struct ProcessLayout {
     Time stream_ready_poll_us = 0; // Master, from the last successor Register until all Ready
     bool ready_poll_after_load = false; // wait for all current Load observations before polling
     bool release_only_on_signal = false; // timer fallback when the exact waiter is absent
+    Time receipt_timer_spin_us = 0; // selected timer only, bounded from the original release
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

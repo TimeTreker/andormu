@@ -180,6 +180,8 @@ int main(int argc,char** argv) {
                                 if (h.deferred_wake) std::cout << " deferred";
                                 if (locks) std::cout << " receipt " << h.receipt_notifying << ' '
                                                      << h.receipt_notified << ' ' << h.interior_floor_us;
+                                if (locks && h.start_limit>=0)
+                                    std::cout << " limit " << h.start_limit;
                                 if (locks && h.execution.begin>=0) {
                                     const auto& e = h.execution;
                                     std::cout << " execution " << e.begin << ' ' << e.end << ' ' << e.posting
@@ -196,6 +198,11 @@ int main(int argc,char** argv) {
                                               << ' ' << int(p.exit) << ' ' << p.begin_cpu << ' ' << p.end_cpu;
                                     if (p.other_cpu) std::cout << " different_cpu " << p.cpu_skips;
                                     if (h.mailbox_releasing>=0) std::cout << " mailbox " << h.mailbox_releasing;
+                                    const auto& timer = h.receipt_timer;
+                                    if (timer.budget_us>=0)
+                                        std::cout << " timer_wait " << timer.budget_us << ' ' << timer.armed
+                                                  << ' ' << timer.expired << ' ' << timer.until
+                                                  << ' ' << timer.relocking << ' ' << timer.relocked;
                                     const auto& post = h.receipt_post;
                                     if (post.path!=OpeningHandoff::ReceiptPost::Path::Inactive)
                                         std::cout << " post " << int(post.path) << ' ' << post.budget_us

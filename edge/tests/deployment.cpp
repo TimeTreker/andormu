@@ -193,6 +193,14 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(wake+mode+peer_timer+"cpu")));
     CHECK(std::holds_alternative<Diagnostic>(parse(
         "{a: [io], b: [cpu]}\n  stream_receipt_lane: io\n  stream_receipt_wake: timer"+peer_timer+"cpu")));
+    const std::string timer_spin = "timer\n  receipt_timer_spin_us: ";
+    CHECK(std::get<ProcessLayout>(parse(wake+timer_spin+"1000")).receipt_timer_spin_us==1000);
+    CHECK(!std::get<ProcessLayout>(parse(wake+timer_spin+"0")).receipt_timer_spin_us);
+    for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000",
+                     "20\n  receipt_timer_lead_us: 5"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+timer_spin+bad)));
+    for (auto mode : {"locked","unlocked"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(wake+mode+"\n  receipt_timer_spin_us: 1")));
     const std::string lead = "timer\n  receipt_timer_lead_us: ";
     CHECK(std::get<ProcessLayout>(parse(wake+lead+"1000")).receipt_timer_lead_us==1000);
     for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000"})

@@ -178,6 +178,13 @@ struct OpeningHandoff {
         Time begin = -1, end = -1, posting = -1;
         Activity activity{};
     } execution{};
+    // Window-relative exclusive limit, and worker-only observations copied
+    // after drain. A missing timer or an unused spin has no timestamps.
+    Time start_limit = -1;
+    struct ReceiptTimer {
+        Time budget_us = -1, armed = -1, expired = -1;
+        Time until = -1, relocking = -1, relocked = -1;
+    } receipt_timer{};
 };
 
 // One terminal receipt per occurrence, in planned dispatch order. Times in us.

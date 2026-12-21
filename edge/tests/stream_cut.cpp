@@ -536,6 +536,10 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
     if (guarded) {
+        changed.receipt_timer_lead_us = 0;
+        changed.receipt_timer_spin_us = 40;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed = groups;
         ++changed.receipt_timer_lead_us;
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
         changed.receipt_timer_lead_us = 0;

@@ -122,6 +122,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         if (layout.poll_other_cpu) h.add("receipt-poll-different-cpu");
         if (layout.receipt_wake==ReceiptWake::Unlocked) h.add("unlocked-receipt-wake");
         if (layout.receipt_wake==ReceiptWake::Timer) h.add("timed-receipt-wake");
+        if (layout.receipt_timer_spin_us) {
+            h.add("receipt-timer-spin-us");
+            h.add(layout.receipt_timer_spin_us);
+        }
         if (layout.receipt_timer_lead_us) {
             h.add("receipt-timer-lead-us");
             h.add(layout.receipt_timer_lead_us);

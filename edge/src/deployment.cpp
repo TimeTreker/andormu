@@ -213,6 +213,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.release_mailbox_after_scheduler &&
         (layout.stream_receipt_lane.empty() || layout.receipt_wake==ReceiptWake::Unlocked))
         return Diagnostic{Error::InvalidProgram,{},"late mailbox release needs a locked or timed receipt lane"};
+    if (layout.receipt_timer_spin_us<0 || layout.receipt_timer_spin_us>1000 ||
+        layout.receipt_timer_spin_us>=shortest || (layout.receipt_timer_spin_us &&
+        (layout.receipt_wake!=ReceiptWake::Timer || layout.receipt_timer_lead_us)))
+        return Diagnostic{Error::InvalidProgram,{},"timer spin needs a receipt timer, no lead and 0..1000 us inside the window"};
     if (layout.receipt_timer_lead_us<0 || layout.receipt_timer_lead_us>1000 ||
         layout.receipt_timer_lead_us>=shortest || (layout.receipt_timer_lead_us && layout.receipt_wake!=ReceiptWake::Timer))
         return Diagnostic{Error::InvalidProgram,{},"receipt lead needs timer wake and 0..1000 us inside the window"};
@@ -947,6 +951,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.poll_other_cpu = layout.poll_other_cpu;
         rotation.polling.receipt_wake = layout.receipt_wake;
         rotation.polling.receipt_timer_lead_us = layout.receipt_timer_lead_us;
+        rotation.polling.receipt_timer_spin_us = layout.receipt_timer_spin_us;
         for (std::size_t i=0; i<layout.stream_tiebreak_lanes.size(); ++i)
             rotation.polling.tiebreak_ranks.emplace(layout.stream_tiebreak_lanes[i],i);
         if (cut) {
@@ -1092,7 +1097,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
-                            "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
+                            "stream_receipt_wake","receipt_timer_lead_us","receipt_timer_spin_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")
@@ -1144,6 +1149,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             else if (policy=="timer") layout.receipt_wake = ReceiptWake::Timer;
             else if (policy!="locked") return Diagnostic{Error::InvalidProgram,{},"unknown stream_receipt_wake"};
         }
+        if (doc["spec"]["receipt_timer_spin_us"])
+            layout.receipt_timer_spin_us = number(doc["spec"],"receipt_timer_spin_us");
         if (doc["spec"]["receipt_timer_lead_us"])
             layout.receipt_timer_lead_us = number(doc["spec"],"receipt_timer_lead_us");
         if (doc["spec"]["receipt_park_spin_us"])

@@ -1099,6 +1099,34 @@ pressure.parse(poll_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_
 poll = poll_log[0][3]["receipt_poll"]
 assert poll["exit"] == "interrupt" and poll["count"] == 2 and poll["after_claim"]
 assert poll["skipped"] == 1 and poll["begin_us"] == 24 and poll["end_cpu"] == 15
+
+
+def check_receipt_timer():
+    row = poll_row.replace(b"100 poll", b"100 limit 50 poll").replace(
+        b"12 15 19", b"12 15 timer_wait 40 4 21 50 22 23 19")
+    log = []
+    pressure.parse(row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=log)
+    command = log[0][3]
+    assert command["start_limit_us"] == 50 and command["receipt_timer"] == dict(
+        budget_us=40, armed_us=4, expired_us=21, until_us=50, relocking_us=22, relocked_us=23)
+    assert pressure.receipt_timer([8, 1, 22, 28, 29, 30], 20, 60, 31, 35, 31)["until_us"] == 28
+    assert pressure.receipt_timer([0, 1, 21, -1, -1, -1], 20, 60, 31, 35, 31)["until_us"] == -1
+    assert pressure.receipt_timer([0, 0, -1, -1, -1, -1], 20, 60, 31, 35, -3)["armed_us"] == 0
+    for bad in (row.replace(b"limit 50 ", b""), row.replace(b"limit 50", b"limit 23"),
+                row.replace(b"40 4", b"1001 4"), row.replace(b"40 4", b"40 20"),
+                row.replace(b"4 21 50", b"4 19 50"), row.replace(b"4 21 50", b"4 21 60"),
+                row.replace(b"22 23 19", b"22 22 19"), row.replace(b"22 23 19", b"22 24 19"),
+                row.replace(b"-3 -3 receipt", b"23 24 receipt")):
+        try:
+            pressure.parse(bad, False, 1, {}, 0, 0, dispatch=True, locks=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid receipt timer accepted")
+
+
+check_receipt_timer()
+
 mailbox_row = poll_row.replace(b"12 15 19", b"12 15 mailbox 23 interval 24 30 1200 0 1 19")
 mailbox_log = []
 pressure.parse(mailbox_row, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=mailbox_log)

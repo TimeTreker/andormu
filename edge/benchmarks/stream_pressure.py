@@ -202,6 +202,27 @@ def different_cpu_poll(sample, skips):
     sample.update(other_cpu=True, cpu_skips=skips)
 
 
+def receipt_timer(fields, offset, limit, sent, claim, signal):
+    """Check the worker's timer against the grant and exclusive start limit."""
+    budget, armed, expired, until, relocking, relocked = map(int, fields)
+    if (not 0 <= budget <= 1000 or limit is None or not 0 <= sent <= claim or
+            (signal != -3 and signal < 0) or
+            (armed != -1 and not 0 <= armed < offset) or
+            (armed == -1 and (signal == -3 or expired != -1)) or
+            (expired != -1 and not offset <= expired <= sent)):
+        raise ValueError("invalid receipt timer")
+    if until == -1:
+        if (relocking, relocked) != (-1, -1) or (expired != -1 and signal == -3):
+            raise ValueError("invalid receipt timer fallback")
+    elif (not offset <= expired < until == min(offset + budget, limit) or
+          not expired <= relocking <= relocked <= claim or
+          (signal == -3 and relocked < sent) or
+          (signal != -3 and (relocking < until or relocked > sent))):
+        raise ValueError("invalid receipt timer spin")
+    return dict(budget_us=budget, armed_us=armed, expired_us=expired, until_us=until,
+                relocking_us=relocking, relocked_us=relocked)
+
+
 def receipt_post(fields, start, finish):
     if len(fields) != 4:
         raise ValueError("short receipt post")
@@ -852,6 +873,15 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                             signals[key] = (begin + sending, begin + sent_at)
                         commands[key].update(receipt_notifying_us=sending, receipt_notified_us=sent_at,
                                              interior_floor_us=floor)
+                        if events[:1] == ["limit"]:
+                            if len(events) < 2:
+                                raise ValueError("missing start limit")
+                            limit = int(events[1])
+                            if (not planned-begin < limit < 2**63-begin or
+                                    (claim >= 0 and (claim < limit) != (start >= 0))):
+                                raise ValueError("invalid exclusive start limit")
+                            commands[key]["start_limit_us"] = limit
+                            events = events[2:]
                         if events[:1] == ["execution"]:
                             executions[key] = worker_execution(events[1:7], start, finish, begin)
                             commands[key]["execution"] = executions[key]
@@ -881,6 +911,11 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                                     raise ValueError("invalid mailbox release")
                                 commands[key]["mailbox_releasing_us"] = release
                                 events = events[2:]
+                            if events[:1] == ["timer_wait"]:
+                                commands[key]["receipt_timer"] = receipt_timer(
+                                    events[1:7], planned-begin, commands[key].get("start_limit_us"),
+                                    sent, claim, signal)
+                                events = events[7:]
                             if events[:1] == ["post"]:
                                 commands[key]["receipt_post"] = receipt_post(
                                     events[1:5], start-begin, finish-begin)

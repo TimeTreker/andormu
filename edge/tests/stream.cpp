@@ -898,6 +898,19 @@ int main() {
                     CHECK(sample.mailbox_releasing<=*r.started-frame.begin_us);
                     CHECK(sample.notifying==-3 || sample.notifying>=sample.mailbox_releasing);
                 } else CHECK(sample.mailbox_releasing==-1);
+                CHECK(sample.start_limit>*r.started-frame.begin_us);
+                const auto& timer = sample.receipt_timer;
+                if (p.selected && advanced.receipt_wake==ReceiptWake::Timer && !advanced.receipt_timer_lead_us) {
+                    CHECK(timer.budget_us==advanced.receipt_timer_spin_us);
+                    if (sample.notified==-3) CHECK(timer.armed>=0);
+                    if (timer.expired>=0) CHECK(timer.armed>=0 && timer.expired>=r.planned-frame.begin_us);
+                    if (timer.until>=0) {
+                        CHECK(timer.expired>=0 && timer.expired<timer.until && timer.until<=sample.start_limit);
+                        CHECK(timer.until<=r.planned-frame.begin_us+timer.budget_us);
+                        CHECK(timer.expired<=timer.relocking && timer.relocking<=timer.relocked);
+                        CHECK(timer.relocked<=*r.started-frame.begin_us);
+                    }
+                } else CHECK(timer.budget_us==-1);
                 const auto& post = sample.receipt_post;
                 using Post = OpeningHandoff::ReceiptPost::Path;
                 if (p.selected && advanced.receipt_post_spin_us) {
@@ -961,6 +974,11 @@ int main() {
             deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
         CHECK(gated.completed==14 && gated.timing_pass());
     }
+    advanced.receipt_timer_spin_us = 1000;
+    const auto spinning = std::get<StreamReport>(
+        deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
+    CHECK(spinning.completed==14 && spinning.timing_pass());
+    advanced.receipt_timer_spin_us = 0;
     advanced.poll_other_cpu = true;
     advanced.receipt_post_spin_us = 8;
     const auto placed = std::get<StreamReport>(

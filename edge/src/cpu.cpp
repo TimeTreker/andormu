@@ -192,6 +192,7 @@ struct LocalScheduler::Impl {
     std::atomic<const Command*> receipt_claim{nullptr};
     ReceiptWake receipt_wake = ReceiptWake::Locked;
     Time receipt_timer_lead_us = 0; // selected worker only, before an interior release
+    Time receipt_timer_spin_us = 0;
     const AdaptiveWait* waiting = nullptr; // immutable plan storage, selected during prepare()
     detail::PressureMonitor pressure;
     detail::PollLimit polling;
@@ -217,6 +218,7 @@ struct LocalScheduler::Impl {
         // Keep the stamp per immutable command until the team has drained.
         std::atomic<Time> notifying{-1};
         Time notified = -1; // worker only, read after drain
+        OpeningHandoff::ReceiptTimer timer{};
         int claim_cpu = -1;
     };
     std::unique_ptr<ReceiptSample[]> samples;
@@ -450,6 +452,7 @@ struct LocalScheduler::Impl {
                     poll_other_cpu = rotation->poll_other_cpu;
                     receipt_wake = rotation->receipt_wake;
                     receipt_timer_lead_us = rotation->receipt_timer_lead_us;
+                    receipt_timer_spin_us = rotation->receipt_timer_spin_us;
                 }
             }
             audit_dispatch = rotation->audit_dispatch;
@@ -662,9 +665,8 @@ struct LocalScheduler::Impl {
                 const auto at = cmd->slot->start;
                 const auto wall = Steady::now();
                 const auto due = release_time(at,wall);
-                // A cap is only an intermediate clock check. On expiry of
-                // the actual hint, park for a signal instead of polling or
-                // arming a second timer at the release.
+                // A cap is only an intermediate clock check. An early
+                // hint never arms a second timer or starts polling.
                 const auto wake = lead && due-wall<std::chrono::seconds(60)
                                   ? std::max(epoch,due-Micros(lead)) : due;
                 if (at==plan.boundary().at || wall>=wake) {
@@ -673,8 +675,32 @@ struct LocalScheduler::Impl {
                 }
                 // Set and clear under the same lock as pending. The waiter
                 // must recheck pending before parking again, even on timeout.
+                const bool selected = &lane==receipt_lane && !lead;
+                auto* trace = selected && audit_locks && audit_dispatch && handoffs
+                              ? &sample_for(*cmd).timer : nullptr;
+                if (trace) trace->armed = std::max<Time>(0,std::chrono::duration_cast<Micros>(wall-epoch).count());
                 lane.timed_wait = cmd;
-                lane.ready.wait_until(lock,wake,ready);
+                const bool signaled = lane.ready.wait_until(lock,wake,ready);
+                if (selected && !signaled && (trace || receipt_timer_spin_us)) {
+                    const auto expired = now();
+                    if (expired>=at) {
+                        if (trace) trace->expired = expired-plan.boundary().at;
+                        // Keep this exact waiter registered while unlocked.
+                        // Poll only after the preceding decision, never past
+                        // the original release budget or the start limit.
+                        const auto limit = at+std::min(receipt_timer_spin_us,cmd->slot->cpu_start_limit()-at);
+                        if (expired<limit && lane.decided.load(std::memory_order_relaxed)==hint) {
+                            if (trace) trace->until = limit-plan.boundary().at;
+                            const auto until = release_time(limit,Steady::now());
+                            lock.unlock();
+                            while (lane.decided.load(std::memory_order_relaxed)==hint && Steady::now()<until)
+                                pause_worker();
+                            if (trace) trace->relocking = now()-plan.boundary().at;
+                            lock.lock();
+                            if (trace) trace->relocked = now()-plan.boundary().at;
+                        }
+                    }
+                }
                 lane.timed_wait = nullptr;
                 // An earlier grant can interrupt this wait. Keep the hint
                 // until the target is reached, including waits capped at 60s.
@@ -1118,7 +1144,8 @@ struct LocalScheduler::Impl {
                 }
                 lane.pending = &cmd;
                 lane.claimed.reset();
-                if (worker_hints()) lane.decided.store(s.sequence,std::memory_order_relaxed);
+                if (worker_hints() || (receipt_timer_spin_us && &lane==receipt_lane))
+                    lane.decided.store(s.sequence,std::memory_order_relaxed);
                 // The dispatcher is already at or past this release. Only a
                 // waiter on this exact command is guaranteed a due timeout.
                 const bool timed = lane.timed_wait==&cmd;
@@ -1172,7 +1199,8 @@ struct LocalScheduler::Impl {
                 return true;
             }
         }
-        if (worker_hints() && !direct) lane.decided.store(s.sequence,std::memory_order_relaxed);
+        if (!direct && (worker_hints() || (receipt_timer_spin_us && &lane==receipt_lane)))
+            lane.decided.store(s.sequence,std::memory_order_relaxed);
         if (!lane.timeline.cancel(s.sequence)) return false;
         terminal(cmd,lane);
         return true;
@@ -1513,6 +1541,11 @@ struct LocalScheduler::Impl {
                 const auto& s = sample_for(cmd);
                 auto& h = handoffs[cmd.record-report.records.data()];
                 h.receipt_poll.claim_cpu = s.claim_cpu;
+                h.start_limit = cmd.slot->cpu_start_limit()-plan.boundary().at;
+                if (h.receipt_poll.selected && receipt_wake==ReceiptWake::Timer && !receipt_timer_lead_us) {
+                    h.receipt_timer = s.timer;
+                    h.receipt_timer.budget_us = receipt_timer_spin_us;
+                }
                 if (s.notified<0) continue;
                 h.receipt_notifying = s.notifying.load(std::memory_order_relaxed)-plan.boundary().at;
                 h.receipt_notified = s.notified-plan.boundary().at;
