@@ -58,7 +58,7 @@ class WindowTeam {
         std::thread thread;
 
         void install(std::function<void()>&& next);
-        void work();
+        void work(bool once);
         ~Worker();
     };
     std::map<std::string,Worker> workers;
@@ -87,7 +87,10 @@ public:
     };
     bool ready() const { return warmed; }
     std::optional<Diagnostic> start(const TemplateGraph& graph,bool notify_after_ready=false,
-                                    bool on_dispatch=false);
+                                    bool on_dispatch=false,bool once=false);
+    // After a full drain only. Preserve scheduling history and operator
+    // state, but require a fresh startup barrier on the next window.
+    void retire();
     // Startup only, after explicit worker settings, before the first submission.
     std::optional<Diagnostic> exclude_cpus(const std::string& lane,const std::set<int>& excluded);
     void submit(const std::string& lane,std::function<void()> job,bool prepared=false,

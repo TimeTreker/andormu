@@ -72,6 +72,7 @@ struct ProcessLayout {
     bool register_poll_after_first = false; // start the shared interval at the first verified Register
     std::set<std::string> stream_exclude_dispatcher_lanes{}; // remove shared dispatcher CPUs from these workers
     Time finite_activation_lead_ms = 50; // fresh deploy only, after the last Ready
+    bool checkpoint_lanes_per_window = false; // join lane threads before each worker snapshot
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -83,15 +83,23 @@ std::string ticks(const Directory& dir) {
 // The decision is per worker, including nodes that share a process. Track
 // only bindings that actually ran, since a successor can already be bound.
 class BindingProbe final : public Operator, public Checkpointable {
-    bool opt_in, expected;
+    bool opt_in, expected, renew;
+    std::weak_ptr<int> lane;
     std::weak_ptr<int> last;
     Time boundary = -1;
 public:
-    BindingProbe(bool allow,bool retained) : opt_in(allow),expected(retained) {}
+    BindingProbe(bool allow,bool retained,bool once=false)
+        : opt_in(allow),expected(retained),renew(once) {}
     bool can_checkpoint_bound() const override { return opt_in; }
     CpuCallback bind(const Task&) override {
         return [this,token=std::make_shared<int>()](const CpuCall& call) {
-            if (call.boundary_us!=boundary) CHECK(last.expired());
+            // Observe thread lifetime without relying on recycled TIDs.
+            thread_local auto identity = std::make_shared<int>();
+            if (call.boundary_us!=boundary) {
+                CHECK(last.expired());
+                if (boundary>=0) CHECK((lane.lock()==identity)!=renew);
+            } else CHECK(lane.lock()==identity);
+            lane = identity;
             boundary = call.boundary_us;
             last = token;
             return MockData{{"n",1}};
@@ -99,6 +107,7 @@ public:
     }
     std::optional<Bytes> checkpoint() const override {
         CHECK(boundary>=0 && last.expired()!=expected);
+        CHECK(lane.expired()==renew);
         return Bytes{1};
     }
     bool restore(const Bytes&) override { return false; }
@@ -299,7 +308,7 @@ void stage_cycle() {
     CHECK(point && point->next_begin_us==1200000);
 }
 
-void snapshot_lifetime() {
+void snapshot_lifetime(bool renew=false) {
     auto graph = dag;
     graph.window_us = 200000;
     for (auto& t : graph.graph.tasks) {
@@ -312,8 +321,9 @@ void snapshot_lifetime() {
         auto groups = layout;
         if (mixed) groups.processes["reader"] = "one";
         OperatorRegistry ops;
-        auto factory = [mixed](const PeriodicTask& t) {
-            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed);
+        groups.checkpoint_lanes_per_window = renew;
+        auto factory = [mixed,renew](const PeriodicTask& t) {
+            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew);
         };
         CHECK(!ops.add("source",{{},"Value"},factory));
         CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
@@ -519,6 +529,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.intent_poll_us = guarded ? 100 : 0;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
+    changed.checkpoint_lanes_per_window = !groups.checkpoint_lanes_per_window;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_planner_per_window = !groups.checkpoint_planner_per_window;
     changed.intent_poll_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
@@ -679,6 +692,7 @@ void hot_standby(Time restore_poll_us=0) {
     groups.restore_poll_us = restore_poll_us;
     groups.checkpoint_planner_per_window = restore_poll_us!=0;
     groups.standby_presync = restore_poll_us!=0;
+    groups.checkpoint_lanes_per_window = restore_poll_us!=0;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto pid = fork();
@@ -1588,6 +1602,7 @@ int main(int argc,char** argv) {
         seal_hint_order(true);
         invalid_notice(false,true);
         invalid_notice(true,true);
+        snapshot_lifetime(true);
         paired_prewrite(2);
         paired_prewrite(4);
         return 0;

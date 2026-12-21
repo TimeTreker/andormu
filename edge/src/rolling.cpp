@@ -8,7 +8,7 @@
 
 namespace andormu::edge {
 namespace detail {
-void WindowTeam::Worker::work() {
+void WindowTeam::Worker::work(bool once) {
     std::unique_lock lock(mutex);
     for (;;) {
         changed.wait(lock,[&]{return closing || job;});
@@ -18,6 +18,7 @@ void WindowTeam::Worker::work() {
         lock.lock();
         job = {};
         changed.notify_all();
+        if (once) return;
     }
 }
 
@@ -45,7 +46,7 @@ void WindowTeam::Assignment::launch() {
 }
 
 std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool notify_after_ready,
-                                             bool on_dispatch) {
+                                             bool on_dispatch,bool once) {
     if (notify_after_ready && on_dispatch)
         return Diagnostic{Error::InvalidProgram,{},"conflicting team wake policies"};
     start_on_dispatch = on_dispatch;
@@ -55,7 +56,7 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool noti
         auto& worker = it->second;
         free_at.emplace(task.lane,0);
         estimates.emplace(task.lane,0);
-        worker.thread = std::thread(&Worker::work,&worker);
+        worker.thread = std::thread(&Worker::work,&worker,once);
         const auto config = graph.cpu.workers.find(task.lane);
         if (config!=graph.cpu.workers.end())
             if (auto d = configure_thread(config->second,task.lane,&worker.thread)) return d;
@@ -63,6 +64,13 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool noti
     defer_notifications = notify_after_ready;
     if (defer_notifications) pending.reserve(workers.size());
     return configure_dispatcher(graph.cpu);
+}
+
+void WindowTeam::retire() {
+    // A lane without an assignment can still be asleep. Its destructor
+    // signals close and joins, just as for any partially started team.
+    workers.clear();
+    warmed = false;
 }
 
 std::optional<Diagnostic> WindowTeam::exclude_cpus(const std::string& lane,const std::set<int>& excluded) {

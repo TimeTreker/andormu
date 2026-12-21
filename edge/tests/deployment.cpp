@@ -106,6 +106,14 @@ int main() {
         parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_reserve_us: 5000")));
     auto persistent = parse("{x: [io,cpu]}\n  checkpoint_planner: persistent");
     CHECK(!std::get<ProcessLayout>(persistent).checkpoint_planner_per_window);
+    const std::string lanes = "{x: [io,cpu]}\n  checkpoint_lanes: ";
+    CHECK(!std::get<ProcessLayout>(persistent).checkpoint_lanes_per_window);
+    CHECK(!std::get<ProcessLayout>(parse(lanes+"persistent")).checkpoint_lanes_per_window);
+    CHECK(std::get<ProcessLayout>(parse(lanes+"per_window")).checkpoint_lanes_per_window);
+    for (auto invalid : {"other","[]","null","1","per_window\n  checkpoint_lanes: persistent",
+                         "per_window\n  stream_master_cpu: 1","per_window\n  stream_master_cpus: [0,1]",
+                         "per_window\n  stream_start_on_dispatch: [x]","per_window\n  stream_notify_after_ready: [x]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(lanes+invalid)));
     auto retiring = parse("{x: [io,cpu]}\n  checkpoint_planner: per_window");
     CHECK(std::get<ProcessLayout>(retiring).checkpoint_planner_per_window);
     for (auto invalid : {"other","[]","true","null"})

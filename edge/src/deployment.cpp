@@ -121,6 +121,12 @@ Time window_index(Time begin,Time width) {
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
+    // A recreated thread inherits the dispatcher's *current* scheduling
+    // context. Do not silently narrow its mask or inherit RT priority.
+    if (layout.checkpoint_lanes_per_window &&
+        (dag.graph.cpu.dispatcher || layout.stream_master_cpu || !layout.stream_master_cpus.empty() ||
+         !layout.stream_notify_after_ready.empty() || !layout.stream_start_on_dispatch.empty()))
+        return Diagnostic{Error::InvalidProgram,{},"per-window lanes need unplaced dispatchers and cold Ready"};
     if (layout.finite_activation_lead_ms<1 || layout.finite_activation_lead_ms>50)
         return Diagnostic{Error::InvalidProgram,{},"finite activation lead must be 1..50 ms"};
     if (layout.handoff_advance_us<0 || layout.handoff_advance_us>=dag.window_us ||
@@ -1058,9 +1064,12 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
         }
-        if (auto d = rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
-                                         layout.stream_start_on_dispatch.count(initial.name)!=0))
-            return d;
+        const bool renew = cut && layout.checkpoint_lanes_per_window;
+        auto start_lanes = [&] {
+            return rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
+                                       layout.stream_start_on_dispatch.count(initial.name)!=0,renew);
+        };
+        if (auto d = start_lanes()) return d;
         for (const auto& lane : layout.stream_exclude_dispatcher_lanes)
             if (initial.lanes.count(lane))
                 if (auto d = rotation.team.exclude_cpus(lane,layout.stream_master_cpus)) return d;
@@ -1144,6 +1153,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 if (next.size()!=1)
                     return Diagnostic{Error::PlanMismatch,initial.name,"missing local slice"};
                 slice = &next.front();
+                if (renew) {
+                    if (auto d = start_lanes()) return d;
+                }
             }
             if (opening) rotation.preparation.planned = now_us();
             if (first) exchange.rotate(plan.rings,plan.required);
@@ -1178,6 +1190,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 served = steady_clock::now();
                 measured = before.sample();
             }
+            // A lane may have returned after its last receipt. Join every
+            // lane (including unused ones) before exposing operator state.
+            if (renew) rotation.team.retire();
             if (!checkpoint_bound) {
                 current.reset();
                 report.execution.reset();
@@ -1209,7 +1224,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
         fields(doc["spec"],{"processes","pool","finite_activation_lead_ms","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
-                            "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
+                            "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
@@ -1320,6 +1335,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
+        if (auto lanes = doc["spec"]["checkpoint_lanes"]) {
+            const auto policy = name(lanes);
+            if (policy!="persistent" && policy!="per_window")
+                return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_lanes"};
+            layout.checkpoint_lanes_per_window = policy=="per_window";
+        }
         if (auto planner = doc["spec"]["checkpoint_planner"]) {
             const auto policy = name(planner);
             if (policy!="persistent" && policy!="per_window")
