@@ -808,6 +808,8 @@ void dispatcher_preview() {
     CHECK(*selected.stream_master_cpus.begin()>=0);
     selected.stream_share_master_cpus = true;
     selected.stream_shared_dispatchers = {"one"};
+    selected.stream_load_poll_us = 200;
+    selected.stream_load_poll_processes = {"two"};
     const auto codec = mock_codec();
     detail::Exchange pool({},selected,codec,next);
     detail::StreamCut primary;
@@ -825,6 +827,11 @@ void dispatcher_preview() {
         return standby.open(options,dag,candidate,next,{},state,expires,pool,&hot);
     };
     auto changed = selected;
+    changed.stream_load_poll_processes = {"one"};
+    CHECK(!accepts(changed));
+    changed.stream_load_poll_processes.clear();
+    CHECK(!accepts(changed));
+    changed = selected;
     changed.stream_shared_dispatchers = {"two"};
     CHECK(!accepts(changed));
     changed.stream_shared_dispatchers.clear();

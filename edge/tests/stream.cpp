@@ -421,6 +421,7 @@ void exercise(Fault f,bool first_dispatch=false) {
         processes.stream_receipt_lane = "io";
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
+        if (first_dispatch) processes.stream_load_poll_processes = {"a"};
         processes.stream_prepare_poll_us = 500;
         processes.stream_prepare_lead_us = first_dispatch ? 800 : 0;
         if (first_dispatch) processes.stream_prepare_poll_processes = {"b"};
@@ -521,6 +522,15 @@ void exercise(Fault f,bool first_dispatch=false) {
             CHECK(prep.sending<=t.prepare_received && t.prepare_received<=prep.planned);
             CHECK(prep.planned<=domain.registered_us && domain.registered_us<=prep.register_sent);
             CHECK(prep.register_sent<=prep.load_waiting && prep.load_waiting<=t.load_received);
+            const bool eligible = i && f==Fault::Drop && (!first_dispatch || frame.names.at(id)=="a");
+            CHECK(prep.load_budget_us==(eligible ? 100 : 0));
+            CHECK(eligible==bool(prep.load_first_poll || prep.load_fallback));
+            const auto until = domain.registered_us+prep.load_budget_us;
+            if (prep.load_first_poll)
+                CHECK(prep.load_waiting<=prep.load_first_poll && prep.load_first_poll<until &&
+                      prep.load_first_poll<=t.load_received);
+            if (prep.load_fallback)
+                CHECK(std::max(until,prep.load_waiting)<=prep.load_fallback && prep.load_fallback<=t.load_received);
             CHECK(domain.register_cpu>=-1 && domain.stopped_cpu>=-1);
             const auto& reg_rx = domain.registration;
             const auto& ready_rx = domain.readiness;

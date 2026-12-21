@@ -820,6 +820,36 @@ wait_cold = with_activate_wait(work_cold, work_windows[0])
 wait_hot = with_activate_wait(work_hot, work_windows[1])
 wait_log = wait_cold+wait_hot+traced
 wait_windows = pressure.parse(wait_log, False, 2, {}, 3, 0, activation=True)["transitions"]
+poll_cold = wait_cold.replace(b" receptions", b" load_poll 1 0 - - 2 0 - - receptions")
+poll_hot = wait_hot.replace(b" receptions", b" load_poll 1 4 - 14 2 3 12 14 receptions")
+load_log = poll_cold + poll_hot + traced
+polled = pressure.parse(load_log, False, 2, {}, 3, 0, activation=True)["transitions"]
+assert polled[1]["domains"][0]["load_poll"] == dict(budget_us=4, first_us=None, fallback_us=14)
+assert polled[1]["domains"][1]["load_poll"] == dict(budget_us=3, first_us=12, fallback_us=14)
+for invalid in (wait_cold+poll_hot+traced, poll_cold+wait_hot+traced,
+                load_log.replace(b"load_poll 1 0 - -", b"load_poll 1 1 - -"),
+                load_log.replace(b"load_poll 1 4", b"load_poll 2 4"),
+                load_log.replace(b"load_poll 1 4", b"load_poll 1 0"),
+                load_log.replace(b"load_poll 1 4 - 14", b"load_poll 1 4 14 -"),
+                load_log.replace(b"2 3 12 14 receptions", b"2 3 11 14 receptions"),
+                load_log.replace(b"2 3 12 14 receptions", b"2 3 12 13 receptions"),
+                load_log.replace(b"2 3 12 14 receptions", b"2 3 12 15 receptions"),
+                load_log.replace(b"2 3 12 14 receptions", b"2 3 - - receptions"),
+                load_log.replace(b"2 3 12 14 receptions", b"2 3 12 receptions")):
+    assert invalid != load_log
+    try:
+        pressure.parse(invalid, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Load polling evidence accepted")
+try:
+    pressure.load_poll_trace("1 5 14 - 2 3 12 14".split(), wait_windows[1], polled[1])
+except ValueError:
+    pass
+else:
+    raise AssertionError("changed Load budget accepted")
+
 aw = wait_windows[1]["domains"][0]["activation"]
 assert aw["staged"] == 1 and aw["unused"] == 0 and aw["returned_us"] == 18
 assert aw["wait"]["queue_ns"] == 300 and aw["notification"]["queue_ns"] is None

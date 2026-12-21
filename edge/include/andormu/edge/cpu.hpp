@@ -109,6 +109,9 @@ struct OpeningTrace {
         Operation notification{}, activate_wait{};
         Time activate_returned = 0;
         std::size_t staged_receivers = 0, unused_receivers = 0;
+        // One budget from Register. Absolute timestamps of the first
+        // nonblocking and fallback decisions. Zero if never selected.
+        Time load_budget_us = 0, load_first_poll = 0, load_fallback = 0;
     } preparation{};
 };
 

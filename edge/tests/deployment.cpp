@@ -334,6 +334,14 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(load+"1000")).stream_load_poll_us==1000);
     for (const auto* invalid : {"-1","1001","true"})
         CHECK(std::holds_alternative<Diagnostic>(parse(load+invalid)));
+    const std::string selection = "\n  stream_load_poll_processes: ";
+    CHECK(std::get<ProcessLayout>(parse(load+"200")).stream_load_poll_processes.empty());
+    CHECK(std::get<ProcessLayout>(parse(load+"200"+selection+"[x]")).stream_load_poll_processes==
+          std::set<std::string>{"x"});
+    CHECK(std::holds_alternative<Diagnostic>(parse(load+"0"+selection+"[x]")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}"+selection+"[x]")));
+    for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(load+"200"+selection+invalid)));
     const std::string intent = "{x: [io,cpu]}\n  intent_poll_us: ";
     CHECK(std::get<ProcessLayout>(parse(intent+"1000")).intent_poll_us==1000);
     const auto when = intent+"300\n  intent_poll_start: ";

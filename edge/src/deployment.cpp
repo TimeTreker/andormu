@@ -207,6 +207,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         for (const auto& process : *subset)
             if (!names.count(process))
                 return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto& process : layout.stream_load_poll_processes)
+        if (!layout.stream_load_poll_us || !names.count(process))
+            return Diagnostic{Error::InvalidProgram,process,"Load polling needs a positive budget and known processes"};
     for (const auto& process : layout.stream_prepare_poll_processes)
         if (!names.count(process))
             return Diagnostic{Error::InvalidProgram,process,"unknown Prepare polling process"};
@@ -1057,6 +1060,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         const bool poll_prepare = layout.stream_prepare_poll_us &&
             (layout.stream_prepare_poll_processes.empty() ||
              layout.stream_prepare_poll_processes.count(initial.name));
+        const auto load_budget = (layout.stream_load_poll_processes.empty() ||
+                                  layout.stream_load_poll_processes.count(initial.name))
+                                     ? layout.stream_load_poll_us : 0;
         bool expecting_successor = false;
         auto begin = initial.plan.boundary().at;
         bool first = true;
@@ -1095,7 +1101,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
                 return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
             if (opening) rotation.prepare_received = now_us();
-            rotation.load_poll_us = first ? 0 : layout.stream_load_poll_us;
+            rotation.load_poll_us = first ? 0 : load_budget;
             std::vector<Slice> next;
             Slice* slice = &initial;
             if (!first) {
@@ -1175,7 +1181,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
-                            "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
+                            "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
@@ -1361,6 +1367,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 std::pair{"stream_separate_dispatchers",&layout.stream_separate_dispatchers},
                 std::pair{"stream_shared_dispatchers",&layout.stream_shared_dispatchers},
                 std::pair{"stream_prepare_poll_processes",&layout.stream_prepare_poll_processes},
+                std::pair{"stream_load_poll_processes",&layout.stream_load_poll_processes},
                 std::pair{"stream_notify_after_ready",&layout.stream_notify_after_ready},
                 std::pair{"stream_start_on_dispatch",&layout.stream_start_on_dispatch}}) {
             const auto processes = doc["spec"][key];

@@ -173,6 +173,15 @@ int main(int argc,char** argv) {
                         operation(p.notification);
                         operation(p.activate_wait);
                     }
+                    std::cout << " load_poll";
+                    for (const auto& [id,t] : frame.openings) {
+                        const auto& p = t.preparation;
+                        std::cout << ' ' << id << ' ' << p.load_budget_us;
+                        for (auto stamp : {p.load_first_poll,p.load_fallback}) {
+                            if (stamp) std::cout << ' ' << stamp-origin;
+                            else std::cout << " -";
+                        }
+                    }
                 }
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {

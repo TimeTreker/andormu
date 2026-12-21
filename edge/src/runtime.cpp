@@ -158,7 +158,8 @@ struct Link {
         expires = m.valid_until;
         return Status::Ok;
     }
-    Status expect(Kind kind,Message& m,milliseconds timeout,Time poll_until=0) {
+    Status expect(Kind kind,Message& m,milliseconds timeout,Time poll_until=0,
+                  OpeningTrace::Preparation* audit=nullptr) {
         const auto deadline = Clock::now()+timeout;
         while (Clock::now() < deadline) {
             auto left = ceil<milliseconds>(deadline-Clock::now());
@@ -167,7 +168,12 @@ struct Link {
                 if (budget<=0) return Status::Timeout;
                 left = std::min(left,ceil<milliseconds>(microseconds(budget)));
             }
-            const bool polling = poll_until && now()<poll_until;
+            const auto decision = poll_until ? now() : 0;
+            const bool polling = decision<poll_until;
+            if (audit && poll_until) {
+                auto& stamp = polling ? audit->load_first_poll : audit->load_fallback;
+                if (!stamp) stamp = decision;
+            }
             auto status = channel.receive(peer,m,polling ? milliseconds(0) : left);
             if (polling && status==Status::Timeout) {
                 detail::pause_worker();
@@ -910,7 +916,8 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         const auto until = budget>0 && budget<=1000 && registered<=INT64_MAX-budget ? registered+budget : 0;
         auto load = [&] {
             if (opening) rotation->preparation.load_waiting = now();
-            status = link.expect(Kind::Load,m,timeout,until);
+            if (trace_ready && until) trace_ready->load_budget_us = budget;
+            status = link.expect(Kind::Load,m,timeout,until,trace_ready);
             if (opening && status==Status::Ok) load_received = now();
         };
         if (opening && rotation->queue)

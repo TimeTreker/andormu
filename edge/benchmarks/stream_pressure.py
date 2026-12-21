@@ -672,6 +672,27 @@ def worker_queue_trace(fields, window):
         d["sends"]["load"] = load
 
 
+def load_poll_trace(fields, window, previous):
+    """One non-renewable interval from the worker's Register send sample."""
+    if len(fields) != 4 * len(window["domains"]):
+        raise ValueError("incomplete Load poll trace")
+    for i, d in enumerate(window["domains"]):
+        domain, budget, poll, fallback = fields[i*4:i*4+4]
+        budget = int(budget)
+        first = None if poll == "-" else int(poll)
+        blocked = None if fallback == "-" else int(fallback)
+        until = d["registered_us"] + budget
+        start, end = d["preparation"]["load_waiting_us"], d["load_received_us"]
+        if (int(domain) != d["domain"] or not 0 <= budget <= 1000 or until >= 2**63 or
+                (not previous and budget) or bool(budget) != (first is not None or blocked is not None) or
+                (first is not None and not (start <= first < until and first <= end)) or
+                (blocked is not None and not max(start, until) <= blocked <= end)):
+            raise ValueError("invalid Load polling interval")
+        if previous and previous["window"] and previous["domains"][i]["load_poll"]["budget_us"] != budget:
+            raise ValueError("changed successor Load budget")
+        d["load_poll"] = dict(budget_us=budget, first_us=first, fallback_us=blocked)
+
+
 def ready_work_trace(fields, window):
     """Bound the return by the worker's Activate wait, never by Master receipt."""
     width = 23
@@ -729,6 +750,14 @@ def activation_row(line, previous):
             raise ValueError("missing Master reception context")
     if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
         raise ValueError("inconsistent Master reception trace")
+    load_poll = None
+    if "load_poll" in fields:
+        mark = fields.index("load_poll")
+        fields, load_poll = fields[:mark], fields[mark+1:]
+        if "activate_wait" not in fields:
+            raise ValueError("missing Load poll context")
+    if previous and ("load_poll" in previous["domains"][0]) != (load_poll is not None):
+        raise ValueError("changed Load poll sampling")
     activate_wait = None
     if "activate_wait" in fields:
         mark = fields.index("activate_wait")
@@ -845,6 +874,8 @@ def activation_row(line, previous):
                 ready_work_trace(ready_work, result)
                 if activate_wait is not None:
                     activate_wait_trace(activate_wait, result)
+                    if load_poll is not None:
+                        load_poll_trace(load_poll, result, previous)
     if receptions is not None:
         reception_trace(receptions, result)
         if previous:

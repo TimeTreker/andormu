@@ -122,6 +122,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.stream_load_poll_us) {
         h.add("stream-load-poll-us");
         h.add(layout.stream_load_poll_us);
+        if (!layout.stream_load_poll_processes.empty()) {
+            h.add("stream-load-poll-processes");
+            h.add(layout.stream_load_poll_processes.size());
+            for (const auto& process : layout.stream_load_poll_processes) h.add(process);
+        }
     }
     if (layout.checkpoint_planner_per_window) h.add("checkpoint-planner-per-window");
     if (!layout.checkpoint_stage_cycle_us.empty()) {
