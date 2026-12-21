@@ -291,6 +291,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 普通调度 CPU 12–19 上的共享集合对照有[回执单核](../applications/autodrive/processes-receipt-shared-one.yaml)、[回执四核](../applications/autodrive/processes-receipt-shared-four.yaml)、[磁盘单核](../applications/autodrive/processes-page-shared-one.yaml)、[磁盘四核](../applications/autodrive/processes-page-shared-four.yaml)。前者选 CPU 18，后者选 12、14、16、18。半载竞争进程占用 12–15，两个布局面临的竞争不同，必须单列满载结果。
 
+只让采集域与主进程共享 CPU 18 的配置见[回执](../applications/autodrive/processes-receipt-shared-capture.yaml)与[磁盘](../applications/autodrive/processes-page-shared-capture.yaml)。同时选择采集、感知的配置见[回执双域](../applications/autodrive/processes-receipt-shared-sensors.yaml)与[磁盘双域](../applications/autodrive/processes-page-shared-sensors.yaml)。两者的驾驶域均保留 CPU 12–19。
+
 对启用工作进程和主进程运行队列审计的原始压力批次，离线执行 `python3 -B benchmarks/stream_placement.py 批次目录 进程A.yaml 进程B.yaml --slow-us 1000`。需 PyYAML。工具核对两侧文件哈希与原始回执，按进程名排序匹配域，核验每个窗口的主进程和调度线程 CPU 端点。未知 CPU 或越出允许集合都会拒绝。读数含同一批次共享的 poll 端点，统计 poll 次数和排队时按批次去重。端点不同才能观察到迁移，相同不能排除中途移动。
 
 `successors` 只统计后继窗，按竞争数和部署侧汇总。登记期的 CPU 数覆盖每域发 Register 的首尾及主进程受理登记时的采样。各域本地等 Load 期间分别计算等待主进程受理登记、受理至开始发 Load、发送开始至本地收到三段墙钟，只计落入本地等待区间的部分。P99 分段独立计算。慢交付和整段等待的队列增量分别与同一阈值比较，不累加到墙钟。
