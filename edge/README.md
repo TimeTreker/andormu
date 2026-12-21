@@ -21,6 +21,8 @@ app=applications/autodrive
 ./build/edge_dag stream "$app/dag.yaml" "$app/deployment.yaml" "$app/mock.yaml" "$app/processes.yaml" --windows 8
 ```
 
+For Linux CPU Mock deployments, see [YAML acceptance levels](docs/ACCEPTANCE.zh-CN.md) and the [sample profile](applications/autodrive/acceptance.yaml). Finite streams report strict timing by default. Run service restarts or disk takeover separately to measure recovery.
+
 Use [steady-clock qualification](docs/QUALIFICATION.zh-CN.md) to measure host timing. The command below records every receipt, including missed slots and withheld outputs. Exit 3 means that the trace is complete and the strict timing check failed.
 
 ```sh

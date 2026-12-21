@@ -57,8 +57,33 @@ python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
 
 seamless 使用同目录的 `test_stream_takeover`，也可指定 `--takeover-probe`。固定一次首窗提交后切换，不接收 `--windows`。保留探针全部校验和原始 `takeover.jsonl`。主窗口未能提交的 `no_cut` 单列为 `not_injected`。没有有效注入时 `all_injected_passed` 为 null。只有 `within_budget == requested > 0` 才能通过整批，缺失尝试或伪造汇总按证据错误处理。更深窗口、连续故障与发布检查仍保留原入口。
 
+## 超时动作验证
+
+在 Edge 目录运行以下回归，构建时需启用 YAML 和测试。
+
+```sh
+ctest --test-dir build --output-on-failure -R '^(timeout_policies|runtime_timing|timing_events|dag|acceptance|dag_acceptance|recovery_acceptance)$'
+```
+
+[跨进程测试](../tests/timeout_policies.cpp)装载 YAML 图级默认规则与节点覆盖，固定同一张四节点图。生产者在回调中等到 Runtime Master 确认预算事件后才返回。检查事件与授权、生产者终态、下游读到的值、可选和必需任务，避免仅靠延时推断动作。以下结果针对预算超时且没有越过截止时间的情况。
+
+| budget | 生产者与下游 | 后续任务与计分 |
+|---|---|---|
+| warn | 事件发生时仍待定。回调及时返回后发布，消费者读到 42 | 两个独立任务运行。严格档失败，功能档通过 |
+| drop | 生产者过期，结果被抑制，消费者因缺输入被拒绝 | 两个独立任务运行。本图总共 4 个任务，普通档也不允许丢失 |
+| degrade | 同样抑制输出并拒绝缺输入的消费者 | 仅取消本域后续标有 `skip_on_degrade` 的可选任务。必需任务仍执行，所有档位均未通过 |
+| stop | Master 在通知观察者前撤销许可，返回 `TimingStop` | 后续任务取消，未排空的域不能作为验收成功证据 |
+
+[监督回归](../tests/runtime_timing.cpp)另覆盖截止时间、端到端超时、跨域停止、重复、伪造和缺失的事件。图加载器禁止在预算以外的约束上配置 `warn`。
+
 ## 本机样本
 
-Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，含后续缺输入共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
+Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
 
 [磁盘试验原始记录](../review/acceptance-takeover.jsonl) 中原图首窗 8 次，2 次未到注入点，6 次已注入，5 次在保存阶段耗尽余量，1 次在旧主退出阶段耗尽，0 次恢复。另用 `tests/recovery_acceptance.py` 的两独立源图把窗口和周期都改为 300 ms、选择 seamless，3/3 达标。小图仅用于校验成功路径。主机样本不构成生产验收。
+
+### 历史对照
+
+按[前一批数据](../review/stream-dispatch-separation-trials.json)中每条 `runs[].total` 分别核算。216 次每次 1,592 个任务，严格通过 4 次，其余 212 次最少也有 2 个未完成。仅按完成数筛选，standard 最多也只有 4 次可通过。旧汇总不含全部动作和终态明细，不能补发新档位的正式结论。
+
+对原有[接管](../review/stream-dispatch-separation-takeover.jsonl)与[同步时机](../review/stream-dispatch-separation-promotion.jsonl)两份记录，复用 `stream_boundary.summarize` 验证 6 批。448 次中 442 次未到目标提交，6 次到达且均未通过。旧试验轮换多个较深的目标窗口，与本次固定首窗试验分列。

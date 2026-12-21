@@ -42,7 +42,7 @@ python3 tools/release.py activate-mock "$PREVIOUS" "$PREVIOUS_SHA" build-rc-a/la
 
 ### 连续进程故障
 
-仅对已经验证的本机 CPU Mock 包运行[连续故障试验](../benchmarks/service_restarts.py)。需要支持 `os.pidfd_open` 和 `signal.pidfd_send_signal` 的 Linux 与 Python。使用独立私有目录和与试装相同的加载器环境。从 Edge 目录运行以下命令，输出目录必须尚不存在。
+仅对已经验证的本机 CPU Mock 包运行[连续故障试验](../benchmarks/service_restarts.py)。需要 Linux pidfd、Python 的 `signal.pidfd_send_signal`，以及 Python 或系统 libc 提供的 `pidfd_open`。使用独立私有目录和与试装相同的加载器环境。从 Edge 目录运行以下命令，输出目录必须尚不存在。
 
 ```sh
 python3 -B benchmarks/service_restarts.py build-rc-a/lab/current build-rc-a/losses >build-rc-a/losses.jsonl
