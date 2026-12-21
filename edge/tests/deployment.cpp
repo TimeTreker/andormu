@@ -418,6 +418,14 @@ int main() {
             parse(std::string("{x: [io,cpu]}\n  restore_poll_us: ")+invalid)));
     auto polled = parse("{x: [io,cpu]}\n  checkpoint_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(polled).checkpoint_poll_us==1000);
+    CHECK(!std::get<ProcessLayout>(polled).checkpoint_reply_poll_us);
+    const std::string replies = "{x: [io,cpu]}\n  checkpoint_poll_us: 700\n  checkpoint_reply_poll_us: ";
+    for (const auto budget : {0,60,1000}) {
+        const auto split = std::get<ProcessLayout>(parse(replies+std::to_string(budget)));
+        CHECK(split.checkpoint_reply_poll_us==budget && split.checkpoint_poll_us==700);
+    }
+    for (auto bad : {"-1","1001","[]","true","null","1\n  checkpoint_reply_poll_us: 0"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(replies+bad)));
     for (const auto* invalid : {"-1","1001","x"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  checkpoint_poll_us: ")+invalid)));

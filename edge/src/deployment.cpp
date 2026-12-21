@@ -195,6 +195,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"restore polling outside window"};
     if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"checkpoint polling outside window"};
+    if (auto poll = layout.checkpoint_reply_poll_us; poll && (*poll<0 || *poll>1000 || *poll>=shortest))
+        return Diagnostic{Error::InvalidProgram,{},"checkpoint reply polling outside window"};
     const auto& cycle = layout.checkpoint_stage_cycle_us;
     if (!cycle.empty() && layout.checkpoint_stage_us)
         return Diagnostic{Error::InvalidProgram,{},"conflicting checkpoint staging policies"};
@@ -1237,7 +1239,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","finite_activation_lead_ms","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
-                            "checkpoint_worker_planner",
+                            "checkpoint_worker_planner","checkpoint_reply_poll_us",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync","standby_image_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
@@ -1370,6 +1372,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_planner"};
         if (doc["spec"]["checkpoint_poll_us"])
             layout.checkpoint_poll_us = number(doc["spec"],"checkpoint_poll_us");
+        if (doc["spec"]["checkpoint_reply_poll_us"])
+            layout.checkpoint_reply_poll_us = number(doc["spec"],"checkpoint_reply_poll_us");
         if (doc["spec"]["checkpoint_reserve_bytes"]) {
             const auto bytes = number(doc["spec"],"checkpoint_reserve_bytes");
             if (static_cast<std::uint64_t>(bytes)>SIZE_MAX)

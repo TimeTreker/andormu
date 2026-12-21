@@ -75,6 +75,7 @@ struct ProcessLayout {
     bool checkpoint_lanes_per_window = false; // join lane threads before each worker snapshot
     bool standby_image_presync = false; // sealed page barrier after an authenticated commit
     bool checkpoint_worker_planner_per_window = false; // join worker lookahead before snapshot
+    std::optional<Time> checkpoint_reply_poll_us{}; // Master only, inherits checkpoint_poll_us when omitted
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

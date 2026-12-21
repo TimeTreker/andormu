@@ -209,6 +209,12 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-poll-us");
         h.add(layout.checkpoint_poll_us);
     }
+    // An explicit copy of the existing budget remains wire-compatible.
+    const auto reply_poll = layout.checkpoint_reply_poll_us.value_or(layout.checkpoint_poll_us);
+    if (reply_poll!=layout.checkpoint_poll_us) {
+        h.add("checkpoint-reply-poll-us");
+        h.add(reply_poll);
+    }
     if (layout.checkpoint_direct_4k) h.add("checkpoint-direct-4k");
     if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
     if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
@@ -296,7 +302,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
                      std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot) {
     identity = options.identity;
     guarded = bool(options.reconcile);
-    poll_us = layout.checkpoint_poll_us;
+    poll_us = layout.checkpoint_reply_poll_us.value_or(layout.checkpoint_poll_us);
     direct_4k = layout.checkpoint_direct_4k;
     precreate = layout.checkpoint_precreate;
     sealed = layout.checkpoint_sealed_4k;

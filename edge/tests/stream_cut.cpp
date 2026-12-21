@@ -341,6 +341,7 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         groups.checkpoint_stage_us = 40000;
         groups.checkpoint_reserve_us = 70000;
         groups.checkpoint_poll_us = mixed ? 0 : 700;
+        if (planner) groups.checkpoint_reply_poll_us = mixed ? 80 : 0;
         groups.checkpoint_planner_per_window = !mixed;
         CommitTrace trace;
         hooks.commit_trace = &trace;
@@ -656,6 +657,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.restore_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.checkpoint_reply_poll_us = guarded ? 0 : 100;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -689,7 +693,10 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         CHECK(frame.runtime.activation==point->origin_us+boundary);
         return true;
     };
-    const auto result = run_window(next,groups,resume);
+    // Spelling out the inherited reply budget must accept older cuts.
+    auto explicit_poll = groups;
+    explicit_poll.checkpoint_reply_poll_us = groups.checkpoint_poll_us;
+    const auto result = run_window(next,explicit_poll,resume);
     CHECK(std::get<StreamReport>(result).timing_pass());
     const auto finite = inspect_stream_checkpoint(dir.path);
     CHECK(finite && finite->next_begin_us==2*dag.window_us && ticks(dir)=="0\n1\n2\n3\n");
