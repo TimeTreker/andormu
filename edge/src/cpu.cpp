@@ -179,8 +179,8 @@ struct LocalScheduler::Impl {
     Time receipt_park_spin_us = 0;
     std::unique_ptr<detail::ReceiptPark> park;
     const Command* parked = nullptr; // at most once per selected command
-    bool release_mailbox_after_scheduler = false;
-    bool release_only_on_timer = false;
+    bool defer_timed_mailbox = false;
+    bool defer_signaled_mailbox = false;
     bool release_source_peers = false;
     OpeningHandoff::DispatchInterval dispatch_interval{};
     bool poll_after_claim = false;
@@ -443,8 +443,8 @@ struct LocalScheduler::Impl {
                     receipt_post_spin_us = rotation->receipt_post_spin_us;
                     receipt_park_spin_us = rotation->receipt_park_spin_us;
                     if (receipt_park_spin_us) park = std::make_unique<detail::ReceiptPark>();
-                    release_mailbox_after_scheduler = rotation->release_mailbox_after_scheduler;
-                    release_only_on_timer = rotation->release_only_on_timer;
+                    defer_timed_mailbox = rotation->defer_timed_mailbox;
+                    defer_signaled_mailbox = rotation->defer_signaled_mailbox;
                     release_source_peers = rotation->release_source_peers;
                     poll_after_claim = rotation->poll_after_claim;
                     poll_other_cpu = rotation->poll_other_cpu;
@@ -1129,7 +1129,7 @@ struct LocalScheduler::Impl {
                 // Peer callbacks can post before the dispatcher returns
                 // from notify_one. Exclude shared and paired handoffs.
                 const bool delay_inbox = &lane==receipt_lane
-                    ? release_mailbox_after_scheduler && (!release_only_on_timer || timed)
+                    ? (timed ? defer_timed_mailbox : defer_signaled_mailbox)
                     : release_source_peers && s.task.source && s.task.inputs.empty() && !cmd.pair_timer;
                 if (release && delay_inbox && !deferred && !cmd.pair_next && !lane.wake_gate) {
                     release->inbox = std::move(inbox);
@@ -1473,7 +1473,7 @@ struct LocalScheduler::Impl {
                 continue;
             }
             const bool second = deferred!=nullptr;
-            const bool can_defer = release_mailbox_after_scheduler || release_source_peers;
+            const bool can_defer = defer_timed_mailbox || defer_signaled_mailbox || release_source_peers;
             dispatch_due(lock,permit_until,can_defer && hooks.supervise ? &release : nullptr);
             if (second) flush_wake(); // paired lane rejected, skipped or cancelled
             // With a priority source outstanding, let the next supervision

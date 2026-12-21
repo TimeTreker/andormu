@@ -55,6 +55,7 @@ struct ProcessLayout {
     std::optional<int> stream_master_cpu{}; // separate stream Master and domain dispatchers
     Time stream_ready_poll_us = 0; // Master, from the last successor Register until all Ready
     bool ready_poll_after_load = false; // wait for all current Load observations before polling
+    bool release_only_on_signal = false; // timer fallback when the exact waiter is absent
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

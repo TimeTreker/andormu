@@ -104,6 +104,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.receipt_poll_us);
         if (layout.release_mailbox_after_scheduler) h.add("receipt-mailbox-after-scheduler");
         if (layout.release_only_on_timer) h.add("receipt-mailbox-timed-only");
+        if (layout.release_only_on_signal) h.add("receipt-mailbox-signaled-only");
         if (layout.release_source_peers) h.add("source-peer-after-scheduler");
         if (!layout.stream_peer_timer_lane.empty()) {
             h.add("coincident-peer-timer");

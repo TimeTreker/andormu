@@ -134,7 +134,7 @@ int main() {
     CHECK(!priority.release_source_peers);
     CHECK(std::get<ProcessLayout>(parse(peers+"after_scheduler")).release_source_peers);
     CHECK(!std::get<ProcessLayout>(parse(peers+"immediate")).release_source_peers);
-    for (auto bad : {"after_scheduler_if_timed","true","null","[]"})
+    for (auto bad : {"after_scheduler_if_timed","after_scheduler_if_signaled","true","null","[]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(peers+bad)));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  peer_mailbox_release: after_scheduler")));
     const auto release = preferred+"io\n  receipt_mailbox_release: ";
@@ -142,7 +142,14 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(release+"after_scheduler")).release_mailbox_after_scheduler);
     const auto matched = release+"after_scheduler_if_timed";
     const auto conditional = std::get<ProcessLayout>(parse(matched+"\n  stream_receipt_wake: timer"));
-    CHECK(conditional.release_mailbox_after_scheduler && conditional.release_only_on_timer);
+    CHECK(conditional.release_mailbox_after_scheduler && conditional.release_only_on_timer &&
+          !conditional.release_only_on_signal);
+    const auto fallback = release+"after_scheduler_if_signaled";
+    const auto signaled = std::get<ProcessLayout>(parse(fallback+"\n  stream_receipt_wake: timer"));
+    CHECK(signaled.release_mailbox_after_scheduler && !signaled.release_only_on_timer &&
+          signaled.release_only_on_signal);
+    CHECK(std::holds_alternative<Diagnostic>(parse(fallback)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(fallback+"\n  stream_receipt_wake: unlocked")));
     CHECK(!std::get<ProcessLayout>(parse(release+"after_scheduler\n  stream_receipt_wake: timer")).release_only_on_timer);
     CHECK(std::holds_alternative<Diagnostic>(parse(matched)));
     CHECK(std::holds_alternative<Diagnostic>(parse(matched+"\n  stream_receipt_wake: unlocked")));

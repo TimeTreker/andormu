@@ -206,9 +206,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"wake policy requires a receipt lane"};
     if (layout.release_source_peers && layout.stream_receipt_lane.empty())
         return Diagnostic{Error::InvalidProgram,{},"peer release requires a receipt lane"};
-    if (layout.release_only_on_timer &&
-        (!layout.release_mailbox_after_scheduler || layout.receipt_wake!=ReceiptWake::Timer))
-        return Diagnostic{Error::InvalidProgram,{},"conditional mailbox release requires a receipt timer"};
+    if ((layout.release_only_on_timer || layout.release_only_on_signal) &&
+        (!layout.release_mailbox_after_scheduler || layout.receipt_wake!=ReceiptWake::Timer ||
+         (layout.release_only_on_timer && layout.release_only_on_signal)))
+        return Diagnostic{Error::InvalidProgram,{},"select one mailbox condition with a receipt timer and deferred release"};
     if (layout.release_mailbox_after_scheduler &&
         (layout.stream_receipt_lane.empty() || layout.receipt_wake==ReceiptWake::Unlocked))
         return Diagnostic{Error::InvalidProgram,{},"late mailbox release needs a locked or timed receipt lane"};
@@ -939,8 +940,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.receipt_park_spin_us = layout.receipt_park_spin_us;
-        rotation.polling.release_mailbox_after_scheduler = layout.release_mailbox_after_scheduler;
-        rotation.polling.release_only_on_timer = layout.release_only_on_timer;
+        rotation.polling.defer_timed_mailbox = layout.release_mailbox_after_scheduler && !layout.release_only_on_signal;
+        rotation.polling.defer_signaled_mailbox = layout.release_mailbox_after_scheduler && !layout.release_only_on_timer;
         rotation.polling.release_source_peers = layout.release_source_peers;
         rotation.polling.poll_after_claim = layout.poll_after_claim;
         rotation.polling.poll_other_cpu = layout.poll_other_cpu;
@@ -1131,7 +1132,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         if (auto release = doc["spec"]["receipt_mailbox_release"]) {
             const auto policy = name(release);
             layout.release_only_on_timer = policy=="after_scheduler_if_timed";
-            layout.release_mailbox_after_scheduler = policy=="after_scheduler" || layout.release_only_on_timer;
+            layout.release_only_on_signal = policy=="after_scheduler_if_signaled";
+            layout.release_mailbox_after_scheduler = policy=="after_scheduler" || layout.release_only_on_timer ||
+                                                     layout.release_only_on_signal;
             if (!layout.release_mailbox_after_scheduler && policy!="immediate")
                 return Diagnostic{Error::InvalidProgram,{},"unknown receipt_mailbox_release"};
         }

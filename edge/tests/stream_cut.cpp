@@ -553,6 +553,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         changed.release_only_on_timer = true;
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
         changed.release_only_on_timer = false;
+        changed.release_only_on_signal = true;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.release_only_on_signal = false;
     }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
