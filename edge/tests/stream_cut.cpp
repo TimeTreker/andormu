@@ -1271,6 +1271,9 @@ static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
         groups.hint_before_collect = true;
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidProgram));
         groups.hint_before_collect = false;
+        groups.paired_intent_prewrite = true;
+        CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
+        groups.paired_intent_prewrite = false;
         groups.prelink_intent = !prelink;
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
         groups.prelink_intent = prelink;
@@ -1278,6 +1281,33 @@ static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidBoundary));
         CHECK(ticks(dir)=="0\n1\n");
     }
+}
+
+static void paired_prewrite(Time windows) {
+    Directory dir;
+    auto groups = layout;
+    groups.checkpoint_sealed_4k = true;
+    groups.checkpoint_reserve_bytes = 4096;
+    groups.paired_intent_prewrite = true;
+    StreamHooks hooks;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    bool pending = false;
+    Time observed = 0;
+    hooks.retired = [&](Time index,const DeploymentReport&) {
+        CHECK(index==observed++ && trace.durable && trace.reused_intent==pending);
+        if (pending) CHECK(!trace.stage_intent_sync_us);
+        pending = trace.following_sync_us>=0;
+        if (pending) {
+            CHECK(!trace.reused_intent && index+2<windows);
+            CHECK(trace.following_sync_us<=trace.stage_intent_sync_us);
+        }
+        return true;
+    };
+    CHECK(std::get<StreamReport>(launch(dir,first,windows,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
+    CHECK(!pending && observed==windows);
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous.version==first.version+windows-1);
 }
 
 static void seal_hint_order(bool prelink) {
@@ -1326,6 +1356,8 @@ int main(int argc,char** argv) {
         early_hint_veto(true,true,true);
         seal_hint_order(false);
         seal_hint_order(true);
+        paired_prewrite(2);
+        paired_prewrite(4);
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {

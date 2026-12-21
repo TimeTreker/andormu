@@ -160,6 +160,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [单页封存实验](../applications/autodrive/processes-page-sealed.yaml)采用 `checkpoint_io: sealed_4k`，必须设置 `checkpoint_reserve_bytes: 4096`。每次授权前用新文件发布 4 KiB 在途标记，文件同步、替换及目录同步均先于执行。规划线程核对本窗标记和下一窗身份。首个载荷字节为 0xff，无法作为单页内的合法标签长度。排空后先覆盖其余正文和校验和并执行 fdatasync，再写入完成字节并再次执行 fdatasync。两道数据屏障之间旧标记仍不具备恢复资格。目录项未改变，当前提交无新增目录同步。下一次授权仍须替换并持久化新标记。未预留的末窗及超长记录走完整文件替换路径。
 
+[双标记预写](../applications/autodrive/processes-page-paired-intent.yaml)可在 `checkpoint_io: sealed_4k` 时使用 `intent_prewrite: paired`，默认 `single`。规划线程为连续两个版本分别创建和同步匿名文件，第二个文件保持匿名，额外占用至多一个文件描述符和一个 4 KiB 页。仅持有租约的主组可这样预写。下一窗检查完整运行身份，取出第二个已同步标记。若只剩一个后继或版本号到达上限，则仅准备当前需要的标记。文件系统不支持匿名文件时仍使用普通同步路径。
+
+预写不提供执行许可。使用文件前必须完成现有的标记检查、封存、观察和停止检查。允许提前链接时也仅涉及直接后继。每次发布仍要替换并同步目录，任一同步失败即封锁。备组只能为自己的目标版本预写，提升后沿用原对账与授权规则。该选项计入恢复签名。新增结构字段后需重新编译调用方。
+
 [77.5 ms 预写布局](../applications/autodrive/processes-page-sealed-mid.yaml)只调整 100 ms 示例中准备下一窗标记的时刻。与 62.5 ms 配置相比，规划线程还剩约 19 ms 到通常的排空时刻。若预写未完成，提交线程必须等到规划成功。规划失败仍封锁，迟到仍受原时限约束。默认布局不变。
 
 在 `benchmarks/stream_boundary.py` 中用 `--sync-threshold-us 5000` 复核。`save_latency.wait_to_collect` 从排空后请求规划就绪算到开始收集状态。`request_to_durable` 逐窗累加该等待、收集和保存耗时后，再计算分位数。缺少规划时间戳的旧记录仅计入已有的分段统计。该区间不含退出回收、恢复和重新授权，接管是否按时以完整探针结果为准。

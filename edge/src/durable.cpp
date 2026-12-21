@@ -272,7 +272,7 @@ bool DurableFile::verify_pending_intent(const ipc::wire::Writer& record) const {
     return !::close(fd) && ok && bytes==envelope(boot_,record) && same_pending(prepared_);
 }
 
-bool DurableFile::stage_marker_pair(RunId next,StageTimes* times) {
+bool DurableFile::stage_marker_pair(RunId next,StageTimes* times,bool allow_following) {
     if (times) *times = {};
     if (!next.valid() || !release_retired()) return false;
     const auto marker = page_marker(next);
@@ -287,7 +287,7 @@ bool DurableFile::stage_marker_pair(RunId next,StageTimes* times) {
         if (times) times->reused = true;
     } else {
         if (!stage(marker,times ? &times->intent : nullptr)) return false;
-        if (prepared_>=0 && next.version<UINT64_MAX) {
+        if (allow_following && prepared_>=0 && next.version<UINT64_MAX) {
             auto later = next;
             ++later.version;
             std::chrono::nanoseconds extra{};

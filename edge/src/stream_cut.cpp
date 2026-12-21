@@ -135,6 +135,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_precreate) h.add("checkpoint-precreate");
     if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
     if (layout.prelink_intent) h.add("prelink-sealed-intent");
+    if (layout.paired_intent_prewrite) h.add("paired-sealed-intent-prewrite");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
@@ -221,6 +222,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     precreate = layout.checkpoint_precreate;
     sealed = layout.checkpoint_sealed_4k;
     prelink_intent = layout.prelink_intent;
+    paired_intent_prewrite = layout.paired_intent_prewrite;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -502,9 +504,10 @@ bool StreamCut::stage_intent(RunId run) {
     return true;
 }
 
-bool StreamCut::stage_next_intent(RunId run,StageTimes* times) {
+bool StreamCut::stage_next_intent(RunId run,StageTimes* times,bool allow_following) {
     if (run.version==UINT64_MAX) return false;
     ++run.version;
+    if (paired_intent_prewrite) return file->stage_marker_pair(run,times,allow_following);
     return file->stage_next_intent(intent(run,sealed),body_bytes,times,direct_4k);
 }
 

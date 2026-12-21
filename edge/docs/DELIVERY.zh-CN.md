@@ -769,6 +769,8 @@ T332 · [退出采样与第 4 窗](../review/STREAM_RETIRING_HINT.zh-CN.md)完�
 
 T333 · [持久化文件](../src/durable.cpp)增加一次只保留一个后续匿名标记的双标记预写。每个文件单独同步，跨窗使用前核对完整运行身份。Release 的 durable 和 fault_campaign 通过。尚未改变部署默认值。
 
+T334 · [双标记预写](../applications/autodrive/processes-page-paired-intent.yaml)接入进程配置、恢复签名及部署。有限窗口不会预写计划范围外的标记。Release 七项专项通过，保留默认单次预写。
+
 ## 剩余工作
 
 1. [同刻源定时等待](../review/STREAM_COINCIDENT.zh-CN.md)未稳定改善车辆状态发布或控制缺输入。满载完整审计中，已发布车辆状态回执排队与派发通知重叠最大值为 0，仍有 12 次排队达到 50 微秒。按解锁、计时等待和观察回调分别核对派发线程的抢占、线程 CPU 与真实锁等待。保持逐条监督和原时限，在完整、低采样和无额外采样下复核错槽、未发、迟交及缺输入。

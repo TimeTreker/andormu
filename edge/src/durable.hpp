@@ -83,7 +83,7 @@ public:
     bool reserve_marker(RunId,bool prelink=false);
     // Incumbent only. Keep at most one extra anonymous, synced marker.
     // The argument identifies the immediate successor, never a grant.
-    bool stage_marker_pair(RunId next,StageTimes*);
+    bool stage_marker_pair(RunId next,StageTimes*,bool allow_following=true);
     bool reserved() const { return window_>=0; }
     // Synchronous planner hint only. Never store it, run it on a buffered
     // fallback, or acknowledge durability before the seal barrier.

@@ -48,6 +48,7 @@ struct ProcessLayout {
     bool prelink_intent = false; // incumbent sealed pages only, never publish before the grant
     bool release_source_peers = false; // independent grants in the receipt source's process
     std::string stream_peer_timer_lane{}; // independent timer only at matching receipt reservations
+    bool paired_intent_prewrite = false; // one additional anonymous page for sealed checkpoints
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 
@@ -228,6 +229,8 @@ struct CommitTrace {
     // Optional snapshot for this version, before the retired observer.
     IntentHint retiring_hint{};
     Time hint_sampled = 0;
+    Time following_sync_us = -1; // included in stage_intent_sync_us when paired
+    bool reused_intent = false; // anonymous marker staged during the preceding window
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

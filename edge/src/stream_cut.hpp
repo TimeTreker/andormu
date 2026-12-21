@@ -32,6 +32,7 @@ class StreamCut {
     bool guarded = false;
     bool direct_4k = false;
     bool precreate = false, sealed = false, prelink_intent = false;
+    bool paired_intent_prewrite = false;
     bool defer_marker_reclaim = false;
     bool defer_checkpoint_reclaim = false;
     std::size_t body_bytes = DurableFile::window_bytes;
@@ -70,7 +71,7 @@ public:
     bool reply(const ipc::Channel&,RunId,const OperatorRegistry::Nodes&) const;
     bool stage_intent(RunId);
     bool release_retired() { return !standby && file && file->release_retired(); }
-    bool stage_next_intent(RunId,StageTimes*);
+    bool stage_next_intent(RunId,StageTimes*,bool allow_following);
     bool reserve_window(RunId,StageTimes*);
     bool begin(RunId,SyncTimes* = nullptr);
     bool commit(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,Time,

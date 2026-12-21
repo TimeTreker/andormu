@@ -116,6 +116,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.paired_intent_prewrite && !layout.checkpoint_sealed_4k)
+        return Diagnostic{Error::InvalidProgram,{},"paired intent prewrite requires sealed_4k"};
     if (layout.prelink_intent && !layout.checkpoint_sealed_4k)
         return Diagnostic{Error::InvalidProgram,{},"early intent linking requires sealed_4k"};
     if (layout.hint_before_seal && (!layout.checkpoint_sealed_4k || layout.hint_before_collect))
@@ -986,7 +988,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us",
-                            "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link",
+                            "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","stream_wake_pair_mode"});
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
@@ -994,6 +996,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (policy!="on_commit" && policy!="on_promotion")
                 return Diagnostic{Error::InvalidProgram,{},"unknown standby_directory_sync"};
             layout.standby_presync = policy=="on_commit";
+        }
+        if (auto prewrite = doc["spec"]["intent_prewrite"]) {
+            const auto policy = name(prewrite);
+            if (policy!="single" && policy!="paired")
+                return Diagnostic{Error::InvalidProgram,{},"unknown intent_prewrite"};
+            layout.paired_intent_prewrite = policy=="paired";
         }
         if (auto link = doc["spec"]["intent_link"]) {
             const auto policy = name(link);
@@ -1430,12 +1438,13 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 std::function<bool()> storage;
                 const bool trace = cut && hooks.commit_trace;
                 if (trace) preparation = {};
-                if (cut) storage = [&cut,run,&preparation,&ahead,trace] {
+                const bool following = !windows || windows-total.windows>2;
+                if (cut) storage = [&cut,run,&preparation,&ahead,trace,following] {
                     if (!ahead.await_staging(*cut)) return false;
                     if (run.version==UINT64_MAX) return true; // successor check reports overflow
                     auto* times = trace ? &preparation.sync : nullptr;
                     if (trace) preparation.start = now_us();
-                    if (!cut->stage_next_intent(run,times) || !ahead.await_reservation()) return false;
+                    if (!cut->stage_next_intent(run,times,following) || !ahead.await_reservation()) return false;
                     if (trace) preparation.reserving = now_us();
                     const bool ok = cut->reserve_window(run,times);
                     if (trace) preparation.end = now_us();
@@ -1640,6 +1649,9 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                         trace->stage_finished = preparation.end;
                         trace->stage_intent_sync_us = duration_cast<microseconds>(preparation.sync.intent).count();
                         trace->stage_window_sync_us = duration_cast<microseconds>(preparation.sync.window).count();
+                        if (preparation.sync.following)
+                            trace->following_sync_us = duration_cast<microseconds>(*preparation.sync.following).count();
+                        trace->reused_intent = preparation.sync.reused;
                     }
                 }
                 // A finite last window can have an asynchronous intent
