@@ -1110,6 +1110,38 @@ with TemporaryDirectory() as tmp:
             else:
                 raise AssertionError("invalid Prepare sample accepted")
 
+        trigger = dict(control, stream_register_poll_us="100", stream_register_poll_start="first")
+        assert placement.register_policy(trigger) == (100, True)
+        assert placement.register_policy(control) == (0, False)
+        registered = deepcopy(first_reg)
+        for d, sent, queue in zip(registered["domains"], [13, 11], [2000, None]):
+            d["preparation"] = dict(register_sent_us=sent)
+            d["receptions"]["register"]["wait"]["queue_ns"] = queue
+        point = placement.registration(registered, (100, True))
+        assert point["spread_us"] == 1 and point["first_us"] == 0
+        assert point["messages"][0]["return_to_accept_us"] == -1
+        assert point["messages"][1]["return_to_accept_us"] == 2
+        stats = placement.registration_stats([point], 2)
+        assert stats["initial"]["accepted_before_return"] == 1 and stats["later"]["nonblocking"] == 1
+        assert stats["later"]["slow"] == stats["later"]["queue_unknown"] == 1
+        assert not stats["counts"]["single_batch"]
+        peers = deepcopy(registered)
+        peers["domains"][1]["receptions"]["register"] = peers["domains"][0]["receptions"]["register"]
+        sample = placement.registration(peers, (100, True))
+        stats = placement.registration_stats([sample], 2)
+        assert stats["counts"]["single_batch"] == 1 and not stats["later"]
+        assert stats["initial"]["messages"] == 2 and stats["initial"]["queued"] == 1
+        for bad in (lambda: placement.register_policy(dict(trigger, stream_register_poll_us=0)),
+                    lambda: placement.register_policy(dict(trigger, stream_register_poll_start="other")),
+                    lambda: placement.registration(registered, (100, False)),
+                    lambda: placement.registration(registered, (200, True))):
+            try:
+                bad()
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid Master polling policy accepted")
+
         loads = dict(control, stream_load_poll_us="3", stream_load_poll_processes=["z"])
         assert placement.load_policy(loads) == dict(a=0, z=3)
         assert placement.load_policy(dict(control, stream_load_poll_us=3)) == dict(a=3, z=3)

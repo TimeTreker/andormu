@@ -297,6 +297,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 后继窗口的 `load_poll` 分组按清单核对实际预算。`disabled` 未启用，`expired` 在首次决策时已经到期，`fallback` 先非阻塞再回退，`nonblocking` 没有记录回退。旧格式不推测路径，批次内混用格式或指定了进程名单却没有决策记录均拒绝。`entry`、`register`、`sending`、`received` 分别对应工作进程开始等待、主进程收到 Register、开始发 Load、工作进程收到 Load。`*_expired` 统计时刻达到或超过预算终点的次数，各项有重叠。`slow` 按工作进程总等待判定，`queued` 是其中运行队列增量达到同一阈值的样本。`slow_delivery` 只看发送和等待均开始之后的区间。
 
+`stream_placement.py` 的 `register` 分组按实际 poll 批号统计。每窗首条登记所在批次的所有登记归入 `initial`，其后批次归入 `later`。`slow_first` 统计进入监督至首次受理达到阈值的窗口，`slow_spread` 统计首末受理间隔达到阈值的窗口。消息维度的 `slow` 从工作进程发送返回算至 Master 受理，`accepted_before_return` 表示 Master 先受理。慢登记中 `slow_poll_overlap` 表示同一 poll 与该等待重叠至少一个阈值，`queued` 表示 poll 采样区间内的排队增量也达到阈值。共享批次按登记分别计数，不加总其排队时间。非阻塞或缺少计数时保留未知。
+
 `successors[].prepare` 逐进程统计后继窗。以 Master 发 Prepare 前和工作进程等待前两次采样的较晚者作为最早可能收发时刻。相对配置轮询区间分为提前、区间内和已过期，未启用的域单列 `blocking`。区间内不能证明线程实际正在轮询。相对后继窗逻辑起点，`sending_us` 为有符号的发送偏移，`worker_lag_us` 为发送时工作进程尚未进入等待的时长，`delivery_us` 从两端均已进入算至收到命令，包括调用、排队与抢占。三个值之和等于接收偏移。各列 P50、P99 使用最近秩，`at_least` 计入达到 `--slow-us` 的样本。
 
 `successors` 只统计后继窗，按竞争数和部署侧汇总。登记期的 CPU 数覆盖每域发 Register 的首尾及主进程受理登记时的采样。各域本地等 Load 期间分别计算等待主进程受理登记、受理至开始发 Load、发送开始至本地收到三段墙钟，只计落入本地等待区间的部分。P99 分段独立计算。慢交付和整段等待的队列增量分别与同一阈值比较，不累加到墙钟。

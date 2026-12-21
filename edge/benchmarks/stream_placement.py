@@ -1,4 +1,4 @@
-"""Audit rolling dispatcher CPU samples and split successor Prepare and Load waits."""
+"""Audit rolling CPU samples and split successor Prepare, Register and Load waits."""
 import argparse
 from collections import Counter, defaultdict
 import json
@@ -96,6 +96,64 @@ def prepare_stats(samples, slow_us):
             stats[key] = dict(p50=values[(len(values)-1)//2], p99=values[(99*len(values)-1)//100],
                               maximum=values[-1], at_least=sum(t >= slow_us for t in values))
         yield dict(process=name, phase=phase, count=len(rows), **stats)
+
+
+def register_policy(spec):
+    budget = int(spec.get("stream_register_poll_us", 0))
+    start = spec.get("stream_register_poll_start", "supervision")
+    if (not 0 <= budget <= 1000 or start not in ("supervision", "first") or
+            (start == "first" and not budget)):
+        raise ValueError("invalid Register polling policy")
+    return budget, start == "first"
+
+
+def registration(window, policy):
+    """Partition by actual Master poll batch. Sender return is not packet arrival."""
+    poll = window.get("register_poll", {})
+    if (poll.get("budget_us", 0), poll.get("after_first", False)) != policy:
+        raise ValueError("Register polling policy disagrees with manifest")
+    # Descriptor order breaks ties within a batch even when timestamps coincide.
+    def order(d):
+        return d["receptions"]["register"]["batch"], d["domain"]
+
+    domains = sorted(window["domains"], key=order)
+    first = order(domains[0])[0]
+    times = [d["register_received_us"] for d in domains]
+    points = []
+    for d, accepted in zip(domains, times):
+        rx = d["receptions"]["register"]
+        wait = rx["wait"]
+        sent = d["preparation"]["register_sent_us"]
+        points.append(dict(domain=d["domain"], batch=rx["batch"], initial=rx["batch"] == first,
+                           nonblocking=rx["nonblocking"], queue_ns=wait["queue_ns"],
+                           return_to_accept_us=accepted-sent,
+                           poll_overlap_us=max(0, wait["end_us"]-max(sent, wait["begin_us"]))))
+    return dict(first_us=times[0]-window["supervising_us"], spread_us=times[-1]-times[0],
+                messages=points)
+
+
+def registration_stats(rows, slow_us):
+    counts = Counter()
+    groups = {"initial": Counter(), "later": Counter()}
+    for row in rows:
+        points = row["messages"]
+        counts["single_batch"] += int(points[-1]["initial"])
+        counts["slow_first"] += int(row["first_us"] >= slow_us)
+        counts["slow_spread"] += int(row["spread_us"] >= slow_us)
+        for point in points:
+            totals = groups["initial" if point["initial"] else "later"]
+            totals["messages"] += 1
+            totals["nonblocking"] += int(point["nonblocking"])
+            totals["accepted_before_return"] += int(point["return_to_accept_us"] < 0)
+            if point["return_to_accept_us"] < slow_us:
+                continue
+            totals["slow"] += 1
+            totals["slow_poll_overlap"] += int(point["poll_overlap_us"] >= slow_us)
+            if point["queue_ns"] is None:
+                totals["queue_unknown"] += 1
+            elif point["queue_ns"] >= slow_us*1000:
+                totals["queued"] += 1
+    return dict(windows=len(rows), counts=dict(counts), **{k: dict(v) for k, v in groups.items()})
 
 
 def load_policy(spec):
@@ -229,7 +287,7 @@ def verify(directory, batch, a, b, slow_us):
     if (not batch.get("audit_worker_queue") or not batch.get("audit_master_queue") or
             type(slow_us) is not int or slow_us <= 0):
         raise ValueError("need both queue audits and a positive threshold")
-    placement, policies, budgets = {}, {}, {}
+    placement, policies, budgets, triggers = {}, {}, {}, {}
     require_load_trace = False
     for side, path in (("a", a), ("b", b)):
         raw = path.read_bytes()
@@ -239,11 +297,13 @@ def verify(directory, batch, a, b, slow_us):
         placement[side] = masks(spec, batch["cpus"])
         policies[side] = prepare_policy(spec)
         budgets[side] = load_policy(spec)
+        triggers[side] = register_policy(spec)
         require_load_trace |= "stream_load_poll_processes" in spec
     if summarize(directory, batch) != batch["groups"]:
         raise ValueError("changed pressure aggregate")
     grouped = defaultdict(list)
     preparing = defaultdict(list)
+    registering = defaultdict(list)
     decisions = defaultdict(list)
     observed = set()
     checked = 0
@@ -255,6 +315,7 @@ def verify(directory, batch, a, b, slow_us):
             if w["window"]:
                 key = run["load"], side
                 grouped[key].append(row)
+                registering[key].append(registration(w, triggers[side]))
                 for d, reading in zip(w["domains"], row[1]):
                     name = reading["process"]
                     point = prepare_wait(d, w["begin_us"], policies[side][name])
@@ -267,6 +328,7 @@ def verify(directory, batch, a, b, slow_us):
     return dict(inputs=batch["inputs"], checked_endpoints=checked, slow_us=slow_us,
                 successors=[dict(load=load, deployment=side, **totals(rows, slow_us),
                                  prepare=list(prepare_stats(preparing[load, side], slow_us)),
+                                 register=registration_stats(registering[load, side], slow_us),
                                  load_poll=load_stats(decisions[load, side], slow_us))
                             for (load, side), rows in sorted(grouped.items())])
 
