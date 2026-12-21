@@ -571,6 +571,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     if (CPU_COUNT(&permitted)>1) {
         changed.stream_master_cpu = sched_getcpu();
         CHECK(*changed.stream_master_cpu>=0 && failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.stream_master_cpus = {*changed.stream_master_cpu};
+        changed.stream_master_cpu.reset();
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.stream_separate_dispatchers = {groups.processes.begin()->second};
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
         changed = groups;
     }
     changed.stream_register_poll_us = 100;

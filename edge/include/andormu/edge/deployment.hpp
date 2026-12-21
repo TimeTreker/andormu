@@ -59,6 +59,8 @@ struct ProcessLayout {
     Time receipt_timer_spin_us = 0; // selected timer only, bounded from the original release
     std::vector<std::string> stream_prepare_order{}; // successor Prepare only, complete process permutation
     Time stream_register_poll_us = 0; // Master, one shared budget before all successor Registers
+    std::set<int> stream_master_cpus{}; // alternative to the single pinned CPU
+    std::set<std::string> stream_separate_dispatchers{}; // empty excludes the set from every dispatcher
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -254,6 +254,18 @@ int main() {
         CHECK(std::get<ProcessLayout>(parse(master+std::to_string(cpu))).stream_master_cpu==cpu);
     for (auto invalid : {"-1","1024","4294967296","true","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(parse(master+invalid)));
+    const std::string mask = "{x: [io], y: [cpu]}\n  stream_master_cpus: ";
+    const auto selected = mask+"[3,0]\n  stream_separate_dispatchers: ";
+    const auto partition = std::get<ProcessLayout>(parse(selected+"[y]"));
+    CHECK(partition.stream_master_cpus==std::set<int>({0,3}));
+    CHECK(partition.stream_separate_dispatchers==std::set<std::string>({"y"}));
+    CHECK(std::get<ProcessLayout>(parse(mask+"[3,0]")).stream_separate_dispatchers.empty());
+    for (auto invalid : {"[]","null","{}","1","[1,1]","[-1]","[true]","[1024]","[4294967296]",
+                         "[1]\n  stream_master_cpu: 0"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(mask+invalid)));
+    for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(selected+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_separate_dispatchers: [x]")));
     const std::string register_poll = "{x: [io,cpu]}\n  stream_register_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_register_poll_us);
     CHECK(std::get<ProcessLayout>(parse(register_poll+"1000")).stream_register_poll_us==1000);

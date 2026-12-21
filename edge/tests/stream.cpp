@@ -721,6 +721,41 @@ void master_placement() {
     CHECK(std::holds_alternative<StreamReport>(invoke(hooks)) && count==2);
     hooks.retired = [](Time,const DeploymentReport&)->bool { throw 1; };
     CHECK(failed(invoke(hooks),Error::CallbackFailed));
+
+    configured.stream_master_cpu.reset();
+    for (int n=0;n<CPU_SETSIZE;++n)
+        if (CPU_ISSET(n,&inherited)) configured.stream_master_cpus.insert(n);
+    CHECK(failed(invoke({}),Error::WorkerUnavailable));
+    configured.stream_master_cpus = {cpu};
+    if (CPU_COUNT(&inherited)>2) for (int n=0;n<CPU_SETSIZE;++n)
+        if (n!=cpu && CPU_ISSET(n,&inherited)) { configured.stream_master_cpus.insert(n); break; }
+    CHECK(failed(deploy_stream(conflict,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    for (bool targeted : {true,false}) {
+        if (targeted) configured.stream_separate_dispatchers = {"b"};
+        else configured.stream_separate_dispatchers.clear();
+        count = 0;
+        hooks.retired = [&](Time i,const DeploymentReport& frame) {
+            CHECK(i==count++);
+            cpu_set_t actual{};
+            CHECK(sched_getaffinity(0,sizeof(actual),&actual)==0);
+            CHECK(static_cast<std::size_t>(CPU_COUNT(&actual))==configured.stream_master_cpus.size());
+            for (int n : configured.stream_master_cpus) CHECK(CPU_ISSET(n,&actual));
+            for (const auto& [id,d] : frame.runtime.domains) {
+                CHECK(configured.stream_master_cpus.count(d.register_cpu));
+                cpu_set_t child{};
+                CHECK(sched_getaffinity(frame.children.at(id),sizeof(child),&child)==0);
+                auto expected = inherited;
+                if (!targeted || id==2)
+                    for (int n : configured.stream_master_cpus) CPU_CLR(n,&expected);
+                CHECK(CPU_EQUAL(&expected,&child));
+            }
+            return true;
+        };
+        CHECK(std::holds_alternative<StreamReport>(invoke(hooks)) && count==2);
+    }
+    hooks.retired = [](Time,const DeploymentReport&)->bool { throw 1; };
+    CHECK(failed(invoke(hooks),Error::CallbackFailed));
 }
 
 void stale_worker() {

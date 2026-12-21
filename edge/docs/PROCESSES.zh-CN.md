@@ -275,6 +275,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [激活分析](../benchmarks/stream_activation.py)按 `master` 分批返回。每条消息把接收延迟拆成成功 poll 前、poll 内、返回至本域开始接收、接收至主进程受理。Register 沿用工作进程返回和主进程开始监督的较晚时刻，最晚截到主进程受理。Ready 从发送读数起算。分段只覆盖该条消息等待，线程活动仍覆盖完整区间。poll 返回时刻不能证明内核实际就绪时刻。无该字段的旧批次仍可复核，同批不接受格式混用。
 
+可选 `stream_master_cpus` 指定滚动部署主进程调度线程的逻辑 CPU 集合，例如 `[12, 14, 16, 18]`。和 `stream_master_cpu` 互斥。集合必须非空、无重复，完全属于启动线程允许集合，并且至少留一个 CPU 给域调度线程。显式绑定的域调度线程不能与之冲突。进程与常驻工作线程先继承启动集合，随后主进程和指定的域调度线程分别缩小允许集合并回读，主进程退出部署前恢复原集合。不能据此认定 CPU 独占。省略两个字段时保持原行为。
+
+`stream_separate_dispatchers` 只能配合 `stream_master_cpus` 使用，列出需要从调度线程中排除该集合的进程名。省略时对所有进程生效，指定时必须非空、进程存在且各出现一次。两个集合排序后计入恢复签名。调用方需重编。[只分开 driving](../applications/autodrive/processes-receipt-split-driving.yaml)和[分开全部调度线程](../applications/autodrive/processes-receipt-split-all.yaml)用于普通用户 CPU 12–19 对照，接管配置分别为[按域](../applications/autodrive/processes-page-split-driving.yaml)与[全部](../applications/autodrive/processes-page-split-all.yaml)。不改变调度优先级、Load/Ready 鉴权或时限。
+
 [分开主进程和域调度线程](../applications/autodrive/processes-receipt-separate.yaml)的 `stream_master_cpu` 是可选 Linux 逻辑 CPU 编号，0 有效，省略时不作调整。仅滚动部署启用，显式值计入恢复签名。配置必须小于 CPU_SETSIZE，不能与域 dispatcher 显式绑定同一 CPU。启动线程的允许集合必须包含目标和至少另一个 CPU。先派生工作进程，再把主进程调用线程限制在目标 CPU 上。各域启动常驻工作线程之后，从本域调度线程允许集合中排除该 CPU。双方按线程回读核对，失败则中止。返回前恢复并核对调用线程的原集合，包括观察者失败路径。
 
 该选项不独占 CPU。已有算子线程保留原调度设置，之后创建的规划线程继承各自创建者的集合。主进程回调也在收窄后的集合内执行。示例只在允许 CPU 12–19 的普通调度试验中选择 19，不更改宿主机设置、工作负载或调度策略。回退时去掉字段并为不同签名使用独立的恢复状态。
