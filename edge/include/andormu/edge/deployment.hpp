@@ -63,6 +63,7 @@ struct ProcessLayout {
     std::set<std::string> stream_separate_dispatchers{}; // empty excludes the set from every dispatcher
     std::set<std::string> stream_notify_after_ready{}; // warmed worker notifications only
     std::set<std::string> stream_start_on_dispatch{}; // warmed private blocking lanes only
+    bool stream_share_master_cpus = false; // use the Master set for every dispatcher, workers unchanged
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

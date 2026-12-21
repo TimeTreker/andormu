@@ -80,6 +80,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("stream-master-cpus");
         h.add(layout.stream_master_cpus.size());
         for (int cpu : layout.stream_master_cpus) h.add(cpu);
+        if (layout.stream_share_master_cpus) h.add("shared-dispatcher-cpus");
         h.add(layout.stream_separate_dispatchers.size());
         for (const auto& process : layout.stream_separate_dispatchers) h.add(process);
     }

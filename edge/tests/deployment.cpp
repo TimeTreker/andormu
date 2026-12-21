@@ -266,6 +266,14 @@ int main() {
     for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(selected+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_separate_dispatchers: [x]")));
+    const auto sharing = mask+"[3,0]\n  stream_dispatcher_placement: ";
+    CHECK(!partition.stream_share_master_cpus);
+    CHECK(!std::get<ProcessLayout>(parse(sharing+"separate")).stream_share_master_cpus);
+    CHECK(std::get<ProcessLayout>(parse(sharing+"shared")).stream_share_master_cpus);
+    for (auto invalid : {"[]","null","auto","shared\n  stream_separate_dispatchers: [x]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(sharing+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_dispatcher_placement: shared")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: separate")));
     const std::string first_dispatch = "{x: [io], y: [cpu]}\n  stream_start_on_dispatch: ";
     CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_start_on_dispatch.empty());
     const auto mixed = first_dispatch+"[x]\n  stream_notify_after_ready: ";

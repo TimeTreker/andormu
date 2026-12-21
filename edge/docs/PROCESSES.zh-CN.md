@@ -283,7 +283,9 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 对照配置可[仅延后 driving 和 perception](../applications/autodrive/processes-receipt-notify-peers.yaml)，也可[延后三个域](../applications/autodrive/processes-receipt-notify-all.yaml)。磁盘接管对应[两个域](../applications/autodrive/processes-page-notify-peers.yaml)和[三个域](../applications/autodrive/processes-page-notify-all.yaml)。配置字段使用部署进程名，与图内节点无关。
 
-可选 `stream_master_cpus` 指定滚动部署主进程调度线程的逻辑 CPU 集合，例如 `[12, 14, 16, 18]`。和 `stream_master_cpu` 互斥。集合必须非空、无重复，完全属于启动线程允许集合，并且至少留一个 CPU 给域调度线程。显式绑定的域调度线程不能与之冲突。进程与常驻工作线程先继承启动集合，随后主进程和指定的域调度线程分别缩小允许集合并回读，主进程退出部署前恢复原集合。不能据此认定 CPU 独占。省略两个字段时保持原行为。
+可选 `stream_master_cpus` 指定滚动部署主进程调度线程的逻辑 CPU 集合，例如 `[12, 14, 16, 18]`。和 `stream_master_cpu` 互斥。集合必须非空、无重复，完全属于启动线程允许集合，默认分开部署时还须至少留一个 CPU 给域调度线程。显式绑定的域调度线程不能与之冲突。进程与常驻工作线程先继承启动集合，随后主进程和指定的域调度线程分别缩小允许集合并回读，主进程退出部署前恢复原集合。不能据此认定 CPU 独占。省略两个字段时保持原行为。
+
+可选 `stream_dispatcher_placement` 与 `stream_master_cpus` 一起使用。默认 `separate` 沿用上述排除策略。设为 `shared` 则让主进程和所有域的调度线程使用同一个允许集合，可取完整启动集合。此时不能指定 `stream_separate_dispatchers`、单独的 `stream_master_cpu` 或 DAG 的显式 dispatcher CPU。主进程派生各域后、各域创建常驻线程和规划线程后才分别缩小自身集合并回读，失败时拒绝运行。主进程离开部署时恢复原集合，调用方需重编。共享集合和分开部署的恢复签名不同。共享单核会串行化控制握手，也会使长轮询或抢占影响全部域。该设置不提供算力预留，算子线程仍受自身配置约束，原 CPU 准入和计时检查不变。
 
 `stream_separate_dispatchers` 只能配合 `stream_master_cpus` 使用，列出需要从调度线程中排除该集合的进程名。省略时对所有进程生效，指定时必须非空、进程存在且各出现一次。两个集合排序后计入恢复签名。调用方需重编。[只分开 driving](../applications/autodrive/processes-receipt-split-driving.yaml)和[分开全部调度线程](../applications/autodrive/processes-receipt-split-all.yaml)用于普通用户 CPU 12–19 对照，接管配置分别为[按域](../applications/autodrive/processes-page-split-driving.yaml)与[全部](../applications/autodrive/processes-page-split-all.yaml)。不改变调度优先级、Load/Ready 鉴权或时限。
 

@@ -118,6 +118,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if ((layout.stream_master_cpu && !layout.stream_master_cpus.empty()) ||
         (!layout.stream_separate_dispatchers.empty() && layout.stream_master_cpus.empty()))
         return Diagnostic{Error::InvalidProgram,{},"invalid stream Master CPU set configuration"};
+    if (layout.stream_share_master_cpus &&
+        (layout.stream_master_cpus.empty() || !layout.stream_separate_dispatchers.empty() ||
+         (dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu)))
+        return Diagnostic{Error::InvalidProgram,{},"shared stream CPUs require one unambiguous dispatcher mask"};
     for (int cpu : layout.stream_master_cpus)
         if (cpu<0 || cpu>=CPU_SETSIZE || (dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu==cpu))
             return Diagnostic{Error::InvalidProgram,{},"invalid or conflicting CPU in stream Master set"};
@@ -918,7 +922,8 @@ public:
         cpu_set_t intersection{};
         if (!current(inherited)) return false;
         CPU_AND(&intersection,&inherited,&selected);
-        return CPU_EQUAL(&intersection,&selected) && !CPU_EQUAL(&selected,&inherited);
+        return CPU_EQUAL(&intersection,&selected) &&
+               (layout.stream_share_master_cpus || !CPU_EQUAL(&selected,&inherited));
     }
     bool enter() {
         cpu_set_t allowed{};
@@ -931,9 +936,9 @@ public:
         changed = false;
         return true;
     }
-    // Only the child dispatcher calls this. Keep any explicit, disjoint
-    // dispatcher binding and never expand its inherited set.
-    static bool separate(const ProcessLayout& layout,const std::string& process) {
+    // Run after launching workers and lookahead. Never expand the child
+    // dispatcher's current mask or overwrite an explicit dispatcher CPU.
+    static bool place_dispatcher(const ProcessLayout& layout,const std::string& process) {
         if (!layout.stream_master_cpu && layout.stream_master_cpus.empty()) return true;
         if (!layout.stream_separate_dispatchers.empty() && !layout.stream_separate_dispatchers.count(process))
             return true;
@@ -941,6 +946,8 @@ public:
         if (!current(allowed)) return false;
         const auto selected = mask(layout);
         CPU_AND(&overlap,&allowed,&selected);
+        if (layout.stream_share_master_cpus)
+            return CPU_EQUAL(&overlap,&selected) && apply(selected);
         if (!CPU_COUNT(&overlap)) return true;
         CPU_XOR(&remaining,&allowed,&overlap);
         return CPU_COUNT(&remaining)>0 && apply(remaining);
@@ -1030,8 +1037,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         // rotation or operator session, including on stop and channel loss.
         std::unique_ptr<detail::WorkerWindow> successor;
         Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
-        if (!MasterPlacement::separate(layout,initial.name))
-            return Diagnostic{Error::WorkerUnavailable,initial.name,"cannot separate stream dispatcher CPU"};
+        if (!MasterPlacement::place_dispatcher(layout,initial.name))
+            return Diagnostic{Error::WorkerUnavailable,initial.name,"cannot place stream dispatcher"};
         auto begin = initial.plan.boundary().at;
         bool first = true;
         steady_clock::time_point served;
@@ -1139,7 +1146,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
-                            "stream_notify_after_ready","stream_start_on_dispatch",
+                            "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1313,6 +1320,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                     return Diagnostic{Error::InvalidProgram,{},"invalid or duplicate stream Master CPU"};
             }
         }
+        if (auto policy = doc["spec"]["stream_dispatcher_placement"]) {
+            const auto mode = name(policy);
+            if (layout.stream_master_cpus.empty() || (mode!="shared" && mode!="separate"))
+                return Diagnostic{Error::InvalidProgram,{},"expected shared or separate with stream_master_cpus"};
+            layout.stream_share_master_cpus = mode=="shared";
+        }
         if (auto processes = doc["spec"]["stream_separate_dispatchers"]) {
             if (!processes.IsSequence() || !processes.size() || processes.size()>16)
                 return Diagnostic{Error::InvalidProgram,{},"expected a nonempty dispatcher process list"};
@@ -1469,7 +1482,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
     if (auto d = placement(dag,layout)) return *d;
     const bool place_master = layout.stream_master_cpu || !layout.stream_master_cpus.empty();
     if (place_master && !placement_guard.available(layout))
-        return Diagnostic{Error::WorkerUnavailable,{},"stream Master needs all selected CPUs and another allowed CPU"};
+        return Diagnostic{Error::WorkerUnavailable,{},"unavailable stream Master or dispatcher CPU set"};
     if (auto d = registry.check(dag)) return *d;
     StreamPlan plan;
     if (hooks.coverage && (hooks.standby || hooks.offer || !valid_pair(*hooks.coverage) ||

@@ -575,6 +575,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         changed.stream_master_cpus = {*changed.stream_master_cpu};
         changed.stream_master_cpu.reset();
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.stream_share_master_cpus = true;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed.stream_share_master_cpus = false;
         changed.stream_separate_dispatchers = {groups.processes.begin()->second};
         CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
         changed = groups;

@@ -757,14 +757,28 @@ void master_placement() {
     for (int n=0;n<CPU_SETSIZE;++n)
         if (CPU_ISSET(n,&inherited)) configured.stream_master_cpus.insert(n);
     CHECK(failed(invoke({}),Error::WorkerUnavailable));
+    configured.stream_share_master_cpus = true;
+    CHECK(std::holds_alternative<StreamReport>(invoke({}))); // entire inherited mask is legal
+    configured.stream_master_cpus.clear();
+    CHECK(failed(invoke({}),Error::InvalidProgram));
     configured.stream_master_cpus = {cpu};
+    auto outside = conflict;
+    outside.graph.cpu.dispatcher->cpu = (cpu+1)%CPU_SETSIZE;
+    CHECK(failed(deploy_stream(outside,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    configured.stream_share_master_cpus = false;
     if (CPU_COUNT(&inherited)>2) for (int n=0;n<CPU_SETSIZE;++n)
         if (n!=cpu && CPU_ISSET(n,&inherited)) { configured.stream_master_cpus.insert(n); break; }
     CHECK(failed(deploy_stream(conflict,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));
-    for (bool targeted : {true,false}) {
+    for (bool shared : {false,true}) for (bool targeted : {true,false}) {
+        configured.stream_share_master_cpus = shared;
         if (targeted) configured.stream_separate_dispatchers = {"b"};
         else configured.stream_separate_dispatchers.clear();
+        if (shared && targeted) {
+            CHECK(failed(invoke({}),Error::InvalidProgram));
+            continue;
+        }
         count = 0;
         hooks.retired = [&](Time i,const DeploymentReport& frame) {
             CHECK(i==count++);
@@ -777,7 +791,12 @@ void master_placement() {
                 cpu_set_t child{};
                 CHECK(sched_getaffinity(frame.children.at(id),sizeof(child),&child)==0);
                 auto expected = inherited;
-                if (!targeted || id==2)
+                if (shared) {
+                    expected = actual;
+                    const auto& p = frame.openings.at(id).preparation;
+                    CHECK(CPU_ISSET(p.registration.begin_cpu,&actual));
+                    CHECK(CPU_ISSET(p.registration.end_cpu,&actual));
+                } else if (!targeted || id==2)
                     for (int n : configured.stream_master_cpus) CPU_CLR(n,&expected);
                 CHECK(CPU_EQUAL(&expected,&child));
             }
