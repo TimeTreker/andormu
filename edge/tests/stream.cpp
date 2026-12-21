@@ -32,7 +32,8 @@ class Test final : public Operator {
     std::thread::id thread;
     const std::thread::id dispatcher = std::this_thread::get_id();
 public:
-    explicit Test(Fault f) : fault(f) {}
+    const std::optional<cpu_set_t> expected;
+    explicit Test(Fault f,std::optional<cpu_set_t> mask={}) : fault(f),expected(mask) {}
     CpuCallback bind(const Task& task) override {
         if (fault==Fault::Bind && task.release>=dag.window_us) {
             CHECK(std::this_thread::get_id()!=dispatcher);
@@ -45,6 +46,10 @@ public:
     std::any process(const CpuCall& c) {
         if (!calls) thread = std::this_thread::get_id();
         CHECK(thread==std::this_thread::get_id());
+        if (expected) {
+            cpu_set_t actual{};
+            CHECK(sched_getaffinity(0,sizeof(actual),&actual)==0 && CPU_EQUAL(&actual,&*expected));
+        }
         const auto tick = c.slot.task.release/step;
         ++calls;
         if (c.inputs.empty()) {
@@ -780,9 +785,30 @@ void master_placement() {
     CHECK(failed(invoke({}),Error::WorkerUnavailable));
     configured.stream_share_master_cpus = true;
     CHECK(std::holds_alternative<StreamReport>(invoke({}))); // entire inherited mask is legal
+    configured.stream_exclude_dispatcher_lanes = {"io"};
+    CHECK(failed(invoke({}),Error::WorkerUnavailable));
+    configured.stream_exclude_dispatcher_lanes.clear();
     configured.stream_master_cpus.clear();
     CHECK(failed(invoke({}),Error::InvalidProgram));
     configured.stream_master_cpus = {cpu};
+    configured.stream_exclude_dispatcher_lanes = {"io"};
+    configured.stream_shared_dispatchers = {"a"};
+    auto pinned = dag;
+    pinned.graph.cpu.workers["io"].cpu = cpu;
+    CHECK(failed(deploy_stream(pinned,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    auto remaining = inherited;
+    CPU_CLR(cpu,&remaining);
+    OperatorRegistry checked;
+    auto verify = [&](const PeriodicTask& task) {
+        return std::make_unique<Test>(Fault::None,task.lane=="io" ? remaining : inherited);
+    };
+    CHECK(!checked.add("source",{{},"Count"},verify));
+    CHECK(!checked.add("consumer",{{{"in","Count"}},"Result"},verify));
+    const auto separated = deploy_stream(dag,checked,configured,{1,2,1,1},2,mock_codec());
+    CHECK(std::get<StreamReport>(separated).completed==10);
+    configured.stream_exclude_dispatcher_lanes.clear();
+    configured.stream_shared_dispatchers.clear();
     auto outside = conflict;
     outside.graph.cpu.dispatcher->cpu = (cpu+1)%CPU_SETSIZE;
     CHECK(failed(deploy_stream(outside,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),

@@ -65,6 +65,27 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool noti
     return configure_dispatcher(graph.cpu);
 }
 
+std::optional<Diagnostic> WindowTeam::exclude_cpus(const std::string& lane,const std::set<int>& excluded) {
+#ifdef __linux__
+    auto target = workers.at(lane).thread.native_handle();
+    cpu_set_t allowed{}, applied{};
+    if (pthread_getaffinity_np(target,sizeof(allowed),&allowed))
+        return Diagnostic{Error::WorkerUnavailable,lane,"cannot read worker CPU set"};
+    for (int cpu : excluded) {
+        if (cpu<0 || cpu>=CPU_SETSIZE)
+            return Diagnostic{Error::InvalidProgram,lane,"invalid dispatcher CPU"};
+        CPU_CLR(cpu,&allowed);
+    }
+    if (!CPU_COUNT(&allowed) || pthread_setaffinity_np(target,sizeof(allowed),&allowed) ||
+        pthread_getaffinity_np(target,sizeof(applied),&applied) || !CPU_EQUAL(&allowed,&applied))
+        return Diagnostic{Error::WorkerUnavailable,lane,"cannot separate worker from shared dispatcher"};
+    return {};
+#else
+    (void)excluded;
+    return Diagnostic{Error::WorkerUnavailable,lane,"worker CPU exclusion requires Linux"};
+#endif
+}
+
 void WindowTeam::submit(const std::string& lane,std::function<void()> job,bool prepared,Assignment* first) {
     auto& worker = workers.at(lane);
     if (prepared && first && start_on_dispatch) {

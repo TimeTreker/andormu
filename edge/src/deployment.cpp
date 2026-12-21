@@ -209,6 +209,16 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         for (const auto& process : *subset)
             if (!names.count(process))
                 return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto& lane : layout.stream_exclude_dispatcher_lanes) {
+        if (!layout.stream_share_master_cpus || !lanes.count(lane) ||
+            (!layout.stream_shared_dispatchers.empty() &&
+             !layout.stream_shared_dispatchers.count(layout.processes.at(lane))))
+            return Diagnostic{Error::InvalidProgram,lane,"worker exclusion needs a shared dispatcher in its domain"};
+        const auto worker = dag.graph.cpu.workers.find(lane);
+        if (worker!=dag.graph.cpu.workers.end() && worker->second.cpu &&
+            layout.stream_master_cpus.count(*worker->second.cpu))
+            return Diagnostic{Error::InvalidProgram,lane,"worker pinned to excluded dispatcher CPU"};
+    }
     for (const auto& process : layout.stream_load_poll_processes)
         if (!layout.stream_load_poll_us || !names.count(process))
             return Diagnostic{Error::InvalidProgram,process,"Load polling needs a positive budget and known processes"};
@@ -940,7 +950,8 @@ public:
         if (!current(inherited)) return false;
         CPU_AND(&intersection,&inherited,&selected);
         return CPU_EQUAL(&intersection,&selected) &&
-               (layout.stream_share_master_cpus || !CPU_EQUAL(&selected,&inherited));
+               ((layout.stream_share_master_cpus && layout.stream_exclude_dispatcher_lanes.empty()) ||
+                !CPU_EQUAL(&selected,&inherited));
     }
     bool enter() {
         cpu_set_t allowed{};
@@ -1035,6 +1046,9 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         if (auto d = rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
                                          layout.stream_start_on_dispatch.count(initial.name)!=0))
             return d;
+        for (const auto& lane : layout.stream_exclude_dispatcher_lanes)
+            if (initial.lanes.count(lane))
+                if (auto d = rotation.team.exclude_cpus(lane,layout.stream_master_cpus)) return d;
         // Admission must sample the dispatcher's current CPU set. A cold-only
         // operator must never bind before its checkpoint state is settled.
         bool prebind = !dag.graph.cpu.admission;
@@ -1187,6 +1201,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
                             "stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
+                            "stream_exclude_dispatcher_lanes",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1333,6 +1348,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 return Diagnostic{Error::InvalidProgram,{},"expected shared, deferred or timer with stream_wake_pair"};
             layout.deferred_pair = policy=="deferred";
             layout.timed_pair = policy=="timer";
+        }
+        if (auto lanes = doc["spec"]["stream_exclude_dispatcher_lanes"]) {
+            if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty dispatcher exclusion lanes"};
+            for (const auto& lane : lanes)
+                if (!layout.stream_exclude_dispatcher_lanes.insert(name(lane)).second)
+                    return Diagnostic{Error::InvalidProgram,{},"repeated dispatcher exclusion lane"};
         }
         if (auto lanes = doc["spec"]["interior_poll_lanes"]) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())

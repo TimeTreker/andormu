@@ -289,6 +289,12 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 在 `shared` 下可用 `stream_shared_dispatchers: [capture]` 指定共享主进程 CPU 集合的域调度线程。省略列表时所有域都共享。列表使用 `processes` 的进程名，必须非空、无重复且每项存在。其他域保留启动时继承的允许集合，仍可使用主进程所在 CPU。此选项不分配独占核，不改变算子线程、规划线程及其调度优先级。禁止与 `stream_separate_dispatchers` 混用。显式列表按排序后的进程名集合计入恢复签名，改选、删除或新增列表后都需要匹配的新预览与检查点。旧配置签名保持不变。
 
+### 按通道避开共享调度核
+
+可选 `stream_exclude_dispatcher_lanes` 只用于 `stream_dispatcher_placement: shared`。名单须非空、无重复，每条通道所属的域都必须采用共享调度核。示例见[压力布局](../applications/autodrive/processes-receipt-separate-sources.yaml)和[接管布局](../applications/autodrive/processes-page-separate-sources.yaml)。两者让主进程与采集调度线程使用 CPU 18，并从 IMU 和车辆状态工作线程的允许集合中去掉 CPU 18。示例按本机 CPU 编号编写，部署前应核对目标机允许集合。
+
+启动时先应用原有线程配置，再缩小所选线程的允许集合并回读验证。已有的显式绑核与排除集合冲突、没有可用核或内核拒绝时，启动失败。省略名单时保持旧行为。选项不分配独占核，不更改优先级，不限制其他算子和规划线程。集合按通道名排序计入恢复签名，变更后须重新生成匹配的预览和检查点。新增结构字段后需重新编译调用方。
+
 普通调度 CPU 12–19 上的共享集合对照有[回执单核](../applications/autodrive/processes-receipt-shared-one.yaml)、[回执四核](../applications/autodrive/processes-receipt-shared-four.yaml)、[磁盘单核](../applications/autodrive/processes-page-shared-one.yaml)、[磁盘四核](../applications/autodrive/processes-page-shared-four.yaml)。前者选 CPU 18，后者选 12、14、16、18。半载竞争进程占用 12–15，两个布局面临的竞争不同，必须单列满载结果。
 
 只让采集域与主进程共享 CPU 18 的配置见[回执](../applications/autodrive/processes-receipt-shared-capture.yaml)与[磁盘](../applications/autodrive/processes-page-shared-capture.yaml)。同时选择采集、感知的配置见[回执双域](../applications/autodrive/processes-receipt-shared-sensors.yaml)与[磁盘双域](../applications/autodrive/processes-page-shared-sensors.yaml)。两者的驾驶域均保留 CPU 12–19。

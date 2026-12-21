@@ -283,6 +283,13 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(subset+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(mask+"[0]\n  stream_shared_dispatchers: [x]")));
     CHECK(std::holds_alternative<Diagnostic>(parse(sharing+"separate\n  stream_shared_dispatchers: [x]")));
+    const std::string exclude = "\n  stream_exclude_dispatcher_lanes: ";
+    CHECK(std::get<ProcessLayout>(parse(subset+"[y]"+exclude+"[cpu]")).stream_exclude_dispatcher_lanes==
+          std::set<std::string>{"cpu"});
+    for (auto invalid : {"[]","null","io","[io]","[cpu,cpu]","[bad]","[y]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(subset+"[y]"+exclude+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(sharing+"separate"+exclude+"[io]")));
+    CHECK(std::get<ProcessLayout>(parse(sharing+"shared"+exclude+"[io,cpu]")).stream_exclude_dispatcher_lanes.size()==2);
     const std::string first_dispatch = "{x: [io], y: [cpu]}\n  stream_start_on_dispatch: ";
     CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_start_on_dispatch.empty());
     const auto mixed = first_dispatch+"[x]\n  stream_notify_after_ready: ";

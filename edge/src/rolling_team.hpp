@@ -88,6 +88,8 @@ public:
     bool ready() const { return warmed; }
     std::optional<Diagnostic> start(const TemplateGraph& graph,bool notify_after_ready=false,
                                     bool on_dispatch=false);
+    // Startup only, after explicit worker settings, before the first submission.
+    std::optional<Diagnostic> exclude_cpus(const std::string& lane,const std::set<int>& excluded);
     void submit(const std::string& lane,std::function<void()> job,bool prepared=false,
                 Assignment* first=nullptr);
     bool notifications_pending() const { return !pending.empty(); }
