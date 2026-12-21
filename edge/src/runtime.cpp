@@ -9,6 +9,8 @@
 #include "storage.hpp"
 #include "rolling_team.hpp"
 #include "cpu_wait.hpp"
+#include "thread_reading.hpp"
+#include <sched.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -96,6 +98,22 @@ using namespace ipc;
 using namespace std::chrono;
 using Clock = steady_clock;
 Time now() { return duration_cast<microseconds>(Clock::now().time_since_epoch()).count(); }
+
+template<class Fn>
+void observe_operation(OpeningTrace::Operation& trace,Fn fn) {
+    detail::ThreadReading before,after;
+    trace = {};
+    const auto start = Clock::now();
+    trace.begin_cpu = sched_getcpu();
+    const bool sampled = before.sample();
+    fn();
+    const bool measured = sampled && after.sample();
+    trace.end_cpu = sched_getcpu();
+    const auto finish = Clock::now();
+    trace.begin = duration_cast<microseconds>(start.time_since_epoch()).count();
+    trace.end = duration_cast<microseconds>(finish.time_since_epoch()).count();
+    if (measured) after.record(before,duration_cast<nanoseconds>(finish-start).count(),trace);
+}
 
 struct Link {
     const Channel& channel;
@@ -199,6 +217,7 @@ struct Peer {
     detail::ReceiptState receipts;
     Inbox timing_inbox;
     Time deadline = 0;
+    bool audit_sends = false;
 
     Status apply(const Message& m,Time activation) {
         const auto received = now();
@@ -208,6 +227,7 @@ struct Peer {
             if (m.kind==Kind::Register && link.seq==0) {
                 report.registered_us = m.sent_at;
                 report.register_received_us = received;
+                if (audit_sends) report.register_cpu = sched_getcpu();
                 return link.send(Kind::Load,0,{},0,false,&report.load_sending_us);
             }
             if (m.kind!=Kind::Ready || link.seq!=1) return Status::Invalid;
@@ -224,7 +244,11 @@ struct Peer {
             report.drained_received_us = received;
             return link.send(Kind::Stop);
         }
-        if (m.kind==Kind::Stopped) report.stopped_received_us = received;
+        if (m.kind==Kind::Stopped) {
+            report.stopped_sent_us = m.sent_at;
+            report.stopped_received_us = received;
+            if (audit_sends) report.stopped_cpu = sched_getcpu();
+        }
         if (m.kind==Kind::Progress) report.delivery_us.push_back(now()-m.sent_at);
         return Status::Ok;
     }
@@ -512,12 +536,13 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 }
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
-                                  milliseconds lead,const ActivationGuard& guard,Time stop_poll_us) {
+                                  milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
     if (stop_poll_us<0 || stop_poll_us>1000) return {};
     window->stop_poll_us = stop_poll_us;
+    if (audit_sends) for (auto& peer : window->peers) peer.audit_sends = true;
     auto result = RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
     if (result.status==Status::Ok) {
         // Only retain inert plan/ledger storage. Do not extend any channel
@@ -647,9 +672,14 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     }
     Message m{};
     Time registered = 0;
-    auto status = link.send(Kind::Register,0,{},0,false,&registered);
     auto* opening = rotation ? rotation->polling.opening : nullptr;
-    if (opening) rotation->preparation.register_sent = now();
+    Status status;
+    if (opening) {
+        observe_operation(rotation->preparation.registration,[&] {
+            status = link.send(Kind::Register,0,{},0,false,&registered);
+            rotation->preparation.register_sent = now();
+        });
+    } else status = link.send(Kind::Register,0,{},0,false,&registered);
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
     Time activation = 0, load_received = 0, activate_received = 0;
@@ -772,7 +802,12 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         notify(Kind::Drained);
     }
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);
-    if (status == Status::Ok) notify(Kind::Stopped);
+    if (status==Status::Ok && opening && prepared) {
+        // The Master can consume the shared opening as soon as Stopped
+        // is sent. Never write the shared cell on this side of Drained.
+        observe_operation(rotation->last_stop,[&] { notify(Kind::Stopped); });
+        observe_operation(rotation->last_close,[&] { channel.close(); });
+    } else if (status==Status::Ok) notify(Kind::Stopped);
     return {status,std::move(execution)};
 }
 

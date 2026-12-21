@@ -624,6 +624,27 @@ worker_rows = pressure.parse(extended, False, 2, {}, 3, 0, activation=True)["tra
 assert worker_rows[0]["domains"][0]["preparation"]["previous_served_us"] is None
 assert worker_rows[1]["domains"][0]["preparation"]["activity"]["involuntary"] == 1
 assert worker_rows[1]["domains"][1]["preparation"]["activity"] is None
+# The sender may return before or after the Master observes Stopped.
+cold_send = (cold_workers.rstrip()+b" sends 1 2 3 4 -47 -43 2 3 3500 0 1"
+             b" 2 -1 7 4 -46 -44 -1 -1 -1 -1 -1\n")
+hot_send = (hot_workers.rstrip()+b" sends 1 3 1 24 10 13 3 3 1100 0 1 4 4 2 3 150 0 0 4 4 3 3 100 0 0"
+            b" 2 9 4 25 11 12 8 9 350 1 0 4 5 7 7 820 1 0 5 5 7 7 0 0 0\n")
+sent = cold_send+hot_send+traced
+sent_windows = pressure.parse(sent, False, 2, {}, 3, 0, activation=True)["transitions"]
+assert sent_windows[0]["domains"][1]["sends"]["registration"]["activity"] is None
+assert sent_windows[1]["domains"][0]["sends"]["previous_close"]["activity"]["cpu_ns"] == 100
+for bad in (cold_send+hot_workers+traced, cold_workers+hot_send+traced,
+            sent.replace(b"sends 1 2", b"sends 2 2"), sent.replace(b"1 2 3 4 -47", b"1 2 3 5 -47"),
+            sent.replace(b"1 3 1 24", b"1 3 1 26"), sent.replace(b"3 3 1100", b"3 -2 1100"),
+            sent.replace(b"10 13 3 3", b"10 12 3 3"), sent.replace(b"4 5 7 7", b"4 6 7 7"),
+            sent.replace(b"5 5 7 7", b"4 5 7 7"), sent.replace(b"3500 0 1", b"5000 0 1"),
+            sent.replace(b"150 0 0", b"150 0"), sent.replace(b"820 1 0", b"820 -1 0")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid send evidence accepted")
 last_drain = cold_workers.replace(b"-20 1 4 6", b"-20 1 5 6")
 polled = last_drain.rstrip()+b" stop_poll 2 55 4 1\n"+hot_workers+traced
 stop = pressure.parse(polled, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]
@@ -700,6 +721,12 @@ with TemporaryDirectory() as tmp:
             replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
         assert pressure.summarize(activated, replay) == data["groups"]
         import stream_activation
+        observed, = stream_activation.samples([dict(parsed_transitions, transitions=sent_windows, deployment="a")],
+                                                {"c/0": (20, 2)}, "c", 1, worker=1)
+        ops = observed["worker"]["operations"]
+        assert ops["register"]["master_cpu"] == 3 and ops["register"]["end_after_receive_us"] == 1
+        assert ops["stopped"]["master_cpu"] == 3 and ops["stopped"]["end_after_receive_us"] == -1
+        assert ops["after_close_us"] == 0 and ops["close"]["activity"]["cpu_ns"] == 100
         path = stream_activation.worker_path(worker_rows[1], 1)
         assert path["wait_lead_us"] == 5 and path["retirement_us"] == 0
         assert path["register_return_us"] == 3 and path["activity"]["cpu_ns"] == 300

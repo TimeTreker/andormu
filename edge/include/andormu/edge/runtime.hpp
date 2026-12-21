@@ -30,6 +30,8 @@ struct DomainReport {
     // attempt, even when the channel or the recovery deadline rejects it.
     Time register_received_us = 0, load_sending_us = 0, ready_received_us = 0;
     Time activate_sending_us = 0, drained_received_us = 0, stopped_received_us = 0;
+    Time stopped_sent_us = 0;
+    int register_cpu = -1, stopped_cpu = -1; // Master at acceptance, opening audit only
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling

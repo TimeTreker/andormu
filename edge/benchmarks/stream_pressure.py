@@ -448,11 +448,54 @@ def worker_preparation(fields, window, previous):
                                      activity=activity)
 
 
+def send_trace(fields, window, previous):
+    """Join the previous Stopped and descriptor close only on the next drain."""
+    width = 25 if previous else 11
+    if len(fields) != width*len(window["domains"]):
+        raise ValueError("incomplete send trace")
+
+    def operation(values, low, high):
+        start, end, first, last, *usage = values
+        if (not low <= start <= end <= high or not -1 <= first < 2**31 or not -1 <= last < 2**31):
+            raise ValueError("invalid operation interval or CPU")
+        # Cold registration can precede the logical origin.
+        return dict(begin_us=start, end_us=end, begin_cpu=first, end_cpu=last,
+                    activity=thread_activity(usage, 0, end-start))
+
+    for i, domain in enumerate(window["domains"]):
+        key, register_cpu, stopped_cpu, stopped_sent, *values = map(int, fields[i*width:(i+1)*width])
+        if (key != domain["domain"] or not -1 <= register_cpu < 2**31 or not -1 <= stopped_cpu < 2**31 or
+                not domain["drained_received_us"] <= stopped_sent <= domain["stopped_received_us"]):
+            raise ValueError("invalid Master send observation")
+        p = domain["preparation"]
+        reg = operation(values[:7], p["planned_us"], p["load_waiting_us"])
+        if not reg["begin_us"] <= domain["registered_us"] <= p["register_sent_us"] <= reg["end_us"]:
+            raise ValueError("unmatched Register")
+        sends = dict(register_cpu=register_cpu, stopped_cpu=stopped_cpu, stopped_sent_us=stopped_sent,
+                     registration=reg)
+        if previous:
+            prior = previous["domains"][i]
+            served = p["previous_served_us"]
+            stop = operation(values[7:14], prior["drained_received_us"], served)
+            if not stop["begin_us"] <= prior["sends"]["stopped_sent_us"] <= stop["end_us"]:
+                raise ValueError("unmatched Stopped")
+            sends.update(previous_stop=stop, previous_close=operation(values[14:], stop["end_us"], served))
+        domain["sends"] = sends
+
+
 def activation_row(line, previous):
     """Parse one drained window. Worker branches can overlap each other and planning."""
     fields = line.split()
     if len(fields) < 11:
         raise ValueError("short activation row")
+    sends = None
+    if "sends" in fields:
+        mark = fields.index("sends")
+        fields, sends = fields[:mark], fields[mark+1:]
+        if "workers" not in fields:
+            raise ValueError("missing send context")
+    if previous and ("sends" in previous["domains"][0]) != (sends is not None):
+        raise ValueError("inconsistent send trace")
     stop_fields = None
     if "stop_poll" in fields:
         mark = fields.index("stop_poll")
@@ -499,6 +542,8 @@ def activation_row(line, previous):
         barrier = d["activate_sending_us"]
     if worker_fields is not None:
         worker_preparation(worker_fields, result, previous)
+    if sends is not None:
+        send_trace(sends, result, previous)
     if stop_fields is not None:
         domain, until, attempts, received = map(int, stop_fields)
         if (not 1 <= domain <= n or not 0 <= attempts < 2**64 or received not in (0, 1) or

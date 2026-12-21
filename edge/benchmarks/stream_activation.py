@@ -8,6 +8,24 @@ from pathlib import Path
 from stream_pressure import summarize
 
 
+def send_path(prior, current):
+    """Signed receiver-relative endpoints, plus independent worker activity."""
+    def interval(sample, receiver=None, received=None):
+        first, last = sample["begin_cpu"], sample["end_cpu"]
+        value = dict(elapsed_us=sample["end_us"]-sample["begin_us"], activity=sample["activity"],
+                     begin_cpu=first, end_cpu=last)
+        if receiver is not None:
+            value.update(master_cpu=receiver, end_after_receive_us=sample["end_us"]-received)
+        return value
+
+    sends = current["sends"]
+    stop, close = sends["previous_stop"], sends["previous_close"]
+    return dict(register=interval(sends["registration"], sends["register_cpu"], current["register_received_us"]),
+                stopped=interval(stop, prior["sends"]["stopped_cpu"], prior["stopped_received_us"]),
+                before_close_us=close["begin_us"]-stop["end_us"], close=interval(close),
+                after_close_us=current["preparation"]["previous_served_us"]-close["end_us"])
+
+
 def worker_path(window, domain):
     """Disjoint wall intervals through Ready. Clip overlaps, keep full send time separately."""
     if type(domain) is not int or not 1 <= domain <= len(window["domains"]):
@@ -108,6 +126,9 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                 served = windows[j]["domains"][worker-1]["preparation"]["previous_served_us"]
                 row["worker"] = dict(path, served_after_stopped_us=served-stopped,
                                      previous_stop_poll=prior.get("stop_poll"))
+                current = windows[j]["domains"][worker-1]
+                if "sends" in current:
+                    row["worker"]["operations"] = send_path(prior["domains"][worker-1], current)
             if consumer is not None:
                 row["consumers"] = affected[task]
             result.append(dict(run=i, window=j, task=task, domain=domain, **row))

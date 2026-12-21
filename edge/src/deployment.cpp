@@ -934,6 +934,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 sample.waiting = duration_cast<microseconds>(waiting.time_since_epoch()).count();
                 if (!first) {
                     sample.previous_served = duration_cast<microseconds>(served.time_since_epoch()).count();
+                    sample.previous_stop = rotation.last_stop;
+                    sample.previous_close = rotation.last_close;
                     if (sampled) after.record(before,duration_cast<nanoseconds>(waiting-served).count(),sample);
                 }
             }
@@ -1592,7 +1594,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
             };
             if (openings.data()) frame.transition.supervising = now_us();
             frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm,
-                                          more ? layout.stream_stop_poll_us : 0);
+                                          more ? layout.stream_stop_poll_us : 0,openings.data()!=nullptr);
             if (openings.data()) frame.transition.supervised = now_us();
             if (promoting && hooks.takeover_trace) {
                 auto& trace = *hooks.takeover_trace;

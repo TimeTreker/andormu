@@ -429,6 +429,7 @@ void exercise(Fault f) {
     Time count = 0, origin = 0;
     StreamHooks hooks;
     Time previous_retiring = 0;
+    std::map<std::uint64_t,Time> previous_stop;
     hooks.audit_locks = f==Fault::Drop;
     hooks.audit_receipts = !hooks.audit_locks;
     hooks.audit_bindings = true;
@@ -473,6 +474,21 @@ void exercise(Fault f) {
             CHECK(prep.sending<=t.prepare_received && t.prepare_received<=prep.planned);
             CHECK(prep.planned<=domain.registered_us && domain.registered_us<=prep.register_sent);
             CHECK(prep.register_sent<=prep.load_waiting && prep.load_waiting<=t.load_received);
+            CHECK(domain.register_cpu>=-1 && domain.stopped_cpu>=-1);
+            CHECK(domain.drained_received_us<=domain.stopped_sent_us && domain.stopped_sent_us<=domain.stopped_received_us);
+            const auto& reg = prep.registration;
+            CHECK(prep.planned<=reg.begin && reg.begin<=domain.registered_us);
+            CHECK(prep.register_sent<=reg.end && reg.end<=prep.load_waiting);
+            if (i) {
+                CHECK(prep.previous_stop.begin<=previous_stop.at(id) && previous_stop.at(id)<=prep.previous_stop.end);
+                CHECK(prep.previous_stop.end<=prep.previous_close.begin && prep.previous_close.end<=prep.previous_served);
+            } else CHECK(!prep.previous_stop.begin && !prep.previous_close.begin);
+            for (const auto& op : {reg,prep.previous_stop,prep.previous_close}) {
+                CHECK(op.begin<=op.end && op.begin_cpu>=-1 && op.end_cpu>=-1);
+                if (op.cpu_ns>=0) CHECK(op.cpu_ns<(op.end-op.begin+1)*1000 && op.voluntary>=0 && op.involuntary>=0);
+                else CHECK(op.cpu_ns==-1 && op.voluntary==-1 && op.involuntary==-1);
+            }
+            previous_stop[id] = domain.stopped_sent_us;
             if (prep.cpu_ns>=0) {
                 CHECK(i && prep.cpu_ns<(prep.waiting-prep.previous_served+1)*1000);
                 CHECK(prep.voluntary>=0 && prep.involuntary>=0);

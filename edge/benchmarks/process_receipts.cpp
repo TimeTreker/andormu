@@ -102,6 +102,22 @@ int main(int argc,char** argv) {
                 if (tail.domain)
                     std::cout << " stop_poll " << tail.domain << ' ' << tail.until_us-origin
                               << ' ' << tail.attempts << ' ' << tail.received;
+                std::cout << " sends";
+                auto operation = [&](const OpeningTrace::Operation& op) {
+                    std::cout << ' ' << op.begin-origin << ' ' << op.end-origin << ' '
+                              << op.begin_cpu << ' ' << op.end_cpu << ' '
+                              << op.cpu_ns << ' ' << op.voluntary << ' ' << op.involuntary;
+                };
+                for (const auto& [id,d] : frame.runtime.domains) {
+                    const auto& p = frame.openings.at(id).preparation;
+                    std::cout << ' ' << id << ' ' << d.register_cpu << ' ' << d.stopped_cpu
+                              << ' ' << d.stopped_sent_us-origin;
+                    operation(p.registration);
+                    if (index) {
+                        operation(p.previous_stop);
+                        operation(p.previous_close);
+                    }
+                }
                 std::cout << '\n';
             }
             struct Inputs {
