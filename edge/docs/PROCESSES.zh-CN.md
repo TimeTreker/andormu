@@ -347,6 +347,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 回执探针仅在第一条登记触发时为 `register_poll` 四个数字追加 `first`。核查起点、预算、非阻塞尝试数和在这些尝试中受理的登记数。首批不计入后两项，同一成功轮询可以接收多个域。
 
+500 微秒主机对照使用回执[监督入口](../applications/autodrive/processes-receipt-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-receipt-register-first.yaml)，磁盘[监督入口](../applications/autodrive/processes-page-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-page-register-first.yaml)。均为实验布局，生产默认保持关闭。
+
 [同时启用两段轮询](../applications/autodrive/processes-receipt-register-ready.yaml) 时，按 poll 入口分段。收齐登记之前，已完成登记的域也可能发来 Ready。即使一批同时收到最后一份 Register 和其他域的 Ready，该批也只计一次登记轮询。激活行 `register_poll` 依次输出相对起点、截止、尝试数、通过非阻塞调用取得的有效登记数。后一阶段 `ready_poll` 仅统计收齐登记后新发起的调用。进展期限、凭据、全部域 Ready 屏障与逐域授权不变。磁盘接管对照使用[仅登记](../applications/autodrive/processes-page-register.yaml)与[登记加就绪](../applications/autodrive/processes-page-register-ready.yaml)。
 
 [主进程等齐 Ready](../applications/autodrive/processes-receipt-ready.yaml)可配置 `stream_ready_poll_us`，默认 0，最大 1000 微秒且小于最短窗口。非零时纳入恢复签名。仅在本次连续部署的第二窗及以后启用，冷启动和接管首窗均不启用。在主进程收到全部已鉴权的 Register 并成功发送最后一份 Load 后，利用原监督循环短暂进行零超时 poll。全部域共用一次预算，从最后一次受理 Register 的时戳起算，包括发送、抢占、重试和处理其他域的开销。每次检查仍按原进展期限，预算耗尽即恢复阻塞等待。必须收到每个域的有效 Ready 才允许激活。重复登记不能重置预算，故障和迟到仍按原规则处理。
