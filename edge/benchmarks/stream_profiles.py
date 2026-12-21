@@ -1,0 +1,97 @@
+"""Compare two process layouts on the same hot takeover probe and device."""
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+from statistics import median
+import sys
+
+if __package__:
+    from .stream_boundary import summarize
+else:
+    from stream_boundary import summarize
+
+
+def distribution(samples):
+    ordered = sorted(samples)
+    n = len(ordered)
+    return dict(n=n, median=median(ordered), p95=ordered[(95*n-1)//100], maximum=ordered[-1])
+
+
+def profile(rows):
+    # One failure can generate multiple receipts on the same node. Keep
+    # module incidence separate from the event count and the trial total.
+    affected, events, costs = Counter(), Counter(), defaultdict(list)
+    committed = passed = traced = 0
+    for row in rows:
+        if row["result"] == "no_cut":
+            if "timing_details" in row:
+                traced += 1
+                nodes = []
+                for event in row["timing_details"]:
+                    name, _, tick = event["task"].rpartition("/")
+                    nodes.append(name if name and tick.isdecimal() else event["task"])
+                affected.update(set(nodes))
+                events.update(nodes)
+            continue
+        committed += 1
+        passed += int(row["passed"])
+        for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
+            if row[field] >= 0:
+                costs[field].append(row[field])
+        saves = row.get("barriers", {}).get("save", [])
+        if saves and "seal" in saves[-1]:
+            costs["seal_sync_us"].append(saves[-1]["seal"]["elapsed_us"])
+        intent = row.get("standby_intent")
+        if intent and intent["directory_begin_us"] >= 0 and intent["directory_end_us"] >= 0:
+            costs["intent_directory_us"].append(intent["directory_end_us"] - intent["directory_begin_us"])
+    return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
+                timing_attempts=dict(affected), timing_events=dict(events),
+                latency={k: distribution(v) for k, v in costs.items()})
+
+
+def compare(lines):
+    records = iter(lines)
+    reference = None
+    layouts = defaultdict(list)
+    for line in records:
+        header = json.loads(line)
+        digests = header["sha256"]
+        a, b = digests["processes"], digests["alternate_processes"]
+        if (header["mode"] != "hot" or digests["binary"] != digests["binary_b"] or
+                not a or not b or a == b):
+            raise ValueError("expected a hot comparison of two layouts using the same binary")
+        # Apart from order, round count and series label, require identical
+        # inputs, device, audit flags and acceptance threshold across batches.
+        identity = {k: v for k, v in header.items() if k not in ("series", "rounds")}
+        identity["sha256"] = dict(digests, processes=min(a, b), alternate_processes=max(a, b))
+        if reference is not None and identity != reference:
+            raise ValueError("mixed captures")
+        reference = identity
+        batch = [line]
+        for _ in range(header["rounds"] + 1):
+            batch.append(next(records, ""))
+        # Validate the schedule, events, intervals and totals before grouping.
+        _, = summarize(batch, timing=True, trace_slack=True, exits=True, sync_threshold_us=2000)
+        for row in map(json.loads, batch[1:-1]):
+            layouts[a if row["layout"] == "a" else b].append(row)
+    if reference is None:
+        raise ValueError("missing capture")
+    return {key: profile(rows) for key, rows in layouts.items()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capture", type=Path)
+    args = parser.parse_args()
+    try:
+        with args.capture.open(encoding="utf-8") as source:
+            reports = compare(source)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(reports, sort_keys=True, indent=2))
+    return 0 if all(r["attempts"] == r["passed"] for r in reports.values()) else 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -644,6 +644,42 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             read(first, dict(result="no_cut", index=1, exit=3, passed=False))
 
+    def test_layout_profiles(self):
+        from stream_profiles import compare, distribution
+        from stream_takeover import trial
+        self.assertEqual(distribution([1, 3, 2] + [4]*16 + [7])["p95"], 4)
+        header = dict(rounds=8, max_first_start_us=80, mode="hot", device=1,
+                      sha256=dict(binary="probe", binary_b="probe", processes="x", alternate_processes="y"))
+        rows = []
+        for i in range(8):
+            _, _, tags = trial(i, True, True, "hot")
+            if i == 0:
+                item = dict(parse("no_cut", 3, 80), index=i, exit=3, **tags)
+                validate_trace(item, "cut_failure 1 timing 50 2 2 2 0 0 2 0 0 0 0 0 0 0\n"
+                               "cut_timing 1 0\ncut_event group/a/0 missed_slot 0 -1 -1 50 50\n"
+                               "cut_event group/a/1 missed_slot 80 -1 -1 130 130\n", "hot")
+            else:
+                item = dict(parse(self.sample, 0, 80), index=i, exit=0, **tags)
+                validate_trace(item, "reap_us 90 1100 310", "hot")
+            rows.append(item)
+        totals = dict(counts=dict(no_cut=1, resumed=7), passed=7, checks_pass=False)
+        batch = [header, *rows, totals]
+        reverse = dict(header, sha256=dict(header["sha256"], processes="y", alternate_processes="x"))
+        result = compare(map(json.dumps, batch + [reverse, *rows, totals]))
+        for key in ("x", "y"):
+            self.assertEqual(result[key]["attempts"], 8)
+            self.assertEqual(result[key]["passed"], 7)
+            self.assertEqual(result[key]["timing_attempts"], {"group/a": 1})
+            self.assertEqual(result[key]["timing_events"], {"group/a": 2})
+            self.assertEqual(result[key]["latency"]["save_us"]["n"], 7)
+            self.assertNotIn("seal_sync_us", result[key]["latency"])
+        for bad in (dict(header, device=2), dict(header, max_first_start_us=81),
+                    dict(header, sha256=dict(header["sha256"], binary_b="other"))):
+            with self.assertRaises(ValueError):
+                compare(map(json.dumps, batch + [bad, *rows, totals]))
+        with self.assertRaises(ValueError):
+            compare(map(json.dumps, batch[:-1]))
+
     def test_timing_offsets(self):
         header = dict(rounds=4, max_first_start_us=80, mode="paired", sha256={})
         rows = []

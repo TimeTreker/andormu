@@ -197,6 +197,28 @@ A 为[逐窗执行线程](../applications/autodrive/processes-disk-retire.yaml)�
 
 [小集合追加对照](../review/disk-lane-recheck.jsonl)用 C 检查只保留常驻执行线程的效果。C 从 B 删除 `checkpoint_lanes: per_window`，保留工作进程逐窗规划与封存页提前同步。CPU 12–19 每批 64 次，四批按 A/C、B/C、C/A、C/B 运行。合并第一和第三批，A 与 C 分别提交 41 和 42 次，按时 0/64 和 1/64。合并第二和第四批，B 与 C 分别提交 50 和 44 次，按时 8/64 和 0/64，整组退出中位数分别为 1,869.5 和 2,515.5 µs。无法据此把小集合的首窗回退归因于单个线程选项。保留原默认配置，按目标负载验证各阶段。
 
+## 八个 CPU 的采集争用
+
+以下对照使用 CPU 12–19 的普通调度，考察 100 ms 首窗。两批各 128 次，在第二批反转 A、B 配置。每批使用同一份 Release 探针，原图、`deployment-window-brief.yaml`、Mock 输入和 1,000 µs 首任务启动上限均固定。采用 `stream_takeover.py` 已有的交叉顺序。没有人为固定后台负载，不能外推到目标车机。
+
+[按进程配置复算](../benchmarks/stream_profiles.py)接受两份布局、同一个二进制的直接热备试验。它先检查每批的顺序、计时回执、阶段关系、终态和数目，再用 Processes 文件摘要合并反序批次。主机负载和 CPU 集合不在探针头中，只合并同组试验。命令从 Edge 目录执行。
+
+```sh
+python3 -B benchmarks/stream_profiles.py review/motion-layout.jsonl
+sha256sum applications/autodrive/processes-disk-{workers,motion}.yaml
+```
+
+`timing_attempts` 对未提交的计时明细按节点、每轮去重，`timing_events` 保留同轮多次事件。首窗未提交没有注入故障，恢复窗的失败不混入首窗统计。阶段延迟只统计观察到的样本，P95 使用向上取整的样本位置。未全部通过返回 3。
+
+[首轮原始数据](../review/motion-layout.jsonl)比较[原布局](../applications/autodrive/processes-disk-workers.yaml)和[分开图像与运动采集](../applications/autodrive/processes-disk-motion.yaml)。新布局让相机和激光雷达与各自的预处理共用感知进程，保留原来三个工作进程、所有任务相位和时限。只适用于这些 Mock 算子。
+
+| 布局 | IMU 轮次 / 事件 | 车辆状态轮次 / 事件 | GNSS 轮次 | 已提交 | 按时接管 |
+|---|---|---|---|---|---|
+| 原布局 | 39 / 63 | 24 / 28 | 12 | 78/128 | 6/128 |
+| 分开采集 | 33 / 73 | 24 / 34 | 7 | 79/128 | 8/128 |
+
+IMU 受影响的轮次减少，车辆状态持平，两者总事件数均上升。该布局仅作为后续实验的对照。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
