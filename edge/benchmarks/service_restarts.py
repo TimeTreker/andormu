@@ -1,5 +1,6 @@
 """Inject consecutive losses into a new local CPU Mock test service (Linux pidfd)."""
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -24,7 +25,25 @@ def children(pid):
     return list(map(int, path.read_text().split()))
 
 
-def interrupt(process, binary, state, attempt, role):
+def open_pidfd(pid):
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    # Python may have been built with older headers than the host libc.
+    # Require the same kernel primitive. Never signal an unpinned PID.
+    try:
+        op = ctypes.CDLL(None, use_errno=True).pidfd_open
+    except AttributeError as e:
+        raise OSError("pidfd_open unavailable") from e
+    op.argtypes = (ctypes.c_int, ctypes.c_uint)
+    op.restype = ctypes.c_int
+    fd = op(pid, 0)
+    if fd < 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return fd
+
+
+def interrupt(process, binary, state, attempt, role, worker_count, delay):
     # Never signal a PID from a journal. Discover only descendants of
     # this live supervisor. Pin the chosen process before checking again.
     deadline = time.monotonic() + 8
@@ -35,7 +54,7 @@ def interrupt(process, binary, state, attempt, role):
                 if len(masters) == 1:
                     master = masters[0]
                     workers = children(master)
-                    if len(workers) == 3:
+                    if len(workers) == worker_count:
                         break
             except FileNotFoundError:
                 pass
@@ -43,9 +62,9 @@ def interrupt(process, binary, state, attempt, role):
     else:
         raise RuntimeError("test group did not start")
     target = master if role == "master" else workers[0]
-    fd = os.pidfd_open(target)
+    fd = open_pidfd(target)
     try:
-        time.sleep(.35)
+        time.sleep(delay)
         require(process.poll() is None and children(process.pid) == [master] and
                 children(master) == workers and os.getpgid(master) == os.getpgid(target) == master and
                 all(Path(f"/proc/{pid}/exe").samefile(binary) for pid in [master, *workers]),
@@ -61,10 +80,19 @@ def trial(root, directory, roles, restarts):
     binary = root / "bin/edge_dag"
     configs = [root / "applications/autodrive" / (s + ".yaml")
                for s in ("dag", "deployment", "mock", "processes")]
-    cmd = [sys.executable, root / "tools/service.py", binary, *configs, "--windows", "30",
+    return exercise(binary, root / "tools/service.py", configs, directory, roles, restarts,
+                    windows=30, worker_count=3, task_count=2392, delay=.35)
+
+
+def exercise(binary, supervisor, configs, directory, roles, restarts, *,
+             windows, worker_count, task_count, delay):
+    require(roles and all(r in ("master", "worker") for r in roles) and
+            restarts <= len(roles) <= restarts + 1, "invalid injection sequence")
+    cmd = [sys.executable, supervisor, binary, *configs, "--windows", str(windows),
            "--restarts", str(restarts), "--state", directory]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-        losses = [interrupt(process, binary, directory, i, role) for i, role in enumerate(roles)]
+        losses = [interrupt(process, binary, directory, i, role, worker_count, delay)
+                  for i, role in enumerate(roles)]
         out, err = process.communicate(timeout=40)
     require(process.returncode in (0, 1, 3) and out and not err, (out, err))
     event = json.loads(out)
@@ -119,17 +147,19 @@ def trial(root, directory, roles, restarts):
             len(set(sessions)) == attempts, "inconsistent retry history")
     result = dict(restarts=restarts, losses=reaped, sessions=sessions, terminal=event,
                   journal_sha256=sha(head), binary_sha256=sha(binary),
-                  supervisor_sha256=sha(root / "tools/service.py"))
+                  supervisor_sha256=sha(supervisor))
     if not exhausted:
         rows = (directory / f"master-{restarts}.jsonl").read_bytes().splitlines()
         *workers, summary = map(json.loads, rows)
         elapsed = event["activation_us"]-losses[0][0]
         last = event["activation_us"]-losses[-1][0]
-        require(0 < last < elapsed and event["session"] == sessions[-1]
+        require(0 < last and (last == elapsed if len(roles) == 1 else last < elapsed)
+                and event["session"] == sessions[-1]
                 and event["recovery_us"] == elapsed-reaped[0]["signal_to_observation_us"] and
-                len(workers) == 3 and all(w["stopped"] and w["session"] == sessions[-1]
-                                          and w["activation_us"] == event["activation_us"] for w in workers)
-                and sum(w["tasks"] for w in workers) == summary["tasks"] == 2392 and
+                len(workers) == worker_count and all(
+                    w["stopped"] and w["session"] == sessions[-1]
+                    and w["activation_us"] == event["activation_us"] for w in workers)
+                and sum(w["tasks"] for w in workers) == summary["tasks"] == task_count and
                 summary["timing_pass"] == (process.returncode == 0), "invalid fresh activation")
         # Signed residual. A suspended supervisor can stamp 'running'
         # after its independent child has already begun execution.
@@ -149,7 +179,7 @@ def main():
     parser.add_argument("output", type=Path, help="new test directory")
     args = parser.parse_args()
     root = args.candidate.resolve(strict=True)
-    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+    if not hasattr(signal, "pidfd_send_signal"):
         parser.error("Linux pidfd support required")
     args.output.mkdir(mode=0o700)
     passed = True

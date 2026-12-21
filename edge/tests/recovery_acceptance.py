@@ -1,0 +1,96 @@
+"""Separate recovery evidence from timing, with real Linux CPU Mock process losses."""
+import json
+import signal
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+bench = Path(__file__).resolve().parents[1] / "benchmarks"
+sys.path.insert(0, str(bench))
+from recovery_acceptance import fresh, seamless, verdict
+from stream_takeover import parse, validate_trace
+
+
+def reject(fn, *args):
+    try:
+        fn(*args)
+    except ValueError:
+        return
+    raise AssertionError("accepted invalid evidence")
+
+
+def sample(role, elapsed):
+    return dict(losses=[dict(role=role)], last_signal_to_activation_us=elapsed,
+                terminal=dict(state="timing_failed"), summary=dict(timing_pass=False))
+
+
+for limit in (100000, 1000000):
+    plan = dict(restart_limit_us=limit)
+    rows = [sample("master", limit), sample("worker", limit-1)]
+    score = fresh(plan, rows, 1)
+    assert score["recovery_pass"] and score["strict_timing_passed"] == 0
+    rows[0] = sample("master", limit+1)
+    assert not fresh(plan, rows, 1)["recovery_pass"]
+    reject(fresh, plan, rows[::-1], 1)
+    reject(fresh, plan, rows, 2)
+    rows[0]["terminal"]["state"] = "blocked"
+    reject(fresh, plan, rows, 1)
+assert verdict(2, 0, 0, 0)["all_injected_passed"] is None
+assert not verdict(2, 1, 1, 1)["recovery_pass"]
+reject(verdict, 0, 0, 0, 0)
+reject(verdict, 1, 0, 1, 1)
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    capture = root / "takeover.jsonl"
+    header = dict(rounds=2, max_first_start_us=1000, mode="hot", sha256={})
+    first = dict(parse("cut 3000 300 200 120 60 1500 hot 80000 200 350 110 resumed 1000 1000",
+                       0, 1000), index=0, exit=0)
+    validate_trace(first, "reap_us 90 1100 310", "hot")
+    last = dict(result="no_cut", index=1, exit=3, passed=False, failed_version=1)
+    totals = dict(counts=dict(no_cut=1, resumed=1), passed=1, checks_pass=False)
+    lines = list(map(json.dumps, (header, first, last, totals)))
+    capture.write_text("\n".join(lines))
+    score = seamless(capture, 2, 3)
+    assert score["all_injected_passed"] and not score["recovery_pass"]
+    assert score["not_injected"] == score["within_budget"] == 1
+    reject(seamless, capture, 2, 0)
+    capture.write_text("\n".join(lines[:-1]))
+    reject(seamless, capture, 2, 3)
+
+    if not hasattr(signal, "pidfd_send_signal"):
+        sys.exit(77)
+
+    def write(kind, spec):
+        path = root / (kind + ".yaml")
+        path.write_text(f"apiVersion: andormu.edge/v1\nkind: {kind}\nname: probe\nrevision: 1\nspec:\n" + spec)
+        return path
+
+    dag = write("DAG", """  nodes:
+    x: {operator: measure, source: true, period: 100000, budget: 50000, deadline: 90000, output: Count}
+    y: {operator: measure, source: true, period: 100000, budget: 50000, deadline: 90000, output: Count}
+""")
+    dep = write("Deployment", """  clock_epoch: 1
+  calibration: 1
+  window_us: 100000
+  lanes: {x: first, y: second}
+""")
+    mock = write("Mock", "  operators: {measure: {number: tick}}")
+    layout = write("Processes", "  processes: {alpha: [first], beta: [second]}")
+    policy = write("Acceptance", "  timing: strict\n  recovery: standard")
+    cmd = [sys.executable, "-B", bench / "recovery_acceptance.py", sys.argv[1], dag, dep, mock,
+           layout, policy, "--directory", root / "run", "--windows", "6"]
+    result = subprocess.run(cmd, capture_output=True, timeout=22)
+    assert result.returncode in (0, 3), result.stderr
+    manifest, master, worker, summary = map(json.loads, result.stdout.splitlines())
+    assert manifest["workers"] == 2 and manifest["windows"] == 6
+    assert summary["injected"] == summary["reactivated"] == 2
+    assert summary["recovery_pass"] == (result.returncode == 0)
+    assert summary["within_budget"] == sum(
+        r["last_signal_to_activation_us"] <= 1000000 for r in (master, worker))
+    for row, role in ((master, "master"), (worker, "worker")):
+        assert row["losses"][0]["role"] == role and len(set(row["sessions"])) == 2
+        assert row["summary"]["tasks"] == 12 and row["restarts"] == 1
+        assert (root / "run" / f"0-{role}" / "head").is_file()
+    assert subprocess.run(cmd, capture_output=True, timeout=4).returncode == 1

@@ -33,12 +33,14 @@ int main(int argc, char** argv) {
 #ifdef __linux__
         && !(mode=="deploy" && (argc==6 || argc==8 || argc==9))
         && !(mode=="stream" && argc>=6 && argc<=11)
+        && !(mode=="acceptance" && argc==10)
 #endif
         ) {
         std::cerr << "usage: edge_dag check|diagram DAG.yaml DEPLOYMENT.yaml\n"
 #ifdef __linux__
                      "       edge_dag deploy DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N [--startup]]\n"
                      "       edge_dag stream DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml [--windows N [--acceptance FILE]] [--audit]\n"
+                     "       edge_dag acceptance DAG.yaml DEPLOYMENT.yaml MOCK.yaml PROCESSES.yaml --windows N --acceptance FILE\n"
 #endif
                      "       edge_dag run DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--receipts]\n"
                      "       edge_dag demo DAG.yaml DEPLOYMENT.yaml MOCK.yaml [--windows N] [--slowdown N]\n"
@@ -56,7 +58,7 @@ int main(int argc, char** argv) {
     if (auto* d = std::get_if<Diagnostic>(&config)) return fail(*d);
     auto& dag = std::get<Dag>(config);
 #ifdef __linux__
-    if (mode=="deploy" || mode=="stream") return deploy_command(dag,argc,argv);
+    if (mode=="deploy" || mode=="stream" || mode=="acceptance") return deploy_command(dag,argc,argv);
 #endif
     if (mode=="demo") return run_demo(std::move(dag),argc,argv);
     if (mode=="run") return continuous(dag,argc,argv);

@@ -87,6 +87,9 @@ if(ANDORMU_EDGE_YAML)
       add_test(NAME dag_acceptance COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_acceptance.py
         $<TARGET_FILE:edge_dag> ${autodrive_dir})
       set_tests_properties(dag_acceptance PROPERTIES TIMEOUT 20)
+      add_test(NAME recovery_acceptance COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/recovery_acceptance.py
+        $<TARGET_FILE:edge_dag>)
+      set_tests_properties(recovery_acceptance PROPERTIES TIMEOUT 35 SKIP_RETURN_CODE 77)
       add_test(NAME dag_stream COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/dag_stream.py
         $<TARGET_FILE:edge_dag> ${autodrive_dir})
       set_tests_properties(dag_stream PROPERTIES TIMEOUT 30)

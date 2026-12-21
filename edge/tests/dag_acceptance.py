@@ -25,6 +25,14 @@ with TemporaryDirectory() as tmp:
         assert s["timing_pass"] == (not verdict["misses"] and not s["timing_events"])
         if level == "strict":
             assert verdict["passed"] == s["timing_pass"]
+    for level, limit in (("standard", 1000000), ("fast", 100000), ("seamless", None)):
+        file.write_text(original.replace("recovery: standard", f"recovery: {level}"))
+        inspect = [binary, "acceptance", *cmd[2:], "--windows", "2", "--acceptance", file]
+        manifest = json.loads(subprocess.check_output(inspect, timeout=3))
+        assert manifest == dict(kind="acceptance", timing="standard", recovery=level,
+                                restart_limit_us=limit, workers=3, tasks=152, windows=2, window_us=100000)
+    inspect[7] = str(2**63 - 1)
+    assert subprocess.run(inspect, timeout=3).returncode == 2
     for bad in ("name: another", "revision: 2", "kind: Deployment"):
         file.write_text(original.replace(next(line for line in original.splitlines()
                                               if line.startswith(bad.split(":")[0] + ":")), bad))

@@ -6,6 +6,7 @@
 #include <csignal>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <string_view>
 #include <sys/random.h>
 
@@ -18,12 +19,13 @@ void interrupt(int) { stopped.store(true,std::memory_order_relaxed); }
 
 int deploy_command(const Dag& dag,int argc,char** argv) {
     const bool stream = std::string_view(argv[1])=="stream";
+    const bool inspect = std::string_view(argv[1])=="acceptance";
     Time windows = stream ? 0 : 1;
     const bool audit = stream && std::string_view(argv[argc-1])=="--audit";
     const int args = argc-(audit ? 1 : 0);
     if (stream && args!=6 && args!=8 && args!=10) return 2;
     std::optional<Acceptance> policy;
-    if (stream && args==10) {
+    if ((stream || inspect) && args==10) {
         if (std::string_view(argv[8])!="--acceptance") return 2;
         std::ifstream file(argv[9]);
         auto parsed = load_acceptance(dag,file);
@@ -57,6 +59,20 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     profile.close();
     layout.close();
     if (auto* d = std::get_if<Diagnostic>(&groups)) return fail(*d);
+    if (inspect) {
+        if (!policy || dag.window_us<=0 || windows>INT64_MAX/dag.window_us) return 2;
+        auto plan = expand(dag.graph,{0,windows*dag.window_us});
+        if (auto* d = std::get_if<Diagnostic>(&plan)) return fail(*d);
+        std::set<std::string> workers;
+        for (const auto& lane : std::get<ProcessLayout>(groups).processes) workers.insert(lane.second);
+        const auto limit = policy->restart_limit_us();
+        std::cout << "{\"kind\":\"acceptance\",\"timing\":\"" << timing_levels.at(static_cast<std::size_t>(policy->timing))
+                  << "\",\"recovery\":\"" << recovery_levels.at(static_cast<std::size_t>(policy->recovery))
+                  << "\",\"restart_limit_us\":" << (limit ? std::to_string(*limit) : "null")
+                  << ",\"workers\":" << workers.size() << ",\"tasks\":" << std::get<Graph>(plan).tasks.size()
+                  << ",\"windows\":" << windows << ",\"window_us\":" << dag.window_us << "}\n";
+        return std::cout.flush() ? 0 : 1;
+    }
     std::uint64_t ids[2];
     if (getrandom(ids,sizeof(ids),0)!=sizeof(ids)) return fail({Error::WorkerUnavailable,{},"run identity"});
     RunId run{ids[0],ids[1],1,1};
