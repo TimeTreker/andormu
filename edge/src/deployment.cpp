@@ -176,6 +176,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.standby_image_presync && !(layout.standby_presync && layout.checkpoint_sealed_4k))
+        return Diagnostic{Error::InvalidProgram,{},"standby image presync requires sealed_4k and directory presync"};
     if (layout.paired_intent_prewrite && !layout.checkpoint_sealed_4k)
         return Diagnostic{Error::InvalidProgram,{},"paired intent prewrite requires sealed_4k"};
     if (layout.prelink_intent && !layout.checkpoint_sealed_4k)
@@ -1225,7 +1227,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","finite_activation_lead_ms","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
-                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
+                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync","standby_image_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
@@ -1241,6 +1243,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (policy!="on_commit" && policy!="on_promotion")
                 return Diagnostic{Error::InvalidProgram,{},"unknown standby_directory_sync"};
             layout.standby_presync = policy=="on_commit";
+        }
+        if (auto sync = doc["spec"]["standby_image_sync"]) {
+            const auto policy = name(sync);
+            if (policy!="on_commit" && policy!="on_promotion")
+                return Diagnostic{Error::InvalidProgram,{},"unknown standby_image_sync"};
+            layout.standby_image_presync = policy=="on_commit";
         }
         if (auto prewrite = doc["spec"]["intent_prewrite"]) {
             const auto policy = name(prewrite);

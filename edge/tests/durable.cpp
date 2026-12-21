@@ -562,6 +562,59 @@ void linked_intent() {
     }
 }
 
+void early_page_sync() {
+    using detail::DurableFile;
+    ipc::wire::Writer first,next;
+    first.bytes.assign(DurableFile::direct_bytes-DurableFile::envelope_bytes,7);
+    next.bytes.assign(first.bytes.size(),8);
+    enum class Change { None, Pending, Image, AfterPromotion, Missing, Small };
+    for (auto change : {Change::None,Change::Pending,Change::Image,
+                        Change::AfterPromotion,Change::Missing,Change::Small}) {
+        Directory dir;
+        auto original = first;
+        if (change==Change::Small) original.bytes.pop_back();
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(original));
+        auto watcher = DurableFile::standby(dir.path);
+        CHECK(watcher);
+        detail::SyncTimes::Span early;
+        if (change!=Change::Missing)
+            CHECK(watcher->presync_directory(&early,true) && early.begin && early.end>=early.begin);
+        CHECK(watcher->load_promoted_page().empty() && !watcher->owned());
+        if (change==Change::Pending) std::ofstream(dir.path+"/pending") << "partial";
+        if (change==Change::Image) CHECK(owner->save(next));
+        owner.reset();
+        detail::PromotionTimes times;
+        CHECK(watcher->promote(&times));
+        CHECK(times.reused==(change==Change::None || change==Change::AfterPromotion || change==Change::Small));
+        if (change==Change::AfterPromotion) CHECK(watcher->save(next));
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = Fault::FileSync;
+        auto loaded = watcher->load_promoted_page();
+        if (change==Change::None) CHECK(loaded==first.bytes && armed==Fault::FileSync);
+        else CHECK(loaded.empty() && armed==Fault::None);
+        // The pin is one-shot, even if the load failed.
+        armed = Fault::FileSync;
+        CHECK(watcher->load_promoted_page().empty() && armed==Fault::None);
+#endif
+        const bool replaced = change==Change::Image || change==Change::AfterPromotion;
+        CHECK(watcher->load_promoted_page()==(replaced ? next.bytes : original.bytes));
+    }
+#ifdef EDGE_TEST_IO_ERRORS
+    for (auto failure : {Fault::FileSync,Fault::DirSync}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(first));
+        auto watcher = DurableFile::standby(dir.path);
+        CHECK(watcher);
+        armed = failure;
+        CHECK(!watcher->presync_directory(nullptr,true) && armed==Fault::None);
+        owner.reset();
+        CHECK(!watcher->promote() && !watcher->owned());
+    }
+#endif
+}
+
 void early_directory_sync() {
     using detail::DurableFile;
     ipc::wire::Writer first,next;
@@ -710,6 +763,7 @@ int main() {
     linked_intent();
     failed_reclaim();
     early_directory_sync();
+    early_page_sync();
     for (bool marker : {false,true}) for (bool checkpoint : {false,true})
         for (bool early : {false,true}) deferred_reclaim(marker,checkpoint,early);
     Directory inspect;

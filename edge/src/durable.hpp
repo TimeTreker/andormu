@@ -91,9 +91,12 @@ public:
     bool save_window(const ipc::wire::Writer&,SyncTimes* times=nullptr,const SealHint& = {});
     // Append implicit zeros only within a private, pre-synced window.
     bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
-    // Only a metadata pin and a directory barrier. No image contents,
-    // ownership or permission to execute until promotion under lease.
-    bool presync_directory(SyncTimes::Span* = nullptr);
+    // Pin metadata and sync the directory. For a sealed commit, optionally
+    // fdatasync its page as well. No contents read or written before lease.
+    bool presync_directory(SyncTimes::Span* = nullptr,bool sealed_page=false);
+    // Consume at most one pinned page barrier. A missing or changed image
+    // still needs fdatasync on the descriptor opened under the lease.
+    ipc::Packet load_promoted_page(ipc::Packet scratch = {});
     bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -112,6 +115,7 @@ private:
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
+    ipc::Packet load_impl(std::size_t,const std::string&,ipc::Packet,bool,int synced_pin) const;
     bool pin_image(int& slot);
     bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
     bool marker_window_ = false, pending_intent_ = false;
@@ -134,6 +138,7 @@ private:
     int retired_ = -1;
     int retired_checkpoint_ = -1;
     int synchronized_image_ = -1;
+    bool page_synced_ = false;
     timespec image_change_{}, directory_change_{}, pending_change_{};
     enum class Stage { Idle, Intent, Ready };
     Stage stage_ = Stage::Idle;

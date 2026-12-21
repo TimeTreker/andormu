@@ -73,6 +73,7 @@ struct ProcessLayout {
     std::set<std::string> stream_exclude_dispatcher_lanes{}; // remove shared dispatcher CPUs from these workers
     Time finite_activation_lead_ms = 50; // fresh deploy only, after the last Ready
     bool checkpoint_lanes_per_window = false; // join lane threads before each worker snapshot
+    bool standby_image_presync = false; // sealed page barrier after an authenticated commit
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

@@ -230,6 +230,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 `TakeoverTrace.presync_begin` 与 `presync_end` 记录提前同步的单调时钟微秒值。`reused_directory_sync` 表示实际复用。复用时锁内 `sync_us` 为 0。报告的 `presync` 与退出阶段重叠，单列展示。
 
+[封存页提前同步](../applications/autodrive/processes-disk-presync.yaml)在逐窗执行线程配置上加 `standby_image_sync: on_commit`。默认 `on_promotion`。开启时必须同时选 `standby_directory_sync: on_commit`、`checkpoint_io: sealed_4k` 和 4,096 字节预留。该策略计入恢复签名。原主组的正文和封存字节仍分别同步，每次激活仍替换新文件。此优化依赖已提交页不再原地改写和独占的受信目录。
+
+备组收到有效提示后，固定镜像并以只读方式打开同一单链接文件。若为完整单页，先执行 `fdatasync`，再同步目录。此时不读取内容。原 `presync_begin` 至 `presync_end` 覆盖两次同步，`reused_directory_sync` 只说明目录屏障是否复用。取得租约后重新按名称打开镜像，核对设备、inode、大小和变更时间。只有目录检查也通过的同一页可以一次性复用提前完成的数据屏障。未收到提示、镜像变化、长度不符或清理过 pending 时，回到锁内同步或拒绝接管。冷恢复始终执行原同步。同步错误不能放行，启动标识、校验和、恢复点、操作员对账、算子恢复与新意图持久化检查保持不变。
+
 [紧凑预留示例](../applications/autodrive/processes-compact.yaml)设置 `checkpoint_reserve_bytes: 8192`。这是包含 58 字节封装的预留文件总长度。省略或 0 保留旧行为，预留 16,384 字节正文。非零范围 59 至 8,388,666，计入部署签名。支持匿名文件且正文短于预留时，默认长度仍用 v2，其他长度用 v3，普通与需对账的检查点分别编码。恢复前校验长度与零填充。无匿名文件、没有预留或记录达到或超过预留时按 v1 写实际长度，正文上限仍为 8 MiB。检查点和后续在途标记的持久化顺序不变。旧版不识别 v3，切换配置或二进制前应排空，保留可匹配的配置和程序。两个预留选项均为试验参数。
 
 [单页直接写入](../applications/autodrive/processes-direct.yaml)与[同长度缓冲写入](../applications/autodrive/processes-page.yaml)均设置 `checkpoint_reserve_bytes: 4096`。前者显式指定 `checkpoint_io: direct_4k`。默认 `buffered`。直接写入仅用于流检查点已预留的 4,096 字节匿名文件。预留不匹配在部署前拒绝，非默认值纳入恢复签名。

@@ -380,7 +380,7 @@ bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times,c
     return true;
 }
 
-bool DurableFile::presync_directory(SyncTimes::Span* span) {
+bool DurableFile::presync_directory(SyncTimes::Span* span,bool sealed_page) {
     if (span) *span = {};
     if (standby_path_.empty() || failed_ || owner_!=getpid() || synchronized_image_>=0)
         return false;
@@ -390,8 +390,26 @@ bool DurableFile::presync_directory(SyncTimes::Span* span) {
     if (synchronized_image_<0 || !regular(synchronized_image_,image) || fstat(dir_,&dir)) return false;
     image_change_ = image.st_ctim;
     directory_change_ = dir.st_ctim;
+    // A primary seals each fresh marker once and replaces the inode before
+    // the next activation. Keep the O_PATH pin until the leased open so even
+    // a replacement between promotion and load cannot borrow this barrier.
     std::chrono::nanoseconds elapsed;
+    SyncTimes::Span page;
+    if (sealed_page && image.st_size==static_cast<off_t>(direct_bytes)) {
+        const int fd = openat(dir_,"image",O_RDONLY|flags);
+        if (fd<0) return false;
+        struct stat opened{};
+        const bool ok = regular(fd,opened) && opened.st_dev==image.st_dev && opened.st_ino==image.st_ino &&
+                        sync_file(fd,span ? &elapsed : nullptr,true,span ? &page : nullptr);
+        if (::close(fd) || !ok) return false;
+        page_synced_ = true;
+    }
     if (!sync_file(dir_,span ? &elapsed : nullptr,false,span)) return false;
+    if (span && page_synced_) {
+        // Wall interval covers both barriers. The directory-only thread
+        // samples cannot describe the combined interval.
+        *span = {page.begin,span->end};
+    }
     failed_ = false;
     return true;
 }
@@ -424,9 +442,11 @@ bool DurableFile::promote(PromotionTimes* times) {
                 regular(synchronized_image_,pinned) && same(pinned.st_ctim,image_change_) &&
                 fstatat(dir_,"image",&current,AT_SYMLINK_NOFOLLOW)==0 &&
                 pinned.st_dev==current.st_dev && pinned.st_ino==current.st_ino;
-        const int fd = synchronized_image_;
-        synchronized_image_ = -1;
-        if (::close(fd)) return false;
+        if (!reuse || !page_synced_) {
+            const int fd = synchronized_image_;
+            synchronized_image_ = -1;
+            if (::close(fd)) return false;
+        }
     }
     if (times) times->syncing = now();
     nanoseconds elapsed;
@@ -613,6 +633,25 @@ bool DurableFile::publish(const ipc::wire::Writer& record,int& staged,bool synce
 
 ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot,
                              ipc::Packet bytes,bool sync_image) const {
+    return load_impl(bound,previous_boot,std::move(bytes),sync_image,-1);
+}
+
+ipc::Packet DurableFile::load_promoted_page(ipc::Packet bytes) {
+    if (!owned() || read_only_) return {};
+    auto result = load_impl(limit,{},std::move(bytes),true,synchronized_image_);
+    if (synchronized_image_>=0) {
+        const int fd = synchronized_image_;
+        synchronized_image_ = -1;
+        if (::close(fd)) {
+            failed_ = true;
+            return {};
+        }
+    }
+    return result;
+}
+
+ipc::Packet DurableFile::load_impl(std::size_t bound,const std::string& previous_boot,
+                                  ipc::Packet bytes,bool sync_image,int synced_pin) const {
     if (!owned() || bound>limit || previous_boot==boot_ ||
         (!previous_boot.empty() && previous_boot.size()!=36)) return {};
     if (sync_image && read_only_) return {};
@@ -630,9 +669,14 @@ ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot
         ::close(fd);
         throw;
     }
-    // A crash after the final seal write can precede its data barrier.
-    // Recovery completes that barrier under the lease before using the cut.
-    const bool ok = (!sync_image || fdatasync(fd)==0) && transfer(fd,bytes,false);
+    // A crash after the seal write can precede its data barrier. Only an
+    // unchanged, still-pinned committed page has completed it in advance.
+    struct stat pinned{};
+    const bool synced = synced_pin>=0 && regular(synced_pin,pinned) &&
+                        st.st_dev==pinned.st_dev && st.st_ino==pinned.st_ino &&
+                        st.st_size==static_cast<off_t>(direct_bytes) &&
+                        st.st_ctim.tv_sec==image_change_.tv_sec && st.st_ctim.tv_nsec==image_change_.tv_nsec;
+    const bool ok = (!sync_image || synced || fdatasync(fd)==0) && transfer(fd,bytes,false);
     if (::close(fd) || !ok) return {};
     ipc::wire::Reader r{bytes};
     const auto& expected = previous_boot.empty() ? boot_ : previous_boot;

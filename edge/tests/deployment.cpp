@@ -425,6 +425,17 @@ int main() {
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  standby_directory_sync: off")));
     auto sealed = parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: sealed_4k");
     CHECK(std::get<ProcessLayout>(sealed).checkpoint_sealed_4k);
+    CHECK(!std::get<ProcessLayout>(sealed).standby_image_presync);
+    const std::string image_policy = "{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096"
+        "\n  checkpoint_io: sealed_4k\n  standby_directory_sync: on_commit\n  standby_image_sync: ";
+    CHECK(std::get<ProcessLayout>(parse(image_policy+"on_commit")).standby_image_presync);
+    CHECK(!std::get<ProcessLayout>(parse(image_policy+"on_promotion")).standby_image_presync);
+    for (auto bad : {"true","[]","off","on_commit\n  standby_image_sync: on_promotion"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(image_policy+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  standby_directory_sync: on_commit"
+        "\n  standby_image_sync: on_commit")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096"
+        "\n  checkpoint_io: sealed_4k\n  standby_image_sync: on_commit")));
     const auto prewrite = "{x: [io,cpu]}"+page+"\n  intent_prewrite: ";
     CHECK(!std::get<ProcessLayout>(sealed).paired_intent_prewrite);
     CHECK(std::get<ProcessLayout>(parse(prewrite+"paired")).paired_intent_prewrite);

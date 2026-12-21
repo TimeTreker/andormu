@@ -692,6 +692,11 @@ void hot_standby(Time restore_poll_us=0) {
     groups.restore_poll_us = restore_poll_us;
     groups.checkpoint_planner_per_window = restore_poll_us!=0;
     groups.standby_presync = restore_poll_us!=0;
+    if (groups.standby_presync) {
+        groups.standby_image_presync = true;
+        groups.checkpoint_sealed_4k = true;
+        groups.checkpoint_reserve_bytes = 4096;
+    }
     groups.checkpoint_lanes_per_window = restore_poll_us!=0;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
@@ -736,6 +741,11 @@ void hot_standby(Time restore_poll_us=0) {
         return launch(dir,next,2,mode,hooks,"counter-v1",groups);
     };
     auto changed = groups;
+    if (groups.standby_image_presync) {
+        changed.standby_image_presync = false;
+        CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
+        changed = groups;
+    }
     changed.restore_poll_us = restore_poll_us ? 0 : 1000;
     CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
     // A false release signal cannot displace the live group.

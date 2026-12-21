@@ -214,6 +214,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.prelink_intent) h.add("prelink-sealed-intent");
     if (layout.paired_intent_prewrite) h.add("paired-sealed-intent-prewrite");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
+    if (layout.standby_image_presync) h.add("standby-image-on-commit");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
         h.add(layout.checkpoint_reserve_bytes);
@@ -298,6 +299,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     direct_4k = layout.checkpoint_direct_4k;
     precreate = layout.checkpoint_precreate;
     sealed = layout.checkpoint_sealed_4k;
+    presync_page = layout.standby_image_presync;
     prelink_intent = layout.prelink_intent;
     paired_intent_prewrite = layout.paired_intent_prewrite;
     defer_marker_reclaim = options.defer_marker_reclaim;
@@ -352,7 +354,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
 
 bool StreamCut::presync_directory(TakeoverTrace* trace) {
     SyncTimes::Span span;
-    if (!standby || !file->presync_directory(trace ? &span : nullptr)) return false;
+    if (!standby || !file->presync_directory(trace ? &span : nullptr,presync_page)) return false;
     if (trace) {
         trace->presync_begin = span.begin;
         trace->presync_end = span.end;
@@ -391,7 +393,8 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         RunId run,const Rings& rings,BoundaryState& b,
                         std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
                         TakeoverTrace* trace) {
-    const auto bytes = file->load(DurableFile::limit,{},std::move(load_buffer),sealed);
+    const auto bytes = hot && presync_page ? file->load_promoted_page(std::move(load_buffer))
+                                          : file->load(DurableFile::limit,{},std::move(load_buffer),sealed);
     if (trace && !bytes.empty()) trace->loaded = now_us();
     Reader r{bytes};
     std::uint64_t stored = 0;
