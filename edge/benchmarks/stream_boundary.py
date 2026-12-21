@@ -393,24 +393,30 @@ def compare_restores(pairs, depth, a, b):
             group[key]["a_faster" if x[key] < y[key] else "b_faster" if x[key] > y[key] else "tie"] += 1
 
 
-def commit_margins(rows):
+def commit_margins(rows, exits=None):
     """Group by signed headroom before observing the old master's exit.
 
     The marker cohort is a subset. Keep earlier rejections in the total
     and never infer a directory duration from a missing observation.
     """
     groups = defaultdict(list)
-    for path, passed, marker in rows:
+    if exits is not None and len(exits) != len(rows):
+        raise ValueError("unmatched exit and commit attempts")
+    for index, (path, passed, marker) in enumerate(rows):
+        exit_row = exits[index] if exits is not None else None
+        if exit_row is not None and (exit_row[0] == "no_cut") != (not path):
+            raise ValueError("unmatched commit status")
         if not path:
             continue  # no_cut has no measured target commit
         band = bisect_left((0, 2000, 2500, 2750, 3000), path["save"])
-        groups[band].append((path, passed, marker))
+        groups[band].append((path, passed, marker, exit_row))
     labels = ("expired", "1_2000", "2001_2500", "2501_2750", "2751_3000", "over_3000")
     result = {}
     for band, samples in sorted(groups.items()):
         times, margins = defaultdict(list), []
         outcomes = Counter()
-        for path, passed, marker in samples:
+        observed_exits = defaultdict(list)
+        for path, passed, marker, exit_row in samples:
             start = path["save"]
             master = path["observer"]
             exited = path["master_exit"]
@@ -421,8 +427,15 @@ def commit_margins(rows):
             times["master_exit"].append(master-exited)
             times["worker_reap"].append(exited-reaped)
             times["commit_to_reap"].append(start-reaped)
+            if exit_row is not None:
+                sample = exit_row[1]
+                if (sample["observer_us"], sample["master_exit_us"], sample["worker_reap_us"],
+                    sample["release_slack_us"]) != (start-master, master-exited, exited-reaped, reaped):
+                    raise ValueError("unmatched commit and exit timing")
             if marker is None:
                 outcomes["untraced"] += 1
+                if exit_row is not None:
+                    observed_exits["untraced"].append(exit_row)
                 continue
             begin, end = marker["directory_begin"], marker["directory_end"]
             if not reaped >= path["restore"] >= begin >= end or (passed and end <= 0):
@@ -437,9 +450,14 @@ def commit_margins(rows):
             outcome = ("expired_before" if begin <= 0 else "crossed" if end <= 0 else
                        "passed" if passed else "rejected_after")
             outcomes[outcome] += 1
-        result[labels[band]] = dict(observed=len(samples), passed=sum(ok for _, ok, _ in samples),
+            if exit_row is not None:
+                observed_exits[outcome].append(exit_row)
+        result[labels[band]] = dict(observed=len(samples), passed=sum(ok for _, ok, _, _ in samples),
                                     outcomes=dict(outcomes), elapsed=duration_stats(times),
                                     directory_margins=slack_stats(margins))
+        if observed_exits:
+            result[labels[band]]["exits_by_outcome"] = {
+                k: exit_stats(items) for k, items in sorted(observed_exits.items())}
     return result
 
 
@@ -488,6 +506,7 @@ def exit_sample(row):
     sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
                                   "reap_us", "release_slack_us")}
     if hint := row.get("retiring_hint"):
+        sample["commit_to_sample_us"] = row["observer_us"] - hint["to_exit_us"]
         sample["sample_to_exit_us"] = hint["to_exit_us"]
         if hint["age_us"] >= 0:
             sample["retiring_hint_age_us"] = hint["age_us"]
@@ -497,6 +516,10 @@ def exit_sample(row):
     # process-wide rusage delta is an additional wall-clock interval.
     notice = row.get("promotion", {}).get("loss_notice_us", -1)
     if notice >= 0:
+        # Alternative endpoints relative to durable commit. These values
+        # overlap observer and exit, and never extend the serial path.
+        sample["commit_to_notice_us"] = row["observer_us"] + notice
+        sample["notice_slack_us"] = row["release_slack_us"] + row["reap_us"] - sample["commit_to_notice_us"]
         sample["master_to_notice_us"] = notice
         sample["notice_to_reap_us"] = row["master_exit_us"] - notice
     if pair := row.get("exit_usage"):
@@ -893,7 +916,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
                 if details := restores.get((side, layout, version)):
                     report["slack"][-1]["standby_restore"] = duration_stats(details)
-                if commits := commit_margins(rows):
+                if commits := commit_margins(rows, exit_rows.get((side, layout, version))):
                     report["slack"][-1]["commit_margin_us"] = commits
                 if margins := restore_margins(rows, exit_rows.get((side, layout, version))):
                     report["slack"][-1]["restore_margin_us"] = margins

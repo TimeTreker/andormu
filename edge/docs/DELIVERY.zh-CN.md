@@ -805,6 +805,8 @@ T346 · [分域准备路径](PROCESSES.zh-CN.md)可区分工作进程等待准�
 
 T347 · [主进程等待最后一个 Stopped](PROCESSES.zh-CN.md)增加 50 微秒试验配置，仅在还有后继且其他域均已确认停止时尝试。默认关闭。保留原超时、通道校验和排空屏障。Release 的 runtime、supervision、stream、deployment、dag_stream 与 stream_cut 共 6 项通过。
 
+T348 · [提交余量与退出通知](PROCESSES.zh-CN.md)复核 4 份既有归档共 1760 次，1050 次到达目标提交。提交余量 2501–2750 微秒的 343 次中，212 次在目录同步时越界，25 次通过。保留无标记的 76 次以及同步开始前和结束后的失败。42 项离线测试通过。
+
 ## 剩余工作
 
 1. [三域激活与控制缺输入](../review/STREAM_LOAD.zh-CN.md)中，45 次满载 GNSS 首次在 Ready 到齐时越界，涉及 494 条控制缺输入。分解 driving 域收到准备命令、发 Register、Master 处理及工作进程发 Ready 之前的等待。优先减少跨进程迟醒，保留三域 Ready 屏障。用相同采样开销和无额外采样的对照检查车辆状态迟交、未发、错槽和控制缺输入。

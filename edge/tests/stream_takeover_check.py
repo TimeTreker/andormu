@@ -698,9 +698,13 @@ class Takeover(unittest.TestCase):
             self.assertEqual(stage, "remaining")
             if notice < 0:
                 self.assertNotIn("notice_to_reap_us", observed)
+                self.assertNotIn("commit_to_notice_us", observed)
+                self.assertNotIn("notice_slack_us", observed)
             else:
                 self.assertEqual(observed["master_to_notice_us"], notice)
                 self.assertEqual(observed["notice_to_reap_us"], 1100-notice)
+                self.assertEqual(observed["commit_to_notice_us"], 90+notice)
+                self.assertEqual(observed["notice_slack_us"], row["release_slack_us"]+1410-notice)
         for flag in (0, 1, None, False):
             with self.assertRaises(ValueError):
                 read(flag)
@@ -732,6 +736,7 @@ class Takeover(unittest.TestCase):
             sample, = read(row)["retiring_hints"]
             self.assertEqual((sample["state"], sample["version"]), (state, 1))
             self.assertEqual(sample["metrics"]["sample_to_exit_us"]["median"], 30)
+            self.assertEqual(sample["metrics"]["commit_to_sample_us"]["median"], 60)
             row["retiring_hint"]["version"] = True
             with self.assertRaises(ValueError):
                 read(row)
@@ -760,6 +765,10 @@ class Takeover(unittest.TestCase):
         groups = report["slack"][0]["restore_margin_us"]
         observed = groups["251_500"]["exit_metrics"]
         self.assertEqual(sum(group["observed"] for group in report["slack"][0]["commit_margin_us"].values()), 2)
+        for bucket in report["slack"][0]["commit_margin_us"].values():
+            exits = bucket["exits_by_outcome"]["untraced"]
+            self.assertEqual(exits["attempts"], bucket["observed"])
+            self.assertNotIn("commit_to_notice_us", exits["metrics"])
         self.assertEqual(observed["worker_2_wait_us"]["median"], 220)
         self.assertEqual(observed["worker_1_wait_us"]["median"], 80)
         self.assertEqual(observed["worker_1_after_master_us"]["median"], 300)
@@ -768,6 +777,7 @@ class Takeover(unittest.TestCase):
         self.assertEqual(groups["501_1000"]["exit_metrics"]["worker_reap_us"]["median"], 310)
         plain, = summarize(lines, trace_slack=True)
         self.assertNotIn("exit_metrics", plain["slack"][0]["restore_margin_us"]["251_500"])
+        self.assertTrue(all("exits_by_outcome" not in g for g in plain["slack"][0]["commit_margin_us"].values()))
         with self.assertRaises(ValueError):
             restore_margins([({}, False, None)], [])
 
@@ -794,6 +804,22 @@ class Takeover(unittest.TestCase):
         self.assertEqual(g["elapsed"]["directory"]["observed"], 4)
         self.assertEqual(g["elapsed"]["shortfall"]["min_us"], 1)
         self.assertEqual(g["directory_margins"]["begin"]["positive"], 3)
+        self.assertNotIn("exits_by_outcome", g)
+        observations = [("no_cut", {})] + [
+            ("remaining", dict(observer_us=1, master_exit_us=20, worker_reap_us=9,
+                               release_slack_us=2570, commit_to_notice_us=i+1))
+            for i in range(5)]
+        attempts = [({}, False, None), *cohort]
+        joined = commit_margins(attempts, observations)["2501_2750"]["exits_by_outcome"]
+        self.assertEqual({k: v["attempts"] for k, v in joined.items()}, g["outcomes"])
+        self.assertEqual(joined["crossed"]["metrics"]["commit_to_notice_us"]["median"], 3)
+        self.assertEqual(joined["passed"]["metrics"]["commit_to_notice_us"]["median"], 5)
+        for incorrect in (observations[:-1], observations[::-1]):
+            with self.assertRaises(ValueError):
+                commit_margins(attempts, incorrect)
+        observations[2][1]["release_slack_us"] -= 1
+        with self.assertRaises(ValueError):
+            commit_margins(attempts, observations)
         for invalid in (sample(2600, (2600, 1)), sample(2600, (1, 2)), sample(2600, (0, 0), True)):
             with self.assertRaises(ValueError):
                 commit_margins([invalid])
