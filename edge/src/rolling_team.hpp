@@ -75,7 +75,8 @@ public:
     static std::optional<Diagnostic> prepare_supervised(LocalScheduler&,Rotation&);
     static const Plan& plan(const LocalScheduler&);
     static void import_history(LocalScheduler&);
-    Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&);
+    Result<CpuReport> run(LocalScheduler&,const CpuHooks&,const Imports&,
+                          OpeningTrace::Preparation* trace=nullptr);
 };
 struct CpuRotation {
     WindowTeam team;

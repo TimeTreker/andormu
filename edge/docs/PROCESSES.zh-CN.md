@@ -297,6 +297,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 对已经采样的压力批次执行 `python3 benchmarks/stream_activation.py <批次目录> gnss 500 --slow-worker-us 1000`，节点门限应取实际配置。`worker_groups` 按部署侧、竞争数和域列出所选后继窗中 Register 发送、Load 等待的 P99、最大耗时和达到指定微秒数的次数。慢样本另计排队增量达到同一时长、CPU 端点变化与未知读数。发送阶段还统计三次 CPU 读数相同以及返回晚于主进程开始发 Load 的次数。需启用 `--audit-worker-queue`，统计不改变运行时限。
 
+启用 `--audit-worker-queue` 时，`ready_work` 记录收到 Load 之后的准备和发送 Ready 两段线程采样。每个域先输出编号、准备和发送排队纳秒、导入开始与结束、提交工作线程任务的开始与结束、Ready 发送返回、开始等待 Activate，再给出两段操作的墙钟起止、CPU 端点和线程活动。时刻为相对逻辑原点的微秒数。冷启动提交后可能还须等待工作线程就绪。兼容无此段的旧批次，同次运行禁止中途改变采样。
+
 工作进程排队审计用 `stream_pressure.py --audit-worker-queue`，同时开启激活采样。对应 `edge_process_receipts --stream-openings --activation --worker-queue` 和 `StreamHooks::audit_worker_queue`。与主进程采样同时使用时在探针中依次传 `--activation --master-queue --worker-queue`。工作进程派生后各自打开当前线程的计数器，每次发送 Register 和接收 Load 时单独取差值。不开启时没有这些文件读取。原进展期限、Load 提示和 Ready 屏障不变，采样开销计入原时限。
 
 激活行的 `worker_queue` 按域列出域号、Register 和 Load 排队增量（纳秒）以及 Load 操作的起止时刻（微秒）、起止 CPU、线程 CPU 耗时（纳秒）和两类切换次数。不可用增量记为 -1，离线为 null。`stream_activation.py --worker N` 的 `worker.operations` 增加 Load 读数，`same_cpu` 仅比较 Register 发送前后与主进程受理时的三个 CPU 编号，不能排除中途迁移。`return_after_load_start_us` 为发送返回时戳减去主进程开始发送 Load 的时戳。正值说明主进程已经开始回复，发送线程才记录返回。

@@ -154,6 +154,16 @@ int main(int argc,char** argv) {
                         std::cout << ' ' << id << ' ' << p.registration.queue_ns << ' ' << p.load.queue_ns;
                         operation(p.load);
                     }
+                    std::cout << " ready_work";
+                    for (const auto& [id,t] : frame.openings) {
+                        const auto& p = t.preparation;
+                        std::cout << ' ' << id << ' ' << p.setup.queue_ns << ' ' << p.ready.queue_ns;
+                        for (auto stamp : {p.importing,p.imported,p.submitting,p.submitted,
+                                           p.ready_returned,p.activate_waiting})
+                            std::cout << ' ' << stamp-origin;
+                        operation(p.setup);
+                        operation(p.ready);
+                    }
                 }
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {

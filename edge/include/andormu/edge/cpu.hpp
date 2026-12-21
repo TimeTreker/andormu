@@ -101,6 +101,11 @@ struct OpeningTrace {
         // Stopped can reach the Master before the sending call returns.
         // Publish those observations only with the next window's drain.
         Operation registration{}, previous_stop{}, previous_close{}, load{};
+        // Worker queue audit only. The Master can receive Ready before
+        // send returns, so keep both dispatcher observations independent.
+        Operation setup{}, ready{};
+        Time importing = 0, imported = 0, submitting = 0, submitted = 0;
+        Time ready_returned = 0, activate_waiting = 0;
     } preparation{};
 };
 

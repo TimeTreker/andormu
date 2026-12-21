@@ -672,6 +672,29 @@ def worker_queue_trace(fields, window):
         d["sends"]["load"] = load
 
 
+def ready_work_trace(fields, window):
+    """Bound the return by the worker's Activate wait, never by Master receipt."""
+    width = 23
+    if len(fields) != width * len(window["domains"]):
+        raise ValueError("incomplete Ready work trace")
+    for i, d in enumerate(window["domains"]):
+        domain, setup_queue, send_queue, *values = map(int, fields[i*width:(i+1)*width])
+        if domain != d["domain"] or not all(-1 <= q < 2**63 for q in (setup_queue, send_queue)):
+            raise ValueError("invalid Ready queue observation")
+        importing, imported, submitting, submitted, returned, waiting = values[:6]
+        setup = operation(values[6:13], d["sends"]["load"]["end_us"], d["ready_sent_us"])
+        ready = operation(values[13:], setup["end_us"], d["activate_received_us"])
+        if not (setup["begin_us"] <= importing <= imported <= submitting <= submitted <= setup["end_us"]
+                and ready["begin_us"] <= d["ready_sent_us"] <= returned <= ready["end_us"]
+                and ready["end_us"] <= waiting <= d["activate_received_us"]):
+            raise ValueError("inconsistent Ready work sequence")
+        setup["queue_ns"] = None if setup_queue == -1 else setup_queue
+        ready["queue_ns"] = None if send_queue == -1 else send_queue
+        d["sends"].update(setup=setup, ready=ready)
+        d["preparation"].update(importing_us=importing, imported_us=imported, submitting_us=submitting,
+                                submitted_us=submitted, ready_returned_us=returned, activate_waiting_us=waiting)
+
+
 def activation_row(line, previous):
     """Parse one drained window. Worker branches can overlap each other and planning."""
     fields = line.split()
@@ -685,6 +708,12 @@ def activation_row(line, previous):
             raise ValueError("missing Master reception context")
     if previous and ("receptions" in previous["domains"][0]) != (receptions is not None):
         raise ValueError("inconsistent Master reception trace")
+    ready_work = None
+    if "ready_work" in fields:
+        mark = fields.index("ready_work")
+        fields, ready_work = fields[:mark], fields[mark+1:]
+        if "worker_queue" not in fields:
+            raise ValueError("missing Ready work context")
     worker_queue = None
     if "worker_queue" in fields:
         mark = fields.index("worker_queue")
@@ -781,6 +810,10 @@ def activation_row(line, previous):
             raise ValueError("changed worker queue sampling")
         if worker_queue is not None:
             worker_queue_trace(worker_queue, result)
+            if previous and ("setup" in previous["domains"][0]["sends"]) != (ready_work is not None):
+                raise ValueError("changed Ready work sampling")
+            if ready_work is not None:
+                ready_work_trace(ready_work, result)
     if receptions is not None:
         reception_trace(receptions, result)
         if previous:
@@ -1442,7 +1475,7 @@ def main():
     p.add_argument("--audit-bindings", action="store_true",
                    help="include receipt queue, local bindings and first missing port at freeze")
     p.add_argument("--audit-worker-queue", action="store_true",
-                   help="include activation and dispatcher thread run queue counters around Register and Load")
+                   help="include activation and dispatcher thread run queue counters around Register, Load, setup and Ready")
     p.add_argument("--audit-master-queue", action="store_true",
                    help="include activation and Linux run queue deltas during blocking Master polls")
     p.add_argument("--audit-activation", action="store_true",

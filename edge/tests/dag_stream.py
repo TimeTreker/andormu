@@ -770,6 +770,43 @@ for bad in (queue_cold+worker_hot+traced, worker_cold+queue_hot+traced,
     else:
         raise AssertionError("invalid worker queue evidence accepted")
 
+# Both Ready sends can return after the Master has already accepted them.
+def with_ready_work(raw, row):
+    fields = ["ready_work"]
+    for d in row["domains"]:
+        start = d["sends"]["load"]["end_us"]
+        send = d["ready_sent_us"]
+        end = d["activate_received_us"]
+        fields.extend([d["domain"], -1, 500, start, start, start, send, end, end,
+                       start, send, 1, 1, 0, 0, 0, send, end, 1, 2, 0, 0, 1])
+    return raw.replace(b" receptions", (" "+" ".join(map(str, fields))+" receptions").encode())
+
+
+work_cold = with_ready_work(worker_cold, dispatcher_rows[0])
+work_hot = with_ready_work(worker_hot, dispatcher_rows[1])
+work_log = work_cold+work_hot+traced
+work_windows = pressure.parse(work_log, False, 2, {}, 3, 0, activation=True)["transitions"]
+work = work_windows[1]["domains"][1]
+assert work["sends"]["ready"]["queue_ns"] == 500 and work["sends"]["setup"]["queue_ns"] is None
+assert work["preparation"]["ready_returned_us"] == 19 > work["ready_received_us"]
+for bad in (worker_cold+work_hot+traced, work_cold+worker_hot+traced,
+            work_log.replace(b"ready_work 1", b"ready_work 2"),
+            work_log.replace(b"ready_work 1 -1", b"ready_work 1 -2"),
+            work_log.replace(b"ready_work 1 -1 500", b"ready_work 1 -1 9223372036854775808"),
+            work_log.replace(b"500 14 14 14 15", b"500 14 15 14 15"),
+            work_log.replace(b"500 14 14 14 15", b"500 13 14 14 15"),
+            work_log.replace(b"15 19 19 14 15", b"15 14 19 14 15"),
+            work_log.replace(b"15 19 19 14 15", b"15 19 20 14 15"),
+            work_log.replace(b"15 19 19 14 15", b"15 19 18 14 15"),
+            work_log.replace(b"500 14 14 14 15", b"500 14 14 15")):
+    assert bad != work_log
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Ready work accepted")
+
 # A shared nonblocking poll can receive two Ready messages in one attempt.
 hot_poll = hot_rx.replace(b" receptions", b" ready_poll 213 1 2 receptions")
 hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14", b" 3 1 16 14")

@@ -785,16 +785,30 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     if (exchange && (!receipt_directory.empty() || (boundary && !rotation))) return {Status::Invalid,{}};
     if (rotation && (!exchange || bool(rotation->origin)!=bool(boundary) ||
         rotation->origin>INT64_MAX-boundary)) return {Status::Invalid,{}};
+    auto* trace_ready = opening && rotation->queue ? &rotation->preparation : nullptr;
+    std::optional<ActivityObservation> setup;
+    Time setup_queue = -1;
     CpuHooks hooks;
     hooks.arm = [&]() -> std::optional<Clock::time_point> {
+        if (trace_ready) {
+            const auto delta = rotation->queue->delta(setup_queue);
+            trace_ready->setup = setup->read();
+            trace_ready->setup.queue_ns = delta;
+        }
         if (required_volume && (status=journal->check_volume(*required_volume))!=Status::Ok)
             return {};
-        status = link.send(Kind::Ready);
+        if (trace_ready) {
+            observe_operation(trace_ready->ready,[&] {
+                status = link.send(Kind::Ready);
+                trace_ready->ready_returned = now();
+            },rotation->queue);
+        } else status = link.send(Kind::Ready);
         if (status==Status::Ok && rotation && rotation->restore) {
             auto restore = std::exchange(rotation->restore,{});
             if (!restore()) return {};
             detail::WindowTeam::import_history(local);
         }
+        if (trace_ready) trace_ready->activate_waiting = now();
         if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
         const auto at = now();
@@ -892,7 +906,11 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         if (rotation->load_notice)
             rotation->load_notice->version.store(slice.run.version,std::memory_order_release);
     }
-    auto execution = rotation ? rotation->team.run(local,hooks,{}) : local.run(hooks);
+    if (trace_ready) {
+        setup.emplace();
+        setup_queue = rotation->queue->sample();
+    }
+    auto execution = rotation ? rotation->team.run(local,hooks,{},trace_ready) : local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {
         if (status==Status::Ok) status = Status::Invalid;
     } else {

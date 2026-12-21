@@ -537,13 +537,23 @@ void exercise(Fault f) {
                 CHECK(reg.end<=load.begin && load.begin<=prep.load_waiting);
                 CHECK(t.load_received<=load.end && load.end<=domain.ready_sent_us);
                 CHECK(load.begin_cpu>=-1 && load.end_cpu>=-1);
+                CHECK(load.end<=prep.setup.begin && prep.setup.begin<=prep.importing);
+                CHECK(prep.importing<=prep.imported && prep.imported<=prep.submitting);
+                CHECK(prep.submitting<=prep.submitted && prep.submitted<=prep.setup.end);
+                CHECK(prep.setup.end<=prep.ready.begin && prep.ready.begin<=domain.ready_sent_us);
+                CHECK(domain.ready_sent_us<=prep.ready_returned && prep.ready_returned<=prep.ready.end);
+                CHECK(prep.ready.end<=prep.activate_waiting && prep.activate_waiting<=t.activate_received);
+                CHECK(prep.setup.queue_ns>=-1 && prep.ready.queue_ns>=-1);
                 if (load.cpu_ns>=0) CHECK(load.cpu_ns<(load.end-load.begin+1)*1000);
-            } else CHECK(!load.begin && !load.end && load.queue_ns==-1 && reg.queue_ns==-1);
+            } else {
+                CHECK(!load.begin && !load.end && load.queue_ns==-1 && reg.queue_ns==-1);
+                CHECK(!prep.setup.begin && !prep.ready.begin && !prep.activate_waiting);
+            }
             if (i) {
                 CHECK(prep.previous_stop.begin<=previous_stop.at(id) && previous_stop.at(id)<=prep.previous_stop.end);
                 CHECK(prep.previous_stop.end<=prep.previous_close.begin && prep.previous_close.end<=prep.previous_served);
             } else CHECK(!prep.previous_stop.begin && !prep.previous_close.begin);
-            for (const auto& op : {reg,prep.previous_stop,prep.previous_close}) {
+            for (const auto& op : {reg,prep.previous_stop,prep.previous_close,prep.setup,prep.ready}) {
                 CHECK(op.begin<=op.end && op.begin_cpu>=-1 && op.end_cpu>=-1);
                 if (op.cpu_ns>=0) CHECK(op.cpu_ns<(op.end-op.begin+1)*1000 && op.voluntary>=0 && op.involuntary>=0);
                 else CHECK(op.cpu_ns==-1 && op.voluntary==-1 && op.involuntary==-1);

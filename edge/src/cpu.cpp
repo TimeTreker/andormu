@@ -1567,7 +1567,8 @@ struct LocalScheduler::Impl {
         }
     }
 
-    Result<CpuReport> run(const CpuHooks& hooks,detail::WindowTeam* team=nullptr) {
+    Result<CpuReport> run(const CpuHooks& hooks,detail::WindowTeam* team=nullptr,
+                          OpeningTrace::Preparation* trace=nullptr) {
         Lock lock(mutex);
         if (used) return Diagnostic{Error::InvalidProgram,{},"scheduler already used"};
         used = true;
@@ -1582,12 +1583,14 @@ struct LocalScheduler::Impl {
                 // allocated every storage cell. The inbox retains a command or
                 // close even when the worker has not yet entered receive().
                 const bool prepared = team && team->ready() && hooks.supervise;
+                if (trace) trace->submitting = timestamp();
                 for (auto& item : lanes) {
                     Lane& lane = item.second;
                     if (prepared) team->submit(item.first,[this,&lane]{ receive(lane,true); });
                     else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
                     else lane.worker = std::thread([this,&lane]{ execute(lane); });
                 }
+                if (trace) trace->submitted = timestamp();
                 // Thread creation and initial scheduling do not consume the first slot.
                 if (!prepared) changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
                 if (dispatch_error) std::rethrow_exception(dispatch_error);
@@ -1677,8 +1680,10 @@ void detail::WindowTeam::import_history(LocalScheduler& local) {
     }
 }
 
-Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports) {
+Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& hooks,const Imports& imports,
+                                          OpeningTrace::Preparation* trace) {
     auto& s = *local.impl_;
+    if (trace) trace->importing = s.timestamp();
     if (s.program.exchange) import_history(local);
     else for (auto& [id,value] : s.program.imports) {
         const auto& carried = *imports.at(id);
@@ -1691,6 +1696,7 @@ Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& 
         metadata.finish = carried.finish;
         value = carried.value;
     }
+    if (trace) trace->imported = s.timestamp();
     auto copy_pressure = [](PressureMonitor& to,const PressureMonitor& from) {
         to.active.store(from.active.load(std::memory_order_relaxed),std::memory_order_relaxed);
         to.count = from.count;
@@ -1705,7 +1711,7 @@ Result<CpuReport> detail::WindowTeam::run(LocalScheduler& local,const CpuHooks& 
         if (const auto lead = estimates.at(name))
             lane.waiting.predicted = std::clamp(lead,lane.waiting.low,lane.waiting.high);
     }
-    auto result = s.run(hooks,this);
+    auto result = s.run(hooks,this,trace);
     if (const auto* report = std::get_if<CpuReport>(&result)) {
         warmed = true;
         degraded = report->degraded;
