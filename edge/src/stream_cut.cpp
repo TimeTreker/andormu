@@ -81,6 +81,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_master_cpus.size());
         for (int cpu : layout.stream_master_cpus) h.add(cpu);
         if (layout.stream_share_master_cpus) h.add("shared-dispatcher-cpus");
+        if (!layout.stream_shared_dispatchers.empty()) {
+            h.add("shared-dispatcher-subset");
+            h.add(layout.stream_shared_dispatchers.size());
+            for (const auto& process : layout.stream_shared_dispatchers) h.add(process);
+        }
         h.add(layout.stream_separate_dispatchers.size());
         for (const auto& process : layout.stream_separate_dispatchers) h.add(process);
     }

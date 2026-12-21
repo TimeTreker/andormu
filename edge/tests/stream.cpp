@@ -771,13 +771,21 @@ void master_placement() {
         if (n!=cpu && CPU_ISSET(n,&inherited)) { configured.stream_master_cpus.insert(n); break; }
     CHECK(failed(deploy_stream(conflict,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
                  Error::InvalidProgram));
-    for (bool shared : {false,true}) for (bool targeted : {true,false}) {
+    configured.stream_shared_dispatchers = {"b"};
+    CHECK(failed(invoke({}),Error::InvalidProgram));
+    configured.stream_share_master_cpus = true;
+    configured.stream_separate_dispatchers = {"a"};
+    CHECK(failed(invoke({}),Error::InvalidProgram));
+    configured.stream_separate_dispatchers.clear();
+    configured.stream_shared_dispatchers = {"unknown"};
+    CHECK(failed(invoke({}),Error::InvalidProgram));
+    for (bool shared : {false,true}) for (bool targeted : {false,true}) {
         configured.stream_share_master_cpus = shared;
-        if (targeted) configured.stream_separate_dispatchers = {"b"};
-        else configured.stream_separate_dispatchers.clear();
-        if (shared && targeted) {
-            CHECK(failed(invoke({}),Error::InvalidProgram));
-            continue;
+        configured.stream_shared_dispatchers.clear();
+        configured.stream_separate_dispatchers.clear();
+        if (targeted) {
+            auto& targets = shared ? configured.stream_shared_dispatchers : configured.stream_separate_dispatchers;
+            targets.insert("b");
         }
         count = 0;
         hooks.retired = [&](Time i,const DeploymentReport& frame) {
@@ -791,12 +799,12 @@ void master_placement() {
                 cpu_set_t child{};
                 CHECK(sched_getaffinity(frame.children.at(id),sizeof(child),&child)==0);
                 auto expected = inherited;
-                if (shared) {
+                if (shared && (!targeted || id==2)) {
                     expected = actual;
                     const auto& p = frame.openings.at(id).preparation;
                     CHECK(CPU_ISSET(p.registration.begin_cpu,&actual));
                     CHECK(CPU_ISSET(p.registration.end_cpu,&actual));
-                } else if (!targeted || id==2)
+                } else if (!shared && (!targeted || id==2))
                     for (int n : configured.stream_master_cpus) CPU_CLR(n,&expected);
                 CHECK(CPU_EQUAL(&expected,&child));
             }

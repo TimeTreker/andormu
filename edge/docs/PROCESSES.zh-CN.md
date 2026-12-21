@@ -285,7 +285,9 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 可选 `stream_master_cpus` 指定滚动部署主进程调度线程的逻辑 CPU 集合，例如 `[12, 14, 16, 18]`。和 `stream_master_cpu` 互斥。集合必须非空、无重复，完全属于启动线程允许集合，默认分开部署时还须至少留一个 CPU 给域调度线程。显式绑定的域调度线程不能与之冲突。进程与常驻工作线程先继承启动集合，随后主进程和指定的域调度线程分别缩小允许集合并回读，主进程退出部署前恢复原集合。不能据此认定 CPU 独占。省略两个字段时保持原行为。
 
-可选 `stream_dispatcher_placement` 与 `stream_master_cpus` 一起使用。默认 `separate` 沿用上述排除策略。设为 `shared` 则让主进程和所有域的调度线程使用同一个允许集合，可取完整启动集合。此时不能指定 `stream_separate_dispatchers`、单独的 `stream_master_cpu` 或 DAG 的显式 dispatcher CPU。主进程派生各域后、各域创建常驻线程和规划线程后才分别缩小自身集合并回读，失败时拒绝运行。主进程离开部署时恢复原集合，调用方需重编。共享集合和分开部署的恢复签名不同。共享单核会串行化控制握手，也会使长轮询或抢占影响全部域。该设置不提供算力预留，算子线程仍受自身配置约束，原 CPU 准入和计时检查不变。
+可选 `stream_dispatcher_placement` 与 `stream_master_cpus` 一起使用。默认 `separate` 沿用上述排除策略。设为 `shared` 默认让主进程和所有域的调度线程使用同一个允许集合，可取完整启动集合。此时不能指定 `stream_separate_dispatchers`、单独的 `stream_master_cpu` 或 DAG 的显式 dispatcher CPU。主进程派生各域后、各域创建常驻线程和规划线程后才分别缩小自身集合并回读，失败时拒绝运行。主进程离开部署时恢复原集合，调用方需重编。共享集合和分开部署的恢复签名不同。共享单核会串行化控制握手，也会使长轮询或抢占影响全部域。该设置不提供算力预留，算子线程仍受自身配置约束，原 CPU 准入和计时检查不变。
+
+在 `shared` 下可用 `stream_shared_dispatchers: [capture]` 指定共享主进程 CPU 集合的域调度线程。省略列表时所有域都共享。列表使用 `processes` 的进程名，必须非空、无重复且每项存在。其他域保留启动时继承的允许集合，仍可使用主进程所在 CPU。此选项不分配独占核，不改变算子线程、规划线程及其调度优先级。禁止与 `stream_separate_dispatchers` 混用。显式列表按排序后的进程名集合计入恢复签名，改选、删除或新增列表后都需要匹配的新预览与检查点。旧配置签名保持不变。
 
 普通调度 CPU 12–19 上的共享集合对照有[回执单核](../applications/autodrive/processes-receipt-shared-one.yaml)、[回执四核](../applications/autodrive/processes-receipt-shared-four.yaml)、[磁盘单核](../applications/autodrive/processes-page-shared-one.yaml)、[磁盘四核](../applications/autodrive/processes-page-shared-four.yaml)。前者选 CPU 18，后者选 12、14、16、18。半载竞争进程占用 12–15，两个布局面临的竞争不同，必须单列满载结果。
 

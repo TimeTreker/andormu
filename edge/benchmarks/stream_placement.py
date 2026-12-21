@@ -30,19 +30,25 @@ def masks(spec, cpus):
             raise ValueError("unavailable Master CPU")
         master = selected
     names = sorted(spec["processes"])
-    separate = spec.get("stream_separate_dispatchers")
     mode = spec.get("stream_dispatcher_placement", "separate")
+    if mode not in ("shared", "separate"):
+        raise ValueError("invalid dispatcher placement")
+    subset = names
+    for policy in ("shared", "separate"):
+        key = f"stream_{policy}_dispatchers"
+        if key not in spec:
+            continue
+        subset = spec[key]
+        if (mode != policy or "stream_master_cpus" not in spec or not isinstance(subset, list) or
+                not subset or not all(isinstance(n, str) for n in subset) or
+                len(set(subset)) != len(subset) or not set(subset) <= set(names)):
+            raise ValueError("invalid dispatcher subset")
     if "stream_dispatcher_placement" in spec and "stream_master_cpus" not in spec:
         raise ValueError("missing Master CPU set")
-    if separate is not None and ("stream_master_cpus" not in spec or not isinstance(separate, list) or
-                                 not separate or len(set(separate)) != len(separate) or not set(separate) <= set(names)):
-        raise ValueError("invalid dispatcher subset")
-    if mode == "shared" and separate is None:
-        return master, [(name, master) for name in names]
-    if mode != "separate" or not allowed - selected:
-        raise ValueError("invalid dispatcher placement")
-    return master, [(name, allowed - selected if separate is None or name in separate else allowed)
-                    for name in names]
+    mask = master if mode == "shared" else allowed - selected
+    if not mask:
+        raise ValueError("empty dispatcher mask")
+    return master, [(name, mask if name in subset else allowed) for name in names]
 
 
 def load_wait(d):

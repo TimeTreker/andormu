@@ -797,6 +797,38 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);
 }
 
+void dispatcher_preview() {
+    using namespace std::chrono;
+    Directory dir;
+    auto selected = layout;
+    selected.stream_master_cpus = {sched_getcpu()};
+    CHECK(*selected.stream_master_cpus.begin()>=0);
+    selected.stream_share_master_cpus = true;
+    selected.stream_shared_dispatchers = {"one"};
+    const auto codec = mock_codec();
+    detail::Exchange pool({},selected,codec,next);
+    detail::StreamCut primary;
+    StreamCheckpoint options{dir.path,"placement",false};
+    BoundaryState boundary;
+    std::map<std::string,Time> expires;
+    CHECK(primary.open(options,dag,selected,first,{},boundary,expires,pool,nullptr));
+    const auto origin = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+    boundary.at = dag.window_us;
+    StreamStandby hot{first,primary.preview(first,origin,boundary,expires),[]{return true;}};
+    options.resume = true;
+    auto accepts = [&](const ProcessLayout& candidate) {
+        BoundaryState state;
+        detail::StreamCut standby;
+        return standby.open(options,dag,candidate,next,{},state,expires,pool,&hot);
+    };
+    auto changed = selected;
+    changed.stream_shared_dispatchers = {"two"};
+    CHECK(!accepts(changed));
+    changed.stream_shared_dispatchers.clear();
+    CHECK(!accepts(changed));
+    CHECK(accepts(selected));
+}
+
 void expired_promotion() {
     using namespace std::chrono;
     Directory dir;
@@ -1468,6 +1500,7 @@ int main(int argc,char** argv) {
     pair_identity(true);
     takeover();
     hot_standby();
+    dispatcher_preview();
     expired_promotion();
     follow(false);
     follow(true);

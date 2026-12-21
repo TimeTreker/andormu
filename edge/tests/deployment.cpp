@@ -274,6 +274,15 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(sharing+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_dispatcher_placement: shared")));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: separate")));
+    const auto subset = sharing+"shared\n  stream_shared_dispatchers: ";
+    CHECK(std::get<ProcessLayout>(parse(sharing+"shared")).stream_shared_dispatchers.empty());
+    CHECK(std::get<ProcessLayout>(parse(subset+"[y]")).stream_shared_dispatchers==std::set<std::string>{"y"});
+    CHECK(std::get<ProcessLayout>(parse(subset+"[y,x]")).stream_shared_dispatchers==
+          std::get<ProcessLayout>(parse(subset+"[x,y]")).stream_shared_dispatchers);
+    for (auto invalid : {"x","[]","null","{}","[x,x]","[missing]","[io]","[x]\n  stream_separate_dispatchers: [y]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(subset+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(mask+"[0]\n  stream_shared_dispatchers: [x]")));
+    CHECK(std::holds_alternative<Diagnostic>(parse(sharing+"separate\n  stream_shared_dispatchers: [x]")));
     const std::string first_dispatch = "{x: [io], y: [cpu]}\n  stream_start_on_dispatch: ";
     CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_start_on_dispatch.empty());
     const auto mixed = first_dispatch+"[x]\n  stream_notify_after_ready: ";

@@ -118,6 +118,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if ((layout.stream_master_cpu && !layout.stream_master_cpus.empty()) ||
         (!layout.stream_separate_dispatchers.empty() && layout.stream_master_cpus.empty()))
         return Diagnostic{Error::InvalidProgram,{},"invalid stream Master CPU set configuration"};
+    if (!layout.stream_shared_dispatchers.empty() && !layout.stream_share_master_cpus)
+        return Diagnostic{Error::InvalidProgram,{},"shared dispatcher subset requires shared placement"};
     if (layout.stream_share_master_cpus &&
         (layout.stream_master_cpus.empty() || !layout.stream_separate_dispatchers.empty() ||
          (dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu)))
@@ -195,9 +197,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
-    for (const auto& process : layout.stream_separate_dispatchers)
-        if (!names.count(process))
-            return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto* subset : {&layout.stream_separate_dispatchers,&layout.stream_shared_dispatchers})
+        for (const auto& process : *subset)
+            if (!names.count(process))
+                return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
     for (const auto& process : layout.stream_notify_after_ready)
         if (!names.count(process))
             return Diagnostic{Error::InvalidProgram,process,"unknown worker notification process"};
@@ -940,8 +943,11 @@ public:
     // dispatcher's current mask or overwrite an explicit dispatcher CPU.
     static bool place_dispatcher(const ProcessLayout& layout,const std::string& process) {
         if (!layout.stream_master_cpu && layout.stream_master_cpus.empty()) return true;
-        if (!layout.stream_separate_dispatchers.empty() && !layout.stream_separate_dispatchers.count(process))
-            return true;
+        const auto& targets = layout.stream_share_master_cpus ?
+            layout.stream_shared_dispatchers : layout.stream_separate_dispatchers;
+        // Unselected domains retain their full inherited mask, including
+        // the Master CPUs. Selecting a subset does not reserve those CPUs.
+        if (!targets.empty() && !targets.count(process)) return true;
         cpu_set_t allowed{}, overlap{}, remaining{};
         if (!current(allowed)) return false;
         const auto selected = mask(layout);
@@ -1146,7 +1152,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
-                            "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement",
+                            "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1326,23 +1332,18 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 return Diagnostic{Error::InvalidProgram,{},"expected shared or separate with stream_master_cpus"};
             layout.stream_share_master_cpus = mode=="shared";
         }
-        if (auto processes = doc["spec"]["stream_separate_dispatchers"]) {
-            if (!processes.IsSequence() || !processes.size() || processes.size()>16)
-                return Diagnostic{Error::InvalidProgram,{},"expected a nonempty dispatcher process list"};
-            for (const auto& value : processes)
-                if (!layout.stream_separate_dispatchers.insert(name(value)).second)
-                    return Diagnostic{Error::InvalidProgram,{},"duplicate dispatcher process"};
-        }
         for (const auto& [key,names] : {
+                std::pair{"stream_separate_dispatchers",&layout.stream_separate_dispatchers},
+                std::pair{"stream_shared_dispatchers",&layout.stream_shared_dispatchers},
                 std::pair{"stream_notify_after_ready",&layout.stream_notify_after_ready},
                 std::pair{"stream_start_on_dispatch",&layout.stream_start_on_dispatch}}) {
             const auto processes = doc["spec"][key];
             if (!processes) continue;
             if (!processes.IsSequence() || !processes.size() || processes.size()>16)
-                return Diagnostic{Error::InvalidProgram,key,"expected a nonempty worker notification process list"};
+                return Diagnostic{Error::InvalidProgram,key,"expected a nonempty process list"};
             for (const auto& value : processes)
                 if (!names->insert(name(value)).second)
-                    return Diagnostic{Error::InvalidProgram,key,"duplicate worker notification process"};
+                    return Diagnostic{Error::InvalidProgram,key,"duplicate process"};
         }
         if (doc["spec"]["stream_master_cpu"]) {
             const auto cpu = number(doc["spec"],"stream_master_cpu");

@@ -1010,7 +1010,12 @@ with TemporaryDirectory() as tmp:
         assert mask == ({2, 3}, [("a", {1, 2, 3, 4}), ("z", {1, 4})])
         shared = dict(control, stream_dispatcher_placement="shared")
         assert placement.masks(shared, [2, 3]) == ({2, 3}, [("a", {2, 3}), ("z", {2, 3})])
+        one = dict(shared, stream_shared_dispatchers=["z"])
+        assert placement.masks(one, range(1, 5)) == ({2, 3}, [("a", {1, 2, 3, 4}), ("z", {2, 3})])
         for bad in (dict(shared, stream_separate_dispatchers=["z"]), dict(shared, stream_master_cpu=2),
+                    dict(one, stream_separate_dispatchers=["a"]), dict(one, stream_shared_dispatchers=[]),
+                    dict(one, stream_shared_dispatchers=["b"]), dict(one, stream_shared_dispatchers=["a", "a"]),
+                    dict(one, stream_shared_dispatchers="z"), dict(one, stream_dispatcher_placement="separate"),
                     dict(shared, stream_master_cpus=[4]), dict(shared, stream_master_cpus=[2, 2]), control):
             try:
                 placement.masks(bad, [2, 3])
