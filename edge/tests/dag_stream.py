@@ -624,6 +624,23 @@ worker_rows = pressure.parse(extended, False, 2, {}, 3, 0, activation=True)["tra
 assert worker_rows[0]["domains"][0]["preparation"]["previous_served_us"] is None
 assert worker_rows[1]["domains"][0]["preparation"]["activity"]["involuntary"] == 1
 assert worker_rows[1]["domains"][1]["preparation"]["activity"] is None
+last_drain = cold_workers.replace(b"-20 1 4 6", b"-20 1 5 6")
+polled = last_drain.rstrip()+b" stop_poll 2 55 4 1\n"+hot_workers+traced
+stop = pressure.parse(polled, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]
+assert stop == dict(domain=2, budget_us=50, attempts=4, received=True)
+expired_poll = polled.replace(b"55 4 1", b"55 0 0")
+assert not pressure.parse(expired_poll, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]["received"]
+for invalid in (polled.replace(b"2 55 4 1", b"2 55 0 1"), polled.replace(b"2 55 4 1", b"1 55 4 1"),
+                polled.replace(b"2 55 4 1", b"2 1006 4 1"), polled.replace(b"2 55 4 1", b"2 5 4 1"),
+                polled.replace(b"2 55 4 1", b"2 55 -1 0"), polled.replace(b"2 55 4 1", b"2 55 1"),
+                polled.replace(b"-20 1 5 6", b"-20 1 4 6"), cold_workers+hot_workers.rstrip()+
+                b" stop_poll 2 75 1 1\n"+traced):
+    try:
+        pressure.parse(invalid, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid stop poll accepted")
 for invalid in (cold_workers+next_transition+traced, initial_transition+hot_workers+traced,
                 extended.replace(b"1 - -51", b"1 0 -51"), extended.replace(b"1 4 4 9", b"1 3 4 9"),
                 extended.replace(b"1 4 4 9", b"1 5 4 9"), extended.replace(b"2 5 10 10", b"2 5 11 10"),

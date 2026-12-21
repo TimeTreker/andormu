@@ -102,7 +102,12 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
             domain = owner[0 if run["deployment"] == "a" else 1] if isinstance(owner, tuple) else owner
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
             if worker is not None:
-                row["worker"] = worker_path(windows[j], worker)
+                path = worker_path(windows[j], worker)
+                prior = windows[j-1]
+                stopped = prior["domains"][worker-1]["stopped_received_us"]
+                served = windows[j]["domains"][worker-1]["preparation"]["previous_served_us"]
+                row["worker"] = dict(path, served_after_stopped_us=served-stopped,
+                                     previous_stop_poll=prior.get("stop_poll"))
             if consumer is not None:
                 row["consumers"] = affected[task]
             result.append(dict(run=i, window=j, task=task, domain=domain, **row))

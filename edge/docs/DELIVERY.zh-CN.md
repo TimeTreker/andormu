@@ -803,6 +803,8 @@ T345 · [三域激活、车辆状态发布与热备接管](../review/STREAM_LOAD
 
 T346 · [分域准备路径](PROCESSES.zh-CN.md)可区分工作进程等待准备、取得计划、Register 发回与主进程接收、进入 Load 等待和 Ready。四项 Release 回归及新版、上版各 12 次审计复核通过。同配置预试验严格计时 0/12。满载 driving 域 76 个后续窗有 65 次在主进程发准备命令后才开始等，65 次均在上一窗 serve 返回前已发命令。
 
+T347 · [主进程等待最后一个 Stopped](PROCESSES.zh-CN.md)增加 50 微秒试验配置，仅在还有后继且其他域均已确认停止时尝试。默认关闭。保留原超时、通道校验和排空屏障。Release 的 runtime、supervision、stream、deployment、dag_stream 与 stream_cut 共 6 项通过。
+
 ## 剩余工作
 
 1. [三域激活与控制缺输入](../review/STREAM_LOAD.zh-CN.md)中，45 次满载 GNSS 首次在 Ready 到齐时越界，涉及 494 条控制缺输入。分解 driving 域收到准备命令、发 Register、Master 处理及工作进程发 Ready 之前的等待。优先减少跨进程迟醒，保留三域 Ready 屏障。用相同采样开销和无额外采样的对照检查车辆状态迟交、未发、错槽和控制缺输入。

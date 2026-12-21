@@ -228,6 +228,11 @@ int main() {
     for (auto invalid : {"-1","1001","x","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
+    const std::string stop = "{x: [io,cpu]}\n  stream_stop_poll_us: ";
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_stop_poll_us);
+    CHECK(std::get<ProcessLayout>(parse(stop+"1000")).stream_stop_poll_us==1000);
+    for (const auto* invalid : {"-1","1001","true","1000\n  handoff_advance_us: 99000"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(stop+invalid)));
     const std::string load = "{x: [io,cpu]}\n  stream_load_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_load_poll_us);
     CHECK(std::get<ProcessLayout>(parse(load+"1000")).stream_load_poll_us==1000);

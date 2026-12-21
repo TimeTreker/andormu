@@ -233,7 +233,7 @@ struct Peer {
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
-                 const ActivationGuard& before_activate) {
+                 const ActivationGuard& before_activate,Time stop_poll_us) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -296,12 +296,19 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             }
             deadline = std::min(deadline,monitor.next());
         }
-        const auto left = ceil<milliseconds>(microseconds(deadline-now())).count();
+        const auto checking = now();
+        const auto left = ceil<milliseconds>(microseconds(deadline-checking)).count();
         if (left<=0) continue;
-        const int n = ::poll(wait.data(),wait.size(),static_cast<int>(left));
+        auto& tail = result.stop_poll;
+        const bool polling = tail.domain && checking<tail.until_us;
+        if (polling) ++tail.attempts;
+        const int n = ::poll(wait.data(),wait.size(),polling ? 0 : static_cast<int>(left));
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) return fault(Status::Lost,SupervisionFault::Worker);
-        if (!n) continue;
+        if (!n) {
+            if (polling) detail::pause_worker();
+            continue;
+        }
         // Supervision wins ties with progress. No worker or monitor traffic
         // can extend another worker's deadline.
         if (gate && wait.back().revents) {
@@ -393,7 +400,18 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                         return fault(status,SupervisionFault::Worker,target.report.slice.local.domain);
                 }
             }
-            if (p.report.stopped) { wait[i].fd = -1; ++stopped; }
+            // Arm at most once, after authenticating the last outstanding
+            // drain and sending Stop. Count send time against the budget.
+            if (stop_poll_us && m.kind==Kind::Drained && stopped+1==peers.size() &&
+                !tail.domain && p.report.drained_received_us<=INT64_MAX-stop_poll_us) {
+                tail.domain = domain;
+                tail.until_us = p.report.drained_received_us+stop_poll_us;
+            }
+            if (p.report.stopped) {
+                if (polling && domain==tail.domain) tail.received = true;
+                wait[i].fd = -1;
+                ++stopped;
+            }
         }
     }
     permit.close();
@@ -416,6 +434,7 @@ struct MasterWindow {
     std::set<pid_t> pids;
     std::vector<Peer> peers;
     bool prepared = false;
+    Time stop_poll_us = 0;
     struct Publication {
         const CpuExchange& exchange;
         const std::string& id;
@@ -493,10 +512,12 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 }
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
-                                  milliseconds lead,const ActivationGuard& guard) {
+                                  milliseconds lead,const ActivationGuard& guard,Time stop_poll_us) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
+    if (stop_poll_us<0 || stop_poll_us>1000) return {};
+    window->stop_poll_us = stop_poll_us;
     auto result = RuntimeMaster(run).execute(*window,timeout,lead,{},{},origin,guard);
     if (result.status==Status::Ok) {
         // Only retain inert plan/ledger storage. Do not extend any channel
@@ -585,7 +606,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
-                              permit,timing,target,before_activate);
+                              permit,timing,target,before_activate,window.stop_poll_us);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& binding : window.publications) {

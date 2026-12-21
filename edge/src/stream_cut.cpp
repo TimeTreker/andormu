@@ -67,6 +67,10 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_tiebreak_lanes.size());
         for (const auto& lane : layout.stream_tiebreak_lanes) h.add(lane);
     }
+    if (layout.stream_stop_poll_us) {
+        h.add("stream-stop-poll-us");
+        h.add(layout.stream_stop_poll_us);
+    }
     if (layout.stream_load_poll_us) {
         h.add("stream-load-poll-us");
         h.add(layout.stream_load_poll_us);

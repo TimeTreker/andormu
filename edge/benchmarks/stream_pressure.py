@@ -453,6 +453,12 @@ def activation_row(line, previous):
     fields = line.split()
     if len(fields) < 11:
         raise ValueError("short activation row")
+    stop_fields = None
+    if "stop_poll" in fields:
+        mark = fields.index("stop_poll")
+        fields, stop_fields = fields[:mark], fields[mark+1:]
+        if len(stop_fields) != 4 or "workers" not in fields:
+            raise ValueError("incomplete stop poll")
     worker_fields = None
     if "workers" in fields:
         mark = fields.index("workers")
@@ -493,12 +499,25 @@ def activation_row(line, previous):
         barrier = d["activate_sending_us"]
     if worker_fields is not None:
         worker_preparation(worker_fields, result, previous)
+    if stop_fields is not None:
+        domain, until, attempts, received = map(int, stop_fields)
+        if (not 1 <= domain <= n or not 0 <= attempts < 2**64 or received not in (0, 1) or
+                (received and not attempts)):
+            raise ValueError("invalid stop poll")
+        drain = result["domains"][domain-1]["drained_received_us"]
+        if (not 1 <= until-drain <= 1000 or until >= 2**63 or
+                any(d["stopped_received_us"] > drain for d in result["domains"] if d["domain"] != domain)):
+            raise ValueError("invalid stop poll boundary")
+        result["stop_poll"] = dict(domain=domain, budget_us=until-drain, attempts=attempts, received=bool(received))
     return result
 
 
 def validate_activations(transitions, snapshots, starts, count):
-    if len(transitions) != count or any(r["begin_us"] != starts[r["window"]] for r in transitions):
+    if not transitions or len(transitions) != count or any(r["begin_us"] != starts[r["window"]] for r in transitions):
         raise ValueError("missing or shifted activation row")
+    if "stop_poll" in transitions[-1] or len({r["stop_poll"]["budget_us"] for r in transitions
+                                              if "stop_poll" in r}) > 1:
+        raise ValueError("unexpected final poll or changing stop poll budget")
     for (index, domain), row in snapshots.items():
         window = transitions[index]
         if not 1 <= domain <= len(window["domains"]):

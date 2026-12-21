@@ -253,6 +253,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [仅异 CPU 轮询](../applications/autodrive/processes-receipt-different.yaml)设置 `receipt_poll_start: different_cpu`。除满足领取条件外，还要在尝试时取得派发器的逻辑 CPU，并与工作线程领取该命令时的 CPU 不同。任一读数缺失或两者相同均使用普通等待。每次重试重新采集派发器 CPU，交接预算不重算。CPU 采样不固定线程，两次读数之间和轮询中均可能迁移。该策略计入恢复签名，使用头文件的程序需重新编译。
 
+[主进程等最后一个 Stopped](../applications/autodrive/processes-receipt-stop.yaml)的 `stream_stop_poll_us` 默认 0，非零时计入恢复签名，最大 1000 微秒且小于最短窗。仅滚动还有后继窗时启用。主进程收到已鉴权的 Drained 时，若其他域都已确认 Stopped，则发出 Stop 后短暂以零等待时间检查原监督通道。预算从该次 Drained 的接收读数起算，含发送、抢占和重试，不能重启。沿用进展期限、许可检查、凭据和回执校验。到期回到阻塞等待。计时或通道故障仍封锁部署，未确认全部 Stopped 不得换窗或保存。探针有限末窗不启用。观察者主动叫停时，上一窗可能已进入该等待。
+
+可在 `RuntimeReport::stop_poll` 检查域号（未触发为 0）、绝对截止时刻、非阻塞尝试次数和是否在这种尝试中收到有效确认。开窗审计的 `workers` 后可追加 `stop_poll DOMAIN UNTIL ATTEMPTS RECEIVED`，时刻仍相对首次激活。命中标志不等于校验在轮询预算内完成。没有命中也不影响 Stopped 原始判定。分析时用当前工作进程的上一窗记录配对，`served_after_stopped_us` 为上次本地调用返回减去主进程看到 Stopped 的时刻，可为负值。更新头文件后需重新编译。
+
 [后续窗等待 Load](../applications/autodrive/processes-receipt-load.yaml)的 `stream_load_poll_us` 默认 0。正值不超过 1000 微秒且小于最短窗，计入恢复签名。仅已准备的滚动工作进程在后续窗发 Register 起，在同一预算内尝试非阻塞接收。发送、重试和被抢占的时间均占预算。到期后按原握手剩余时间阻塞等候。首窗、恢复首窗和非滚动执行不轮询。两种接收走相同凭据、序列、卷和消息类型校验。增加轮询可能挤占 Master，未通过负载对照前保持关闭。使用新头文件需重新编译。
 
 [派发器等待前短轮询](../applications/autodrive/processes-receipt-park.yaml)设置 `receipt_park_spin_us: 8`。默认 0，最大 1000 微秒且必须小于最短窗。正值需要指定 `stream_receipt_lane`，不能叠加 `receipt_poll_us`。配置计入恢复签名。选择该选项的进程在准备时分配一个独立条件变量和互斥量。调用方使用新头文件时需要重新编译。

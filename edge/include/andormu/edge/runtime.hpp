@@ -48,6 +48,11 @@ struct RuntimeReport {
     std::uint64_t failed_domain = 0, renewals = 0;
     Time inspected_us = 0; // live, unprepared Master only
     Time first_recovery_check_us = 0; // first Activate deadline check, even if it expired
+    struct StopPoll {
+        std::uint64_t domain = 0, attempts = 0;
+        Time until_us = 0;
+        bool received = false; // Stopped observed by a nonblocking poll
+    } stop_poll{};
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

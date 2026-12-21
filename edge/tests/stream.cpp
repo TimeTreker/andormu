@@ -419,6 +419,7 @@ void exercise(Fault f) {
         processes.stream_receipt_lane = "io";
         processes.receipt_park_spin_us = 8;
         processes.stream_load_poll_us = 100;
+        processes.stream_stop_poll_us = 50;
     }
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;
@@ -443,6 +444,14 @@ void exercise(Fault f) {
         CHECK(frame.begin_us==i*dag.window_us-(i ? processes.handoff_advance_us : 0));
         CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
         CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
+        const auto& stop = frame.runtime.stop_poll;
+        if (stop.domain) {
+            CHECK(f==Fault::Drop && (!stop.received || stop.attempts));
+            const auto drained = frame.runtime.domains.at(stop.domain).drained_received_us;
+            CHECK(stop.until_us==drained+50);
+            for (const auto& [id,report] : frame.runtime.domains)
+                CHECK(id==stop.domain || report.stopped_received_us<=drained);
+        } else CHECK(!stop.attempts && !stop.until_us && !stop.received);
         CHECK(frame.openings.size()==workers.size());
         const auto& w = frame.transition;
         CHECK((!i && !w.previous_retired) || (i && w.previous_retired>=previous_retiring));
@@ -684,9 +693,15 @@ int main() {
                  Error::InvalidProgram));
     local.stream_receipt_lane = "io";
     local.receipt_poll_us = 40;
+    local.stream_stop_poll_us = 50;
     StreamHooks audit;
     audit.audit_bindings = true;
     audit.retired = [](Time index,const DeploymentReport& frame) {
+        const auto& stop = frame.runtime.stop_poll;
+        if (!index) {
+            CHECK(stop.domain==1 && stop.until_us==frame.runtime.domains.at(1).drained_received_us+50);
+            CHECK(!stop.received || stop.attempts);
+        } else CHECK(!stop.domain && !stop.attempts && !stop.until_us && !stop.received);
         CHECK(frame.remote_inputs.empty());
         CHECK(frame.local_inputs.size()==(index ? 3u : 1u));
         for (const auto& input : frame.local_inputs) {

@@ -98,6 +98,10 @@ int main(int argc,char** argv) {
                         std::cout << ' ' << stamp-origin;
                     std::cout << ' ' << p.cpu_ns << ' ' << p.voluntary << ' ' << p.involuntary;
                 }
+                const auto& tail = frame.runtime.stop_poll;
+                if (tail.domain)
+                    std::cout << " stop_poll " << tail.domain << ' ' << tail.until_us-origin
+                              << ' ' << tail.attempts << ' ' << tail.received;
                 std::cout << '\n';
             }
             struct Inputs {
