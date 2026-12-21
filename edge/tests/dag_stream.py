@@ -1003,6 +1003,30 @@ with TemporaryDirectory() as tmp:
         assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
         two = [dict(transitions=dispatcher_rows, deployment=side, load=4) for side in "ab"]
         selected = [dict(run=i, window=1) for i in (0, 1)]
+        import stream_first_dispatch as first_dispatch
+
+        def command(task, rank, sent, claimed, domain=1):
+            info = dict(window=1, domain=domain, rank=rank, dispatched_us=sent, claimed_us=claimed)
+            return task, 0, rank == 2, info
+
+        lane_map = {"a": "io", "b": "io", "c": "other", "d": "idle"}
+        log = [command("a/1", 3, 14, 20), command("a/0", 0, -1, -1),
+               command("b/0", 2, 11, 12), command("c/0", 0, 15, 17, 2),
+               command("d/0", 1, -1, -1)]
+        check_first = first_dispatch.first_grants
+        grants = check_first(wait_windows, log, lane_map)
+        assert grants[0]["grants"] == {"io": (2, 1, True)} and grants[0]["lanes"] == 2
+        counts = first_dispatch.summarize_lanes(grants)
+        assert counts["lanes"]["io"] == dict(grants=1, missed=1, p99_us=1, max_us=1)
+        assert counts["staged"] == 2 and counts["ungranted"] == 1 and counts["unused"] == 0
+        for bad in (log[:1], log + [command("unknown/0", 4, 16, 20)],
+                    log + [command("b/1", 1, 19, 20, 2)], log + [command("a/2", 4, 21, 20)]):
+            try:
+                check_first(wait_windows, bad, lane_map)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("inconsistent first grants accepted")
         activate = stream_activation.activation_wait_path
         observed_domain = wait_windows[1]["domains"][0]
         assert activate(observed_domain, 18)["wait_after_send_us"] == 2

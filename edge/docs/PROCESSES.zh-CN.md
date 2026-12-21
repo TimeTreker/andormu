@@ -309,6 +309,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 同一审计还在 `activate_wait` 依次记录域编号、首次派发前暂存的接收任务数、未启动就撤销的任务数、Activate 接收返回时刻、延后通知和等待 Activate 的运行队列增量，再列出两段操作的时刻、CPU 端点及线程活动。冷启动两项计数必须为零。通知采样包围 Ready 之后的通知检查，即使没有待通知线程也有采样成本。首次派发的实际唤醒留在命令交接采样内。接收返回时刻在外层采样结束之前，原有激活时刻与许可检查不提前。
 
+离线执行 `python3 -B benchmarks/stream_first_dispatch.py 批次目录 部署A.yaml 部署B.yaml` 需要 PyYAML、派发与工作线程队列审计。脚本按原批次哈希读取两侧部署的 `spec.lanes`，重算原始日志汇总，并按派发顺序选取每个后继窗口各通道的首条成功许可。`lanes` 下的 P99 只统计这些命令从派发到领取的微秒数。未获许可通道也可能包含立即启动的接收线程，`ungranted` 是 `unused` 的上界。
+
 `stream_activation.py` 在首个目标任务及 `--worker` 选定的域中输出 `activate_wait`。九个连续区间从 Ready 外层采样结束计至本地接纳。以主进程开始发 Activate 的时刻拆开等待发送和后续接收。若发送早于接收等待，前段为零。`wait_after_send_us` 为开始等待减开始发送，可为负。恰好用尽上限算越界，`through_ready` 表示到 Ready 外层结束时已经越界。启用 `--slow-worker-us` 后同时汇总通知、接收等待、暂存和未用数。通知统计采用外层采样时长，接收等待统计使用内部等待至返回。
 
 工作进程排队审计用 `stream_pressure.py --audit-worker-queue`，同时开启激活采样。对应 `edge_process_receipts --stream-openings --activation --worker-queue` 和 `StreamHooks::audit_worker_queue`。与主进程采样同时使用时在探针中依次传 `--activation --master-queue --worker-queue`。工作进程派生后各自打开当前线程的计数器，每次发送 Register 和接收 Load 时单独取差值。不开启时没有这些文件读取。原进展期限、Load 提示和 Ready 屏障不变，采样开销计入原时限。
