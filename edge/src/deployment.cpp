@@ -45,6 +45,19 @@ ipc::Packet committed(RunId prior) {
     return std::move(w.bytes);
 }
 
+// One direct handoff, one optional hint. The sender may exit before
+// sending it. Invalid credentials or a different run are not a lost hint.
+bool presync_direct(detail::StreamCut& cut,const StreamStandby& hot,ipc::Channel& channel,
+                    Time at,milliseconds timeout,TakeoverTrace* trace) {
+    const auto left = ceil<milliseconds>(microseconds(at-now_us()));
+    if (left<=0ms) return true; // the original activation guard will reject
+    ipc::Packet notice;
+    const auto status = channel.receive_packet(hot.primary,notice,std::min(left,timeout));
+    if (status==ipc::Status::Lost || status==ipc::Status::Timeout) return true;
+    return status==ipc::Status::Ok && notice==committed(hot.previous) &&
+           (now_us()>=at || cut.presync_directory(trace));
+}
+
 ipc::Packet withdraw(RunId prior) {
     ipc::wire::Writer w;
     w.string("cpu-withdraw-1");
@@ -1565,6 +1578,10 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
     if (hooks.coverage && (hooks.standby || hooks.offer || !valid_pair(*hooks.coverage) ||
         dag.window_us>=duration_cast<microseconds>(timeout-lead).count()/2))
         return Diagnostic{Error::InvalidProgram,{},"invalid standby pair"};
+    if (hooks.commit_notices && (!layout.standby_presync || hooks.commit_notices->fd()<0 ||
+        (hooks.standby ? hooks.offer || hooks.standby->primary<=0 || hooks.standby->primary==getpid()
+                       : !hooks.offer)))
+        return Diagnostic{Error::InvalidProgram,{},"invalid direct standby channel"};
     if (hooks.sample_stop_version && !hooks.checkpoint)
         return Diagnostic{Error::InvalidProgram,{},"worker Stop trace needs a checkpoint reply"};
     if ((hooks.standby || hooks.offer || hooks.coverage) && !hooks.checkpoint)
@@ -1642,6 +1659,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             if (!pid) {
                 a.close();
                 links.clear();
+                if (hooks.commit_notices) hooks.commit_notices->close();
                 if (hooks.coverage)
                     for (auto& peer : hooks.coverage->slots) peer.channel.close();
                 plan.audit = false;
@@ -1842,9 +1860,22 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 if (overlap && !ahead.await_intent())
                     return reject(Error::WorkerUnavailable,"stream intent not durable");
                 if (promoting) {
-                    if (!hot->await_release())
-                        return reject(Error::InvalidBoundary,"standby release denied");
                     auto* trace = hooks.takeover_trace;
+                    if (trace) trace->prepared = now_us();
+                    const bool synced = !hooks.commit_notices ||
+                        presync_direct(*cut,*hot,*hooks.commit_notices,at,timeout,trace);
+                    // Even a failed barrier must not bypass the supervisor's
+                    // release check. A missing hint leaves the normal sync intact.
+                    if (!hot->await_release() || !synced)
+                        return reject(Error::InvalidBoundary,"standby release or directory sync denied");
+                    if (hooks.commit_notices) {
+                        // Once the prior group is gone there can be no new
+                        // sender. Reject extra packets already in the queue.
+                        ipc::Packet extra;
+                        const auto status = hooks.commit_notices->receive_packet(hot->primary,extra,0ms);
+                        if (status!=ipc::Status::Lost && status!=ipc::Status::Timeout)
+                            return reject(Error::InvalidBoundary,"unexpected standby commit notice");
+                    }
                     const auto released = now_us();
                     if (trace) trace->released = released;
                     if (released>=at || !cut->promote(hooks,dag,layout,run,plan.rings,exchange))
@@ -2031,6 +2062,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)
                     hooks.coverage->slots[(total.windows-1)%2].channel.send_packet(committed(run));
+                else if (hooks.commit_notices && hooks.offer)
+                    hooks.commit_notices->send_packet(committed(run));
                 if (hint && !layout.hint_before_collect && !layout.hint_before_seal) wake_planner();
                 // Observation only. Release the planner lock before user code.
                 if (trace && hooks.sample_hint_version==run.version) ahead.sample_hint(*trace);

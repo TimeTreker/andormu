@@ -395,9 +395,12 @@ int main(int argc,char** argv) {
             coverage.emplace(StreamCoverage{{{even ? alternate : parent,std::move(even ? other : sender)},
                                               {even ? parent : alternate,std::move(even ? sender : other)}}});
             hooks.coverage = &*coverage;
-        } else if (hot) hooks.offer = [&](RunId run,const ipc::Packet& packet) {
-            CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
-        };
+        } else if (hot) {
+            if (!follow && layout.standby_presync) hooks.commit_notices = &sender;
+            hooks.offer = [&](RunId run,const ipc::Packet& packet) {
+                CHECK(run.version<=previous.version && sender.send_packet(packet)==ipc::Status::Ok);
+            };
+        }
         hooks.retired = [&](Time index,const DeploymentReport& frame) -> bool {
             CHECK(index>=0 && index<primary_windows);
             if (sample) {
@@ -576,15 +579,16 @@ int main(int argc,char** argv) {
         ipc::Packet preview;
         CHECK(receiver.receive_packet(pid,preview,seconds(3))==ipc::Status::Ok);
         hooks.standby = StreamStandby{first,std::move(preview),[&] {
-            ready = now();
+            ready = trace.prepared;
             return reap();
-        }};
+        },pid};
+        if (layout.standby_presync) hooks.commit_notices = &receiver;
     } else if (!follow) {
         if (!reap()) { std::cout << "no_cut\n"; return 3; }
         inspect();
         released = now();
     }
-    if (!follow) receiver.close();
+    if (!follow && !hooks.commit_notices) receiver.close();
     if (expire) std::this_thread::sleep_until(steady_clock::time_point(microseconds(at)));
     int calls = 0;
     hooks.checkpoint->resume = true;
@@ -778,8 +782,8 @@ int main(int argc,char** argv) {
                 }
             }
             if (trace.presync_begin) {
-                CHECK(paired && layout.standby_presync && sample->commit.durable<=trace.presync_begin);
-                CHECK(trace.presync_begin<=trace.presync_end && trace.presync_end<=noticed);
+                CHECK((paired || !follow) && layout.standby_presync && sample->commit.durable<=trace.presync_begin);
+                CHECK(trace.presync_begin<=trace.presync_end && trace.presync_end<=(paired ? noticed : master));
                 CHECK(!trace.reused_directory_sync || (trace.syncing && trace.syncing==trace.synced));
                 std::cerr << "presync_us " << trace.presync_begin-sample->commit.durable << ' '
                           << trace.presync_end-sample->commit.durable << ' '

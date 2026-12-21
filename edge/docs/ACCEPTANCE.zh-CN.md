@@ -98,6 +98,38 @@ build/edge_dag stream "$p/dag.yaml" "$p/deployment-window-brief.yaml" "$p/mock.y
 
 每个消费者实例只计一次缺输入，跨域输出按绑定计数。背景负载未固定，不能把组合收益归因于某个单项。满载迟到发布增加，双方严格计时都为 0/12，暂保留显式选择。
 
+## 单备组磁盘接管
+
+[磁盘进程配置](../applications/autodrive/processes-low-latency-disk.yaml)在低延迟布局上选用单页封存、72.5 ms 预写、700 µs 检查点轮询、1 ms 恢复轮询、封存前提示及[目录提前同步](PROCESSES.zh-CN.md)。仍用原 100 ms 图，首次启动最多延迟 1,000 µs，所有任务和时限不变。需在支持该配置的磁盘上使用全新私有目录。在 Edge 目录执行
+
+```sh
+p=applications/autodrive
+sed 's/recovery: standard/recovery: seamless/' "$p/acceptance.yaml" > build/seamless.yaml
+taskset -c 12-19 python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
+  "$p/dag.yaml" "$p/deployment-window-brief.yaml" "$p/mock.yaml" "$p/processes-low-latency-disk.yaml" \
+  build/seamless.yaml --rounds 32 --directory build/seamless-disk
+python3 -B benchmarks/stream_boundary.py review/direct-standby.jsonl --timing --slack --exits --sync-threshold-us 2000
+```
+
+[原始批次](../review/direct-standby.jsonl)按执行顺序保存，包含未能提交的尝试。前八批使用 `stream_takeover.py --mode hot --binary-b build/test_stream_takeover --alternate-processes B --max-first-start-us 1000` 交叉布置同一二进制和两份配置。按 `layout` 统计。P 是磁盘配置移除 `standby_directory_sync`，E 是完整磁盘配置，Q 从 E 删除两个 `intent_poll` 字段，R 从 P 将这两个字段替换为 `checkpoint_planner: per_window`。样本来自本机 ext4，普通调度，CPU 范围只作用于测试进程。部分对照与编译或回归同时进行，背景负载未固定。
+
+| 批次 | CPU | 配置 A / B | 提交次数 | 按时接管次数 |
+|---|---|---|---|---|
+| 1 | 12–19 | 低延迟 / P | 20、23 | 0、0，各 24 次 |
+| 2 | 12–19 | P / R | 24、25 | 0、0，各 32 次 |
+| 3 | 12–35 | P / R | 18、23 | 0、0，各 24 次 |
+| 4 | 12–19 | P / E 初版 | 29、24 | 0、0，各 32 次 |
+| 5 | 12–35 | P / E 初版 | 28、28 | 0、2，各 32 次 |
+| 6 | 12–35 | E / Q | 28、29 | 0、1，各 32 次 |
+| 7 | 12–19 | P / E | 31、30 | 0、0，各 32 次 |
+| 8 | 12–35 | P / E | 30、29 | 0、1，各 32 次 |
+
+首批已提交样本的保存耗时中位值 1,613 → 808 µs。第二批改为每窗退出规划线程，旧主退出中位值 2,429 → 1,468 µs，工作进程回收中位值 99.5 → 1,333 µs，未采用。第六批仅关闭主组后继意图的轮询，收益不明确，保留 E 用于继续对照。第四和第五批之后增加错误和重复提示拒绝检查。
+
+最终两批对照中，P 分别有 8、7 次在备组锁内目录同步期间超过激活时限，E 均为 0 次，合计 22 次确认复用。E 仍有 12 次在恢复后的新意图阶段越界。第八批 E 有 15 次保存时已超时，保存耗时中位值 6,632 µs，P 有 12 次，保存耗时中位值 1,351 µs。预同步只在保存完成后开始。两组数据不能证明存储尾延迟有稳定改善。
+
+第九、十批为回归结束后用 E 单独执行的 [seamless 验收](../review/direct-recovery.jsonl)。CPU 12–19 请求 32 次，5 次未提交、27 次注入、0 次按时接管。其中 13 次在旧主退出时越界，9 次在工作进程回收时越界，余下 5 次未完成验证。CPU 12–35 请求 32 次，6 次未提交、26 次注入、4 次按时接管，首次启动延迟 10、66、15、9 µs。另 22 次中，6 次在退出或回收时越界，8 次未通过验证，3 次恢复越界，5 次新意图持久化越界。两批均未通过。旧组回收后距原激活时刻的余量中位值分别为 −476 和 345 µs。后续须缩短旧组退出和回收、验证与意图落盘，继续核对保存尖峰。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

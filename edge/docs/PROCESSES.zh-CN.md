@@ -214,9 +214,15 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 规划时按本进程排序后的同刻预约分组，只要其中有一条选中的通道，就在该时刻的第一次派发决策前应用提前量，保持其他时刻的原定时器策略。窗首不应用此项。不会提前执行、推迟监督或额外唤醒工作线程。`OpeningHandoff::interior_floor_us` 记录本次决策选中的下限，实际唤醒还受自适应策略和中断影响。更新公共结构后须重新编译调用方。
 
-[提前同步](../applications/autodrive/processes-page-sync.yaml)和[预建加提前同步](../applications/autodrive/processes-page-early-sync.yaml)设置 `standby_directory_sync: on_commit`，默认 `on_promotion`。只有双热备使用这项策略。主组提交检查点后向当前备组发送一次通知，不等待回复。备组核对通道对端和完整 RunId，固定镜像的 `O_PATH` 描述符并同步目录。未收到通知仍走锁内同步，重复通知和错误版本会拒绝接管。原等待时限不重新起算。
+[提前同步](../applications/autodrive/processes-page-sync.yaml)和[预建加提前同步](../applications/autodrive/processes-page-early-sync.yaml)设置 `standby_directory_sync: on_commit`，默认 `on_promotion`。可用于交替双热备或带独立提交提示的直接热备。主组提交检查点后向当前备组发送一次通知，不等待回复。备组核对通道对端和完整 RunId，固定镜像的 `O_PATH` 描述符并同步目录。未收到通知仍走锁内同步，重复通知和错误版本会拒绝接管。原等待时限不重新起算。
 
 预告和提交通知都不能授权执行。确认主组退出并回收工作进程后，备组须取得租约，核验目录与锁。只有目录和所固定的单链接镜像均未变化且没有清理暂存文件时，才复用已完成的同步。镜像变更或清理暂存文件后重新同步，目录或锁被替换、同步失败均拒绝接管。随后仍需读取并验证镜像，完成对账和恢复，在原定时限内持久化执行意图。非默认策略计入签名，变更公共结构须重编译。
+
+[单备组磁盘配置](../applications/autodrive/processes-low-latency-disk.yaml)供首窗直接接管使用。主备监督端分别把专用 `ipc::Channel` 的两端借给 `StreamHooks.commit_notices`，保持到部署返回。主端配置 `offer`，备端提供 `StreamStandby.primary` 和 `await_release`。首窗探针共用一次预览的通道，读取预览之后只允许一个提交提示。连续跟随协议保持原样。未接入通道的调用者保持锁内同步。
+
+备组在 Ready 后按原接管边界和进度时限等待提示。即使提示无效或预同步失败，也会调用释放回调清理旧组。释放后检查队列中有无多余数据。旧组尚存、目录或锁被替换、对账失败、意图未落盘或已过原激活时刻都不能授权。只有取得独占锁、未清理 pending 且目录和已固定镜像的身份与变更时间仍符合要求才复用同步。否则在锁内重新同步或拒绝。提示不会改变时钟、恢复点或执行权限。
+
+`TakeoverTrace.prepared` 记录提示等待前的就绪时刻。直接接管的提前同步不得晚于父进程使用 `wait4` 确认旧主退出。双备组仍以收到失联通知为上限。
 
 `TakeoverTrace.presync_begin` 与 `presync_end` 记录提前同步的单调时钟微秒值。`reused_directory_sync` 表示实际复用。复用时锁内 `sync_us` 为 0。报告的 `presync` 与退出阶段重叠，单列展示。
 

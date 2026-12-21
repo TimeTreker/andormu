@@ -242,11 +242,13 @@ def check_promotion(result, mode):
     notice, gap, *parts = (p[k] for k in PROMOTION)
     if "presync" in result:
         early = result["presync"]
-        if (not mode.startswith("paired") or not isinstance(early, dict) or
+        # Direct standby observes exit via wait4 after the early barrier.
+        end = result["master_exit_us"] if mode == "hot" else notice
+        if ((mode != "hot" and not mode.startswith("paired")) or not isinstance(early, dict) or
                 set(early) != {"begin_us", "end_us", "reused"} or
                 type(early["begin_us"]) is not int or type(early["end_us"]) is not int or
                 type(early["reused"]) is not bool or
-                not 0 <= early["begin_us"] <= early["end_us"] <= result["observer_us"] + notice or
+                not 0 <= early["begin_us"] <= early["end_us"] <= result["observer_us"] + end or
                 (early["reused"] and (p["sync_us"] != 0 or result.get("promotion_activity") is not None))):
             raise ValueError("invalid standby directory presync")
     if ((mode == "hot") != (notice == -1) or notice > result["master_exit_us"] or gap < 0 or

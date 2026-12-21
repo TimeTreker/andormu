@@ -22,7 +22,7 @@ struct ProcessLayout {
     Time interior_poll_us = 0; // dispatcher only, strictly after the rolling window boundary
     Time checkpoint_reserve_us = 0; // window prewrite offset from activation, zero follows intent immediately
     bool checkpoint_precreate = false; // reserve the private pending name before drain
-    bool standby_presync = false; // paired standby may sync after a matching committed notice
+    bool standby_presync = false; // standby may sync after a matching committed notice
     bool checkpoint_sealed_4k = false; // seal one fresh in-flight page after drain
     std::vector<std::string> stream_tiebreak_lanes{}; // ordered subset, equal start and limit only
     std::vector<std::string> stream_wake_pair{}; // adjacent source lanes in one process
@@ -179,6 +179,7 @@ struct StreamStandby {
     // Called once after all standby workers are prepared. Wait for release
     // of the prior group or cancel. Must return within the progress timeout.
     std::function<bool()> await_release;
+    pid_t primary = 0; // expected sender when using direct commit notices
 };
 // Linux thread CPU and context switch deltas inside a traced barrier.
 // All three fields are -1 for an absent or unavailable measurement.
@@ -191,6 +192,7 @@ struct TakeoverTrace {
     // Inside verification. A checked envelope is not yet a validated cut.
     Time locked = 0, syncing = 0, synced = 0, loaded = 0;
     SyncActivity directory_activity{};
+    Time prepared = 0; // Ready barrier, before waiting for a commit or release
     Time presync_begin = 0, presync_end = 0; // before confirmed loss, no lease
     bool reused_directory_sync = false;
     // Only a successfully published post-restore marker has these stamps.
@@ -298,6 +300,10 @@ struct StreamHooks {
     std::uint64_t sample_stop_version = 0; // checkpoint only, per-launch version, zero disables sampling
     bool audit_master_queue = false; // include openings and sample blocking Master polls only
     bool audit_worker_queue = false; // include openings and sample dispatcher Register and Load
+    // Optional borrowed endpoint for direct on_commit handoff only. A primary
+    // with offer sends after sealing. The standby checks its primary's PID.
+    // Do not multiplex subsequent previews on this endpoint.
+    ipc::Channel* commit_notices = nullptr;
 };
 struct StreamReport {
     Time windows = 0;

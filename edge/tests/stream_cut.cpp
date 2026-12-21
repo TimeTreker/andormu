@@ -678,6 +678,7 @@ void hot_standby(Time restore_poll_us=0) {
     auto groups = layout;
     groups.restore_poll_us = restore_poll_us;
     groups.checkpoint_planner_per_window = restore_poll_us!=0;
+    groups.standby_presync = restore_poll_us!=0;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto pid = fork();
@@ -691,6 +692,7 @@ void hot_standby(Time restore_poll_us=0) {
         primary.offer = [&](RunId run,const ipc::Packet& packet) {
             CHECK(run==first && sender.send_packet(packet)==ipc::Status::Ok);
         };
+        if (groups.standby_presync) primary.commit_notices = &sender;
         primary.retired = [&](Time index,const DeploymentReport&) -> bool {
             ipc::Packet ack;
             CHECK(!index && sender.receive_packet(parent,ack,std::chrono::seconds(3))==ipc::Status::Ok);
@@ -730,6 +732,11 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(failed(try_resume(),Error::InvalidBoundary));
     hooks.standby->previous = first;
     CHECK(failed(try_resume(Mode::ColdOnly),Error::CallbackFailed));
+    if (groups.standby_presync) {
+        hooks.commit_notices = &receiver;
+        CHECK(failed(try_resume(),Error::InvalidProgram)); // missing peer
+        hooks.standby->primary = pid;
+    }
     hooks.standby->await_release = [&] {
         CHECK(!inspect_stream_checkpoint(dir.path));
         CHECK(receiver.send_packet({9})==ipc::Status::Ok);
@@ -739,6 +746,11 @@ void hot_standby(Time restore_poll_us=0) {
         return true;
     };
     CHECK(failed(try_resume(),Error::InvalidBoundary) && calls==1);
+    if (groups.standby_presync) {
+        CHECK(trace.prepared && trace.prepared<=trace.presync_begin && trace.presync_begin<=trace.presync_end);
+        CHECK(trace.presync_end<=trace.released && trace.reused_directory_sync);
+        // Leave the channel at EOF. Retries must sync normally under lock.
+    }
     CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&
           trace.synced>=trace.syncing && trace.loaded>=trace.synced && !trace.verified);
     hooks.standby->await_release = []{return true;};
@@ -772,6 +784,7 @@ void hot_standby(Time restore_poll_us=0) {
     hooks.audit_inputs = true;
     const auto result = try_resume();
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
+    CHECK(!trace.presync_begin && !trace.reused_directory_sync);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
     Time previous = trace.verified;
@@ -964,7 +977,7 @@ void follow(bool replay) {
 
 // A Ready echo and a committed notice grant no execution rights. A
 // mismatched or repeated notice must be rejected even from the right pid.
-void invalid_notice(bool duplicate) {
+void invalid_notice(bool duplicate,bool direct=false) {
     Directory dir;
     auto groups = layout;
     groups.standby_presync = true;
@@ -981,9 +994,11 @@ void invalid_notice(bool duplicate) {
             preview = packet;
         };
         active.retired = [&](Time,const DeploymentReport&) {
-            ipc::Packet echo;
-            CHECK(sender.receive_packet(parent,echo,std::chrono::seconds(1))==ipc::Status::Ok);
-            CHECK(echo==preview);
+            if (!direct) {
+                ipc::Packet echo;
+                CHECK(sender.receive_packet(parent,echo,std::chrono::seconds(1))==ipc::Status::Ok);
+                CHECK(echo==preview);
+            }
             ipc::wire::Writer w;
             w.string("cpu-committed-1");
             detail::put_run(w,duplicate ? first : next);
@@ -1001,11 +1016,25 @@ void invalid_notice(bool duplicate) {
     hooks.takeover_trace = &trace;
     hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",true};
     bool confirmed = false;
-    auto result = follow_stream(dag,registry(Mode::Normal,dir),groups,
-        {std::move(receiver),pid,first,[&](RunId) { confirmed = true; return false; },{},true},
-        1,mock_codec(),hooks);
-    joined(pid);
-    CHECK(!confirmed && failed(result,Error::InvalidBoundary) && !trace.released && !trace.locked);
+    auto attempt = [&] {
+        if (direct) {
+            ipc::Packet preview;
+            CHECK(receiver.receive_packet(pid,preview,std::chrono::seconds(1))==ipc::Status::Ok);
+            hooks.commit_notices = &receiver;
+            hooks.standby = StreamStandby{first,std::move(preview),[&] {
+                joined(pid);
+                confirmed = true;
+                return true;
+            },pid};
+            return launch(dir,next,1,Mode::Normal,hooks,"counter-v1",groups);
+        }
+        return follow_stream(dag,registry(Mode::Normal,dir),groups,
+            {std::move(receiver),pid,first,[&](RunId) { confirmed = true; return false; },{},true},
+            1,mock_codec(),hooks);
+    };
+    auto result = attempt();
+    if (!direct) joined(pid);
+    CHECK(confirmed==direct && failed(result,Error::InvalidBoundary) && !trace.released && !trace.locked);
     CHECK(bool(trace.presync_end)==duplicate && !trace.reused_directory_sync);
     CHECK(ticks(dir)=="0\n1\n");
 }
@@ -1557,6 +1586,8 @@ int main(int argc,char** argv) {
         early_hint_veto(true,true,true);
         seal_hint_order(false);
         seal_hint_order(true);
+        invalid_notice(false,true);
+        invalid_notice(true,true);
         paired_prewrite(2);
         paired_prewrite(4);
         return 0;

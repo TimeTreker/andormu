@@ -1456,8 +1456,15 @@ class Takeover(unittest.TestCase):
         for bad in (rows.replace("20 0 25", "20 2 25"), rows.split("promotion_us")[0]):
             with self.assertRaises(ValueError):
                 validate_trace(parse(self.sample, 0, 80), bad + early, "paired")
+        direct = "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\n"
+        item = parse(self.sample, 0, 80)
+        validate_trace(item, direct + "presync_us 10 1190 1", "hot")
+        self.assertTrue(item["presync"]["reused"])
+        for evidence in ("presync_us 3 1191 1", "presync_us 4 3 0"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), direct + evidence, "hot")
         with self.assertRaises(ValueError):
-            validate_trace(parse(self.sample, 0, 80), "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\npresync_us 3 4 1", "hot")
+            validate_trace(parse(self.sample, 0, 80), direct + early, "follow")
 
     def test_extended_coverage(self):
         for n, mode in ((5, "paired-five"), (6, "paired-six")):
