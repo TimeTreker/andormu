@@ -422,6 +422,7 @@ void exercise(Fault f) {
         processes.stream_load_poll_us = 100;
         processes.stream_stop_poll_us = 50;
         processes.stream_prepare_order = {"b","a"};
+        processes.stream_register_poll_us = 100;
         processes.stream_ready_poll_us = 200;
         processes.ready_poll_after_load = true;
     }
@@ -459,12 +460,22 @@ void exercise(Fault f) {
         } else CHECK(!stop.attempts && !stop.until_us && !stop.received);
         const auto& poll = frame.runtime.ready_poll;
         Time last_register = 0;
-        std::uint64_t hits = 0;
+        const auto& registration = frame.runtime.register_poll;
+        std::uint64_t hits = 0, registrations = 0, final_batch = 0;
         for (const auto& [id,d] : frame.runtime.domains) {
             last_register = std::max(last_register,d.register_received_us);
-            CHECK(!d.registration.nonblocking);
-            hits += d.readiness.nonblocking;
+            final_batch = std::max(final_batch,d.registration.batch);
+            registrations += d.registration.nonblocking;
+            if (d.registration.wait.begin<registration.until_us) CHECK(d.registration.nonblocking);
         }
+        for (const auto& [id,d] : frame.runtime.domains)
+            if (d.readiness.batch>final_batch) hits += d.readiness.nonblocking;
+        if (i && f==Fault::Drop) {
+            CHECK(frame.transition.supervising<=registration.begin_us && registration.begin_us<=last_register);
+            CHECK(registration.until_us==registration.begin_us+100);
+            CHECK(registration.received==registrations && (!registrations || registration.attempts));
+        } else CHECK(!registration.begin_us && !registration.until_us && !registration.attempts &&
+                     !registration.received && !registrations);
         if (i && f==Fault::Drop) {
             CHECK(poll.after_load && poll.until_us==last_register+200 && poll.received==hits);
             CHECK(bool(poll.attempts)==bool(poll.first_attempt_us));

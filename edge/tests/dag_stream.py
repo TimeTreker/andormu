@@ -729,6 +729,34 @@ hot_poll = hot_poll.replace(b" 3 0 15 14", b" 3 1 15 14").replace(b" 3 0 16 14",
 ready_record = cold_rx+hot_poll+traced
 poll_info = pressure.parse(ready_record, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]
 assert poll_info == dict(budget_us=200, attempts=1, received=2)
+register_rx = hot_poll.replace(b" ready_poll", b" register_poll 12 112 3 2 ready_poll")
+register_rx = register_rx.replace(b" 1 0 12 12", b" 1 1 12 12").replace(b" 2 0 13 12", b" 2 1 13 12")
+both = cold_rx+register_rx+traced
+both_window = pressure.parse(both, False, 2, {}, 3, 0, activation=True)["transitions"][1]
+assert both_window["register_poll"] == dict(start_us=12, budget_us=100, attempts=3, received=2)
+assert both_window["ready_poll"] == poll_info
+# In the last Register batch a fast peer can also reach Ready. Its
+# nonblocking Ready belongs to neither phase's count of target messages.
+mixed = dict(both_window)
+mixed["domains"] = [dict(d, receptions=dict(d["receptions"])) for d in both_window["domains"]]
+mixed["domains"][0]["receptions"]["ready"] = dict(
+    mixed["domains"][1]["receptions"]["register"])
+mixed["domains"][0].update(ready_received_us=12, load_received_us=12, ready_sent_us=12)
+pressure.register_poll_trace([12, 112, 2, 2], mixed, first_window, 2)
+pressure.ready_poll_trace([213, 1, 1], mixed, first_window, 2)
+assert mixed["ready_poll"]["received"] == 1
+for bad in (both.replace(b" register_poll 12 112 3 2", b""),
+            both.replace(b"12 112 3 2", b"12 112 1 2"), both.replace(b"12 112 3 2", b"12 112 3 1"),
+            both.replace(b"12 112 3 2", b"11 112 3 2"), both.replace(b"12 112 3 2", b"13 112 3 2"),
+            both.replace(b"12 112 3 2", b"12 1013 3 2"), both.replace(b"12 112 3 2", b"12 12 3 2"),
+            cold_rx+hot_rx.replace(b" receptions", b" register_poll 12 112 0 0 receptions")+traced,
+            cold_rx.replace(b" receptions", b" register_poll -47 -46 0 0 receptions")+hot_rx+traced):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Register poll accepted")
 expired = cold_rx+hot_rx.replace(b" receptions", b" ready_poll 14 0 0 receptions")+traced
 assert pressure.parse(expired, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]["budget_us"] == 1
 for bad in (ready_record.replace(b" ready_poll 213 1 2", b""),

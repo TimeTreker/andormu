@@ -522,11 +522,42 @@ def reception_trace(fields, window):
             end = last
 
 
-def ready_poll_trace(fields, window, previous):
+def register_poll_trace(fields, window, previous, final_batch):
+    # Ready from a fast peer may share a poll with another peer's Register.
+    # Attribute the whole batch to its mode at entry, not the last message.
+    events = defaultdict(list)
+    for d in window["domains"]:
+        for kind, point in d["receptions"].items():
+            if point["batch"] <= final_batch:
+                last = d["load_sending_us" if kind == "register" else "ready_received_us"]
+                events[point["batch"]].append((kind, point, last))
+    polled = [peers for peers in events.values() if peers[0][1]["nonblocking"]]
+    if fields is None:
+        if polled or (previous and "register_poll" in previous):
+            raise ValueError("missing Register poll")
+        return
+    if not previous or len(fields) != 4:
+        raise ValueError("unexpected Register poll")
+    start, until, attempts, received = map(int, fields)
+    budget = until-start
+    hits = sum(kind == "register" for peers in polled for kind, _, _ in peers)
+    if (not window["supervising_us"] <= start < until < 2**63 or budget > 1000 or
+            not len(polled) <= attempts < 2**64 or received != hits or
+            (previous["window"] and previous.get("register_poll", {}).get("budget_us") != budget)):
+        raise ValueError("invalid Register poll budget or counts")
+    last = start
+    for _, peers in sorted(events.items()):
+        point = peers[0][1]
+        begin = point["wait"]["begin_us"]
+        if (begin < start or (last >= until if point["nonblocking"] else begin < until)):
+            raise ValueError("inconsistent Register poll mode")
+        last = peers[-1][2]
+    window["register_poll"] = dict(start_us=start, budget_us=budget, attempts=attempts, received=received)
+
+
+def ready_poll_trace(fields, window, previous, final_batch):
     observed = [d["receptions"] for d in window["domains"]]
-    hits = [r["ready"] for r in observed if r["ready"]["nonblocking"]]
-    if any(r["register"]["nonblocking"] for r in observed):
-        raise ValueError("nonblocking Register before last Load")
+    hits = [r["ready"] for r in observed if r["ready"]["batch"] > final_batch and r["ready"]["nonblocking"]]
     if fields is None:
         if hits or (previous and "ready_poll" in previous):
             raise ValueError("missing Ready poll")
@@ -547,7 +578,6 @@ def ready_poll_trace(fields, window, previous):
             raise ValueError("invalid Load observation boundary")
     if previous["window"] and gated != ("first_attempt_us" in previous.get("ready_poll", {})):
         raise ValueError("changed Ready poll condition")
-    final_batch = max(r["register"]["batch"] for r in observed)
     budget = until-max(d["register_received_us"] for d in window["domains"])
     if (not 1 <= budget <= 1000 or until >= 2**63 or not 0 <= attempts < 2**64 or
             received != len(hits) or len({r["batch"] for r in hits}) > attempts or
@@ -558,17 +588,21 @@ def ready_poll_trace(fields, window, previous):
     events = defaultdict(list)
     for d in window["domains"]:
         ready = d["receptions"]["ready"]
-        events[ready["batch"]].append((ready, d["ready_received_us"]))
+        if ready["batch"] > final_batch:
+            events[ready["batch"]].append((ready, d["ready_received_us"]))
     last = max(d["load_sending_us"] for d in window["domains"])
+    for d in window["domains"]:
+        if d["receptions"]["ready"]["batch"] == final_batch:
+            last = max(last, d["ready_received_us"])
     for batch, peers in sorted(events.items()):
         first = peers[0][0]
         polling, begin = first["nonblocking"], first["wait"]["begin_us"]
         # A gated blocking call can start before the last Load is seen
         # and return afterwards. Equal microsecond stamps do not prove order.
         enabled = not gated or (started is not None and started < begin)
-        if ((polling and (batch <= final_batch or last >= until or
+        if ((polling and (last >= until or
                           (gated and (started is None or begin < started)))) or
-                (not polling and enabled and batch > final_batch and begin < until)):
+                (not polling and enabled and begin < until)):
             raise ValueError("inconsistent Ready poll mode")
         last = max(last, peers[-1][1])
     window["ready_poll"] = dict(budget_us=budget, attempts=attempts, received=received)
@@ -622,6 +656,12 @@ def activation_row(line, previous):
         fields, ready_fields = fields[:mark], fields[mark+1:]
         if receptions is None:
             raise ValueError("missing Ready poll context")
+    register_fields = None
+    if "register_poll" in fields:
+        mark = fields.index("register_poll")
+        fields, register_fields = fields[:mark], fields[mark+1:]
+        if receptions is None:
+            raise ValueError("missing Register poll context")
     sends = None
     if "sends" in fields:
         mark = fields.index("sends")
@@ -692,7 +732,9 @@ def activation_row(line, previous):
         send_trace(sends, result, previous)
     if receptions is not None:
         reception_trace(receptions, result)
-        ready_poll_trace(ready_fields, result, previous)
+        final = max(d["receptions"]["register"]["batch"] for d in result["domains"])
+        register_poll_trace(register_fields, result, previous, final)
+        ready_poll_trace(ready_fields, result, previous, final)
     if stop_fields is not None:
         domain, until, attempts, received = map(int, stop_fields)
         if (not 1 <= domain <= n or not 0 <= attempts < 2**64 or received not in (0, 1) or

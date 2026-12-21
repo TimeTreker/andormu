@@ -179,6 +179,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                 row["master"] = master_path(windows[j])
                 if row["crossing"] == "ready":
                     row["outstanding"] = readiness_crossings(windows[j], planned+threshold, row["master"])
+                if "register_poll" in windows[j]:
+                    row["register_poll"] = windows[j]["register_poll"]
                 if "ready_poll" in windows[j]:
                     row["ready_poll"] = windows[j]["ready_poll"]
             if worker is not None:

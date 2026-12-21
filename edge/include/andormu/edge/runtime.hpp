@@ -77,6 +77,10 @@ struct RuntimeReport {
         Time first_attempt_us = 0; // decision time, zero if no nonblocking attempt
         std::uint64_t attempts = 0, received = 0;
     } ready_poll{};
+    struct RegisterPoll {
+        Time begin_us = 0, until_us = 0;
+        std::uint64_t attempts = 0, received = 0; // authenticated Registers only
+    } register_poll{};
 };
 
 // Single use. Owns the channels, not process creation or waitpid.

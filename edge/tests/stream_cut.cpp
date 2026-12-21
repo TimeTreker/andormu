@@ -573,6 +573,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         CHECK(*changed.stream_master_cpu>=0 && failed(run_window(next,changed),Error::InvalidBoundary));
         changed = groups;
     }
+    changed.stream_register_poll_us = 100;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.stream_ready_poll_us = 200;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed.ready_poll_after_load = true;

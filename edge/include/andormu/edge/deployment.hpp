@@ -58,6 +58,7 @@ struct ProcessLayout {
     bool release_only_on_signal = false; // timer fallback when the exact waiter is absent
     Time receipt_timer_spin_us = 0; // selected timer only, bounded from the original release
     std::vector<std::string> stream_prepare_order{}; // successor Prepare only, complete process permutation
+    Time stream_register_poll_us = 0; // Master, one shared budget before all successor Registers
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

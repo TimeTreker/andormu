@@ -32,6 +32,7 @@ public:
     bool prepare(RunId,std::vector<CpuDomain>);
     RuntimeReport start(RunId,Time boundary,Time origin,std::chrono::milliseconds timeout,
                         std::chrono::milliseconds lead,const ActivationGuard&,Time stop_poll_us=0,
-                        bool audit_sends=false,Time ready_poll_us=0,LoadNotices loads={});
+                        bool audit_sends=false,Time ready_poll_us=0,LoadNotices loads={},
+                        Time register_poll_us=0);
 };
 }  // namespace andormu::edge::detail

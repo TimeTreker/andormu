@@ -326,9 +326,13 @@ void inject(Fault fault,Status expected) {
         hint.version.store(fault==Fault::MissingReady ? run.version : run.version-1);
         const bool gated = fault!=Fault::LateReady;
         result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,
-                                 gated ? detail::LoadNotices{&hint,1} : detail::LoadNotices{});
+                                 gated ? detail::LoadNotices{&hint,1} : detail::LoadNotices{},100);
         CHECK(result.ready_poll.after_load==gated);
         const auto& d = result.domains.at(owner.domain);
+        CHECK(result.register_poll.until_us==result.register_poll.begin_us+100);
+        CHECK(result.register_poll.received==d.registration.nonblocking);
+        CHECK(result.register_poll.begin_us<=d.registration.wait.begin);
+        if (d.registration.wait.begin<result.register_poll.until_us) CHECK(d.registration.nonblocking);
         CHECK(result.ready_poll.until_us==d.register_received_us+200);
         if (fault==Fault::MissingReady) {
             CHECK(!d.ready && !result.activation && result.fault==SupervisionFault::ProgressTimeout);
