@@ -61,6 +61,85 @@
 
 9 次进入同步前已超时，156 次在同步期间越界，7 次在同步结束时还有余量但后续失败，23 次通过。仅 2 次备组目录同步达到 2 ms。全部到达目标的 274 次中，旧主退出中位为 1,213 和 1,223，工作进程回收中位为 411 和 431。后续应同时检查进入目录前已用掉的余量和同步本身的耗时。所有旧进程退出、独占和恢复屏障仍须满足。
 
+## 从主组提交余量复查退出和目录同步
+
+第二轮用原始 384 条记录重算，未增加磁盘试验。按主组完成目标提交时剩余的微秒数分组，保留进入备组恢复之前失败的尝试。110 次没有完成目标提交，不给它们推算提交余量。表中“无目录记录”均为此次试验中未到达该屏障的尝试。工具对旧版本缺失的读数也作缺测处理。
+
+| 提交后余量 | 提交 | 无目录记录 | 进入时已过期 | 同步期间越界 | 随后拒绝 | 通过 | 主组提交至回收完成中位 | 目录同步中位 | 同步结束余量不足的差额中位 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ≤0 | 1 | 1 | 0 | 0 | 0 | 0 | 1599 | — | — |
+| 1–2000 | 30 | 30 | 0 | 0 | 0 | 0 | 1685 | — | — |
+| 2001–2500 | 82 | 37 | 8 | 37 | 0 | 0 | 1748 | 536 | 418 |
+| 2501–2750 | 124 | 11 | 1 | 100 | 5 | 7 | 1725.5 | 560 | 287 |
+| 2751–3000 | 34 | 0 | 0 | 18 | 2 | 14 | 1690.5 | 552 | 192.5 |
+| >3000 | 3 | 0 | 0 | 1 | 0 | 2 | 1806 | 564 | 91 |
+
+回收完成耗时统计全部已提交的尝试，包含观察、旧主退出和子进程回收。目录同步列只统计到达屏障的尝试。最后一列只取同步结束余量 ≤0 的记录，差额为 1 减去有符号余量。这个差额只够让该检查点有正余量，后续逐域授权和首次启动仍需时间。
+
+在 2501–2750 微秒组中，100 次同步期间越界的记录与 7 次通过的记录分别有以下中位数。各列独立计算，不能相加还原某一条记录。
+
+| 结果 | 提交后余量 | 观察 | 旧主退出 | 工作进程回收 | 回收后至目录开始 | 进入同步余量 | 同步耗时 | 结束余量 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 同步期间越界 | 2623.5 | 86 | 1201 | 468.5 | 579.5 | 313.5 | 563.5 | −284.5 |
+| 通过 | 2708 | 75 | 1110 | 241 | 578 | 668 | 497 | 111 |
+
+本批进入目录前就已有明显差异。再对[退出采样](STREAM_RETIRING_HINT.zh-CN.md)、[提前链接](STREAM_PRELINK.zh-CN.md)、[规划等待](STREAM_PLANNER_PARK.zh-CN.md)三份旧记录复算，相同余量组中越界与通过的旧主退出中位数分别为 1233/967、1356.5/1137、1212/1044 微秒。通过样本仅 5、1、12 条。工作进程回收的差异方向在批次间并不一致。下一步先检查旧主提交至退出通知、通知至回收的分段，区分进程退出与工作进程回收。不能据上述分组推断提早释放租约可以安全接管。
+
+在 Edge 根目录复查。`stream_boundary.py --slack` 的 `commit_margin_us` 在每个版本下输出同样分组。下列脚本合并两种布局和所有版本后再算中位数。
+
+```sh
+python3 -B - <<'PY'
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from statistics import median
+sys.path.insert(0, "benchmarks")
+from stream_boundary import summarize, slack_path, commit_margins
+lines = Path("review/stream-paired-intent-trials.jsonl").read_text().splitlines()
+reports = list(summarize(lines, trace_slack=True, exits=True))
+source = iter(map(json.loads, lines))
+rows, cuts = [], Counter()
+samples = defaultdict(list)
+for report in reports:
+    header = next(source)
+    assert header["max_first_start_us"] == 1000
+    for _ in range(header["rounds"]):
+        trial = next(source)
+        path = slack_path(trial)
+        if not path:
+            cuts["no_cut"] += 1
+            continue
+        marker = None
+        if "standby_intent" in trial:
+            marker = {k: path["restore"]-trial["standby_intent"][k+"_us"]
+                      for k in ("directory_begin", "directory_end")}
+            key = ("expired" if marker["directory_begin"] <= 0 else
+                   "crossed" if marker["directory_end"] <= 0 else
+                   "passed" if trial["passed"] else "after")
+            if 2500 < path["save"] <= 2750:
+                samples[key].append([path["save"], trial["observer_us"], trial["master_exit_us"],
+                                     trial["worker_reap_us"], path["worker_reap"]-marker["directory_begin"],
+                                     marker["directory_begin"], marker["directory_begin"]-marker["directory_end"],
+                                     marker["directory_end"]])
+        else:
+            key = "untraced"
+        cuts[key] += 1
+        rows.append((path, trial["passed"], marker))
+    next(source)
+assert next(source, None) is None
+assert sum(cuts.values()) == 384
+print(cuts)
+for label, group in commit_margins(rows).items():
+    elapsed = group["elapsed"]
+    print(label, group["observed"], group["outcomes"],
+          [elapsed[k]["median_us"] if k in elapsed else None
+           for k in ("observer", "master_exit", "worker_reap", "commit_to_reap", "directory", "shortfall")])
+for key, values in sorted(samples.items()):
+    print(key, len(values), list(map(median, zip(*values))))
+PY
+```
+
 ## 复核方法
 
 在 Edge 根目录运行。第二批使用新目录并交换两个进程配置。每批都保留退出码 3。本轮[两批记录](stream-paired-intent-trials.jsonl)保留所有尝试和失败，批头补充运行顺序和布局名称。

@@ -393,6 +393,56 @@ def compare_restores(pairs, depth, a, b):
             group[key]["a_faster" if x[key] < y[key] else "b_faster" if x[key] > y[key] else "tie"] += 1
 
 
+def commit_margins(rows):
+    """Group by signed headroom before observing the old master's exit.
+
+    The marker cohort is a subset. Keep earlier rejections in the total
+    and never infer a directory duration from a missing observation.
+    """
+    groups = defaultdict(list)
+    for path, passed, marker in rows:
+        if not path:
+            continue  # no_cut has no measured target commit
+        band = bisect_left((0, 2000, 2500, 2750, 3000), path["save"])
+        groups[band].append((path, passed, marker))
+    labels = ("expired", "1_2000", "2001_2500", "2501_2750", "2751_3000", "over_3000")
+    result = {}
+    for band, samples in sorted(groups.items()):
+        times, margins = defaultdict(list), []
+        outcomes = Counter()
+        for path, passed, marker in samples:
+            start = path["save"]
+            master = path["observer"]
+            exited = path["master_exit"]
+            reaped = path["worker_reap"]
+            if not start >= master >= exited >= reaped:
+                raise ValueError("increasing exit margin")
+            times["observer"].append(start-master)
+            times["master_exit"].append(master-exited)
+            times["worker_reap"].append(exited-reaped)
+            times["commit_to_reap"].append(start-reaped)
+            if marker is None:
+                outcomes["untraced"] += 1
+                continue
+            begin, end = marker["directory_begin"], marker["directory_end"]
+            if not reaped >= path["restore"] >= begin >= end or (passed and end <= 0):
+                raise ValueError("inconsistent directory margin")
+            times["reap_to_directory"].append(reaped-begin)
+            times["directory"].append(begin-end)
+            margins.append(dict(commit=start, reaped=reaped, begin=begin, end=end))
+            # Zero remaining is late. Record the shortfall for this
+            # barrier alone. Later checks and grants also need headroom.
+            if end <= 0:
+                times["shortfall"].append(1-end)
+            outcome = ("expired_before" if begin <= 0 else "crossed" if end <= 0 else
+                       "passed" if passed else "rejected_after")
+            outcomes[outcome] += 1
+        result[labels[band]] = dict(observed=len(samples), passed=sum(ok for _, ok, _ in samples),
+                                    outcomes=dict(outcomes), elapsed=duration_stats(times),
+                                    directory_margins=slack_stats(margins))
+    return result
+
+
 def restore_margins(rows, exits=None):
     """Compare complete restore observations, including rejected and untraced intents."""
     groups = defaultdict(list)
@@ -843,6 +893,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                             stages=slack_stats(reached), elapsed=elapsed_stats(reached)))
                 if details := restores.get((side, layout, version)):
                     report["slack"][-1]["standby_restore"] = duration_stats(details)
+                if commits := commit_margins(rows):
+                    report["slack"][-1]["commit_margin_us"] = commits
                 if margins := restore_margins(rows, exit_rows.get((side, layout, version))):
                     report["slack"][-1]["restore_margin_us"] = margins
                 if markers := [m for _, _, m in rows if m]:

@@ -759,6 +759,7 @@ class Takeover(unittest.TestCase):
         report, = summarize(lines, trace_slack=True, exits=True)
         groups = report["slack"][0]["restore_margin_us"]
         observed = groups["251_500"]["exit_metrics"]
+        self.assertEqual(sum(group["observed"] for group in report["slack"][0]["commit_margin_us"].values()), 2)
         self.assertEqual(observed["worker_2_wait_us"]["median"], 220)
         self.assertEqual(observed["worker_1_wait_us"]["median"], 80)
         self.assertEqual(observed["worker_1_after_master_us"]["median"], 300)
@@ -769,6 +770,33 @@ class Takeover(unittest.TestCase):
         self.assertNotIn("exit_metrics", plain["slack"][0]["restore_margin_us"]["251_500"])
         with self.assertRaises(ValueError):
             restore_margins([({}, False, None)], [])
+
+    def test_commit_margin_boundaries(self):
+        from stream_boundary import commit_margins
+        def sample(start, marker=None, passed=False):
+            path = dict(save=start, observer=start-1, master_exit=start-21,
+                        worker_reap=start-30, restore=start-40)
+            if marker is not None:
+                marker = dict(directory_begin=marker[0], directory_end=marker[1])
+            return path, passed, marker
+        rows = [({}, False, None)] + [sample(v) for v in
+                (-1, 0, 1, 2000, 2001, 2500, 2501, 2750, 2751, 3000, 3001)]
+        self.assertEqual({k: v["observed"] for k, v in commit_margins(rows).items()},
+                         {"expired": 2, "1_2000": 2, "2001_2500": 2, "2501_2750": 2,
+                          "2751_3000": 2, "over_3000": 1})
+        cohort = [sample(2600), sample(2600, (0, -20)), sample(2600, (50, 0)),
+                  sample(2600, (60, 5)), sample(2600, (80, 6), True)]
+        g = commit_margins(cohort)["2501_2750"]
+        self.assertEqual((g["observed"], g["passed"]), (5, 1))
+        self.assertEqual(g["outcomes"], dict(untraced=1, expired_before=1, crossed=1,
+                                              rejected_after=1, passed=1))
+        self.assertEqual(g["elapsed"]["commit_to_reap"]["median_us"], 30)
+        self.assertEqual(g["elapsed"]["directory"]["observed"], 4)
+        self.assertEqual(g["elapsed"]["shortfall"]["min_us"], 1)
+        self.assertEqual(g["directory_margins"]["begin"]["positive"], 3)
+        for invalid in (sample(2600, (2600, 1)), sample(2600, (1, 2)), sample(2600, (0, 0), True)):
+            with self.assertRaises(ValueError):
+                commit_margins([invalid])
 
     def test_restore_margin_boundaries(self):
         rows = [({}, False, None), (dict(collecting=50, verify=10), False, None)]
