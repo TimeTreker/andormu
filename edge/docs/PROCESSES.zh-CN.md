@@ -355,6 +355,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 滚动工作进程收到前窗还有后继的命令后，可在本窗完成、原有检查点应答结束后，用 `stream_prepare_poll_us` 等待下一条 Prepare。默认 0。正值至多 1000 微秒，须小于最短窗口。可选 `stream_prepare_poll_processes` 列出非空、无重复的已声明进程名，省略表示全部。可选 `stream_prepare_lead_us` 为非负提前量，默认 0，也须小于最短窗口。有名单或正提前量时必须启用轮询。所有启用参数计入恢复签名，省略配置与原来兼容。使用新头文件需要重新编译。
 
+100 毫秒主机测试使用[仅驾驶](../applications/autodrive/processes-receipt-prepare-drive.yaml)、[驾驶和采集](../applications/autodrive/processes-receipt-prepare-pair.yaml)和[双域并额外启用 Load 轮询](../applications/autodrive/processes-receipt-prepare-load.yaml)。前两者都在后继窗起点开启最长 1000 微秒的 Prepare 接收轮询，第三者另给各域从 Register 开始算的 200 微秒 Load 轮询。磁盘接管中的[仅驾驶](../applications/autodrive/processes-page-prepare-drive.yaml)和[驾驶和采集](../applications/autodrive/processes-page-prepare-pair.yaml)在后继窗前 1800 到前 800 微秒之间尝试接收。独立构建测试探针需要显式指定 `cmake --build build --target edge_process_receipts test_stream_takeover`。
+
 以原激活原点加后继窗逻辑起点减提前量为左端，轮询区间左闭右开。区间前阻塞到消息、左端或原超时期限。区间内在同一通道非阻塞接收。晚进入、被抢占和中断重试均不补时，区间结束后仅在原超时期限内阻塞。首窗、恢复首窗以及已预告为末窗的执行结束后不启用此策略。提前到达的停止或准备消息仍需核验凭据和内容。此策略不会提前发送 Prepare，也不改变启动时限、规划偏移、持久化次序或后续激活许可。轮询会增加 CPU 竞争，需在目标负载下验证。
 
 [后续窗等待 Load](../applications/autodrive/processes-receipt-load.yaml)的 `stream_load_poll_us` 默认 0。正值不超过 1000 微秒且小于最短窗，计入恢复签名。仅已准备的滚动工作进程在后续窗发 Register 起，在同一预算内尝试非阻塞接收。发送、重试和被抢占的时间均占预算。到期后按原握手剩余时间阻塞等候。首窗、恢复首窗和非滚动执行不轮询。两种接收走相同凭据、序列、卷和消息类型校验。增加轮询可能挤占 Master，未通过负载对照前保持关闭。使用新头文件需重新编译。
