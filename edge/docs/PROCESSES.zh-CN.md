@@ -275,6 +275,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [激活分析](../benchmarks/stream_activation.py)按 `master` 分批返回。每条消息把接收延迟拆成成功 poll 前、poll 内、返回至本域开始接收、接收至主进程受理。Register 沿用工作进程返回和主进程开始监督的较晚时刻，最晚截到主进程受理。Ready 从发送读数起算。分段只覆盖该条消息等待，线程活动仍覆盖完整区间。poll 返回时刻不能证明内核实际就绪时刻。无该字段的旧批次仍可复核，同批不接受格式混用。
 
+可选 `stream_start_on_dispatch` 指定部署进程名列表。首次窗口和热备首次恢复保持原行为。后继窗中已预热、受监督、使用私有阻塞收件箱的 lane 在校验 Load 后、发 Ready 前解析常驻线程并备好接收任务。首次命令通过监督、时限、输入和资源检查且写入收件箱后，在实际通知处将接收任务交给线程。随后的命令仍走同一收件箱。已拒绝的预约不会消耗首次唤醒。关闭时若整窗未派发任何命令，撤销暂存的接收任务。已有命令仍必须排空。
+
+列表须非空，进程名存在且唯一。不能在同一进程同时选择 `stream_notify_after_ready`。顺序不影响恢复签名，集合不同会拒绝恢复。定时等待、提前唤醒、共享条件变量的 lane 保留原通知路径。省略时不启用。压力对照可选择[两个域](../applications/autodrive/processes-receipt-dispatch-peers.yaml)或[全部域](../applications/autodrive/processes-receipt-dispatch-all.yaml)，磁盘恢复对应[两个域](../applications/autodrive/processes-page-dispatch-peers.yaml)与[全部域](../applications/autodrive/processes-page-dispatch-all.yaml)。
+
 可选 `stream_notify_after_ready` 为非空、无重复的部署进程名列表。仅对已预热的受监督后继窗口生效。调度线程在鉴权 Load 后导入历史、将工作放入常驻线程队列、发送 Ready，然后按提交顺序通知线程，最后等待 Activate。只调整条件变量通知的时刻。虚假唤醒不能触发算子执行。首次启动和热备首次准备仍立即通知并等齐线程，异常退出时排空前补齐通知。列表按集合计入恢复签名，省略时保留原行为。
 
 对照配置可[仅延后 driving 和 perception](../applications/autodrive/processes-receipt-notify-peers.yaml)，也可[延后三个域](../applications/autodrive/processes-receipt-notify-all.yaml)。磁盘接管对应[两个域](../applications/autodrive/processes-page-notify-peers.yaml)和[三个域](../applications/autodrive/processes-page-notify-all.yaml)。配置字段使用部署进程名，与图内节点无关。

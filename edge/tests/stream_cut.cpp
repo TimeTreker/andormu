@@ -590,6 +590,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.stream_stop_poll_us = 50;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.stream_start_on_dispatch = {groups.processes.begin()->second};
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.stream_notify_after_ready = {groups.processes.begin()->second};
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;

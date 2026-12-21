@@ -101,6 +101,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_notify_after_ready.size());
         for (const auto& process : layout.stream_notify_after_ready) h.add(process);
     }
+    if (!layout.stream_start_on_dispatch.empty()) {
+        h.add("stream-start-on-dispatch");
+        h.add(layout.stream_start_on_dispatch.size());
+        for (const auto& process : layout.stream_start_on_dispatch) h.add(process);
+    }
     if (layout.stream_load_poll_us) {
         h.add("stream-load-poll-us");
         h.add(layout.stream_load_poll_us);

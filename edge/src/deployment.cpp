@@ -197,6 +197,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     for (const auto& process : layout.stream_notify_after_ready)
         if (!names.count(process))
             return Diagnostic{Error::InvalidProgram,process,"unknown worker notification process"};
+    for (const auto& process : layout.stream_start_on_dispatch)
+        if (!names.count(process) || layout.stream_notify_after_ready.count(process))
+            return Diagnostic{Error::InvalidProgram,process,"unknown or conflicting first-dispatch process"};
     if (!layout.stream_prepare_order.empty() &&
         (layout.stream_prepare_order.size()!=names.size() ||
          std::set<std::string>(layout.stream_prepare_order.begin(),layout.stream_prepare_order.end())!=names))
@@ -1002,7 +1005,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
         }
-        if (auto d = rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0))
+        if (auto d = rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
+                                         layout.stream_start_on_dispatch.count(initial.name)!=0))
             return d;
         // Admission must sample the dispatcher's current CPU set. A cold-only
         // operator must never bind before its checkpoint state is settled.
@@ -1135,7 +1139,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_master_cpus","stream_separate_dispatchers",
-                            "stream_notify_after_ready",
+                            "stream_notify_after_ready","stream_start_on_dispatch",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1316,12 +1320,16 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 if (!layout.stream_separate_dispatchers.insert(name(value)).second)
                     return Diagnostic{Error::InvalidProgram,{},"duplicate dispatcher process"};
         }
-        if (auto processes = doc["spec"]["stream_notify_after_ready"]) {
+        for (const auto& [key,names] : {
+                std::pair{"stream_notify_after_ready",&layout.stream_notify_after_ready},
+                std::pair{"stream_start_on_dispatch",&layout.stream_start_on_dispatch}}) {
+            const auto processes = doc["spec"][key];
+            if (!processes) continue;
             if (!processes.IsSequence() || !processes.size() || processes.size()>16)
-                return Diagnostic{Error::InvalidProgram,{},"expected a nonempty worker notification process list"};
+                return Diagnostic{Error::InvalidProgram,key,"expected a nonempty worker notification process list"};
             for (const auto& value : processes)
-                if (!layout.stream_notify_after_ready.insert(name(value)).second)
-                    return Diagnostic{Error::InvalidProgram,{},"duplicate worker notification process"};
+                if (!names->insert(name(value)).second)
+                    return Diagnostic{Error::InvalidProgram,key,"duplicate worker notification process"};
         }
         if (doc["spec"]["stream_master_cpu"]) {
             const auto cpu = number(doc["spec"],"stream_master_cpu");

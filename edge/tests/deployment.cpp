@@ -266,6 +266,13 @@ int main() {
     for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
         CHECK(std::holds_alternative<Diagnostic>(parse(selected+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_separate_dispatchers: [x]")));
+    const std::string first_dispatch = "{x: [io], y: [cpu]}\n  stream_start_on_dispatch: ";
+    CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_start_on_dispatch.empty());
+    const auto mixed = first_dispatch+"[x]\n  stream_notify_after_ready: ";
+    CHECK(std::get<ProcessLayout>(parse(mixed+"[y]")).stream_start_on_dispatch==std::set<std::string>{"x"});
+    CHECK(std::holds_alternative<Diagnostic>(parse(mixed+"[x]")));
+    for (auto invalid : {"[]","null","{}","x","[x,x]","[other]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(first_dispatch+invalid)));
     const std::string team_notify = "{x: [io], y: [cpu]}\n  stream_notify_after_ready: ";
     CHECK(std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_notify_after_ready.empty());
     CHECK(std::get<ProcessLayout>(parse(team_notify+"[y]")).stream_notify_after_ready==std::set<std::string>{"y"});
