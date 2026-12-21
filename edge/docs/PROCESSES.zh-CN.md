@@ -365,6 +365,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 使用 `stream_load_poll_processes` 限制后继 Load 轮询的进程。必须同时配置正的 `stream_load_poll_us`。名单不能为空，不允许重复或未知进程，和 Prepare 的轮询名单独立。省略时保留原行为及恢复签名。显式选择的进程名参与恢复签名，替换或移除名单需重新核对检查点和热备预览。更换头文件后须重新编译。
 
+100 毫秒 CPU Mock 回执对照使用[驾驶](../applications/autodrive/processes-receipt-load-drive.yaml)、[感知](../applications/autodrive/processes-receipt-load-perception.yaml)或[驾驶和感知](../applications/autodrive/processes-receipt-load-both.yaml)。磁盘接管对照使用[驾驶](../applications/autodrive/processes-page-load-drive.yaml)或[感知](../applications/autodrive/processes-page-load-perception.yaml)。选中域的预算均为 200 微秒，不启用 Prepare 轮询。
+
 启用 `--activation --worker-queue` 的回执探针在每个域记录 `load_poll`。字段依次为域号、实际预算、首次选择非阻塞接收的时刻、首次因预算已用尽而选择常规等待的时刻。时刻相对运行原点，缺少时用 `-`。首窗和未启用的域预算为零，没有这两个时刻。非阻塞选择必须早于 Register 读钟加预算，回退可以等于截止时刻。若进入等待时预算已经用尽，仅记录回退。两列都来自原接收循环的决策点，无法据此断定系统调用在该时刻完成。重试和抢占均不重置预算。旧批次可以整批不含这一扩展。
 
 [派发器等待前短轮询](../applications/autodrive/processes-receipt-park.yaml)设置 `receipt_park_spin_us: 8`。默认 0，最大 1000 微秒且必须小于最短窗。正值需要指定 `stream_receipt_lane`，不能叠加 `receipt_poll_us`。配置计入恢复签名。选择该选项的进程在准备时分配一个独立条件变量和互斥量。调用方使用新头文件时需要重新编译。
