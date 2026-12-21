@@ -420,6 +420,59 @@ def owner_contract(owners, move, side):
     return {**owners, **moved}
 
 
+def activation_row(line, previous):
+    """Parse one drained window. Worker branches can overlap each other and planning."""
+    fields = line.split()
+    if len(fields) < 11:
+        raise ValueError("short activation row")
+    _, index, begin, returned, *rest = fields
+    index, begin = int(index), int(begin)
+    phases = ("preparing", "prepare_sent", "plan_taken", "supervising", "supervised", "retiring")
+    domain_phases = ("prepare_received", "registered", "register_received", "load_sending", "load_received",
+                     "ready_sent", "ready_received", "activate_sending", "activate_received", "accepted",
+                     "drained_received", "stopped_received")
+    stamps = list(map(int, rest))
+    values, n, domains = stamps[:6], stamps[6], stamps[7:]
+    if (not 1 <= n <= 16 or len(domains) != n * 13 or not 0 <= begin < 2**63 or
+            any(not -2**63 <= v < 2**63 for v in stamps) or values != sorted(values)):
+        raise ValueError("invalid activation phases")
+    last = None if returned == "-" else int(returned)
+    if previous is None:
+        if index or begin or last is not None:
+            raise ValueError("invalid first activation")
+    elif (index != previous["window"]+1 or begin <= previous["begin_us"] or
+          last is None or not previous["retiring_us"] <= last <= values[0] or
+          n != len(previous["domains"])):
+        raise ValueError("broken activation sequence")
+    result = dict(window=index, begin_us=begin, previous_retired_us=last, domains=[])
+    result.update({k+"_us": v for k, v in zip(phases, values)})
+    for i in range(n):
+        domain, *points = domains[13*i:13*i+13]
+        if (domain != i+1 or points != sorted(points) or points[0] < values[0] or
+                points[2] < values[3] or points[-1] > values[4]):
+            raise ValueError("invalid domain handoff")
+        result["domains"].append(dict(domain=domain, **{k+"_us": v for k, v in zip(domain_phases, points)}))
+    barrier = max(d["ready_received_us"] for d in result["domains"])
+    for d in result["domains"]:
+        if d["activate_sending_us"] < barrier:
+            raise ValueError("out-of-order activation or incomplete Ready barrier")
+        barrier = d["activate_sending_us"]
+    return result
+
+
+def validate_activations(transitions, snapshots, starts, count):
+    if len(transitions) != count or any(r["begin_us"] != starts[r["window"]] for r in transitions):
+        raise ValueError("missing or shifted activation row")
+    for (index, domain), row in snapshots.items():
+        window = transitions[index]
+        if not 1 <= domain <= len(window["domains"]):
+            raise ValueError("missing activation domain")
+        trace = window["domains"][domain-1]
+        if (row["accepted_us"] + row["begin_us"] != trace["accepted_us"] or
+                row["checked_us"] + row["begin_us"] > trace["drained_received_us"]):
+            raise ValueError("activation and opening disagree")
+
+
 def measure(args, binary, deployment, processes, count, output, expected, side):
     mode = "--stream-inputs" if args.audit_inputs else "--stream"
     if args.audit_schedule:
@@ -436,6 +489,8 @@ def measure(args, binary, deployment, processes, count, output, expected, side):
         mode = "--stream-locks"
     cmd = ["taskset", "-c", args.cpus, binary, args.dag, deployment, args.mock,
            processes, str(count), mode]
+    if args.audit_activation:
+        cmd.append("--activation")
     start = time.monotonic()
     with output.open("xb") as f:
         p = subprocess.run(cmd, stdout=f, timeout=60)
@@ -447,7 +502,7 @@ def measure(args, binary, deployment, processes, count, output, expected, side):
                  stages=args.audit_publication, receipts=args.audit_receipts,
                  bindings=args.audit_bindings, openings=args.audit_openings, handoffs=args.audit_handoffs,
                  activity=args.audit_activity, dispatch=args.audit_dispatch, waits=args.audit_waits,
-                 locks=args.audit_locks, move=args.move_owner, side=side)
+                 locks=args.audit_locks, move=args.move_owner, side=side, activation=args.audit_activation)
 
 
 def thread_activity(values, begin, end):
@@ -463,11 +518,13 @@ def thread_activity(values, begin, end):
 
 def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=False, timeline=False,
           stages=False, receipts=False, bindings=False, openings=False, handoffs=False, activity=False, dispatch=False,
-          waits=False, command_log=None, publications=None, locks=False, move=None, side=None, root_log=None):
+          waits=False, command_log=None, publications=None, locks=False, move=None, side=None, root_log=None,
+          activation=False):
     dispatch = dispatch or waits
     activity = activity or dispatch
     handoffs = handoffs or activity
-    openings = openings or handoffs
+    openings = openings or handoffs or activation
+    transitions = []
     commands, bursts = {}, defaultdict(list)
     bindings = bindings or openings
     snapshots, owners = {}, {}
@@ -496,6 +553,11 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
     last = {}
     remote = Counter(required=0, absent=0, late=0)
     for line in raw.decode().splitlines():
+        if line.startswith("@activation "):
+            if not activation:
+                raise ValueError("unexpected activation row")
+            transitions.append(activation_row(line, transitions[-1] if transitions else None))
+            continue
         index, key, done, missing, delay, *events = line.split()
         required = None
         if audit or schedule:
@@ -785,6 +847,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         raise ValueError("changed task set, schedule, bindings, owner or incomplete window sequence")
     if schedule and (starts[0] or any(last[i-1] >= starts[i] for i in range(1, count))):
         raise ValueError("overlapping or shifted window sequence")
+    if activation:
+        validate_activations(transitions, snapshots, starts, count)
     total = metrics([r for rows in by_node.values() for r in rows])
     if audit or schedule:
         total["remote"] = dict(remote)
@@ -822,6 +886,8 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
         result["receipt_queue"] = queue
     if bindings:
         result["missing_bindings"] = chains
+    if activation:
+        result["transitions"] = transitions
     if openings:
         result["openings"] = [dict(row, misses=misses[k]) for k, row in sorted(snapshots.items())]
     if handoffs:
@@ -849,6 +915,9 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
         raise ValueError("missing receipt queue audit")
     bindings = data.get("audit_bindings", False)
     openings = data.get("audit_openings", False)
+    activation = data.get("audit_activation", False)
+    if type(activation) is not bool or (activation and not openings):
+        raise ValueError("activation audit requires openings")
     if "move_owner" in data:
         validate_move(data["move_owner"])
         if not openings:
@@ -899,11 +968,13 @@ def summarize(root, data, *, with_contract=False, on_dispatch=None, on_publicati
                             schedule=schedule, timeline=timeline, stages=stages, receipts=receipts,
                             bindings=bindings, openings=openings, handoffs=handoffs, activity=activity,
                             dispatch=dispatch, waits=waits, command_log=log, publications=samples, locks=locks,
-                            move=data.get("move_owner"), side=label, root_log=root_log)
+                            move=data.get("move_owner"), side=label, root_log=root_log, activation=activation)
             if run.get("missed_dispatches") != checked.get("missed_dispatches"):
                 raise ValueError("changed missed dispatch trace")
             if run.get("handoffs") != checked.get("handoffs"):
                 raise ValueError("changed handoff trace")
+            if run.get("transitions") != checked.get("transitions"):
+                raise ValueError("changed activation trace")
             if run.get("openings") != checked.get("openings"):
                 raise ValueError("changed opening trace")
             if bindings:
@@ -991,6 +1062,8 @@ def main():
                    help="include publication stages and trace receipt enqueue, signal and collection")
     p.add_argument("--audit-bindings", action="store_true",
                    help="include receipt queue, local bindings and first missing port at freeze")
+    p.add_argument("--audit-activation", action="store_true",
+                   help="include openings and one Master and worker handshake trace per window")
     p.add_argument("--audit-openings", action="store_true",
                    help="include bindings and dispatcher opening times per process and window")
     p.add_argument("--audit-handoffs", action="store_true",
@@ -1023,7 +1096,7 @@ def main():
     args.audit_dispatch = args.audit_dispatch or args.audit_waits
     args.audit_activity = args.audit_activity or args.audit_dispatch
     args.audit_handoffs = args.audit_handoffs or args.audit_activity
-    args.audit_openings = args.audit_openings or args.audit_handoffs
+    args.audit_openings = args.audit_openings or args.audit_handoffs or args.audit_activation
     args.audit_bindings = args.audit_bindings or args.audit_openings
     args.audit_receipts = args.audit_receipts or args.audit_bindings
     args.audit_publication = args.audit_publication or args.audit_receipts
@@ -1078,6 +1151,8 @@ def main():
         data["audit_receipts"] = True
     if args.audit_bindings:
         data["audit_bindings"] = True
+    if args.audit_activation:
+        data["audit_activation"] = True
     if args.audit_openings:
         data["audit_openings"] = True
     if args.audit_handoffs:

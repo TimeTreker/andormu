@@ -101,6 +101,12 @@ struct DeploymentReport {
     std::map<std::uint64_t,OpeningTrace> openings{}; // per domain, after drain only
     std::map<std::string,OpeningHandoff> handoffs{}; // boundary only unless audit_dispatch
     LaunchTrace launch{};
+    // Opening audit only. Absolute steady-clock us. The first window has
+    // no previous callback. These observations never grant activation.
+    struct Transition {
+        Time previous_retired = 0, preparing = 0, prepare_sent = 0, plan_taken = 0;
+        Time supervising = 0, supervised = 0, retiring = 0;
+    } transition{};
 };
 
 struct DispatchPhase {

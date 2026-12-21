@@ -26,6 +26,10 @@ struct DomainReport {
     // Live peer send times on the local monotonic clock. Zero when absent.
     Time registered_us = 0, ready_sent_us = 0;
     Time recovery_check_us = 0; // actual recovery Activate deadline check, including rejection
+    // Local live diagnostic stamps. Send times bracket the start of the
+    // attempt, even when the channel or the recovery deadline rejects it.
+    Time register_received_us = 0, load_sending_us = 0, ready_received_us = 0;
+    Time activate_sending_us = 0, drained_received_us = 0, stopped_received_us = 0;
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling

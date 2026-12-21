@@ -595,6 +595,35 @@ reference = {}
 info = pressure.parse(traced, False, 2, reference, 3, 0, openings=True)
 assert info["openings"][0]["misses"] == {"a/0": "worker_miss"}
 assert info["openings"][1]["timer_us"] is None and info["openings"][2]["window"] == 1
+# Ready can overlap another domain's registration. No Activate may
+# precede the last Ready, even when one receiver gets CPU time much later.
+initial_transition = (b"@activation 0 0 - -50 -49 -48 -47 6 7 2"
+                      b" 1 -49 -46 -43 -42 -41 -40 -33 -26 -25 -15 4 5"
+                      b" 2 -48 -45 -44 -43 -41 -38 -28 -24 -20 1 4 6\n")
+next_transition = (b"@activation 1 20 8 9 10 11 12 26 27 2"
+                   b" 1 9 10 12 12 14 15 16 16 18 18 24 25"
+                   b" 2 10 11 13 13 14 15 16 17 19 19 25 26\n")
+recorded = initial_transition + next_transition + traced
+parsed_transitions = pressure.parse(recorded, False, 2, {}, 3, 0, activation=True)
+assert parsed_transitions["openings"] == info["openings"]
+first_window, shifted_window = parsed_transitions["transitions"]
+assert first_window["previous_retired_us"] is None
+assert shifted_window["previous_retired_us"] == 8
+assert shifted_window["domains"][1]["activate_received_us"] == 19
+for bad in (traced, next_transition+traced, initial_transition+recorded,
+            recorded.replace(b"0 0 - -50", b"0 0 0 -50"),
+            recorded.replace(b"20 8 9", b"20 6 9"), recorded.replace(b"20 8 9", b"21 8 9"),
+            recorded.replace(b"1 9 10 12", b"2 9 10 12"),
+            recorded.replace(b"-33 -26", b"-33 -29"), recorded.replace(b"16 17 19", b"16 15 19"),
+            recorded.replace(b"-25 -15", b"-25 -16"), recorded.replace(b"19 19 25 26", b"19 19 22 26"),
+            recorded.replace(b"16 17 19", b"16 17 20"), recorded.replace(b"-49 -48", b"-49 -52"),
+            recorded.replace(b"25 26\n", b"25\n")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid window handshake accepted")
 assert pressure.parse(traced.replace(b"0 0 3 1 -15", b"0 0 -1 1 -15"), False, 2, reference, 3, 0,
                       openings=True)["openings"][0]["misses"] == {"a/0": "dispatcher_miss"}
 for bad in (b"1 -15 -5 - 0 3", b"1 -15 -5 -6 0 3", b"1 -15 1 2 2 3", b"1 -15 - - 0 4",
@@ -618,6 +647,20 @@ with TemporaryDirectory() as tmp:
     import stream_opening
     data["groups"] = pressure.summarize(root, data)
     data["inputs"] = {}
+    with TemporaryDirectory() as activation_dir:
+        activated = Path(activation_dir)
+        replay = dict(data, audit_activation=True, runs=[])
+        for i, r in enumerate(data["runs"]):
+            (activated / f"{i:02d}-{r['load']}-{r['deployment']}.txt").write_bytes(recorded)
+            replay["runs"].append(dict(load=r["load"], deployment=r["deployment"], **parsed_transitions))
+        assert pressure.summarize(activated, replay) == data["groups"]
+        replay["runs"][0]["transitions"] = []
+        try:
+            pressure.summarize(activated, replay)
+        except ValueError as error:
+            assert "activation" in str(error)
+        else:
+            raise AssertionError("changed activation trace accepted")
     groups = stream_opening.verify(root, data, "a", 3)["groups"]
     cold = stream_opening.verify(root, data, "a", 3, first_release=True)["activation"]
     assert all(row["samples"] == 0 and row["p99_us"] is None for row in cold)

@@ -107,9 +107,9 @@ struct Link {
 
     Link(const Channel& c,pid_t pid,Slice s) : channel(c), peer(pid), slice(s), inbox(s) {}
     Status send(Kind kind,Time activation = 0,std::optional<Progress> p = {},Time until = 0,
-                bool recovery = false,Time* recovery_check=nullptr) {
+                bool recovery = false,Time* sending=nullptr) {
         const auto sent = now();
-        if (recovery_check) *recovery_check = sent;
+        if (sending) *sending = sent;
         if (recovery && sent>=activation) return Status::Timeout;
         auto status = channel.send({slice,kind,seq+1,sent,activation,std::move(p),
                                     kind<=Kind::Activate || kind==Kind::Renew ? volume : 0,until});
@@ -201,10 +201,12 @@ struct Peer {
             if (m.volume!=link.volume) return Status::Stale;
             if (m.kind==Kind::Register && link.seq==0) {
                 report.registered_us = m.sent_at;
-                return link.send(Kind::Load);
+                report.register_received_us = received;
+                return link.send(Kind::Load,0,{},0,false,&report.load_sending_us);
             }
             if (m.kind!=Kind::Ready || link.seq!=1) return Status::Invalid;
             report.ready_sent_us = m.sent_at;
+            report.ready_received_us = received;
             report.ready = true;
             return Status::Ok;
         }
@@ -212,7 +214,11 @@ struct Peer {
         if (m.progress && !receipts.matches_timing(*m.progress,report)) return Status::Invalid;
         auto status = receipts.apply(m,activation,report);
         if (status!=Status::Ok) return status;
-        if (m.kind==Kind::Drained) return link.send(Kind::Stop);
+        if (m.kind==Kind::Drained) {
+            report.drained_received_us = received;
+            return link.send(Kind::Stop);
+        }
+        if (m.kind==Kind::Stopped) report.stopped_received_us = received;
         if (m.kind==Kind::Progress) report.delivery_us.push_back(now()-m.sent_at);
         return Status::Ok;
     }
@@ -369,9 +375,12 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
                 for (auto& target : peers) {
                     // Reuse the exact clock reading enforcing the original
                     // deadline. A failed first grant also has a reading.
-                    auto* check = recovery ? &target.report.recovery_check_us : nullptr;
-                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires,recovery,check);
-                    if (check && !result.first_recovery_check_us) result.first_recovery_check_us = *check;
+                    auto& stamp = target.report.activate_sending_us;
+                    status = target.link.send(Kind::Activate,result.activation,{},monitor.expires,recovery,&stamp);
+                    if (recovery) {
+                        target.report.recovery_check_us = stamp;
+                        if (!result.first_recovery_check_us) result.first_recovery_check_us = stamp;
+                    }
                     if (recovery && status==Status::Timeout)
                         return fault(status,SupervisionFault::ActivationElapsed,target.report.slice.local.domain);
                     if (status!=Status::Ok)
@@ -613,7 +622,8 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     auto status = link.send(Kind::Register);
     if (status == Status::Ok && !rotation) status = link.expect(Kind::Load,m,timeout);
     if (status != Status::Ok) return {status,{}};
-    Time activation = 0;
+    Time activation = 0, load_received = 0, activate_received = 0;
+    auto* opening = rotation ? rotation->polling.opening : nullptr;
     const auto boundary = plan.boundary().at;
     if (exchange && (!receipt_directory.empty() || (boundary && !rotation))) return {Status::Invalid,{}};
     if (rotation && (!exchange || bool(rotation->origin)!=bool(boundary) ||
@@ -631,6 +641,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         if (status == Status::Ok) status = link.expect(Kind::Activate,m,timeout);
         if (status != Status::Ok) return {};
         const auto at = now();
+        if (opening) activate_received = at;
         // Subsequent CPU windows must match the established epoch exactly.
         // A late Ready consumes the original slots. It cannot shift a deadline.
         const bool next = rotation && rotation->origin;
@@ -711,6 +722,7 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         }
         status = link.expect(Kind::Load,m,timeout);
         if (status!=Status::Ok) return {status,{}};
+        if (opening) load_received = now();
     }
     auto execution = rotation ? rotation->team.run(local,hooks,{}) : local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {
@@ -718,6 +730,11 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
     } else {
         if (status==Status::Ok && std::get<CpuReport>(execution).supervision_stopped)
             status = Status::Timeout;
+        if (opening) {
+            opening->prepare_received = rotation->prepare_received;
+            opening->load_received = load_received;
+            opening->activate_received = activate_received;
+        }
         notify(Kind::Drained);
     }
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);

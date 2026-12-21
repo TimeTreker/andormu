@@ -696,6 +696,8 @@ void hot_standby(Time restore_poll_us=0) {
         for (const auto& [id,domain] : frame.runtime.domains) {
             const auto stamp = trace.domain_checks.at(id-1);
             CHECK(domain.recovery_check_us==(index==1 ? stamp : 0));
+            CHECK(domain.activate_sending_us>=domain.ready_received_us);
+            if (index==1) CHECK(domain.activate_sending_us==stamp);
             CHECK(stamp>=trace.first_check && stamp<origin+dag.window_us);
             if (id==1) CHECK(stamp==trace.first_check);
             else CHECK(stamp>=trace.domain_checks[id-2]);

@@ -84,5 +84,6 @@ struct CpuRotation {
     std::function<bool()> restore{};
     bool audit_bindings = false;
     std::pair<Time,Time>* control_check = nullptr; // dispatcher only, logical microseconds
+    Time prepare_received = 0; // dispatcher only, optional opening audit
 };
 }  // namespace andormu::edge::detail

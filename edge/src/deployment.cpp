@@ -922,6 +922,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (command==ipc::Packet{0}) return {};
             if (command!=ipc::Packet{1} && command!=ipc::Packet{2})
                 return Diagnostic{Error::InvalidProgram,initial.name,"unknown stream command"};
+            if (opening) rotation.prepare_received = now_us();
             std::vector<Slice> next;
             Slice* slice = &initial;
             if (!first) {
@@ -1405,10 +1406,12 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
             const bool more = !windows || total.windows+1<windows;
             auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
             if (handoff) handoff->preparing = now_us();
+            if (openings.data()) frame.transition.preparing = now_us();
             for (auto& link : links)
                 if (link.send_packet({static_cast<std::uint8_t>(more ? 1 : 2)})!=ipc::Status::Ok)
                     return Diagnostic{Error::WorkerUnavailable,{},"stream preparation failed"};
             if (handoff) handoff->prepare_sent = now_us();
+            if (openings.data()) frame.transition.prepare_sent = now_us();
             // Only an incumbent with an activation guard can overlap these
             // steps. Recovery must verify the old cut and restore first.
             const bool overlap = cut && total.windows && (hooks.offer || hooks.coverage);
@@ -1419,6 +1422,7 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 auto next = ahead.take(publish);
                 if (auto* d = std::get_if<Diagnostic>(&next)) return *d;
             }
+            if (openings.data()) frame.transition.plan_taken = now_us();
             auto master = std::move(successor);
             if (total.windows && !master)
                 return Diagnostic{Error::PlanMismatch,{},"missing prepared Master"};
@@ -1552,7 +1556,9 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 if (promoting && hooks.takeover_trace) hooks.takeover_trace->guard_ready = now_us();
                 return recovering ? ActivationDecision::Recover : ActivationDecision::Continue;
             };
+            if (openings.data()) frame.transition.supervising = now_us();
             frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm);
+            if (openings.data()) frame.transition.supervised = now_us();
             if (promoting && hooks.takeover_trace) {
                 auto& trace = *hooks.takeover_trace;
                 trace.first_check = frame.runtime.first_recovery_check_us;
@@ -1684,9 +1690,11 @@ static Result<StreamReport> run_stream(const Dag& dag,const OperatorRegistry& re
                 // Observation only. Release the planner lock before user code.
                 if (trace && hooks.sample_hint_version==run.version) ahead.sample_hint(*trace);
             }
+            if (openings.data()) frame.transition.retiring = now_us();
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))
                 return Diagnostic{Error::CallbackFailed,{},"stream observer failed"};
             if (more) {
+                if (openings.data()) frame.transition.previous_retired = now_us();
                 previous = std::make_unique<RetiredFrame>();
                 previous->report = std::move(frame.runtime);
                 previous->inputs = std::move(frame.remote_inputs);

@@ -82,6 +82,9 @@ struct ReceiptTrace {
 // The return includes reacquiring the scheduler mutex.
 struct OpeningTrace {
     Time accepted = 0, timer = 0, returned = 0, opened = 0, checked = 0;
+    // Rolling worker only, recorded before Drained. Activate reception
+    // precedes local checks and reacquiring the scheduler mutex.
+    Time prepare_received = 0, load_received = 0, activate_received = 0;
 };
 
 // Handoff samples, relative to the window opening. The worker

@@ -426,6 +426,7 @@ void exercise(Fault f) {
     std::map<std::uint64_t,pid_t> workers;
     Time count = 0, origin = 0;
     StreamHooks hooks;
+    Time previous_retiring = 0;
     hooks.audit_locks = f==Fault::Drop;
     hooks.audit_receipts = !hooks.audit_locks;
     hooks.audit_bindings = true;
@@ -442,9 +443,29 @@ void exercise(Fault f) {
         CHECK(frame.end_us==(i+1)*dag.window_us-processes.handoff_advance_us);
         CHECK(frame.children==workers && frame.runtime.activation==origin+frame.begin_us);
         CHECK(frame.openings.size()==workers.size());
+        const auto& w = frame.transition;
+        CHECK((!i && !w.previous_retired) || (i && w.previous_retired>=previous_retiring));
+        CHECK(w.previous_retired<=w.preparing && w.preparing<=w.prepare_sent);
+        CHECK(w.prepare_sent<=w.plan_taken && w.plan_taken<=w.supervising);
+        CHECK(w.supervising<=w.supervised && w.supervised<=w.retiring);
+        previous_retiring = w.retiring;
+        Time all_ready = 0;
+        for (const auto& item : frame.runtime.domains)
+            all_ready = std::max(all_ready,item.second.ready_received_us);
+        Time previous_send = all_ready;
         std::size_t traced = 0;
         for (const auto& [id,t] : frame.openings) {
             CHECK(workers.count(id) && t.accepted && t.accepted<=t.opened);
+            const auto& domain = frame.runtime.domains.at(id);
+            CHECK(w.preparing<=t.prepare_received && t.prepare_received<=domain.registered_us);
+            CHECK(std::max(w.supervising,domain.registered_us)<=domain.register_received_us);
+            CHECK(domain.register_received_us<=domain.load_sending_us && domain.load_sending_us<=t.load_received);
+            CHECK(t.load_received<=domain.ready_sent_us && domain.ready_sent_us<=domain.ready_received_us);
+            CHECK(previous_send<=domain.activate_sending_us && domain.activate_sending_us<=t.activate_received);
+            CHECK(t.activate_received<=t.accepted && t.checked<=domain.drained_received_us);
+            CHECK(domain.drained_received_us<=domain.stopped_received_us && domain.stopped_received_us<=w.supervised);
+            CHECK(!domain.recovery_check_us && !frame.runtime.first_recovery_check_us);
+            previous_send = domain.activate_sending_us;
             CHECK(t.opened>=frame.runtime.activation && t.checked>=t.opened);
             CHECK(bool(t.timer)==bool(t.returned));
             if (t.timer) CHECK(t.accepted<=t.timer && t.timer<=frame.runtime.activation &&

@@ -16,6 +16,8 @@ int reject(const Diagnostic& issue) {
 }  // namespace
 
 int main(int argc,char** argv) {
+    const bool activation = argc==8 && std::string_view(argv[7])=="--activation";
+    if (activation) --argc;
     const bool phases = argc==7 && std::string_view(argv[6])=="--phases";
     const bool locks = argc==7 && std::string_view(argv[6])=="--stream-locks";
     const bool waits = locks || (argc==7 && std::string_view(argv[6])=="--stream-waits");
@@ -30,8 +32,8 @@ int main(int argc,char** argv) {
     const bool schedule = timeline || (argc==7 && std::string_view(argv[6])=="--stream-schedule");
     const bool audit = schedule || (argc==7 && std::string_view(argv[6])=="--stream-inputs");
     const bool stream = audit || (argc==7 && std::string_view(argv[6])=="--stream");
-    if (argc!=6 && !phases && !stream) {
-        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch|--stream-waits|--stream-locks]\n";
+    if ((argc!=6 && !phases && !stream) || (activation && !openings)) {
+        std::cerr << "usage: edge_process_receipts DAG DEPLOYMENT MOCK PROCESSES WINDOWS [--phases|--stream|--stream-inputs|--stream-schedule|--stream-timeline|--stream-publication|--stream-receipts|--stream-bindings|--stream-openings|--stream-handoffs|--stream-activity|--stream-dispatch|--stream-waits|--stream-locks] [--activation]\n";
         return 2;
     }
     Time windows = 0;
@@ -66,8 +68,28 @@ int main(int argc,char** argv) {
         hooks.audit_dispatch = dispatch;
         hooks.audit_locks = locks;
         Time origin = 0;
-        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,waits,locks,&origin](Time index,const DeploymentReport& frame) {
+        hooks.retired = [audit,schedule,timeline,publication,receipts,bindings,openings,handoffs,activity,dispatch,waits,locks,activation,&origin](Time index,const DeploymentReport& frame) {
             if (!index) origin = frame.runtime.activation;
+            // One row per window, separate from the per-task receipt format.
+            // Align all stamps to the first activation, including early work.
+            if (activation) {
+                const auto& w = frame.transition;
+                std::cout << "@activation " << index << ' ' << frame.begin_us << ' ';
+                if (index) std::cout << w.previous_retired-origin;
+                else std::cout << '-';
+                for (auto stamp : {w.preparing,w.prepare_sent,w.plan_taken,w.supervising,w.supervised,w.retiring})
+                    std::cout << ' ' << stamp-origin;
+                std::cout << ' ' << frame.runtime.domains.size();
+                for (const auto& [id,d] : frame.runtime.domains) {
+                    const auto& t = frame.openings.at(id);
+                    std::cout << ' ' << id;
+                    for (auto stamp : {t.prepare_received,d.registered_us,d.register_received_us,d.load_sending_us,
+                                       t.load_received,d.ready_sent_us,d.ready_received_us,d.activate_sending_us,
+                                       t.activate_received,t.accepted,d.drained_received_us,d.stopped_received_us})
+                        std::cout << ' ' << stamp-origin;
+                }
+                std::cout << '\n';
+            }
             struct Inputs {
                 std::size_t total = 0, absent = 0, late = 0;
                 std::vector<const RemoteInput*> links;
