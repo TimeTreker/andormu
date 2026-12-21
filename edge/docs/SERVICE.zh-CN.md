@@ -28,6 +28,24 @@ python3 tools/service.py build/edge_dag "$app/dag.yaml" "$app/deployment.yaml" "
 
 [同一 10 窗 Mock 三批试验](../review/fresh-activation.jsonl)使用 CPU 12–19 和窗首短轮询。旧配置 0/6 达到 100 ms，提前量改到 3 ms 后 5/8，再加清单归并和 pidfd 后 8/12。背景负载未固定，部分试验与其他核上的构建重叠，不能推断独立收益。三批都未整批达标。
 
+## 预备重启
+
+Linux 上在 `tools/service.py` 添加 `--prepare-retry`，需要本机受信目录支持 O_TMPFILE、通过 /proc/self/fd 链接匿名文件及 Unix SOCK_SEQPACKET。默认不启用，恢复旧目录时需保持相同设置。只用于无状态 CPU Mock。可在 Edge 目录复现实测，使用新的状态目录。
+
+```sh
+p=applications/autodrive
+sed 's/recovery: standard/recovery: fast/' "$p/acceptance.yaml" > build/fast.yaml
+taskset -c 12-19 python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
+  "$p/dag.yaml" "$p/deployment-window-brief.yaml" "$p/mock.yaml" "$p/processes-low-latency.yaml" \
+  build/fast.yaml --prepare-retry --rounds 10 --directory build/fast-retry
+```
+
+1. 有重试额度时额外保留至多一个未授权的 Master，使用独立会话、进程组和匿名日志。它提前完成 YAML 校验、计划分区和共享池准备。在创建第一个工作进程和初始化算子前，向监督程序报告准备完成并等待。代价是多占用一个进程及下一轮的计划和池内存。准备受当前尝试的超时约束。
+2. 只有检测到可重试的损失、核实旧组已退出、核对文件和会话后，才把匿名日志链接到本次尝试。已知预备进程的身份，因此可将 intent 和 running 连同 reaped、lost 一起提交清单。逐条同步状态文件和目录，完成清单发布后再次检查日志和输入摘要，再发送单字节授权。EOF、错误长度、未知消息或校验失败不能创建工作进程。正常完成则撤销未用预备进程，不消耗重试额度。
+3. 测量仍从发送故障信号到新一代共同激活。试验核实信号发出前另一个 Master 存活且没有子进程，重启时核对预备 PID，并要求全部新域完成有效终态报告。不会向日志中的历史 PID 发送信号。
+
+[三批记录](../review/prepared-retry.jsonl)依次为分开提交意图与运行状态的 11/12（最慢 101,562 µs），合并清单后 20/20（中位 52,873、最慢 75,000 µs），加上准备过程截止时间检查后 20/20（中位 62,311.5、最慢 96,470 µs）。末批分别有 10 次 Master 和 10 次单个工作进程失效，严格计时仅 7/20。部分测试与其他核上的编译或回归并行，背景负载不固定。100 ms 只在这两批单故障试验中达标，未证明更大窗口数、连续故障或实车的时限。
+
 ## 监督程序崩溃
 
 初次运行不带 --resume。监督程序异常退出后，可在相同命令末尾加 --resume 显式对账。只适用于单次有限展开的无副作用 Mock。每次重启都会重新计算整段图。保留初始的参数与输入路径，不能扩大重试额度。

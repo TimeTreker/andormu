@@ -1465,7 +1465,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
 
 Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
                                 const ProcessLayout& layout,RunId run,Time windows,milliseconds timeout,
-                                const PayloadCodec& codec,DispatchTrace* trace) {
+                                const PayloadCodec& codec,DispatchTrace* trace,
+                                const std::function<bool()>& before_spawn) {
     DeploymentReport result;
     auto& launch = result.launch;
     launch.entered = now_us();
@@ -1502,6 +1503,8 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         PhaseBuffer<DispatchPhase> phases(ids.size());
         Children children(slices.size());
         std::vector<CpuDomain> domains;
+        if (before_spawn && !before_spawn())
+            return Diagnostic{Error::WorkerUnavailable,{},"launch not authorized"};
         launch.spawning = now_us();
         for (auto& slice : slices) {
             auto [a,b] = ipc::Channel::pair();

@@ -1,6 +1,7 @@
 """Separate recovery evidence from timing, with real Linux CPU Mock process losses."""
 import json
 import signal
+import socket
 from pathlib import Path
 import subprocess
 import sys
@@ -79,18 +80,54 @@ with TemporaryDirectory() as tmp:
     mock = write("Mock", "  operators: {measure: {number: tick}}")
     layout = write("Processes", "  processes: {alpha: [first], beta: [second]}")
     policy = write("Acceptance", "  timing: strict\n  recovery: standard")
-    cmd = [sys.executable, "-B", bench / "recovery_acceptance.py", sys.argv[1], dag, dep, mock,
-           layout, policy, "--directory", root / "run", "--windows", "6"]
-    result = subprocess.run(cmd, capture_output=True, timeout=22)
-    assert result.returncode in (0, 3), result.stderr
-    manifest, master, worker, summary = map(json.loads, result.stdout.splitlines())
-    assert manifest["workers"] == 2 and manifest["windows"] == 6
-    assert summary["injected"] == summary["reactivated"] == 2
-    assert summary["recovery_pass"] == (result.returncode == 0)
-    assert summary["within_budget"] == sum(
-        r["last_signal_to_activation_us"] <= 1000000 for r in (master, worker))
-    for row, role in ((master, "master"), (worker, "worker")):
-        assert row["losses"][0]["role"] == role and len(set(row["sessions"])) == 2
-        assert row["summary"]["tasks"] == 12 and row["restarts"] == 1
-        assert (root / "run" / f"0-{role}" / "head").is_file()
-    assert subprocess.run(cmd, capture_output=True, timeout=4).returncode == 1
+    # Preparation may construct a pool and partition the graph. The
+    # supervisor has not authorized a single worker at the ready barrier.
+    for denial in (b"X", b"GG", None):
+        parent, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        args = [sys.argv[1], "deploy", dag, dep, mock, layout, "--windows", "6", "--service-prepared"]
+        with parent, peer, subprocess.Popen(args, stdin=peer, stdout=subprocess.PIPE,
+                                             stderr=subprocess.PIPE) as proc:
+            peer.close()
+            parent.settimeout(5)
+            assert parent.recv(2) == b"R"
+            assert not Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().strip()
+            if denial:
+                parent.sendall(denial)
+            parent.close()
+            out, err = proc.communicate(timeout=5)
+            assert proc.returncode == 1 and not out and b"launch not authorized" in err
+
+    for prepared in (False, True):
+        dest = root / ("prearmed" if prepared else "run")
+        cmd = [sys.executable, "-B", bench / "recovery_acceptance.py", sys.argv[1], dag, dep, mock,
+               layout, policy, "--directory", dest, "--windows", "6"]
+        if prepared:
+            cmd.append("--prepare-retry")
+        result = subprocess.run(cmd, capture_output=True, timeout=22)
+        assert result.returncode in (0, 3), result.stderr
+        manifest, master, worker, summary = map(json.loads, result.stdout.splitlines())
+        assert manifest["prepare_retry"] is prepared
+        assert manifest["workers"] == 2 and manifest["windows"] == 6
+        assert summary["injected"] == summary["reactivated"] == 2
+        assert summary["recovery_pass"] == (result.returncode == 0)
+        assert summary["within_budget"] == sum(
+            r["last_signal_to_activation_us"] <= 1000000 for r in (master, worker))
+        for row, role in ((master, "master"), (worker, "worker")):
+            assert row["losses"][0]["role"] == role and len(set(row["sessions"])) == 2
+            assert row["summary"]["tasks"] == 12 and row["restarts"] == 1
+            state = dest / f"0-{role}"
+            assert (state / "head").is_file()
+            if prepared:
+                retry = json.loads((state / "006-running.json").read_bytes())
+                assert retry["prepared"] and retry["master"] == row["losses"][0]["prepared_master"]
+        assert subprocess.run(cmd, capture_output=True, timeout=4).returncode == 1
+
+    # The healthy path must retire its unused spare without naming its
+    # logs or consuming a restart, even if a strict timing report fails.
+    healthy = root / "healthy"
+    p = subprocess.run([sys.executable, "-B", bench.parent / "tools/service.py", sys.argv[1],
+                        dag, dep, mock, layout, "--windows", "4", "--prepare-retry",
+                        "--state", healthy], capture_output=True, timeout=8)
+    assert p.returncode in (0, 3) and json.loads(p.stdout)["attempt"] == 0, p.stderr
+    assert not list(healthy.glob("master-1.*"))
+    assert len(list(healthy.glob("*-running.json"))) == 1

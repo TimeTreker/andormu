@@ -139,11 +139,14 @@ struct DispatchPhase {
 using DispatchTrace = std::map<std::string,DispatchPhase>;
 
 // Linux, single-threaded launcher. One fresh run identity per launch.
+// An optional preparation gate runs once on the launcher, after partition
+// and pool setup, before the first fork or operator initialization.
 // Return only after reaping all children, including on partial startup.
 Result<DeploymentReport> deploy(const Dag&,const OperatorRegistry&,const ProcessLayout&,
                                 RunId,Time windows,
                                 std::chrono::milliseconds timeout = std::chrono::seconds(3),
-                                const PayloadCodec& codec = {},DispatchTrace* trace = nullptr);
+                                const PayloadCodec& codec = {},DispatchTrace* trace = nullptr,
+                                const std::function<bool()>& before_spawn = {});
 
 struct StreamRecoveryPoint {
     std::string identity;

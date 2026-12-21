@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import select
 import signal
+import socket
+from contextlib import ExitStack
 import stat
 import subprocess
 import sys
@@ -161,8 +163,8 @@ class Journal:
 
     def stage(self, state, attempt, **fields):
         # Reaped and lost are evidence, never permission to launch. Keep
-        # their files durable, publishing one inventory with the next
-        # intent (or terminal state). An interrupted tail blocks resume.
+        # their files durable, publishing one inventory before the next
+        # grant (or with the terminal state). Interrupted tails block resume.
         if self.committed is not None and self.committed != (self.path / "head").read_bytes():
             raise ValueError("journal head changed")
         event = dict(state=state, attempt=attempt, at_us=now(), **fields)
@@ -237,11 +239,7 @@ def wait_for_exit(pid, deadline):
             os.close(fd)
 
 
-def attempt_run(journal, attempt, command, timeout, sessions):
-    # Keep the direct child waitable until its own isolated process group
-    # has been fenced. The group ID cannot be recycled while it is waitable.
-    log = journal.path / f"master-{attempt}.jsonl"
-    errors = journal.path / f"master-{attempt}.stderr"
+def spawn(journal, command, out, err, stdin=None):
     parent = os.getpid()
     prctl = ctypes.CDLL(None).prctl
 
@@ -250,13 +248,88 @@ def attempt_run(journal, attempt, command, timeout, sessions):
         if prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
             os._exit(2)
 
-    with log.open("xb") as out, errors.open("xb") as err:
+    return subprocess.Popen(command, start_new_session=True, preexec_fn=guard, stdin=stdin,
+                            pass_fds=(journal.lease,), stdout=out, stderr=err)
+
+
+class PreparedRetry:
+    """At most one inert next Master. No named output or worker until adoption."""
+    def __init__(self, journal, command):
+        self.journal, self.command = journal, command
+        self.child = None
+
+    def prepare(self, deadline):
+        if self.child is not None:
+            raise ValueError("unconsumed prepared launch")
+        self.journal.check()
+        with ExitStack() as stack:
+            control, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            self.control = stack.enter_context(control)
+            # Only a granted attempt can acquire names inside the journal.
+            streams = []
+            with peer:
+                for _ in range(2):
+                    fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=self.journal.lease)
+                    streams.append(stack.enter_context(os.fdopen(fd, "w+b")))
+                child = spawn(self.journal, [*self.command[:-1], "--service-prepared"], *streams, stdin=peer)
+            self.child, self.streams, self.handles = child, streams, stack.pop_all()
+        # Preparing a retry cannot extend the active Master's watchdog.
+        remaining = deadline - now()
+        if remaining <= 0:
+            raise TimeoutError("preparation exceeded service deadline")
+        control.settimeout(remaining / 1000000)
+        if control.recv(2) != b"R":
+            raise ValueError("Master did not prepare")
+        self.journal.check()
+
+    def adopt(self, paths, stack):
+        for stream, path in zip(self.streams, paths):
+            os.link(f"/proc/self/fd/{stream.fileno()}", path.name, dst_dir_fd=self.journal.lease,
+                    follow_symlinks=True)
+            if not self.journal.regular(path) or not os.path.samestat(path.stat(), os.fstat(stream.fileno())):
+                raise ValueError("prepared log identity changed")
+        child, self.child = self.child, None
+        stack.enter_context(self.handles)
+        return child, self.streams
+
+    def close(self):
+        if self.child is not None:
+            self.handles.close()  # EOF denies launch, even while the planner is preparing.
+            try:
+                self.child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+                self.child.wait(timeout=5)
+            self.child = None
+
+
+def attempt_run(journal, attempt, command, timeout, sessions, spare, refill):
+    # Keep the direct child waitable until its own isolated process group
+    # has been fenced. The group ID cannot be recycled while it is waitable.
+    log = journal.path / f"master-{attempt}.jsonl"
+    errors = journal.path / f"master-{attempt}.stderr"
+    with ExitStack() as stack:
         start = now()
-        child = subprocess.Popen(command, start_new_session=True, preexec_fn=guard,
-                                 pass_fds=(journal.lease,), stdout=out, stderr=err)
+        deadline = start + timeout * 1000000
+        prepared = spare.child is not None
+        if prepared:
+            child, (out, err) = spare.adopt((log, errors), stack)
+        else:
+            out, err = (stack.enter_context(p.open("xb")) for p in (log, errors))
+            child = spawn(journal, command, out, err)
         try:
-            journal.record("running", attempt, master=child.pid)
-            deadline = start + timeout * 1000000
+            if prepared:
+                # The new PID is already known. Persist its identity and
+                # intent together, then recheck the inventory before grant.
+                journal.record("running", attempt, master=child.pid, prepared=True)
+                journal.check()
+                if now() >= deadline:
+                    raise TimeoutError("prepared launch deadline elapsed")
+                spare.control.sendall(b"G")
+            else:
+                journal.record("running", attempt, master=child.pid)
+            if refill:
+                spare.prepare(deadline)
             observed = wait_for_exit(child.pid, deadline)
         finally:
             try:
@@ -339,6 +412,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--resume", action="store_true", help="reconcile an interrupted Mock supervisor")
+    parser.add_argument("--prepare-retry", action="store_true", help="partition one inert Mock retry ahead of loss")
     parser.add_argument("--windows", type=int, required=True)
     parser.add_argument("--restarts", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=30, help="seconds per attempt")
@@ -354,6 +428,8 @@ def main():
     journal = Journal(args.state, inputs, args.resume)
     config = dict(inputs=[[str(p), journal.inputs[p]] for p in inputs], boot=journal.boot,
                   windows=args.windows, restarts=args.restarts, timeout_s=args.timeout)
+    if args.prepare_retry:
+        config["prepare_retry"] = True
     command = [args.binary, "deploy", *configs, "--windows", str(args.windows), "--service-events"]
     sessions = set()
     first, failed_at = 0, None
@@ -361,20 +437,28 @@ def main():
         first, failed_at = journal.resume(config, sessions)
     else:
         journal.record("configured", 0, **config)
-    for attempt in range(first, args.restarts + 1):
-        journal.record("intent", attempt, mode="fresh_mock")
-        journal.check()
-        result, observed = attempt_run(journal, attempt, command, args.timeout, sessions)
-        if result is not None:
-            interruption = None if failed_at is None else result["activation_us"] - failed_at
-            end = journal.record("completed" if not result["code"] else "timing_failed",
-                                 attempt, **result, recovery_us=interruption)
-            print(json.dumps(end))
-            return result["code"]
-        if failed_at is None:
-            failed_at = observed
-        journal.stage("lost", attempt)
-    print(json.dumps(journal.record("blocked", args.restarts)))
+    spare = PreparedRetry(journal, command)
+    try:
+        for attempt in range(first, args.restarts + 1):
+            if spare.child is not None:
+                journal.stage("intent", attempt, mode="fresh_mock")
+            else:
+                journal.record("intent", attempt, mode="fresh_mock")
+                journal.check()
+            result, observed = attempt_run(journal, attempt, command, args.timeout, sessions,
+                                           spare, args.prepare_retry and attempt < args.restarts)
+            if result is not None:
+                interruption = None if failed_at is None else result["activation_us"] - failed_at
+                end = journal.record("completed" if not result["code"] else "timing_failed",
+                                     attempt, **result, recovery_us=interruption)
+                print(json.dumps(end))
+                return result["code"]
+            if failed_at is None:
+                failed_at = observed
+            journal.stage("lost", attempt)
+        print(json.dumps(journal.record("blocked", args.restarts)))
+    finally:
+        spare.close()
     return 1
 
 

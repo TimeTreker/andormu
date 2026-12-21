@@ -74,6 +74,7 @@ def main():
     parser.add_argument("--directory", required=True, type=Path, help="new private directory")
     parser.add_argument("--windows", type=int, help="windows per fresh service attempt (default 10)")
     parser.add_argument("--rounds", type=int, default=1, help="one trial per role in each round")
+    parser.add_argument("--prepare-retry", action="store_true", help="pre-partition one fresh retry")
     parser.add_argument("--takeover-probe", type=Path, help="seamless only, defaults to sibling test_stream_takeover")
     args = parser.parse_args()
     if args.rounds < 1 or (args.windows is not None and args.windows < 1):
@@ -93,8 +94,8 @@ def main():
     plan = inspect(args.windows or 1)
     hot = plan["recovery"] == "seamless"
     if hot:
-        if args.windows is not None or plan["restart_limit_us"] is not None:
-            parser.error("seamless uses a fixed first-window cut")
+        if args.prepare_retry or args.windows is not None or plan["restart_limit_us"] is not None:
+            parser.error("seamless uses a fixed first-window cut without service retry options")
         paths["probe"] = (args.takeover_probe or binary.with_name("test_stream_takeover")).resolve(strict=True)
         paths["runner"] = TAKEOVER
     else:
@@ -108,7 +109,8 @@ def main():
     dest = args.directory.absolute()
     dest.mkdir(mode=0o700)
     emit(dict(kind="recovery_plan", rounds=args.rounds, sha256=original, recovery=plan["recovery"],
-              window_us=plan["window_us"], workers=plan["workers"], windows=windows))
+              window_us=plan["window_us"], workers=plan["workers"], windows=windows,
+              prepare_retry=args.prepare_retry))
     if hot:
         capture = dest / "takeover.jsonl"
         with capture.open("x") as out, (dest / "takeover.stderr").open("x") as err:
@@ -122,7 +124,8 @@ def main():
             for role in ("master", "worker"):
                 row = exercise(binary, SUPERVISOR, configs, dest / f"{i}-{role}", [role], 1,
                                windows=windows, worker_count=plan["workers"], task_count=plan["tasks"],
-                               delay=min(.35, windows * plan["window_us"] / 4000000))
+                               delay=min(.35, windows * plan["window_us"] / 4000000),
+                               prepare_retry=args.prepare_retry)
                 trials.append(row)
                 emit(dict(kind="restart", index=i, **row))
         summary = fresh(plan, trials, args.rounds)

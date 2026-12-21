@@ -9,6 +9,8 @@
 #include <set>
 #include <string_view>
 #include <sys/random.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 using namespace andormu::edge;
 namespace {
@@ -37,7 +39,8 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     }
     const bool events_enabled = !stream && argc==9;
     const bool startup = events_enabled && std::string_view(argv[8])=="--startup";
-    if (events_enabled && !startup && std::string_view(argv[8])!="--service-events") return 2;
+    const bool prepared = events_enabled && std::string_view(argv[8])=="--service-prepared";
+    if (events_enabled && !startup && !prepared && std::string_view(argv[8])!="--service-events") return 2;
     if (argc>=8) {
         const std::string_view s = argv[7];
         const auto end = s.data()+s.size();
@@ -166,8 +169,17 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
                   << "\",\"master_boot\":\"" << run.master_boot << "\"}\n";
         if (!std::cerr.flush()) return 1;
     }
+    std::function<bool()> gate;
+    if (prepared) gate = [] {
+        // Private SOCK_SEQPACKET from the supervisor. Loss of the peer,
+        // invalid length or any other command must leave the plan inert.
+        char token = 0;
+        if (send(STDIN_FILENO,"R",1,MSG_NOSIGNAL)!=1 ||
+            recv(STDIN_FILENO,&token,1,MSG_TRUNC)!=1 || token!='G') return false;
+        return close(STDIN_FILENO)==0;
+    };
     auto result = deploy(dag,std::get<OperatorRegistry>(mocks),std::get<ProcessLayout>(groups),run,windows,
-                         std::chrono::seconds(3),mock_codec());
+                         std::chrono::seconds(3),mock_codec(),nullptr,gate);
     if (auto* d = std::get_if<Diagnostic>(&result)) return fail(*d);
     const auto& r = std::get<DeploymentReport>(result);
     if (!r.clean_exit || r.runtime.status!=ipc::Status::Ok) {

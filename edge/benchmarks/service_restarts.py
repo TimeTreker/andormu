@@ -27,7 +27,7 @@ def children(pid):
     return list(map(int, path.read_text().split()))
 
 
-def interrupt(process, binary, state, attempt, role, worker_count, delay):
+def interrupt(process, binary, state, attempt, role, worker_count, delay, prepared):
     # Never signal a PID from a journal. Discover only descendants of
     # this live supervisor. Pin the chosen process before checking again.
     deadline = time.monotonic() + 8
@@ -35,27 +35,30 @@ def interrupt(process, binary, state, attempt, role, worker_count, delay):
         if (state / f"master-{attempt}.stderr").exists():
             try:
                 masters = children(process.pid)
-                if len(masters) == 1:
-                    master = masters[0]
-                    workers = children(master)
-                    if len(workers) == worker_count:
+                if len(masters) == 1 + prepared:
+                    active = [(pid, children(pid)) for pid in masters]
+                    active = [(pid, group) for pid, group in active if group]
+                    if len(active) == 1 and len(active[0][1]) == worker_count:
+                        master, workers = active[0]
                         break
             except FileNotFoundError:
                 pass
         time.sleep(.005)
     else:
         raise RuntimeError("test group did not start")
+    spare = next((pid for pid in masters if pid != master), None)
     target = master if role == "master" else workers[0]
     fd = open_pidfd(target)
     try:
         time.sleep(delay)
-        require(process.poll() is None and children(process.pid) == [master] and
+        require(process.poll() is None and children(process.pid) == masters and
+                (spare is None or (not children(spare) and os.getpgid(spare) == spare)) and
                 children(master) == workers and os.getpgid(master) == os.getpgid(target) == master and
-                all(Path(f"/proc/{pid}/exe").samefile(binary) for pid in [master, *workers]),
+                all(Path(f"/proc/{pid}/exe").samefile(binary) for pid in [*masters, *workers]),
                 "test process identity changed")
         sent = time.monotonic_ns() // 1000
         signal.pidfd_send_signal(fd, signal.SIGKILL)
-        return sent, [master, *workers]
+        return sent, [master, *workers], spare
     finally:
         os.close(fd)
 
@@ -69,13 +72,16 @@ def trial(root, directory, roles, restarts):
 
 
 def exercise(binary, supervisor, configs, directory, roles, restarts, *,
-             windows, worker_count, task_count, delay):
+             windows, worker_count, task_count, delay, prepare_retry=False):
     require(roles and all(r in ("master", "worker") for r in roles) and
             restarts <= len(roles) <= restarts + 1, "invalid injection sequence")
     cmd = [sys.executable, supervisor, binary, *configs, "--windows", str(windows),
            "--restarts", str(restarts), "--state", directory]
+    if prepare_retry:
+        cmd.append("--prepare-retry")
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-        losses = [interrupt(process, binary, directory, i, role, worker_count, delay)
+        losses = [interrupt(process, binary, directory, i, role, worker_count, delay,
+                            prepare_retry and i < restarts)
                   for i, role in enumerate(roles)]
         out, err = process.communicate(timeout=40)
     require(process.returncode in (0, 1, 3) and out and not err, (out, err))
@@ -104,7 +110,7 @@ def exercise(binary, supervisor, configs, directory, roles, restarts, *,
                 "missing test session")
         sessions.append(events[0]["session"])
         if i < len(roles):
-            sent, victims = losses[i]
+            sent, victims, spare = losses[i]
             if roles[i] == "master":
                 require(report["code"] == -signal.SIGKILL, "unexpected Master loss")
             else:
@@ -122,6 +128,11 @@ def exercise(binary, supervisor, configs, directory, roles, restarts, *,
                         signal_to_record_us=report["at_us"]-sent,
                         record_to_lost_us=lost-report["at_us"])
             if i < restarts:
+                successor = records[6+4*i]
+                require(successor.get("prepared", False) is prepare_retry and
+                        (not prepare_retry or successor["master"] == spare), "unexpected retry Master")
+                if prepare_retry:
+                    loss["prepared_master"] = spare
                 intent, running = records[5+4*i]["at_us"], records[6+4*i]["at_us"]
                 require(lost <= intent <= running, "reversed restart events")
                 loss.update(lost_to_intent_us=intent-lost, intent_to_running_us=running-intent)

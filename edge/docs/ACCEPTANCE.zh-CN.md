@@ -76,6 +76,8 @@ ctest --test-dir build --output-on-failure -R '^(timeout_policies|runtime_timing
 
 [监督回归](../tests/runtime_timing.cpp)另覆盖截止时间、端到端超时、跨域停止、重复、伪造和缺失的事件。图加载器禁止在预算以外的约束上配置 `warn`。
 
+可显式选择[预备重启与快速档复测](SERVICE.zh-CN.md#预备重启)。`--prepare-retry` 仅适用于有限服务，验收等级本身不改变运行参数。
+
 ## 低延迟进程配置
 
 在 Edge 目录运行以下 100 ms 自动驾驶 Mock。保留原配置作基线。该组合沿用 [20–90 µs 的窗首预唤醒](../applications/autodrive/deployment-window-brief.yaml)，最多三个工作线程轮询。[进程布局](../applications/autodrive/processes-low-latency.yaml)在同刻先派发启动时限更紧的任务，时限也相同时优先 GNSS、车辆状态、IMU。GNSS 的单次缺失会影响整窗内的定位。主进程及三个工作进程从本窗 2,500 µs 开始，间隔 10,000 µs 规划下一窗，避开窗首采集。该配置不指定 CPU，不修改任务的周期、输入版本、预算、时限或丢弃策略。
