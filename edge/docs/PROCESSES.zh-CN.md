@@ -347,7 +347,7 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 回执探针仅在第一条登记触发时为 `register_poll` 四个数字追加 `first`。核查起点、预算、非阻塞尝试数和在这些尝试中受理的登记数。首批不计入后两项，同一成功轮询可以接收多个域。
 
-500 微秒主机对照使用回执[监督入口](../applications/autodrive/processes-receipt-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-receipt-register-first.yaml)，磁盘[监督入口](../applications/autodrive/processes-page-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-page-register-first.yaml)。均为实验布局，生产默认保持关闭。
+500 微秒主机对照使用回执[监督入口](../applications/autodrive/processes-receipt-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-receipt-register-first.yaml)，磁盘[监督入口](../applications/autodrive/processes-page-register-supervision.yaml)与[首条登记](../applications/autodrive/processes-page-register-first.yaml)。均为实验布局，生产默认保持关闭。另有[首条登记起 50 微秒](../applications/autodrive/processes-receipt-register-brief.yaml)用于短轮询与阻塞等待对照。
 
 [同时启用两段轮询](../applications/autodrive/processes-receipt-register-ready.yaml) 时，按 poll 入口分段。收齐登记之前，已完成登记的域也可能发来 Ready。即使一批同时收到最后一份 Register 和其他域的 Ready，该批也只计一次登记轮询。激活行 `register_poll` 依次输出相对起点、截止、尝试数、通过非阻塞调用取得的有效登记数。后一阶段 `ready_poll` 仅统计收齐登记后新发起的调用。进展期限、凭据、全部域 Ready 屏障与逐域授权不变。磁盘接管对照使用[仅登记](../applications/autodrive/processes-page-register.yaml)与[登记加就绪](../applications/autodrive/processes-page-register-ready.yaml)。
 
