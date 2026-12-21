@@ -33,6 +33,9 @@ struct SyncTimes {
 
 struct StageTimes {
     std::chrono::nanoseconds intent{},window{};
+    // intent includes both independent syncs when the second page is staged.
+    std::optional<std::chrono::nanoseconds> following{};
+    bool reused = false;
 };
 
 struct PromotionTimes {
@@ -78,6 +81,9 @@ public:
     // Optional early link of the next marker. Recovery still discards
     // pending and only the original owner can publish this descriptor.
     bool reserve_marker(RunId,bool prelink=false);
+    // Incumbent only. Keep at most one extra anonymous, synced marker.
+    // The argument identifies the immediate successor, never a grant.
+    bool stage_marker_pair(RunId next,StageTimes*);
     bool reserved() const { return window_>=0; }
     // Synchronous planner hint only. Never store it, run it on a buffered
     // fallback, or acknowledge durability before the seal barrier.
@@ -112,6 +118,7 @@ private:
     bool same_pending(int fd) const;
     bool verify_pending_intent(const ipc::wire::Writer&) const;
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
+    bool write_anonymous(const ipc::wire::Writer&,int&,std::chrono::nanoseconds*);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);
     std::optional<std::uint64_t> volume_;
     DurableFile() = default;
@@ -120,6 +127,8 @@ private:
     std::string boot_;
     std::string standby_path_;
     int prepared_ = -1;
+    int following_ = -1;
+    RunId following_run_{};
     int window_ = -1;
     std::size_t reserved_bytes_ = 0;
     int retired_ = -1;

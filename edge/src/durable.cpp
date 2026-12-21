@@ -153,13 +153,19 @@ bool DurableFile::prewrite(const ipc::wire::Writer& record) {
 bool DurableFile::stage(const ipc::wire::Writer& record,std::chrono::nanoseconds* elapsed) {
     if (failed_ || owner_!=getpid() || !prepared_record_.empty() ||
         !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
-    auto bytes = envelope(boot_,record);
-    if (bytes.empty()) return false;
+    if (following_>=0) return false;
     prepared_record_ = record.bytes;
-    prepared_ = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
-    if (prepared_<0) {
+    return write_anonymous(record,prepared_,elapsed);
+}
+
+bool DurableFile::write_anonymous(const ipc::wire::Writer& record,int& fd,
+                                  std::chrono::nanoseconds* elapsed) {
+    auto bytes = envelope(boot_,record);
+    if (bytes.empty() || fd>=0) return false;
+    fd = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+    if (fd<0) {
         failed_ = errno!=EOPNOTSUPP && errno!=EINVAL && errno!=EISDIR;
-    } else if (!transfer(prepared_,bytes,true) || !sync_file(prepared_,elapsed)) {
+    } else if (!transfer(fd,bytes,true) || !sync_file(fd,elapsed)) {
         failed_ = true;
     }
     return !failed_;
@@ -264,6 +270,41 @@ bool DurableFile::verify_pending_intent(const ipc::wire::Writer& record) const {
                     named.st_ctim.tv_nsec==pending_change_.tv_nsec &&
                     named.st_size==static_cast<off_t>(bytes.size()) && transfer(fd,bytes,false);
     return !::close(fd) && ok && bytes==envelope(boot_,record) && same_pending(prepared_);
+}
+
+bool DurableFile::stage_marker_pair(RunId next,StageTimes* times) {
+    if (times) *times = {};
+    if (!next.valid() || !release_retired()) return false;
+    const auto marker = page_marker(next);
+    if (following_>=0) {
+        // Match the complete identity, including the lease incarnation.
+        // This remains private until the current image is checked and sealed.
+        if (!(following_run_==next) || prepared_>=0) return false;
+        prepared_record_ = marker.bytes;
+        prepared_ = following_;
+        following_ = -1;
+        following_run_ = {};
+        if (times) times->reused = true;
+    } else {
+        if (!stage(marker,times ? &times->intent : nullptr)) return false;
+        if (prepared_>=0 && next.version<UINT64_MAX) {
+            auto later = next;
+            ++later.version;
+            std::chrono::nanoseconds extra{};
+            if (!write_anonymous(page_marker(later),following_,times ? &extra : nullptr)) return false;
+            if (following_>=0) {
+                following_run_ = later;
+                if (times) {
+                    times->following = extra;
+                    times->intent += extra;
+                }
+            }
+        }
+    }
+    stage_ = Stage::Intent;
+    direct_4k_ = false;
+    reserved_bytes_ = direct_bytes-overhead;
+    return true;
 }
 
 bool DurableFile::reserve_marker(RunId run,bool prelink) {
@@ -445,13 +486,15 @@ DurableFile::~DurableFile() {
     if (retired_>=0) ::close(retired_);
     if (window_>=0) ::close(window_);
     if (prepared_>=0) ::close(prepared_);
+    if (following_>=0) ::close(following_);
     if (lock_>=0) ::close(lock_);
     if (dir_>=0) ::close(dir_);
 }
 bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && owner_==getpid(); }
 
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool defer_checkpoint_reclaim) {
-    if (stage_!=Stage::Idle || (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
+    if (stage_!=Stage::Idle || (following_>=0 && prepared_record_.empty()) ||
+        (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
     // Only an exact, prewritten intent can displace a pinned checkpoint.
     // A standby cannot publish until it has promoted under lease.
     if (defer_checkpoint_reclaim && prepared_>=0 &&

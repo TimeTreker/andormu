@@ -11,7 +11,7 @@ using namespace andormu::edge;
 using namespace std::chrono_literals;
 using ipc::Status;
 
-enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage, SealSync };
+enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer, ShortPage, SealSync, FollowingSync };
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
@@ -50,6 +50,7 @@ extern "C" int __wrap_fdatasync(int fd) {
     return __real_fdatasync(fd);
 }
 extern "C" int __wrap_fsync(int fd) {
+    if (armed==Fault::FollowingSync && ++writes==2) return fault(EIO);
     if (armed==Fault::FileSync || armed==Fault::DirSync) {
         struct stat st{};
         CHECK(fstat(fd,&st)==0);
@@ -320,6 +321,79 @@ void failed_reclaim() {
     owner.reset();
     auto view = DurableFile::inspect(dir.path);
     CHECK(view && view->load()==intent.bytes);
+}
+
+void paired_markers() {
+    using detail::DurableFile;
+    auto immediate = anchor;
+    ++immediate.version;
+    auto following = immediate;
+    ++following.version;
+    const auto active = DurableFile::page_marker(anchor);
+    const auto first_page = DurableFile::page_marker(immediate);
+    const auto second_page = DurableFile::page_marker(following);
+    ipc::wire::Writer cut;
+    cut.string("cpu-cut-3");
+    cut.bytes.resize(first_page.bytes.size(),27);
+    for (bool prelink : {false,true}) {
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active));
+        detail::StageTimes times;
+        CHECK(!owner->stage_marker_pair({},nullptr));
+        CHECK(owner->stage_marker_pair(immediate,&times));
+        const bool paired = times.following.has_value();
+        CHECK(!times.reused && (!paired || *times.following<=times.intent));
+        CHECK(!owner->save(first_page) && !owner->save(second_page));
+        CHECK(!std::filesystem::exists(dir.path+"/pending"));
+        CHECK(owner->reserve_marker(anchor,prelink) && owner->load()==active.bytes);
+        CHECK(owner->save_window(cut) && owner->load()==cut.bytes);
+        CHECK(!owner->save(second_page) && owner->save(first_page,nullptr,true));
+        CHECK(owner->load()==first_page.bytes);
+        if (paired) {
+            auto changed = following;
+            ++changed.epoch;
+            CHECK(!owner->save(second_page) && !owner->stage_marker_pair(changed,nullptr));
+            CHECK(!owner->stage_next_intent(second_page,cut.bytes.size(),nullptr,false));
+        }
+        CHECK(owner->stage_marker_pair(following,&times));
+        CHECK(times.reused==paired && !times.following && (!paired || times.intent==0ns));
+        CHECK(owner->reserve_marker(immediate,prelink));
+        CHECK(!owner->save(second_page) && owner->save_window(cut));
+        detail::SyncTimes publish;
+        CHECK(owner->save(second_page,&publish) && publish.directory_span.begin);
+        CHECK(!paired || !publish.file_span.begin);
+        CHECK(owner->load()==second_page.bytes);
+        owner.reset();
+        auto recovered = DurableFile::open(dir.path,false);
+        CHECK(recovered && recovered->load()==second_page.bytes);
+    }
+    Directory dir;
+    auto owner = DurableFile::open(dir.path,true);
+    CHECK(owner && owner->save(active));
+    auto last = anchor;
+    last.version = UINT64_MAX;
+    detail::StageTimes end;
+    CHECK(owner->stage_marker_pair(last,&end) && !end.following && !end.reused);
+    owner.reset();
+    // Dropping a speculative marker never replaces the active image.
+    owner = DurableFile::open(dir.path,false);
+    CHECK(owner && owner->load()==active.bytes);
+#ifdef EDGE_TEST_IO_ERRORS
+    const int probe = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+    if (probe<0) {
+        CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+        return;
+    }
+    CHECK(!close(probe));
+    writes = 0;
+    armed = Fault::FollowingSync;
+    CHECK(!owner->stage_marker_pair(immediate,nullptr) && armed==Fault::None);
+    CHECK(!owner->owned() && !owner->reserve_marker(anchor) && !owner->save(first_page));
+    owner.reset();
+    auto recovered = DurableFile::open(dir.path,false);
+    CHECK(recovered && recovered->load()==active.bytes);
+#endif
 }
 
 void sealed_window() {
@@ -631,6 +705,7 @@ int main() {
     implicit_padding();
     direct_window();
     precreated_window();
+    paired_markers();
     sealed_window();
     linked_intent();
     failed_reclaim();
