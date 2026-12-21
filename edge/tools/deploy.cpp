@@ -1,4 +1,4 @@
-#include "andormu/edge/deployment.hpp"
+#include "andormu/edge/acceptance.hpp"
 #include "andormu/edge/mock.hpp"
 #include <algorithm>
 #include <charconv>
@@ -19,8 +19,20 @@ void interrupt(int) { stopped.store(true,std::memory_order_relaxed); }
 int deploy_command(const Dag& dag,int argc,char** argv) {
     const bool stream = std::string_view(argv[1])=="stream";
     Time windows = stream ? 0 : 1;
-    const bool audit = stream && (argc==7 || argc==9);
-    if (audit && std::string_view(argv[argc-1])!="--audit") return 2;
+    const bool audit = stream && std::string_view(argv[argc-1])=="--audit";
+    const int args = argc-(audit ? 1 : 0);
+    if (stream && args!=6 && args!=8 && args!=10) return 2;
+    std::optional<Acceptance> policy;
+    if (stream && args==10) {
+        if (std::string_view(argv[8])!="--acceptance") return 2;
+        std::ifstream file(argv[9]);
+        auto parsed = load_acceptance(dag,file);
+        if (auto* d = std::get_if<Diagnostic>(&parsed)) {
+            std::cerr << "Invalid acceptance profile: " << d->detail << '\n';
+            return 2;
+        }
+        policy = std::get<Acceptance>(parsed);
+    }
     const bool events_enabled = !stream && argc==9;
     const bool startup = events_enabled && std::string_view(argv[8])=="--startup";
     if (events_enabled && !startup && std::string_view(argv[8])!="--service-events") return 2;
@@ -51,6 +63,7 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     if (stream) {
         std::signal(SIGINT,interrupt);
         std::signal(SIGTERM,interrupt);
+        TimingAssessment score;
         StreamHooks hooks;
         hooks.audit_inputs = audit;
         hooks.stop = []{return stopped.load(std::memory_order_relaxed);};
@@ -60,6 +73,7 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
             Time delay = -1, duration = -1;
             for (const auto& item : frame.runtime.domains) {
                 const auto& d = item.second;
+                if (policy) score.observe(d);
                 tasks += d.records.size();
                 for (const auto& p : d.records) {
                     completed += p.second.outcome==CpuOutcome::Completed;
@@ -116,9 +130,20 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
                   << ",\"tasks\":" << s.tasks << ",\"completed\":" << s.completed
                   << ",\"timing_events\":" << s.events << ",\"pool_slots\":" << s.pool_slots
                   << ",\"requested_stop\":" << std::boolalpha << s.requested_stop
-                  << ",\"timing_pass\":" << s.timing_pass() << "}\n";
+                  << ",\"timing_pass\":" << s.timing_pass();
+        const bool passed = policy ? score.passes(*policy,s,windows) : s.timing_pass();
+        if (policy) {
+            std::cout << ",\"acceptance\":{\"timing\":\"" << timing_levels.at(static_cast<std::size_t>(policy->timing))
+                      << "\",\"passed\":" << passed << ",\"misses\":" << s.tasks-s.completed
+                      << ",\"allowed_misses\":" << policy->allowed_misses(s.tasks)
+                      << ",\"blocking_failures\":" << score.blocking_failures << ",\"actions\":{";
+            for (std::size_t i=0;i<score.actions.size();++i)
+                std::cout << (i ? "," : "") << '"' << action_names[i] << "\":" << score.actions[i];
+            std::cout << "}}";
+        }
+        std::cout << "}\n";
         if (!std::cout.flush()) return 1;
-        return s.timing_pass() ? 0 : 3;
+        return passed ? 0 : 3;
     }
     if (events_enabled) {
         std::cerr << "{\"kind\":\"attempt\",\"session\":\"" << run.session

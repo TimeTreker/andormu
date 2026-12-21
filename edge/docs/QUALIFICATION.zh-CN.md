@@ -1,5 +1,7 @@
 # Edge Mock 主机计时验证
 
+多进程滚动部署可使用[独立 YAML 分级验收](ACCEPTANCE.zh-CN.md)，默认保留严格模式。
+
 [自动驾驶配置与数据流](AUTODRIVE.zh-CN.md) · [测量入口](../tools/qualification.cpp) · [CPU 调度语义](CPU_EXEC.zh-CN.md) · [回归检查](../tests/dag_qualify.py) · [本机实测与下游影响](../review/MOCK_QUALIFICATION.zh-CN.md)
 
 另有[跨框架周期基准](../benchmarks/cadence/README.zh-CN.md)，只比较单回调间隔，不能用于判定完整 DAG 是否通过。
