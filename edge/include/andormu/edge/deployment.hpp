@@ -71,6 +71,7 @@ struct ProcessLayout {
     std::set<std::string> stream_load_poll_processes{}; // empty preserves all-domain Load polling
     bool register_poll_after_first = false; // start the shared interval at the first verified Register
     std::set<std::string> stream_exclude_dispatcher_lanes{}; // remove shared dispatcher CPUs from these workers
+    Time finite_activation_lead_ms = 50; // fresh deploy only, after the last Ready
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

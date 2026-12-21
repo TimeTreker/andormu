@@ -61,7 +61,11 @@ def exercise(root, mode):
             assert p.wait(timeout=5) == -signal.SIGKILL
             for pid in [master, *workers]:
                 assert os.waitpid(pid, 0)[0] == pid
-            if mode == "resume_journal":
+            if mode == "resume_tail":
+                # A durable record without its replacement inventory is
+                # evidence of an interrupted commit, never a launch grant.
+                (state / "003-reaped.json").write_text("{}")
+            elif mode == "resume_journal":
                 next(state.glob("*-intent.json")).write_text("{}")
             elif mode == "resume_output":
                 (state / "master-0.jsonl").write_text("{}")
@@ -155,6 +159,30 @@ with TemporaryDirectory() as tmp:
         path.write_text(f"apiVersion: andormu.edge/v1\nkind: {kind}\nname: test\nrevision: 1\nspec:\n{spec}")
         files.append(path)
     original = files[-1].read_text()
+    staged = root / "staged"
+    journal = service["Journal"](staged, [Path(binary)], False)
+    try:
+        journal.record("running", 0)
+        old = (staged / "head").read_bytes()
+        journal.stage("reaped", 0)
+        journal.stage("lost", 0)
+        journal.check()
+        assert (staged / "head").read_bytes() == old
+        journal.record("intent", 1, mode="fresh_mock")
+        assert sorted(read(staged / "head")) == [
+            "000-running.json", "001-reaped.json", "002-lost.json", "003-intent.json"]
+        journal.check()
+        with (staged / "002-lost.json").open("ab") as f:
+            f.write(b" ")
+        try:
+            journal.check()
+        except ValueError as exc:
+            assert str(exc) == "journal changed"
+        else:
+            raise AssertionError("changed batch accepted")
+    finally:
+        os.close(journal.lease)
+
     assert subprocess.check_output([binary, "--service-probe"], timeout=5) == b"andormu-edge-service-v1\n"
     fake = root / "bad-loader"
     fake.write_text("#!/bin/sh\necho 'library unavailable' >&2\nexit 127\n")
@@ -166,7 +194,7 @@ with TemporaryDirectory() as tmp:
         assert p.returncode == 1 and "probe failed" in p.stderr and message in p.stderr
         assert not p.stdout and not state.exists()
     for case in ("worker", "master", "exhausted", "changed", "journal", "resume",
-                 "resume_journal", "resume_config", "resume_probe", "resume_output", "resume_pending", "resume_exhausted"):
+                 "resume_journal", "resume_tail", "resume_config", "resume_probe", "resume_output", "resume_pending", "resume_exhausted"):
         exercise(root, case)
     # A one-microsecond execution budget forces a miss on these Mock sources.
     files[0].write_text(files[0].read_text().replace("budget: 40000", "budget: 1"))

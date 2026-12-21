@@ -159,7 +159,10 @@ class Journal:
         self.record("lost", attempt, cause="supervisor_lost")
         return attempt+1, next((e["observed_us"] for e in events if e["state"] == "reaped"), observed)
 
-    def record(self, state, attempt, **fields):
+    def stage(self, state, attempt, **fields):
+        # Reaped and lost are evidence, never permission to launch. Keep
+        # their files durable, publishing one inventory with the next
+        # intent (or terminal state). An interrupted tail blocks resume.
         if self.committed is not None and self.committed != (self.path / "head").read_bytes():
             raise ValueError("journal head changed")
         event = dict(state=state, attempt=attempt, at_us=now(), **fields)
@@ -175,6 +178,11 @@ class Journal:
         pending.unlink()
         self.sync(self.path)
         self.records[path] = hashlib.sha256(data).hexdigest()
+        return event
+
+    def record(self, state, attempt, **fields):
+        event = self.stage(state, attempt, **fields)
+        pending = self.path / ".pending"
         self.committed = self.head()
         with pending.open("xb") as f:
             f.write(self.committed)
@@ -185,10 +193,28 @@ class Journal:
         return event
 
 
+def open_pidfd(pid):
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    # Python may have been built with older headers than the host libc.
+    # Require the same kernel primitive. Never signal an unpinned PID.
+    try:
+        op = ctypes.CDLL(None, use_errno=True).pidfd_open
+    except AttributeError as e:
+        raise OSError("pidfd_open unavailable") from e
+    op.argtypes = (ctypes.c_int, ctypes.c_uint)
+    op.restype = ctypes.c_int
+    fd = op(pid, 0)
+    if fd < 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return fd
+
+
 def wait_for_exit(pid, deadline):
     """Wait for a direct child without releasing its process group ID."""
     try:
-        fd = os.pidfd_open(pid)
+        fd = open_pidfd(pid)
     except (AttributeError, OSError):
         # Older Python/kernel or restricted pidfd access. waitid remains
         # authoritative on both paths. The direct child is still waitable.
@@ -255,8 +281,8 @@ def attempt_run(journal, attempt, command, timeout, sessions):
         for stream in (out, err):
             os.fsync(stream.fileno())
     journal.records.update({log: digest(log), errors: digest(errors)})
-    journal.record("reaped", attempt, code=code, observed_us=observed,
-                   stdout=journal.records[log], stderr=journal.records[errors])
+    journal.stage("reaped", attempt, code=code, observed_us=observed,
+                  stdout=journal.records[log], stderr=journal.records[errors])
     journal.check()
     events = [json.loads(line) for line in errors.read_bytes().splitlines()]
     if not events and code >= 0:
@@ -347,7 +373,7 @@ def main():
             return result["code"]
         if failed_at is None:
             failed_at = observed
-        journal.record("lost", attempt)
+        journal.stage("lost", attempt)
     print(json.dumps(journal.record("blocked", args.restarts)))
     return 1
 

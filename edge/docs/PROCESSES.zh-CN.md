@@ -25,7 +25,7 @@ spec:
 | spawned / inspected | 创建全部工作进程、收紧 Master 权限 / Master 完成域与计划检查 |
 | ready | Master 确定共同激活时刻 |
 
-上述值为绝对微秒。工作进程可能在创建其他进程时就开始初始化。工作进程行的 `registered_us`、`ready_sent_us` 取自 Register 和 Ready 消息的发送时间，不计作 Master 接收时间。有限部署采用原有 50,000 微秒提前量，`ready` 取共同激活时刻减该值。C++ 报告里未达到的采样点为 0，调用方需重新编译。滚动部署不输出启动时间线。
+上述值为绝对微秒。工作进程可能在创建其他进程时就开始初始化。工作进程行的 `registered_us`、`ready_sent_us` 取自 Register 和 Ready 消息的发送时间，不计作 Master 接收时间。有限部署默认提前量 50,000 微秒，可在 Processes 的 spec 设置 `finite_activation_lead_ms`（整数 1 至 50），`ready` 取共同激活时刻减该值。C++ 报告里未达到的采样点为 0，调用方需重新编译。滚动部署不输出启动时间线。
 
 启动证据 v2 要求检查结束后才发出 Ready，每个工作进程必须先注册。`handshake_medians_us` 的第一项从开始建组到最后一个注册发出。其余三项把检查结束至共同决策的区间分为等待剩余注册、到最后一条 Ready 发出、到 Master 决策。各项独立取中位数。复算保留对早期无版本号记录的支持，不从旧记录推算缺失的时刻。
 

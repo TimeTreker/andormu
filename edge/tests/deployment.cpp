@@ -75,6 +75,13 @@ void launch(Fault fault) {
 }  // namespace
 
 int main() {
+    const std::string one = "{x: [io,cpu]}";
+    CHECK(std::get<ProcessLayout>(parse(one)).finite_activation_lead_ms==50);
+    const auto key = one+"\n  finite_activation_lead_ms: ";
+    CHECK(std::get<ProcessLayout>(parse(key+"1")).finite_activation_lead_ms==1);
+    CHECK(std::get<ProcessLayout>(parse(key+"50")).finite_activation_lead_ms==50);
+    for (auto bad : {"0","-1","51","0.5","3\n  finite_activation_lead_ms: 3"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(key+bad)));
     auto configured = parse("{x: [io,cpu]}\n  planner_delay_us: 5000\n  checkpoint_stage_us: 80000");
     CHECK(std::get<ProcessLayout>(configured).checkpoint_stage_us==80000);
     CHECK(!std::get<ProcessLayout>(configured).checkpoint_reserve_us);

@@ -48,6 +48,12 @@ with TemporaryDirectory() as tmp:
                 assert marks[5] <= worker["registered_us"] <= worker["ready_sent_us"]
                 assert marks[7] <= worker["ready_sent_us"] <= marks[-1]
             assert marks[-1] + 50000 == a["activation_us"] == b["activation_us"]
+    save("Processes", "  processes: {alpha: [first], beta: [second]}\n  finite_activation_lead_ms: 3")
+    p = subprocess.run([*cmd, "--startup"], capture_output=True, timeout=8)
+    assert p.returncode in (0, 3), p.stderr
+    a, b, total = map(json.loads, p.stdout.splitlines())
+    assert a["activation_us"] == b["activation_us"] == total["launch_us"]["ready"] + 3000
+    assert max(a["ready_sent_us"], b["ready_sent_us"]) <= total["launch_us"]["ready"]
     for bad in ("{foo: [first]}", "{foo: [first, second], bar: [first]}"):
         save("Processes", "  processes: " + bad)
         p = subprocess.run(cmd, capture_output=True, timeout=5)

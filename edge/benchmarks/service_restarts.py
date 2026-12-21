@@ -1,6 +1,5 @@
 """Inject consecutive losses into a new local CPU Mock test service (Linux pidfd)."""
 import argparse
-import ctypes
 import hashlib
 import json
 import os
@@ -9,6 +8,9 @@ import signal
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.service import open_pidfd
 
 
 def require(condition, message):
@@ -23,24 +25,6 @@ def sha(path):
 def children(pid):
     path = Path(f"/proc/{pid}/task/{pid}/children")
     return list(map(int, path.read_text().split()))
-
-
-def open_pidfd(pid):
-    if hasattr(os, "pidfd_open"):
-        return os.pidfd_open(pid)
-    # Python may have been built with older headers than the host libc.
-    # Require the same kernel primitive. Never signal an unpinned PID.
-    try:
-        op = ctypes.CDLL(None, use_errno=True).pidfd_open
-    except AttributeError as e:
-        raise OSError("pidfd_open unavailable") from e
-    op.argtypes = (ctypes.c_int, ctypes.c_uint)
-    op.restype = ctypes.c_int
-    fd = op(pid, 0)
-    if fd < 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return fd
 
 
 def interrupt(process, binary, state, attempt, role, worker_count, delay):

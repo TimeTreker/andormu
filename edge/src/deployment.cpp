@@ -108,6 +108,8 @@ Time window_index(Time begin,Time width) {
 std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) {
     if (layout.revision!=dag.graph.revision)
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
+    if (layout.finite_activation_lead_ms<1 || layout.finite_activation_lead_ms>50)
+        return Diagnostic{Error::InvalidProgram,{},"finite activation lead must be 1..50 ms"};
     if (layout.handoff_advance_us<0 || layout.handoff_advance_us>=dag.window_us ||
         layout.handoff_advance_us>INT64_MAX-dag.window_us)
         return Diagnostic{Error::InvalidProgram,{},"handoff advance outside window"};
@@ -1192,7 +1194,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
     try {
         auto doc = document(in,"Processes");
         ProcessLayout layout{name(doc["name"])+"@"+name(doc["revision"]),{}};
-        fields(doc["spec"],{"processes","pool","planner_delay_us","planner_spacing_us","stream_order",
+        fields(doc["spec"],{"processes","pool","finite_activation_lead_ms","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
@@ -1433,6 +1435,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             layout.stream_prepare_lead_us = number(doc["spec"],"stream_prepare_lead_us");
         if (doc["spec"]["stream_load_poll_us"])
             layout.stream_load_poll_us = number(doc["spec"],"stream_load_poll_us");
+        if (doc["spec"]["finite_activation_lead_ms"])
+            layout.finite_activation_lead_ms = number(doc["spec"],"finite_activation_lead_ms",1);
         if (doc["spec"]["planner_delay_us"])
             layout.planner_delay_us = number(doc["spec"],"planner_delay_us");
         if (doc["spec"]["planner_spacing_us"])
@@ -1465,10 +1469,11 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
     DeploymentReport result;
     auto& launch = result.launch;
     launch.entered = now_us();
+    const auto finite_lead = milliseconds(layout.finite_activation_lead_ms);
     if (trace) trace->clear();
     if (!run.valid() || windows<1 || dag.window_us<=0 ||
         windows>std::numeric_limits<Time>::max()/dag.window_us ||
-        timeout<=lead || timeout.count()>INT_MAX)
+        timeout<=finite_lead || timeout.count()>INT_MAX)
         return Diagnostic{Error::InvalidProgram,{},"deployment arguments"};
     if (auto d = placement(dag,layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
@@ -1518,11 +1523,11 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         }
         if (exchange) exchange->restrict_to({});
         launch.spawned = now_us();
-        result.runtime = RuntimeMaster(run).run(std::move(domains),timeout,lead);
+        result.runtime = RuntimeMaster(run).run(std::move(domains),timeout,finite_lead);
         // For a fresh finite launch the Master fixes activation at the
         // last Ready plus lead. Reuse that exact sample, without a new IPC.
         if (result.runtime.activation)
-            launch.ready = result.runtime.activation-duration_cast<microseconds>(lead).count();
+            launch.ready = result.runtime.activation-duration_cast<microseconds>(finite_lead).count();
         result.clean_exit = children.finish(timeout);
         if (trace && result.clean_exit && result.runtime.status==ipc::Status::Ok) {
             for (std::size_t i=0; i<ids.size(); ++i) {
