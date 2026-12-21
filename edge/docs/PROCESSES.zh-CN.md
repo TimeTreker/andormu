@@ -287,6 +287,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 当查询上限在等齐 Ready 的阶段耗尽，带主进程消息采样的 `stream_activation.py` 在 `outstanding` 中列出此时所有尚未受理 Ready 的域。恰好在上限受理也列入。每一项的 `stage` 来自该域准备的串行时间线。若落在 Register 或 Ready 的接收段，同时记录主进程的 `batch` 和 `master_stage`。同一运行、同一窗内相同批次共享一次 poll。区间内可能有发送者和接收者的并发活动，不根据时间重叠判断因果。
 
+激活审计的 `supervision` 将主进程从开始监督到等齐 Ready 的墙钟划为互不重叠的微秒区间。`between` 包含成功批次前的间隔、上批最后一次受理后的 Load 发送、空轮询和抢占。`blocking`、`nonblocking` 仅覆盖对应的成功等待。`handling` 从每批返回到本批最后一条有效消息受理。若上限在此过程中耗尽，记录首次触及上限的批次和阶段。等于上限即越界。独立核对各工作域的发送和接收时间，不能将其叠加到主进程墙钟。
+
 可选 `stream_pressure.py --audit-master-queue` 同时启用激活采样。对应 `edge_process_receipts --stream-openings --activation --master-queue` 或 `StreamHooks::audit_master_queue`。只在派生工作进程后由主线程打开一次 `/proc/thread-self/schedstat`，用固定缓冲区读取阻塞 poll 前后的线程排队计数。激活行 `master_queue` 按域记录域号、Register 和 Ready 所在批次的纳秒增量。无有效计数、计数回退或非阻塞调用记为 -1，离线还原为 null。采样失败不改变调度。调用方需重编。
 
 `stream_activation.py` 在每个成功批次的 `wait.queue_ns` 中保留原始增量。计数器可能未启用或延迟更新，增量为零不能证明没有调度等待。同一批多条消息只计一次。线程 CPU、墙钟、运行队列和发送后重叠区间可能相交，不能相加，也不能据此确定唤醒发生的准确时刻。不从原时限扣除采样耗时。

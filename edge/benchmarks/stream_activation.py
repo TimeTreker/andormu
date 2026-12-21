@@ -52,6 +52,38 @@ def master_path(window):
     return [batches[key] for key in sorted(batches)]
 
 
+def master_timeline(window, batches, limit):
+    """Partition Master wall time once from supervision through the Ready barrier.
+
+    Gaps include sending Load, unsuccessful polls and preemption. The
+    queue counter and Register overlap describe portions of a poll and
+    must never be added to the elapsed time.
+    """
+    previous = window["supervising_us"]
+    total = dict(between=0, blocking=0, nonblocking=0, handling=0)
+    crossing = None
+    expected = {(d["domain"], kind) for d in window["domains"] for kind in ("register", "ready")}
+    for batch in batches:
+        for m in batch["messages"]:
+            key = m["domain"], m["kind"]
+            if key not in expected:
+                raise ValueError("unexpected Master message")
+            expected.remove(key)
+        wait = batch["wait"]
+        end = max(m["accepted_us"] for m in batch["messages"])
+        mode = "nonblocking" if batch["nonblocking"] else "blocking"
+        for key, at in (("between", wait["begin_us"]), (mode, wait["end_us"]), ("handling", end)):
+            if at < previous:
+                raise ValueError("overlapping Master intervals")
+            total[key] += at-previous
+            if previous < limit <= at:
+                crossing = dict(batch=batch["batch"], stage=key)
+            previous = at
+    if expected or previous != max(d["ready_received_us"] for d in window["domains"]):
+        raise ValueError("incomplete Master timeline")
+    return dict(intervals_us=total, crossing=crossing)
+
+
 def worker_path(window, domain):
     """Disjoint wall intervals through Ready. Clip overlaps, keep full send time separately."""
     if type(domain) is not int or not 1 <= domain <= len(window["domains"]):
@@ -177,6 +209,7 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
             row = trace(windows[j-1], windows[j], domain, planned+threshold)
             if "receptions" in windows[j]["domains"][0]:
                 row["master"] = master_path(windows[j])
+                row["supervision"] = master_timeline(windows[j], row["master"], planned+threshold)
                 if row["crossing"] == "ready":
                     row["outstanding"] = readiness_crossings(windows[j], planned+threshold, row["master"])
                 if "register_poll" in windows[j]:

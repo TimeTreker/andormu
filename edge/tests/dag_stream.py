@@ -891,6 +891,24 @@ with TemporaryDirectory() as tmp:
         assert [m["domain"] for m in ready_rx["messages"]] == [1, 2]
         assert ready_rx["wait"]["activity"]["cpu_ns"] == 90
         batches = [first_rx, second_rx, ready_rx]
+        duration = dict(between=1, blocking=1, nonblocking=0, handling=2)
+        for limit, batch, stage in ((13, 2, "handling"), (14, 3, "between"),
+                                    (15, 3, "blocking"), (16, 3, "handling")):
+            assert stream_activation.master_timeline(rx_windows[1], batches, limit) == dict(
+                intervals_us=duration, crossing=dict(batch=batch, stage=stage))
+        for limit in (12, 17):
+            assert stream_activation.master_timeline(rx_windows[1], batches, limit)["crossing"] is None
+        polled_batches = stream_activation.master_path(both_window)
+        assert stream_activation.master_timeline(both_window, polled_batches, 15) == dict(
+            intervals_us=dict(between=1, blocking=0, nonblocking=1, handling=2),
+            crossing=dict(batch=3, stage="nonblocking"))
+        for bad in (batches[:-1], batches[1:], batches[:1]+batches, batches[::-1]):
+            try:
+                stream_activation.master_timeline(rx_windows[1], bad, 15)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid Master intervals accepted")
         assert stream_activation.readiness_crossings(rx_windows[1], 16, batches) == [
             dict(domain=1, stage="ready_receive", batch=3, master_stage="receive"),
             dict(domain=2, stage="ready_receive", batch=3, master_stage="dispatch")]
