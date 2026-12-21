@@ -33,13 +33,15 @@ void join(pid_t pid) {
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
 }
 
+struct Exchange final : CpuExchange {
+    mutable unsigned reads = 0;
+    std::optional<Time> published(const std::string&) const override { ++reads; return {}; }
+    CpuValue view(const std::string&) const override { ++reads; return {}; }
+    bool publish(const CpuRecord&,Time) override { CHECK(false); return false; }
+};
+
 void prepared_window() {
-    struct Exchange final : CpuExchange {
-        mutable unsigned reads = 0;
-        std::optional<Time> published(const std::string&) const override { ++reads; return {}; }
-        CpuValue view(const std::string&) const override { ++reads; return {}; }
-        bool publish(const CpuRecord&,Time) override { CHECK(false); return false; }
-    } pool;
+    Exchange pool;
     // Consumer arrives first, with a current-window dependency on a derived
     // output in another domain. Both slices can be locally valid even if
     // their producer contracts disagree. No pool access during preparation.
@@ -232,7 +234,7 @@ void backpressure() {
     join(pid);
 }
 
-enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput };
+enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop };
 void inject(Fault fault,Status expected) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
@@ -285,13 +287,35 @@ void inject(Fault fault,Status expected) {
         if (fault==Fault::WrongInput || fault==Fault::NoOutput) _exit(0);
         CHECK(b.send({s,Kind::Drained,seq++,m.activate_at})==Status::Ok);
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Stop);
+        if (fault==Fault::MissingStop) {
+            CHECK(b.receive(parent,m,2s)==Status::Lost);
+            _exit(0);
+        }
+        if (fault==Fault::LateStop) std::this_thread::sleep_for(5ms);
         CHECK(b.send({s,Kind::Stopped,seq,m.sent_at})==Status::Ok);
         _exit(0);
     }
     b.close();
     std::vector<CpuDomain> domains;
     domains.push_back({owner,pid,std::move(a),g,plan});
-    auto result = RuntimeMaster(run).run(std::move(domains),fault==Fault::Stall ? 200ms : 2s);
+    RuntimeReport result;
+    if (fault==Fault::MissingStop || fault==Fault::LateStop) {
+        Exchange pool;
+        domains.front().exchange = &pool;
+        detail::StreamMaster candidate;
+        CHECK(candidate.prepare(run,std::move(domains)));
+        result = candidate.start(run,0,0,400ms,20ms,{},50);
+        const auto& d = result.domains.at(owner.domain);
+        CHECK(d.drained && result.stop_poll.domain==owner.domain);
+        CHECK(result.stop_poll.until_us==d.drained_received_us+50);
+        if (fault==Fault::MissingStop) {
+            CHECK(result.fault==SupervisionFault::ProgressTimeout && result.failed_domain==owner.domain);
+            CHECK(!result.stop_poll.received && !d.stopped);
+        } else CHECK(d.stopped && d.stopped_received_us>result.stop_poll.until_us);
+    } else {
+        result = RuntimeMaster(run).run(std::move(domains),fault==Fault::Stall ? 200ms : 2s);
+        CHECK(!result.stop_poll.domain);
+    }
     join(pid);
     CHECK(result.status==expected);
     const auto& d = result.domains.at(owner.domain);
@@ -329,4 +353,6 @@ int main() {
     inject(Fault::Disconnect,Status::Lost);
     inject(Fault::WrongInput,Status::Invalid);
     inject(Fault::NoOutput,Status::Invalid);
+    inject(Fault::LateStop,Status::Ok);
+    inject(Fault::MissingStop,Status::Timeout);
 }
