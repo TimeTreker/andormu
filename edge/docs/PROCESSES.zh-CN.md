@@ -405,6 +405,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 `stream_boundary.py --slack` 的 `primary_intent_slack` 只包含同时有规划排队和意图屏障记录的主组交接。按侧、布局、后继版本分组。`durable` 是前一版本持久化完成时的余量，`queued` 到 `intent_begin` 是等待规划线程的区间。`directory_begin` 和 `directory_end` 是意图目录同步两端。`both` 取 `ready` 与 `intent_end` 两者较小的余量，`guard` 为实际检查时余量。正值代表仍在原时限内，零和负值均超时。各点基于同一交接重建，不能相加或将各列中位数之差当作耗时中位数。
 
+入队前的 `observed`、`preparing` 和 `prepare_sent` 分别记录前窗提交观察结束、开始发送 Prepare 和全部发送完成时的主组余量。`first_nonpositive` 沿持久化、观察、准备、入队、意图、两项齐备、检查的顺序，每次仅归入第一个余量不大于零的端点，始终为正计入 `positive`。归入 `both` 表示意图尚有余量，但等齐 Ready 时已超时。并行的两条分支另外用 `late_branches` 单独分组，`both` 表示两者都超时。两份计数包含同一批交接，不能相加。
+
 接管探针复用同一父线程的计数器描述符，在等待前打开，等待后读取并关闭。两次读取都从偏移零开始，固定缓冲区不会在 waitid 返回后新建输入流。打开、关闭和计数读取均落在原观察区间内。
 
 接管测试可选 `stream_takeover.py --audit-parent`，自动开启 `--audit-wait`。仅父进程在 `waitid` 前后读取自身线程 CPU、上下文切换和 Linux `/proc/thread-self/schedstat` 的运行队列累计时长。记录 `parent_wait` 的开始等待和读数完成时刻，均以旧主退出前采样为零点，单位微秒。CPU、队列增量为纳秒，缺失读数单列为 null。未启用调度统计时即便读到零也不能据此排除排队。

@@ -260,10 +260,25 @@ def intent_slack(h, marker):
     if (marker["version"] != h["version"] or not 0 <= begin <= end <= h["intent_us"] or
             guard < max(ready, done) or slack - guard != h["grant_slack_us"]):
         raise ValueError("inconsistent primary marker timing")
-    points = dict(durable=0, queued=start-wait, intent_begin=start,
+    observed = h["prior_observer_us"]
+    preparing = observed + h["observer_to_prepare_us"]
+    points = dict(durable=0, observed=observed, preparing=preparing,
+                  prepare_sent=preparing+h["prepare_us"], queued=start-wait, intent_begin=start,
                   directory_begin=start+begin, directory_end=start+end,
                   intent_end=done, ready=ready, both=max(done, ready), guard=guard)
     return {name: slack - elapsed for name, elapsed in points.items()}
+
+
+def primary_margins(rows):
+    """Follow the intent branch first. Ready can expire in parallel with it."""
+    crossings, branches = Counter(), Counter()
+    path = ("durable", "observed", "preparing", "prepare_sent", "queued", "intent_begin",
+            "directory_begin", "directory_end", "intent_end", "both", "guard")
+    for row in rows:
+        crossings[next((k for k in path if row[k] <= 0), "positive")] += 1
+        late = [k for k in ("intent_end", "ready") if row[k] <= 0]
+        branches["both" if len(late) == 2 else late[0] if late else "neither"] += 1
+    return dict(stages=slack_stats(rows), first_nonpositive=dict(crossings), late_branches=dict(branches))
 
 
 def prewrite_sample(row, version, target):
@@ -1011,7 +1026,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         if trace_slack:
             if primary_intents:
                 report["primary_intent_slack"] = [
-                    dict(side=side, layout=layout, version=version, stages=slack_stats(rows))
+                    dict(side=side, layout=layout, version=version, **primary_margins(rows))
                     for (side, layout, version), rows in sorted(primary_intents.items())]
             report["slack"] = []
             for (side, layout, version), rows in sorted(paths.items()):

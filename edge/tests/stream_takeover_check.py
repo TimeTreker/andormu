@@ -352,6 +352,26 @@ class Takeover(unittest.TestCase):
         self.assertEqual(prewrite_sample(row, 2, True)["request_slack_us"], 1030)
         self.assertIsNone(prewrite_sample({}, 1, False))
 
+    def test_prepare_expiration(self):
+        from stream_boundary import intent_slack, primary_margins
+        marker = dict(version=2, directory_begin_us=30, directory_end_us=110)
+        handoff = dict(version=2, prior_observer_us=5, observer_to_prepare_us=5, prepare_us=10,
+                       sent_to_queue_us=10, queue_to_intent_us=10, observer_to_intent_us=35,
+                       intent_begin_us=40, intent_us=130, ready_us=180, guard_us=200)
+
+        def path(budget):
+            item = dict(handoff, prior_durable_slack_us=budget, grant_slack_us=budget-200)
+            return intent_slack(item, marker)
+
+        expected = ("durable", "observed", "preparing", "prepare_sent", "queued", "intent_begin",
+                    "directory_begin", "directory_end", "intent_end", "both", "guard", "positive")
+        rows = [path(t) for t in (0, 5, 10, 20, 30, 40, 70, 150, 170, 180, 200, 201)]
+        for row, stage in zip(rows, expected):
+            self.assertEqual(primary_margins([row])["first_nonpositive"], {stage: 1})
+        combined = primary_margins(rows)
+        self.assertEqual(combined["late_branches"], {"both": 9, "ready": 1, "neither": 2})
+        self.assertEqual(combined["stages"]["guard"]["positive"], 1)
+
     def test_sync_spans(self):
         header = dict(rounds=1, max_first_start_us=80, mode="follow", sha256={})
         trace = ("cut_failure 2 timing -70 1 1 1 0\n"
@@ -378,7 +398,8 @@ class Takeover(unittest.TestCase):
         handoff, = item["handoffs"]
         span, = item["barriers"]["marker"]
         margins = intent_slack(handoff, span)
-        self.assertEqual(margins, dict(durable=130, queued=100, intent_begin=90,
+        self.assertEqual(margins, dict(durable=130, observed=125, preparing=120, prepare_sent=110,
+                                      queued=100, intent_begin=90,
                                       directory_begin=60, directory_end=-20,
                                       intent_end=-40, ready=10, both=-40, guard=-70))
         self.assertEqual(intent_slack(dict(handoff, ready_us=180), span)["both"], -50)
@@ -393,6 +414,8 @@ class Takeover(unittest.TestCase):
         self.assertEqual(primary["version"], 2)
         self.assertEqual(primary["stages"]["directory_end"]["positive"], 0)
         self.assertEqual(primary["stages"]["guard"]["median_us"], -70)
+        self.assertEqual(primary["first_nonpositive"], {"directory_end": 1})
+        self.assertEqual(primary["late_branches"], {"intent_end": 1})
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
         self.assertEqual(costs["intent_queue"], latency_stats([10], 70))
