@@ -246,6 +246,26 @@ def intent_queue(h):
     return h["queue_to_intent_us"]
 
 
+def intent_slack(h, marker):
+    """Remaining primary activation budget. Ready and marker work can overlap."""
+    wait = intent_queue(h)
+    keys = ("version", "prior_durable_slack_us", "intent_us", "guard_us", "grant_slack_us")
+    if (any(type(h.get(k)) is not int for k in keys) or
+            any(type(marker.get(k)) is not int for k in ("version", "directory_begin_us", "directory_end_us"))):
+        raise ValueError("missing primary marker timing")
+    start, ready = h["intent_begin_us"], h["ready_us"]
+    begin, end = marker["directory_begin_us"], marker["directory_end_us"]
+    slack, guard = h["prior_durable_slack_us"], h["guard_us"]
+    done = start + h["intent_us"]
+    if (marker["version"] != h["version"] or not 0 <= begin <= end <= h["intent_us"] or
+            guard < max(ready, done) or slack - guard != h["grant_slack_us"]):
+        raise ValueError("inconsistent primary marker timing")
+    points = dict(durable=0, queued=start-wait, intent_begin=start,
+                  directory_begin=start+begin, directory_end=start+end,
+                  intent_end=done, ready=ready, both=max(done, ready), guard=guard)
+    return {name: slack - elapsed for name, elapsed in points.items()}
+
+
 def prewrite_sample(row, version, target):
     """Join a completed prewrite to its own save, using checked version order."""
     if "storage" not in row:
@@ -670,6 +690,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         standby_latencies = defaultdict(lambda: defaultdict(list))
         handoff_sync = defaultdict(lambda: defaultdict(list))
         paths = defaultdict(list)
+        primary_intents = defaultdict(list)
         presyncs = defaultdict(list)
         restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
@@ -720,6 +741,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 group = (row.get("side", "single"), row.get("layout", "a"),
                          WINDOWS[tags.get("cut_mode", mode)])
                 if trace_slack:
+                    for h, marker in zip(row.get("handoffs", []), row.get("barriers", {}).get("marker", [])):
+                        if "queue_to_intent_us" in h:
+                            margins = intent_slack(h, marker)
+                            primary_intents[group[:2] + (h["version"],)].append(margins)
                     path = slack_path(row)
                     points = None
                     if "standby_intent" in row:
@@ -984,6 +1009,10 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     stats["activity"] = detail
                 report["checkpoint_sync"].append(stats)
         if trace_slack:
+            if primary_intents:
+                report["primary_intent_slack"] = [
+                    dict(side=side, layout=layout, version=version, stages=slack_stats(rows))
+                    for (side, layout, version), rows in sorted(primary_intents.items())]
             report["slack"] = []
             for (side, layout, version), rows in sorted(paths.items()):
                 reached = [path for path, _, _ in rows if path]

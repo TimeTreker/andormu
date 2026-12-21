@@ -395,6 +395,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 接管复核中 `stream_boundary.py --exits` 的 `master_crossing` 只细分已归入旧主退出阶段的首次越界。进入等待前、等待至首次观察、观察后至回收、缺少观察分别列出。提前进入等待时从退出前的采样点计时，恰好归零归入刚结束的区间。首次观察的余量为 `observed_slack_us`，包含旧组工作进程回收前还剩的时间。不能由等待时长直接推断旧主耗费的 CPU 时间。
 
+`stream_boundary.py --slack` 的 `primary_intent_slack` 只包含同时有规划排队和意图屏障记录的主组交接。按侧、布局、后继版本分组。`durable` 是前一版本持久化完成时的余量，`queued` 到 `intent_begin` 是等待规划线程的区间。`directory_begin` 和 `directory_end` 是意图目录同步两端。`both` 取 `ready` 与 `intent_end` 两者较小的余量，`guard` 为实际检查时余量。正值代表仍在原时限内，零和负值均超时。各点基于同一交接重建，不能相加或将各列中位数之差当作耗时中位数。
+
 接管探针复用同一父线程的计数器描述符，在等待前打开，等待后读取并关闭。两次读取都从偏移零开始，固定缓冲区不会在 waitid 返回后新建输入流。打开、关闭和计数读取均落在原观察区间内。
 
 接管测试可选 `stream_takeover.py --audit-parent`，自动开启 `--audit-wait`。仅父进程在 `waitid` 前后读取自身线程 CPU、上下文切换和 Linux `/proc/thread-self/schedstat` 的运行队列累计时长。记录 `parent_wait` 的开始等待和读数完成时刻，均以旧主退出前采样为零点，单位微秒。CPU、队列增量为纳秒，缺失读数单列为 null。未启用调度统计时即便读到零也不能据此排除排队。

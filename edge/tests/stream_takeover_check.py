@@ -374,6 +374,25 @@ class Takeover(unittest.TestCase):
             return next(summarize(map(json.dumps, (header, item, totals)), timing=True, sync_threshold_us=70))
 
         item = attempt(save + marker)
+        from stream_boundary import intent_slack
+        handoff, = item["handoffs"]
+        span, = item["barriers"]["marker"]
+        margins = intent_slack(handoff, span)
+        self.assertEqual(margins, dict(durable=130, queued=100, intent_begin=90,
+                                      directory_begin=60, directory_end=-20,
+                                      intent_end=-40, ready=10, both=-40, guard=-70))
+        self.assertEqual(intent_slack(dict(handoff, ready_us=180), span)["both"], -50)
+        for bad in (dict(version=3), dict(directory_end_us=131), dict(directory_begin_us=True)):
+            with self.assertRaises(ValueError):
+                intent_slack(handoff, dict(span, **bad))
+        for bad in (dict(guard_us=169, grant_slack_us=-39), dict(grant_slack_us=0)):
+            with self.assertRaises(ValueError):
+                intent_slack(dict(handoff, **bad), span)
+        lines = map(json.dumps, (header, item, totals))
+        primary, = next(summarize(lines, trace_slack=True))["primary_intent_slack"]
+        self.assertEqual(primary["version"], 2)
+        self.assertEqual(primary["stages"]["directory_end"]["positive"], 0)
+        self.assertEqual(primary["stages"]["guard"]["median_us"], -70)
         costs, = report(item)["save_latency"]
         self.assertEqual(costs["intent_directory"], latency_stats([80], 70))
         self.assertEqual(costs["intent_queue"], latency_stats([10], 70))
