@@ -13,6 +13,11 @@ struct CpuDomain {
     Plan plan;
     const CpuExchange* exchange = nullptr;
 };
+// Worker dispatcher stamps, published only after the requested checkpoint
+// succeeds. Closing the per-window duplicate does not close the session.
+struct WorkerStop {
+    Time received_us = 0, returned_us = 0, closed_us = 0, checkpoint_us = 0;
+};
 struct DomainReport {
     ipc::Slice slice;
     std::uint64_t confirmed = 0;
@@ -41,6 +46,8 @@ struct DomainReport {
         Time receiving_us = 0;
     };
     Reception registration{}, readiness{};
+    Time stop_sending_us = 0;
+    WorkerStop worker_stop{};
 };
 enum class SupervisionFault { None, Supervisor, Storage, Worker, ProgressTimeout, TimingStop, ActivationElapsed };
 // Recovery requires a future grant for every domain. An ordinary rolling

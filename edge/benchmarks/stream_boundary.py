@@ -558,6 +558,17 @@ def exit_sample(row):
             sample[prefix + "_slack_us"] = slack
             if marker:
                 sample[prefix + "_to_directory_us"] = slack - sample["directory_begin_slack_us"]
+            if stops := row.get("worker_stops"):
+                # The inventory is indexed by domain, independent of the
+                # order in which the parent reaped these worker processes.
+                stop = stops[worker["domain"]-1]
+                closed = stop["duplicate_closed"]
+                sample[prefix + "_stop_delivery_us"] = stop["stop_send"] - stop["stop_receive"]
+                sample[prefix + "_stopped_return_after_accept_us"] = stop["stopped_accept"] - stop["stopped_return"]
+                sample[prefix + "_close_us"] = stop["stopped_return"] - closed
+                sample[prefix + "_close_to_checkpoint_us"] = closed - stop["checkpoint_request"]
+                sample[prefix + "_close_to_commit_us"] = closed
+                sample[prefix + "_close_to_reap_us"] = closed + row["observer_us"] + row["master_exit_us"] + current
             previous = current
 
     # Walk backwards from ECHILD. Expiry at an exact boundary belongs
@@ -626,6 +637,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         restores = defaultdict(lambda: defaultdict(list))
         exit_rows = defaultdict(list)
         by_hint = defaultdict(list)
+        if type(header.get("audit_stops", False)) is not bool:
+            raise ValueError("invalid worker Stop sampling mode")
         if type(header.get("audit_master", False)) is not bool:
             raise ValueError("invalid Master sampling mode")
         crossings = defaultdict(Counter)
@@ -645,7 +658,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 check_coverage(row, tags.get("cut_mode", mode))
             check_events(row)
             check_exit_usage(row)
-            check_worker_exits(row)
+            check_worker_exits(row, header.get("audit_stops", False))
             if header.get("audit_master") is False and "master_footprint" in row:
                 raise ValueError("unexpected Master footprint")
             check_footprint(row, header.get("audit_master", False))

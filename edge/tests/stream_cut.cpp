@@ -258,11 +258,23 @@ void stage_cycle() {
     StreamHooks hooks;
     CommitTrace trace;
     hooks.commit_trace = &trace;
+    hooks.sample_stop_version = 2;
+    CHECK(failed(deploy_stream(graph,ops,groups,first,1,mock_codec(),hooks),Error::InvalidProgram));
     hooks.checkpoint = StreamCheckpoint{dir.path,"cycle-v1"};
     Time observed = 0;
     hooks.stop = [&]{return observed==1;};
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(index==observed++ && frame.begin_us==(index ? index*300000-10000 : 0));
+        const auto& domain = frame.runtime.domains.at(1);
+        const auto& stop = domain.worker_stop;
+        CHECK(domain.drained_received_us<=domain.stop_sending_us);
+        if (index==2) {
+            CHECK(domain.slice.run.version==2 && domain.stop_sending_us<=stop.received_us);
+            CHECK(stop.received_us<=domain.stopped_sent_us && domain.stopped_sent_us<=stop.returned_us);
+            CHECK(stop.returned_us<=stop.closed_us && stop.closed_us<=stop.checkpoint_us);
+            CHECK(domain.stopped_received_us<=trace.collecting && trace.collecting<=stop.checkpoint_us);
+            CHECK(stop.checkpoint_us<=trace.saving);
+        } else CHECK(!stop.received_us && !stop.returned_us && !stop.closed_us && !stop.checkpoint_us);
         if (index==3) CHECK(!trace.stage_started);
         else {
             CHECK(trace.stage_started>=frame.runtime.activation+(index%2 ? 80000 : 30000));

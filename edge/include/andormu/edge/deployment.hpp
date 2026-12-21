@@ -274,6 +274,7 @@ struct StreamHooks {
     bool audit_dispatch = false; // extend activity audit to every release in the window
     bool audit_locks = false; // includes receipts, worker post and supervision relock activity
     std::uint64_t sample_hint_version = 0; // with commit_trace only, zero disables sampling
+    std::uint64_t sample_stop_version = 0; // checkpoint only, per-launch version, zero disables sampling
 };
 struct StreamReport {
     Time windows = 0;

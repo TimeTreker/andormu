@@ -286,7 +286,18 @@ def check_footprint(result, required=False):
         raise ValueError("inconsistent Master footprint")
 
 
-def check_worker_exits(result):
+# Offsets count backwards from the same target checkpoint commit. Worker
+# observations and the Master's acceptance of Stopped are independent.
+STOP_FIELDS = ("domain", "stop_send", "stop_receive", "stopped_send", "stopped_return",
+               "duplicate_closed", "stopped_accept", "checkpoint_request")
+
+
+def check_worker_exits(result, audit_stops=None):
+    present = "worker_stops" in result
+    if audit_stops is not None and present != (audit_stops and result["result"] != "no_cut"):
+        raise ValueError("worker Stop sampling mismatch")
+    if present and "worker_exits" not in result:
+        raise ValueError("worker Stop without exit inventory")
     if "worker_exits" not in result:
         return
     rows = result["worker_exits"]
@@ -304,6 +315,21 @@ def check_worker_exits(result):
             raise ValueError("inconsistent worker exit trace")
         seen.add(row["domain"])
         previous = row["after_master_us"]
+    if not present:
+        return
+    stops = result["worker_stops"]
+    if (not isinstance(stops, list) or len(stops) != len(rows) or
+            any(type(result.get(k)) is not int or result[k] < 0 for k in ("collect_us", "save_us"))):
+        raise ValueError("invalid worker Stop inventory")
+    collecting = result["collect_us"] + result["save_us"]
+    for i, record in enumerate(stops, 1):
+        if (not isinstance(record, dict) or set(record) != set(STOP_FIELDS) or
+                any(type(v) is not int or not 0 <= v < 2**63 for v in record.values())):
+            raise ValueError("invalid worker Stop fields")
+        domain, sent, received, reply, returned, closed, accepted, request = (record[k] for k in STOP_FIELDS)
+        if (domain != i or not sent >= received >= reply >= returned >= closed >= request or
+                not reply >= accepted >= collecting >= request >= result["save_us"]):
+            raise ValueError("inconsistent worker Stop trace")
 
 
 def check_exit_usage(result):
@@ -342,6 +368,10 @@ def validate_trace(result, stderr, mode):
             result["exit_usage"] = {key: dict(zip(EXIT_FIELDS, map(int, fields[pos:pos+n])))
                                     for key, pos in (("before", 1), ("after", n+1))}
             check_exit_usage(result)
+        if fields and fields[0] == "worker_stop_us":
+            if len(fields) != len(STOP_FIELDS)+1:
+                raise ValueError("incomplete worker Stop trace")
+            result.setdefault("worker_stops", []).append(dict(zip(STOP_FIELDS, map(int, fields[1:]))))
         if fields and fields[0] == "worker_exit":
             order, count, domain, at, code = map(int, fields[1:])
             result.setdefault("worker_exits", []).append(dict(order=order, count=count, domain=domain,
@@ -398,7 +428,8 @@ def validate_trace(result, stderr, mode):
     if any(k in result for k in PROMOTION_DETAILS) and not promotions:
         raise ValueError("sync evidence without promotion")
     if result["result"] == "no_cut":
-        if ("worker_exits" in result or "master_footprint" in result or exits or windows or promotions or len(failures) > 1
+        if ("worker_exits" in result or "worker_stops" in result or "master_footprint" in result
+                or exits or windows or promotions or len(failures) > 1
                 or len(predecessors) > len(failures)):
             raise ValueError("uncommitted attempt has a final cut trace")
         if failures:
@@ -887,6 +918,8 @@ def main():
     parser.add_argument("--directory", required=True, type=Path, help="parent for private checkpoints")
     parser.add_argument("--mode", choices=(*WINDOWS, "paired-mixed", "paired-depth", "paired-layout"),
                         default="follow")
+    parser.add_argument("--audit-stops", action="store_true",
+                        help="trace final Stop and per-window duplicate close before checkpoint replies")
     parser.add_argument("--audit-master", action="store_true",
                         help="sample /proc before injected exit, charging this time to the observer")
     parser.add_argument("--rounds", required=True, type=int)
@@ -909,12 +942,16 @@ def main():
 
     original = identity()
     env = dict(os.environ, EDGE_TAKEOVER_TRACE="1", EDGE_TAKEOVER_TMPDIR=str(args.directory.resolve()))
+    env.pop("EDGE_TAKEOVER_STOPS", None)
+    if args.audit_stops:
+        env["EDGE_TAKEOVER_STOPS"] = "1"
     env.pop("EDGE_TAKEOVER_MASTER", None)
     if args.audit_master:
         env["EDGE_TAKEOVER_MASTER"] = "1"
     counts = Counter()
     passed = 0
     print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
+                          audit_stops=args.audit_stops,
                           max_first_start_us=args.max_first_start_us)), flush=True)
     for index in range(args.rounds):
         binary, processes, tags = trial(index, args.binary_b, args.alternate_processes, args.mode)
@@ -926,6 +963,7 @@ def main():
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)
         validate_trace(result, probe.stderr, mode)
+        check_worker_exits(result, args.audit_stops)
         check_footprint(result, args.audit_master)
         validate_handoffs(result, probe.stderr, mode)
         counts[result["result"]] += 1

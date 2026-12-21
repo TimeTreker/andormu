@@ -152,6 +152,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 同时使用 `--slack --exits` 会在每个提交余量区间的 `commit_margin_us` 中增加 `exits_by_outcome`。目录同步前已超时、在同步期间越界、同步后拒绝、原条件通过、缺少备组标记记录分别统计。未到目标提交的尝试没有该余量，仍在原始分母中。逐条核对退出状态、观察时长、主进程与工作组回收耗时及回收后余量。每个可选指标保留各自样本数。
 
+使用 `stream_takeover.py --audit-stops` 时，探针只对原组目标窗设置 `StreamHooks::sample_stop_version`。默认零关闭，非零要求启用检查点，版本号按本次启动计算。每域记录主进程发送 Stop、工作进程收到 Stop、发送 Stopped 的起点和返回、关闭本窗通道副本、主进程受理 Stopped、工作进程收到检查点请求。所有时间均以目标提交完成为零点向前计微秒。只有提交成功后才能读出完整样本，未到目标不产生 `worker_stops`。采样成本计入实测。
+
+`--slack --exits` 按域号和 `worker_exits` 关联。分别统计 Stop 送达、Stopped 返回相对主进程受理的有符号差、发送返回到关闭副本、关闭到检查点请求、提交及父进程观察到回收的时间。主进程可能在工作进程发送返回前就收到消息。这里关闭的只是每窗副本，会话通道仍用于检查点等通信。回收时刻是父进程的观察上界，无法据此确定内核关闭最后一个描述符或进程实际退出的时刻。
+
 同一次接管的 `worker_N_slack_us` 为父进程观察到域 N 回收时的剩余微秒，等于旧组清空时余量加清空前最后这段等待。存在备组标记读数时，`directory_begin_slack_us` 和 `directory_end_slack_us` 以原激活边界为零，等于零也已超时。`worker_N_to_directory_us`、`reap_to_directory_us`、`notice_to_directory_us` 分别从该域回收、全组清空和观察到失联算至开始同步。它们相互重叠，均不含 `standby_directory_us`。缺少对应端点时不填该项。父进程完成 waitpid 的先后不能证明各进程关闭通道或退出的实际顺序。
 
 旧主进入退出前的读钟到失联通知属于旧主退出间隔。按每条记录从持久化完成起算，`commit_to_notice_us` 为观察时长加上旧主退出前读钟至失联通知的时长，`notice_slack_us` 为此时距离原边界的剩余微秒数。若有规划线程提示采样，观察时长还能拆成 `commit_to_sample_us` 与 `sample_to_exit_us`。通知、采样和进程 CPU 不能与主路径耗时重复相加。

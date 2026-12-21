@@ -253,7 +253,7 @@ struct Peer {
         if (status!=Status::Ok) return status;
         if (m.kind==Kind::Drained) {
             report.drained_received_us = received;
-            return link.send(Kind::Stop);
+            return link.send(Kind::Stop,0,{},0,false,&report.stop_sending_us);
         }
         if (m.kind==Kind::Stopped) {
             report.stopped_sent_us = m.sent_at;
@@ -858,12 +858,25 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         notify(Kind::Drained);
     }
     if (status == Status::Ok) status = link.expect(Kind::Stop,m,timeout);
+    auto* trace = prepared && rotation ? rotation->stop_trace : nullptr;
+    if (status==Status::Ok && trace) trace->received_us = now();
     if (status==Status::Ok && opening && prepared) {
         // The Master can consume the shared opening as soon as Stopped
         // is sent. Never write the shared cell on this side of Drained.
         observe_operation(rotation->last_stop,[&] { notify(Kind::Stopped); });
         observe_operation(rotation->last_close,[&] { channel.close(); });
-    } else if (status==Status::Ok) notify(Kind::Stopped);
+        if (trace) {
+            trace->returned_us = rotation->last_stop.end;
+            trace->closed_us = rotation->last_close.end;
+        }
+    } else if (status==Status::Ok) {
+        notify(Kind::Stopped);
+        if (trace) {
+            trace->returned_us = now();
+            channel.close();
+            trace->closed_us = now();
+        }
+    }
     return {status,std::move(execution)};
 }
 

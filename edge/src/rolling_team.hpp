@@ -7,6 +7,7 @@
 #include <set>
 #include <thread>
 
+namespace andormu::edge { struct WorkerStop; }
 namespace andormu::edge::detail {
 struct Transfer {
     CpuValue value;
@@ -87,6 +88,7 @@ struct CpuRotation {
     Time prepare_received = 0; // dispatcher only, optional opening audit
     Time load_poll_us = 0;
     struct LoadNotice* load_notice = nullptr;
+    WorkerStop* stop_trace = nullptr;
     OpeningTrace::Preparation preparation{};
     OpeningTrace::Operation last_stop{}, last_close{}; // dispatcher-private until next drain
 };

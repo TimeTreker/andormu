@@ -781,6 +781,58 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             restore_margins([({}, False, None)], [])
 
+    def test_worker_stop_observations(self):
+        from stream_boundary import exit_sample
+        trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"
+                 "reap_us 90 1100 310\npromotion_us 600 5 10 20 140 25\n")
+        first = "worker_stop_us 1 850 840 830 810 790 818 470\n"
+        second = "worker_stop_us 2 830 820 805 750 730 710 390\n"
+
+        def parse_trace(lines):
+            item = dict(parse(self.sample, 0, 80), index=0, exit=0)
+            validate_trace(item, lines, "follow")
+            return item
+
+        item = parse_trace(trace+first+second)
+        _, stats = exit_sample(item)
+        self.assertEqual(stats["worker_1_stop_delivery_us"], 10)
+        self.assertEqual(stats["worker_1_stopped_return_after_accept_us"], 8)
+        self.assertEqual(stats["worker_2_stopped_return_after_accept_us"], -40)
+        self.assertEqual(stats["worker_1_close_us"], 20)
+        self.assertEqual(stats["worker_1_close_to_checkpoint_us"], 320)
+        self.assertEqual(stats["worker_1_close_to_reap_us"], 2280)
+        self.assertEqual(stats["worker_2_close_to_reap_us"], 2140)
+        old = parse_trace(trace)
+        self.assertNotIn("worker_1_close_us", exit_sample(old)[1])
+        for bad in (first, second+first, first+first, first+second+second,
+                    first.replace("840", "851")+second, first.replace("810", "7950")+second,
+                    first.replace("790", "469")+second, first.replace("818", "499")+second,
+                    first.replace("470", "199")+second, first.replace("470", "501")+second,
+                    first+second.replace("390", ""), first+second.replace("710", "-1")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_trace(trace+bad)
+        with self.assertRaises(ValueError):
+            validate_trace(parse("no_cut", 3, 80), first+second, "hot")
+
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+
+        def read(row, flag):
+            value = dict(row, promotion=dict(row["promotion"], loss_notice_us=-1))
+            batch = (dict(header, audit_stops=flag), value, totals)
+            return next(summarize(map(json.dumps, batch), exits=True))["exits"][0]["metrics"]
+
+        self.assertEqual(read(item, True)["worker_2_close_to_reap_us"]["median"], 2140)
+        for flag in (False, None, 1):
+            with self.assertRaises(ValueError):
+                read(item, flag)
+        with self.assertRaises(ValueError):
+            read(old, True)
+        invalid = dict(item, worker_stops=[dict(item["worker_stops"][0], domain=True),
+                                           item["worker_stops"][1]])
+        with self.assertRaises(ValueError):
+            read(invalid, True)
+
     def test_worker_to_directory(self):
         from stream_boundary import exit_sample
         trace = ("worker_exit 1 2 2 220 -9\nworker_exit 2 2 1 300 1\n"

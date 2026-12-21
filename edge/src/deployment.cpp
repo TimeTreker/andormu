@@ -908,7 +908,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
                   const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs,
                   std::size_t capacity,bool audit_activity,bool audit_dispatch,bool audit_locks,
-                  detail::LoadNotice* load_notice) {
+                  detail::LoadNotice* load_notice,WorkerStop* stop_trace,std::uint64_t sample_stop_version) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -1044,6 +1044,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                     return prepare(*successor,id,parts.front());
                 });
             }
+            rotation.stop_trace = run.version==sample_stop_version ? stop_trace : nullptr;
             auto report = current->serve(channel.duplicate(),parent,run,owner,begin,timeout,rotation);
             if (report.status!=ipc::Status::Ok || !report.execution ||
                 !std::holds_alternative<CpuReport>(*report.execution))
@@ -1066,6 +1067,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                                                         rotation.origin+last_release,layout.checkpoint_poll_us);
                 if (status!=ipc::Status::Ok || command!=ipc::Packet{3})
                     return Diagnostic{Error::WorkerUnavailable,initial.name,"missing checkpoint request"};
+                if (rotation.stop_trace) rotation.stop_trace->checkpoint_us = now_us();
                 if (!cut->reply(channel,run,nodes))
                     return Diagnostic{Error::CallbackFailed,initial.name,"operator checkpoint rejected"};
             }
@@ -1382,6 +1384,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
     if (hooks.coverage && (hooks.standby || hooks.offer || !valid_pair(*hooks.coverage) ||
         dag.window_us>=duration_cast<microseconds>(timeout-lead).count()/2))
         return Diagnostic{Error::InvalidProgram,{},"invalid standby pair"};
+    if (hooks.sample_stop_version && !hooks.checkpoint)
+        return Diagnostic{Error::InvalidProgram,{},"worker Stop trace needs a checkpoint reply"};
     if ((hooks.standby || hooks.offer || hooks.coverage) && !hooks.checkpoint)
         return Diagnostic{Error::InvalidProgram,{},"standby requires a durable stream"};
     if (auto d = plan.configure(dag,layout)) return *d;
@@ -1443,6 +1447,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 offsets.push_back(end);
             }
         }
+        PhaseBuffer<WorkerStop> stops(hooks.sample_stop_version ? slices.size() : 0);
         PhaseBuffer<detail::LoadNotice> loads(layout.ready_poll_after_load ? slices.size() : 0);
         PhaseBuffer<OpeningHandoff> handoffs(offsets.empty() ? 0 : offsets.back());
         Children children(slices.size());
@@ -1468,7 +1473,9 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                                           handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr,
                                           trace_commands ? offsets.at(owner.domain)-offsets.at(owner.domain-1) : 0,
                                           hooks.audit_activity,hooks.audit_dispatch,hooks.audit_locks,
-                                          loads.data() ? loads.data()+owner.domain-1 : nullptr)); }
+                                          loads.data() ? &loads.data()[owner.domain-1] : nullptr,
+                                          stops.data() ? &stops.data()[owner.domain-1] : nullptr,
+                                          hooks.sample_stop_version)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -1818,6 +1825,11 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 if (hint && !layout.hint_before_collect && !layout.hint_before_seal) wake_planner();
                 // Observation only. Release the planner lock before user code.
                 if (trace && hooks.sample_hint_version==run.version) ahead.sample_hint(*trace);
+                // Stopped may arrive before send returns. Only after all
+                // checkpoint replies are authenticated is this sample stable.
+                if (stops.data() && hooks.sample_stop_version==run.version)
+                    for (auto& [id,domain] : frame.runtime.domains)
+                        domain.worker_stop = stops.data()[id-1];
             }
             if (openings.data()) frame.transition.retiring = now_us();
             if (hooks.retired && !hooks.retired(base+total.windows-1,frame))

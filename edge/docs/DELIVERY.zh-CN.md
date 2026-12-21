@@ -833,6 +833,8 @@ T357 · [主进程等待 Ready 与备组目录同步余量](../review/STREAM_REA
 
 T358 · [按真实 Load 进展选择 Ready 等待方式](PROCESSES.zh-CN.md)。新增可选 `stream_ready_poll_start: loaded`，全部域观察到本窗 Load 后才允许短轮询，仍沿用最后一次登记起算的单次预算。Release 6/6，覆盖过期版本、错误槽数、缺失 Ready 与审计时间倒序。
 
+T359 · 接管探针增加 `--audit-stops`。仅抽样目标提交窗的逐域 Stop、Stopped、窗口通道副本关闭和检查点请求。完成提交后才读样本，旧组回收后再输出，`stream_boundary.py --slack --exits` 按域关联回收顺序。会话通道仍由进程持有，实际退出时刻未知。详见[进程部署](PROCESSES.zh-CN.md)。
+
 ## 剩余工作
 
 1. [最后一次登记到各域收到 Load](../review/STREAM_READY_POLL.zh-CN.md)的满载可共享 CPU 轮询组中，140/152 窗最后一个 Ready 超过 200 微秒才开始发送。135 次对应域此时尚未记录收到 Load，123 次记录到主进程与发送方同 CPU。优先缩短该域获调度的等待，按实际进展决定是否轮询，验证车辆状态回执、发布、IMU、GNSS 和控制缺输入。保留全部 Ready 和 Stopped 屏障。

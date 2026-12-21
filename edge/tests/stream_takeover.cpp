@@ -113,6 +113,10 @@ struct ExitTrace {
     CommitTrace commit;
     Time exiting = 0;
     std::array<pid_t,16> workers{};
+    struct Stop {
+        Time sending, received, stopped, returned, closed, accepted, checkpoint;
+    };
+    std::array<Stop,16> stops{};
     std::size_t domains = 0;
     static constexpr Time capacity = 6;
     Time ready[capacity]{}, retired[capacity]{}, collecting[capacity]{};
@@ -361,6 +365,7 @@ int main(int argc,char** argv) {
         sample.reset(new (p) ExitTrace{},[](ExitTrace* t) { munmap(t,sizeof(*t)); });
     }
     const bool audit_master = std::getenv("EDGE_TAKEOVER_MASTER")!=nullptr;
+    const bool audit_stops = std::getenv("EDGE_TAKEOVER_STOPS")!=nullptr;
     const auto parent = getpid();
     const auto pid = fork();
     CHECK(pid>=0);
@@ -372,6 +377,7 @@ int main(int argc,char** argv) {
         if (sample) {
             hooks.commit_trace = &sample->commit;
             hooks.sample_hint_version = previous.version;
+            if (audit_stops) hooks.sample_stop_version = previous.version;
             hooks.rejected_timing = &rejected;
         }
         std::optional<StreamCoverage> coverage;
@@ -421,6 +427,12 @@ int main(int argc,char** argv) {
                 CHECK(sample->domains && sample->domains<=sample->workers.size());
                 for (std::size_t i=0; i<sample->domains; ++i)
                     sample->workers[i] = frame.children.at(i+1);
+                if (audit_stops) for (const auto& [id,d] : frame.runtime.domains) {
+                    CHECK(id && id<=sample->domains && d.slice.run.version==previous.version);
+                    const auto& w = d.worker_stop;
+                    sample->stops[id-1] = {d.stop_sending_us,w.received_us,d.stopped_sent_us,
+                                           w.returned_us,w.closed_us,d.stopped_received_us,w.checkpoint_us};
+                }
                 if (audit_master) sample->footprint.collect();
                 CHECK(getrusage(RUSAGE_SELF,&sample->before)==0);
                 sample->exiting = now();
@@ -629,6 +641,19 @@ int main(int argc,char** argv) {
             const int code = WIFSIGNALED(w.status) ? -WTERMSIG(w.status) : WEXITSTATUS(w.status);
             std::cerr << "worker_exit " << i+1 << ' ' << count << ' ' << id+1 << ' '
                       << w.at-master << ' ' << code << '\n';
+        }
+        // Emit only after the original group is gone. These timestamps
+        // refer to the duplicate, not the lifetime of the session socket.
+        if (audit_stops) for (std::size_t i=0; i<count; ++i) {
+            const auto& w = sample->stops[i];
+            CHECK(w.sending>0 && w.sending<=w.received && w.received<=w.stopped);
+            CHECK(w.stopped<=w.returned && w.returned<=w.closed && w.closed<=w.checkpoint);
+            CHECK(w.stopped<=w.accepted && w.accepted<=c.collecting);
+            CHECK(c.collecting<=w.checkpoint && w.checkpoint<=c.saving);
+            std::cerr << "worker_stop_us " << i+1;
+            for (auto at : {w.sending,w.received,w.stopped,w.returned,w.closed,w.accepted,w.checkpoint})
+                std::cerr << ' ' << c.durable-at;
+            std::cerr << '\n';
         }
         if (audit_master) {
             const auto& f = sample->footprint;
