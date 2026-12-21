@@ -661,6 +661,8 @@ class Takeover(unittest.TestCase):
             else:
                 item = dict(parse(self.sample, 0, 80), index=i, exit=0, **tags)
                 validate_trace(item, "reap_us 90 1100 310", "hot")
+                if i == 1:
+                    validate_handoffs(item, "storage_us 1 500 300 5 20 160", "hot")
             rows.append(item)
         totals = dict(counts=dict(no_cut=1, resumed=7), passed=7, checks_pass=False)
         batch = [header, *rows, totals]
@@ -672,6 +674,10 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["timing_attempts"], {"group/a": 1})
             self.assertEqual(result[key]["timing_events"], {"group/a": 2})
             self.assertEqual(result[key]["latency"]["save_us"]["n"], 7)
+            # A legacy sample with no storage trace is not a zero wait.
+            self.assertEqual(result[key]["latency"]["prewrite_sync_us"], distribution([20]))
+            self.assertEqual(result[key]["latency"]["wait_to_collect_us"], distribution([5]))
+            self.assertEqual(result[key]["latency"]["request_to_durable_us"], distribution([505]))
             self.assertNotIn("seal_sync_us", result[key]["latency"])
         for bad in (dict(header, device=2), dict(header, max_first_start_us=81),
                     dict(header, sha256=dict(header["sha256"], binary_b="other"))):

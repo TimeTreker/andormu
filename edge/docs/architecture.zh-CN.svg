@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1220" viewBox="0 0 1600 1220" role="img" aria-labelledby="title desc">
   <title id="title">Andormu Edge 多进程 DAG 运行架构</title>
-  <desc id="desc">从四份 YAML 编译并切分计划。Runtime Master 监督三个 CPU 工作进程，控制通道与共享数据池分离。只有旧组完全退出且恢复校验和持久化成功，热备才能按原时轴接管。受管 GPU 另有独立执行路径。</desc>
+  <desc id="desc">按 8 CPU 配置从四份 YAML 编译并切分计划。Runtime Master 监督三个 CPU 工作进程，控制通道与共享数据池分离。只有旧组完全退出且恢复校验和持久化成功，热备才能按原时轴接管。受管 GPU 另有独立执行路径。</desc>
   <defs>
     <marker id="blue" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2359b2"/></marker>
     <marker id="green" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#037667"/></marker>
@@ -26,7 +26,7 @@
     </style>
   </defs>
   <rect width="1600" height="1220" fill="#f3f7fb"/>
-  <text x="56" y="54" class="tag control">ANDORMU    /    EDGE     +     LINUX</text>
+  <text x="56" y="54" class="tag control">ANDORMU    /    EDGE     +     LINUX     /     8 CPU</text>
   <text x="54" y="111" class="title">多进程 DAG 运行架构</text>
   <text x="564" y="108" class="detail">自动驾驶 Mock　·　15 个算子　·　100 ms 滚动窗口</text>
   <path class="cmd" d="M1120 46h46"/><text class="detail" x="1180" y="53">控制</text>
@@ -63,9 +63,9 @@
     <text class="heading" x="21" y="40">采集</text>
     <text class="en control" x="102" y="39">capture</text>
     <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
-    <text class="detail" x="21" y="91">相机、激光雷达</text>
-    <text class="detail" x="21" y="123">IMU · 200 Hz　GNSS · 10 Hz</text>
-    <text class="detail" x="21" y="155">车辆状态 · 100 Hz</text>
+    <text class="detail" x="21" y="91">车辆状态 · 100 Hz</text>
+    <text class="detail" x="21" y="123">GNSS · 10 Hz</text>
+    <text class="detail" x="21" y="155">向驾驶进程发布输入</text>
     <text class="en control" x="21" y="193">Local Scheduler · CPU</text>
     <path class="payload" d="M140 214V278"/>
     <text class="detail data" x="81" y="253">写</text>
@@ -75,7 +75,7 @@
     <text class="heading" x="21" y="40">感知</text>
     <text class="en control" x="102" y="39">perception</text>
     <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
-    <text class="detail" x="21" y="91">图像与点云预处理</text>
+    <text class="detail" x="21" y="91">相机、激光雷达和预处理</text>
     <text class="detail" x="21" y="123">目标、车道线、3D 检测</text>
     <text class="detail" x="21" y="155">传感器融合</text>
     <text class="en control" x="21" y="193">Local Scheduler · CPU</text>
@@ -89,7 +89,7 @@
     <text class="heading" x="21" y="40">驾驶</text>
     <text class="en control" x="102" y="39">driving</text>
     <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
-    <text class="detail" x="21" y="91">定位 · 200 Hz</text>
+    <text class="detail" x="21" y="91">IMU 与定位 · 200 Hz</text>
     <text class="detail" x="21" y="123">预测 · 20 Hz　规划 · 10 Hz</text>
     <text class="detail" x="21" y="155">控制请求 · 100 Hz</text>
     <text class="en control" x="21" y="193">Local Scheduler · CPU</text>

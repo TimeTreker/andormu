@@ -22,7 +22,7 @@
 
 [打开矢量原图](architecture.zh-CN.svg) · [应用节点与端口](AUTODRIVE.zh-CN.md) · [进程间读写权限](PROCESSES.zh-CN.md#跨进程数据) · [热备验收](ACCEPTANCE.zh-CN.md#单备组磁盘接管)
 
-上图展示 Linux 单机滚动运行时及其可选热备路径。三个工作进程由 [Processes 配置](../applications/autodrive/processes-disk-workers.yaml)指定。蓝色连接为各域与 Master 的独立控制通道，三个域都返回回执、计时事件与检查点快照。绿色连接为 Exchange 共享池，采集发布传感器数据，驾驶发布定位供感知使用，感知把融合结果传回驾驶。控制请求止于 Mock。
+上图展示 Linux 单机滚动运行时及其可选热备路径。图中进程划分与 [8 CPU 数据流图](AUTODRIVE.zh-CN.md#8-cpu-进程分布)及[对应配置](../applications/autodrive/processes-disk-8cpu.yaml)一致。[原对照布局](../applications/autodrive/processes-disk-workers.yaml)将五个传感器源全部放在采集进程。蓝色连接为各域与 Master 的独立控制通道，三个域都返回回执、计时事件与检查点快照。绿色连接为 Exchange 共享池，采集发布车辆状态和 GNSS，驾驶发布定位供感知使用，感知把融合结果传回驾驶。控制请求止于 Mock。
 
 橙色连接表示可选的本机热备。提前同步只转移磁盘等待，不能提前读取或执行。旧主退出与整组回收由外部监督方确认。[单备组探针](../tests/stream_takeover.cpp)实现了这项检查，独立服务重启另见[服务恢复](SERVICE.zh-CN.md)。底部是[独立受管 GPU 路径](GPU_IPC.zh-CN.md)，当前 CPU 示例没有接入设备。下文保留目标架构与设计提案。
 

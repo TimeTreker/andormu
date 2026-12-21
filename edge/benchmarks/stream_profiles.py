@@ -39,6 +39,14 @@ def profile(rows):
         for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
             if row[field] >= 0:
                 costs[field].append(row[field])
+        if "storage" in row:
+            # Account for a planner still staging at drain. Only the wait
+            # after the request is on the path, not the whole prewrite.
+            stage = row["storage"][-1]
+            wait = stage["wait_to_collect_us"]
+            costs["prewrite_sync_us"].append(stage["intent_sync_us"])
+            costs["wait_to_collect_us"].append(wait)
+            costs["request_to_durable_us"].append(wait + row["collect_us"] + row["save_us"])
         saves = row.get("barriers", {}).get("save", [])
         if saves and "seal" in saves[-1]:
             costs["seal_sync_us"].append(saves[-1]["seal"]["elapsed_us"])
