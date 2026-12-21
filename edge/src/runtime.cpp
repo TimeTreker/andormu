@@ -268,7 +268,8 @@ struct Peer {
 Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds timeout,
                  milliseconds lead,detail::DurableFile* manifest,const StartupGate* gate,
                  detail::PermitWriter& permit,const TimingObserver& timing,Time target,
-                 const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us) {
+                 const ActivationGuard& before_activate,Time stop_poll_us,Time ready_poll_us,
+                 detail::LoadNotices loads) {
     const Time budget = duration_cast<microseconds>(timeout).count();
     const Time advance = duration_cast<microseconds>(lead).count();
     std::vector<pollfd> wait;
@@ -316,6 +317,8 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
     OpeningTrace::Operation observed_wait;
     std::size_t registered = 0, ready = 0, stopped = 0;
     auto& startup = result.ready_poll;
+    startup.after_load = loads.cells!=nullptr;
+    bool loaded = !startup.after_load;
     while (stopped < peers.size()) {
         const auto at = now();
         Time deadline = INT64_MAX;
@@ -336,15 +339,22 @@ Status supervise(std::vector<Peer>& peers,RuntimeReport& result,milliseconds tim
             }
             deadline = std::min(deadline,monitor.next());
         }
+        // Until all workers have run after Load, leave the dispatcher
+        // asleep on the original fds. A hint alone cannot wake poll.
+        if (!loaded && at<startup.until_us && !result.activation)
+            loaded = loads.complete(peers.front().link.slice.run.version);
         const auto checking = now();
         const auto left = ceil<milliseconds>(microseconds(deadline-checking)).count();
         if (left<=0) continue;
         auto& tail = result.stop_poll;
         const bool polling_stop = tail.domain && checking<tail.until_us;
-        const bool polling_ready = !result.activation && checking<startup.until_us;
+        const bool polling_ready = loaded && !result.activation && checking<startup.until_us;
         const bool polling = polling_stop || polling_ready;
         if (polling_stop) ++tail.attempts;
-        if (polling_ready) ++startup.attempts;
+        if (polling_ready) {
+            if (!startup.attempts) startup.first_attempt_us = checking;
+            ++startup.attempts;
+        }
         const bool opening = audit && !result.activation;
         if (opening) waiting.emplace();
         const int n = ::poll(wait.data(),wait.size(),polling ? 0 : static_cast<int>(left));
@@ -497,6 +507,7 @@ struct MasterWindow {
     std::vector<Peer> peers;
     bool prepared = false;
     Time stop_poll_us = 0, ready_poll_us = 0;
+    LoadNotices loads;
     struct Publication {
         const CpuExchange& exchange;
         const std::string& id;
@@ -575,11 +586,14 @@ bool StreamMaster::prepare(RunId run,std::vector<CpuDomain> domains) {
 
 RuntimeReport StreamMaster::start(RunId run,Time boundary,Time origin,milliseconds timeout,
                                   milliseconds lead,const ActivationGuard& guard,Time stop_poll_us,bool audit_sends,
-                                  Time ready_poll_us) {
+                                  Time ready_poll_us,LoadNotices loads) {
     auto window = std::move(pending);
     if (!window || !(window->run==run) || window->domains.front().plan.boundary().at!=boundary ||
         origin<0 || bool(origin)!=bool(boundary) || window->owner!=getpid()) return {};
     if (stop_poll_us<0 || stop_poll_us>1000 || ready_poll_us<0 || ready_poll_us>1000) return {};
+    if (loads.cells ? (!ready_poll_us || loads.count!=window->peers.size()) : loads.count!=0)
+        return {};
+    window->loads = loads;
     window->ready_poll_us = ready_poll_us;
     window->stop_poll_us = stop_poll_us;
     if (audit_sends) for (auto& peer : window->peers) peer.audit_sends = true;
@@ -671,7 +685,7 @@ RuntimeReport RuntimeMaster::execute(detail::MasterWindow& window,milliseconds t
         result.startup = StartupStage::Workers;
     }
     result.status = supervise(peers,result,timeout,lead,manifest.get(),gate ? &*gate : nullptr,
-                              permit,timing,target,before_activate,window.stop_poll_us,window.ready_poll_us);
+                              permit,timing,target,before_activate,window.stop_poll_us,window.ready_poll_us,window.loads);
     // Peers can report out of order. A published slot must ultimately match
     // the producer's own successful receipt before the run can be accepted.
     if (result.status==Status::Ok) for (const auto& binding : window.publications) {
@@ -826,6 +840,8 @@ static LocalReport serve_local(Channel channel,pid_t master,const ipc::Slice& sl
         status = link.expect(Kind::Load,m,timeout,until);
         if (status!=Status::Ok) return {status,{}};
         if (opening) load_received = now();
+        if (rotation->load_notice)
+            rotation->load_notice->version.store(slice.run.version,std::memory_order_release);
     }
     auto execution = rotation ? rotation->team.run(local,hooks,{}) : local.run(hooks);
     if (std::holds_alternative<Diagnostic>(execution)) {

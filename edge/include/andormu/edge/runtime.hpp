@@ -66,6 +66,8 @@ struct RuntimeReport {
     } stop_poll{};
     struct ReadyPoll {
         Time until_us = 0; // one shared budget from the last authenticated Register
+        bool after_load = false;
+        Time first_attempt_us = 0; // decision time, zero if no nonblocking attempt
         std::uint64_t attempts = 0, received = 0;
     } ready_poll{};
 };

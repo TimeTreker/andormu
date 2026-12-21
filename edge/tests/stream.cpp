@@ -422,6 +422,7 @@ void exercise(Fault f) {
         processes.stream_load_poll_us = 100;
         processes.stream_stop_poll_us = 50;
         processes.stream_ready_poll_us = 200;
+        processes.ready_poll_after_load = true;
     }
     if (f==Fault::Drop || f==Fault::Lost) {
         processes.planner_spacing_us = dag.window_us/4;
@@ -464,9 +465,16 @@ void exercise(Fault f) {
             hits += d.readiness.nonblocking;
         }
         if (i && f==Fault::Drop) {
-            CHECK(poll.until_us==last_register+200 && poll.received==hits);
+            CHECK(poll.after_load && poll.until_us==last_register+200 && poll.received==hits);
+            CHECK(bool(poll.attempts)==bool(poll.first_attempt_us));
+            if (poll.attempts) {
+                CHECK(poll.first_attempt_us<poll.until_us);
+                for (const auto& [id,t] : frame.openings)
+                    CHECK(poll.first_attempt_us>=t.load_received);
+            }
             CHECK(!hits || poll.attempts);
-        } else CHECK(!poll.until_us && !poll.attempts && !poll.received && !hits);
+        } else CHECK(!poll.after_load && !poll.until_us && !poll.first_attempt_us &&
+                     !poll.attempts && !poll.received && !hits);
         CHECK(frame.openings.size()==workers.size());
         const auto& w = frame.transition;
         CHECK((!i && !w.previous_retired) || (i && w.previous_retired>=previous_retiring));

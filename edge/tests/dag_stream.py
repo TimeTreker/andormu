@@ -696,6 +696,20 @@ for bad in (ready_record.replace(b" ready_poll 213 1 2", b""),
         pass
     else:
         raise AssertionError("invalid Ready poll accepted")
+loaded_rx = ready_record.replace(b"213 1 2 receptions", b"213 1 2 loaded 14 receptions")
+gated = pressure.parse(loaded_rx, False, 2, {}, 3, 0, activation=True)["transitions"][1]
+assert gated["ready_poll"]["first_attempt_us"] == max(d["load_received_us"] for d in gated["domains"])
+slept = cold_rx+hot_rx.replace(b" receptions", b" ready_poll 213 0 0 loaded - receptions")+traced
+assert pressure.parse(slept, False, 2, {}, 3, 0, activation=True)["transitions"][1]["ready_poll"]["first_attempt_us"] is None
+for bad in (loaded_rx.replace(b"loaded 14", b"loaded 13"), loaded_rx.replace(b"loaded 14", b"loaded 15"),
+            loaded_rx.replace(b"loaded 14", b"loaded -"), loaded_rx.replace(b"loaded 14", b"partial 14"),
+            loaded_rx.replace(b"213 1 2 loaded", b"14 1 2 loaded"), slept.replace(b"loaded -", b"loaded 14")):
+    try:
+        pressure.parse(bad, False, 2, {}, 3, 0, activation=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid Load observation accepted")
 last_drain = cold_workers.replace(b"-20 1 4 6", b"-20 1 5 6")
 polled = last_drain.rstrip()+b" stop_poll 2 55 4 1\n"+hot_workers+traced
 stop = pressure.parse(polled, False, 2, {}, 3, 0, activation=True)["transitions"][0]["stop_poll"]

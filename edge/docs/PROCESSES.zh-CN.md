@@ -269,6 +269,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [主进程等齐 Ready](../applications/autodrive/processes-receipt-ready.yaml)可配置 `stream_ready_poll_us`，默认 0，最大 1000 微秒且小于最短窗口。非零时纳入恢复签名。仅在本次连续部署的第二窗及以后启用，冷启动和接管首窗均不启用。在主进程收到全部已鉴权的 Register 并成功发送最后一份 Load 后，利用原监督循环短暂进行零超时 poll。全部域共用一次预算，从最后一次受理 Register 的时戳起算，包括发送、抢占、重试和处理其他域的开销。每次检查仍按原进展期限，预算耗尽即恢复阻塞等待。必须收到每个域的有效 Ready 才允许激活。重复登记不能重置预算，故障和迟到仍按原规则处理。
 
+[等工作进程收到 Load 再轮询](../applications/autodrive/processes-receipt-loaded.yaml)设置 `stream_ready_poll_start: loaded`，需要正的 `stream_ready_poll_us`、可无锁操作的 64 位原子量，模式计入恢复签名。省略时取 `registered`，保留收齐 Register 后的原行为。新模式为每次部署按域建立单独的共享槽。工作进程核对 Load 后写入当前版本号，主进程只在所有域观察到同一当前版本时才可进入短轮询。检查点恢复重新分配，槽内提示不能代替鉴权、续期或激活。旧版本或缺少读数时沿用原阻塞等待。写入提示不会唤醒主进程，下一次监督循环才复查。所有等待仍计入自最后一次受理 Register 起算的原预算。
+
+启用激活审计时，`ready_poll` 的 `loaded` 后记录首次选择非阻塞等待的时刻，未进入则记为 `-`。每次尝试前都核对原时限。复核时首次尝试不能早于任何域记录的 Load 接收，也不能达到轮询截止时刻。[分开调度线程对照](../applications/autodrive/processes-receipt-separate-loaded.yaml)还会限制主进程调用线程在 CPU 19 上执行。
+
 `ready_poll` 报告零超时检查次数和经这些检查收到的有效 Ready 条数。一次检查可以收到多个域的消息。检查本身可能被抢占，返回时可能已超出轮询预算，不能据此判定在时限内收到。轮询只改变等待方式，不修改预约、租约和故障时限。[分开主进程时的对照配置](../applications/autodrive/processes-receipt-separate-ready.yaml)还要求在允许集合内有 CPU 19。
 
 [主进程等最后一个 Stopped](../applications/autodrive/processes-receipt-stop.yaml)的 `stream_stop_poll_us` 默认 0，非零时计入恢复签名，最大 1000 微秒且小于最短窗。仅滚动还有后继窗时启用。主进程收到已鉴权的 Drained 时，若其他域都已确认 Stopped，则发出 Stop 后短暂以零等待时间检查原监督通道。预算从该次 Drained 的接收读数起算，含发送、抢占和重试，不能重启。沿用进展期限、许可检查、凭据和回执校验。到期回到阻塞等待。计时或通道故障仍封锁部署，未确认全部 Stopped 不得换窗或保存。探针有限末窗不启用。观察者主动叫停时，上一窗可能已进入该等待。

@@ -239,6 +239,13 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(ready_poll+"1000")).stream_ready_poll_us==1000);
     for (auto invalid : {"-1","1001","true","[]","null","1000\n  handoff_advance_us: 99000"})
         CHECK(std::holds_alternative<Diagnostic>(parse(ready_poll+invalid)));
+    const auto loaded = ready_poll+"200\n  stream_ready_poll_start: ";
+    CHECK(!std::get<ProcessLayout>(parse(ready_poll+"200")).ready_poll_after_load);
+    CHECK(!std::get<ProcessLayout>(parse(loaded+"registered")).ready_poll_after_load);
+    CHECK(std::get<ProcessLayout>(parse(loaded+"loaded")).ready_poll_after_load);
+    for (auto invalid : {"partial","[]","null","false"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(loaded+invalid)));
+    CHECK(std::holds_alternative<Diagnostic>(parse(ready_poll+"0\n  stream_ready_poll_start: loaded")));
     const std::string stop = "{x: [io,cpu]}\n  stream_stop_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_stop_poll_us);
     CHECK(std::get<ProcessLayout>(parse(stop+"1000")).stream_stop_poll_us==1000);

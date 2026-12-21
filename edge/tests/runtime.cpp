@@ -116,6 +116,20 @@ void prepared_window() {
     CHECK(pending.start(run,10,INT64_MAX,200ms,10ms,{}).status==Status::Invalid);
     CHECK(!pool.reads && b.receive_packet(getpid(),packet,0ms)==Status::Timeout);
 
+    detail::LoadNotice hints[2];
+    const detail::LoadNotices both{hints,2};
+    CHECK(!both.complete(run.version));
+    hints[0].version.store(run.version);
+    hints[1].version.store(run.version-1);
+    CHECK(!both.complete(run.version));
+    hints[1].version.store(run.version+1);
+    CHECK(!both.complete(run.version));
+    hints[1].version.store(run.version);
+    CHECK(both.complete(run.version));
+    CHECK(pending.prepare(run,input()));
+    CHECK(pending.start(run,10,1,200ms,10ms,{},0,false,200,both).status==Status::Invalid);
+    CHECK(!pool.reads && b.receive_packet(getpid(),packet,0ms)==Status::Timeout);
+
     // The first frame also uses the stream wrapper. Holding its spent
     // receipt storage must not hold the connection open until destruction.
     auto first = example("first");
@@ -235,7 +249,7 @@ void backpressure() {
 }
 
 enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop,
-                   LateReady, MissingReady };
+                   LateReady, StaleLoad, MissingReady };
 void inject(Fault fault,Status expected) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
@@ -258,7 +272,7 @@ void inject(Fault fault,Status expected) {
             _exit(0);
         }
         CHECK(b.send(reg)==Status::Ok);
-        if (fault==Fault::LateReady) std::this_thread::sleep_for(5ms);
+        if (fault==Fault::LateReady || fault==Fault::StaleLoad) std::this_thread::sleep_for(5ms);
         CHECK(b.send({s,Kind::Ready,2,0})==Status::Ok);
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Activate);
         if (fault==Fault::Disconnect) _exit(0);
@@ -301,12 +315,19 @@ void inject(Fault fault,Status expected) {
     std::vector<CpuDomain> domains;
     domains.push_back({owner,pid,std::move(a),g,plan});
     RuntimeReport result;
-    if (fault==Fault::MissingReady || fault==Fault::LateReady) {
+    if (fault==Fault::MissingReady || fault==Fault::LateReady || fault==Fault::StaleLoad) {
         Exchange pool;
         domains.front().exchange = &pool;
         detail::StreamMaster candidate;
         CHECK(candidate.prepare(run,std::move(domains)));
-        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200);
+        detail::LoadNotice hint;
+        // A stale hint only disables polling. Even a current hint cannot
+        // substitute for an authenticated Ready from the worker.
+        hint.version.store(fault==Fault::MissingReady ? run.version : run.version-1);
+        const bool gated = fault!=Fault::LateReady;
+        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,
+                                 gated ? detail::LoadNotices{&hint,1} : detail::LoadNotices{});
+        CHECK(result.ready_poll.after_load==gated);
         const auto& d = result.domains.at(owner.domain);
         CHECK(result.ready_poll.until_us==d.register_received_us+200);
         if (fault==Fault::MissingReady) {
@@ -315,9 +336,9 @@ void inject(Fault fault,Status expected) {
             CHECK(result.failed_domain==owner.domain);
         } else {
             CHECK(d.ready && d.ready_received_us>result.ready_poll.until_us);
-            // A nonblocking attempt may itself be preempted beyond the budget.
             CHECK(result.activation && result.ready_poll.received==d.readiness.nonblocking);
-            if (d.readiness.wait.begin<result.ready_poll.until_us) CHECK(d.readiness.nonblocking);
+            if (gated) CHECK(!d.readiness.nonblocking && !result.ready_poll.attempts);
+            else if (d.readiness.wait.begin<result.ready_poll.until_us) CHECK(d.readiness.nonblocking);
         }
     } else if (fault==Fault::MissingStop || fault==Fault::LateStop) {
         Exchange pool;
@@ -374,6 +395,7 @@ int main() {
     inject(Fault::WrongInput,Status::Invalid);
     inject(Fault::NoOutput,Status::Invalid);
     inject(Fault::LateReady,Status::Ok);
+    inject(Fault::StaleLoad,Status::Ok);
     inject(Fault::MissingReady,Status::Timeout);
     inject(Fault::LateStop,Status::Ok);
     inject(Fault::MissingStop,Status::Timeout);

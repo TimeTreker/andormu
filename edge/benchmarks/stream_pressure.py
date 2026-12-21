@@ -508,9 +508,22 @@ def ready_poll_trace(fields, window, previous):
         if hits or (previous and "ready_poll" in previous):
             raise ValueError("missing Ready poll")
         return
-    if not previous or len(fields) != 3:
+    if not previous or len(fields) not in (3, 5):
         raise ValueError("unexpected Ready poll")
-    until, attempts, received = map(int, fields)
+    until, attempts, received = map(int, fields[:3])
+    gated = len(fields) == 5
+    started = None
+    if gated:
+        if fields[3] != "loaded":
+            raise ValueError("unknown Ready poll condition")
+        started = None if fields[4] == "-" else int(fields[4])
+        loaded = max(d["load_received_us"] for d in window["domains"])
+        last_ready = max(d["ready_received_us"] for d in window["domains"])
+        if ((started is not None) != bool(attempts) or
+                (started is not None and not (loaded <= started < until and started <= last_ready))):
+            raise ValueError("invalid Load observation boundary")
+    if previous["window"] and gated != ("first_attempt_us" in previous.get("ready_poll", {})):
+        raise ValueError("changed Ready poll condition")
     final_batch = max(r["register"]["batch"] for r in observed)
     budget = until-max(d["register_received_us"] for d in window["domains"])
     if (not 1 <= budget <= 1000 or until >= 2**63 or not 0 <= attempts < 2**64 or
@@ -527,11 +540,17 @@ def ready_poll_trace(fields, window, previous):
     for batch, peers in sorted(events.items()):
         first = peers[0][0]
         polling, begin = first["nonblocking"], first["wait"]["begin_us"]
-        if ((polling and (batch <= final_batch or last >= until)) or
-                (not polling and batch > final_batch and begin < until)):
+        # A gated blocking call can start before the last Load is seen
+        # and return afterwards. Equal microsecond stamps do not prove order.
+        enabled = not gated or (started is not None and started < begin)
+        if ((polling and (batch <= final_batch or last >= until or
+                          (gated and (started is None or begin < started)))) or
+                (not polling and enabled and batch > final_batch and begin < until)):
             raise ValueError("inconsistent Ready poll mode")
         last = max(last, peers[-1][1])
     window["ready_poll"] = dict(budget_us=budget, attempts=attempts, received=received)
+    if gated:
+        window["ready_poll"]["first_attempt_us"] = started
 
 
 def send_trace(fields, window, previous):

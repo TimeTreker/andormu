@@ -122,6 +122,11 @@ int main(int argc,char** argv) {
                 if (ready.until_us)
                     std::cout << " ready_poll " << ready.until_us-origin << ' '
                               << ready.attempts << ' ' << ready.received;
+                if (ready.until_us && ready.after_load) {
+                    std::cout << " loaded ";
+                    if (ready.attempts) std::cout << ready.first_attempt_us-origin;
+                    else std::cout << '-';
+                }
                 std::cout << " receptions";
                 for (const auto& [id,d] : frame.runtime.domains) {
                     std::cout << ' ' << id;

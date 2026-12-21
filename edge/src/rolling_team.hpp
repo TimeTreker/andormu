@@ -86,6 +86,7 @@ struct CpuRotation {
     std::pair<Time,Time>* control_check = nullptr; // dispatcher only, logical microseconds
     Time prepare_received = 0; // dispatcher only, optional opening audit
     Time load_poll_us = 0;
+    struct LoadNotice* load_notice = nullptr;
     OpeningTrace::Preparation preparation{};
     OpeningTrace::Operation last_stop{}, last_close{}; // dispatcher-private until next drain
 };

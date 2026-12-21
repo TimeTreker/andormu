@@ -74,6 +74,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.stream_ready_poll_us) {
         h.add("stream-ready-poll-us");
         h.add(layout.stream_ready_poll_us);
+        if (layout.ready_poll_after_load) h.add("poll-after-load");
     }
     if (layout.stream_stop_poll_us) {
         h.add("stream-stop-poll-us");

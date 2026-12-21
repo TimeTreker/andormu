@@ -118,6 +118,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"planner delay outside window"};
+    if (layout.ready_poll_after_load && !layout.stream_ready_poll_us)
+        return Diagnostic{Error::InvalidProgram,{},"loaded polling requires a positive Ready budget"};
+    if (layout.ready_poll_after_load && !std::atomic<std::uint64_t>::is_always_lock_free)
+        return Diagnostic{Error::WorkerUnavailable,{},"Load observations require lock-free version stamps"};
     if (layout.stream_ready_poll_us<0 || layout.stream_ready_poll_us>1000 || layout.stream_ready_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"stream Ready polling outside window"};
     if (layout.stream_stop_poll_us<0 || layout.stream_stop_poll_us>1000 || layout.stream_stop_poll_us>=shortest)
@@ -903,7 +907,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                   const OperatorRegistry& registry,milliseconds timeout,const Dag& dag,
                   const ProcessLayout& layout,StreamPlan& plan,detail::Exchange& exchange,
                   const std::optional<detail::StreamCut>& cut,OpeningTrace* opening,OpeningHandoff* handoffs,
-                  std::size_t capacity,bool audit_activity,bool audit_dispatch,bool audit_locks) {
+                  std::size_t capacity,bool audit_activity,bool audit_dispatch,bool audit_locks,
+                  detail::LoadNotice* load_notice) {
     if (prctl(PR_SET_PDEATHSIG,SIGKILL)<0 || getppid()!=parent) return 1;
     exchange.restrict_to(initial.name);
     const auto execute = [&](const OperatorRegistry::Binder& bind,
@@ -913,6 +918,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
             if (initial.lanes.count(t.lane)) local.tasks.push_back(t);
         detail::CpuRotation rotation;
         rotation.control_check = exchange.control_check();
+        rotation.load_notice = load_notice;
         rotation.audit_bindings = plan.bindings;
         rotation.polling.receipt_trace = exchange.receipt_trace();
         rotation.polling.opening = opening;
@@ -1079,6 +1085,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync",
                             "stream_load_poll_us","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
+                            "stream_ready_poll_start",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1239,6 +1246,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (cpu<0 || cpu>=CPU_SETSIZE)
                 return Diagnostic{Error::InvalidProgram,{},"stream Master CPU out of range"};
             layout.stream_master_cpu = static_cast<int>(cpu);
+        }
+        if (doc["spec"]["stream_ready_poll_start"]) {
+            const auto mode = name(doc["spec"]["stream_ready_poll_start"]);
+            if (mode!="registered" && mode!="loaded")
+                return Diagnostic{Error::InvalidProgram,{},"unknown stream_ready_poll_start"};
+            layout.ready_poll_after_load = mode=="loaded";
         }
         if (doc["spec"]["stream_ready_poll_us"])
             layout.stream_ready_poll_us = number(doc["spec"],"stream_ready_poll_us");
@@ -1430,6 +1443,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 offsets.push_back(end);
             }
         }
+        PhaseBuffer<detail::LoadNotice> loads(layout.ready_poll_after_load ? slices.size() : 0);
         PhaseBuffer<OpeningHandoff> handoffs(offsets.empty() ? 0 : offsets.back());
         Children children(slices.size());
         std::vector<ipc::Channel> links;
@@ -1453,7 +1467,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                                           openings.data() ? &openings.data()[owner.domain-1].sample : nullptr,
                                           handoffs.data() ? handoffs.data()+offsets.at(owner.domain-1) : nullptr,
                                           trace_commands ? offsets.at(owner.domain)-offsets.at(owner.domain-1) : 0,
-                                          hooks.audit_activity,hooks.audit_dispatch,hooks.audit_locks)); }
+                                          hooks.audit_activity,hooks.audit_dispatch,hooks.audit_locks,
+                                          loads.data() ? loads.data()+owner.domain-1 : nullptr)); }
                 catch (...) { _exit(1); }
             }
             children.add(pid);
@@ -1665,7 +1680,9 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             if (openings.data()) frame.transition.supervising = now_us();
             frame.runtime = master->start(run,frame.begin_us,origin,timeout,lead,arm,
                                           more ? layout.stream_stop_poll_us : 0,openings.data()!=nullptr,
-                                          total.windows ? layout.stream_ready_poll_us : 0);
+                                          total.windows ? layout.stream_ready_poll_us : 0,
+                                          total.windows && loads.data() ? detail::LoadNotices{loads.data(),links.size()}
+                                                                        : detail::LoadNotices{});
             if (openings.data()) frame.transition.supervised = now_us();
             if (promoting && hooks.takeover_trace) {
                 auto& trace = *hooks.takeover_trace;
