@@ -657,6 +657,7 @@ def exit_stats(observations):
     samples = defaultdict(list)
     crossings = Counter()
     master = Counter()
+    wait_overrun = Counter()
     for stage, sample in observations:
         crossings[stage] += 1
         if stage == "master":
@@ -666,6 +667,18 @@ def exit_stats(observations):
                 master["before_wait"] += 1
             elif sample["observed_slack_us"] <= 0:
                 master["waiting"] += 1
+                # The parent's counter spans more than waitid. Compare the
+                # recorded magnitudes only, never subtract it from elapsed time.
+                overrun_ns = -sample["observed_slack_us"] * 1000
+                queue_ns = sample.get("parent_queue_ns")
+                if not overrun_ns:
+                    wait_overrun["at_limit"] += 1
+                elif queue_ns is None:
+                    wait_overrun["queue_unknown"] += 1
+                elif queue_ns < overrun_ns:
+                    wait_overrun["queue_below"] += 1
+                else:
+                    wait_overrun["queue_at_least"] += 1
             else:
                 master["after_observation"] += 1
         for field, value in sample.items():
@@ -676,6 +689,8 @@ def exit_stats(observations):
                            for key, v in samples.items()})
     if master:
         result["master_crossing"] = dict(master)
+    if wait_overrun:
+        result["wait_overrun"] = dict(wait_overrun)
     return result
 
 

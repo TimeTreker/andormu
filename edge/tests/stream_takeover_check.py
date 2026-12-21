@@ -894,6 +894,24 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(dict(hot, master_wait=value), True)
 
+    def test_wait_overrun_queue_comparison(self):
+        from stream_boundary import exit_stats
+
+        def crossing(slack, **extra):
+            return ("master", dict(wait_entry_slack_us=1, observed_slack_us=slack, **extra))
+
+        others = [("master", {}), crossing(1),
+                  ("master", dict(wait_entry_slack_us=0, observed_slack_us=-1)),
+                  ("worker", dict(wait_entry_slack_us=1, observed_slack_us=-1))]
+        self.assertNotIn("wait_overrun", exit_stats(others))
+        samples = [crossing(0), crossing(-1), crossing(-2, parent_queue_ns=1999),
+                   crossing(-2, parent_queue_ns=2000), crossing(-2, parent_queue_ns=2001),
+                   crossing(-1, parent_queue_ns=0)]
+        result = exit_stats(others + samples)
+        split = result["wait_overrun"]
+        self.assertEqual(split, dict(at_limit=1, queue_unknown=1, queue_below=2, queue_at_least=2))
+        self.assertEqual(sum(split.values()), result["master_crossing"]["waiting"])
+
     def test_parent_wait_counters(self):
         from stream_boundary import exit_sample
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
