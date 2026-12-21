@@ -257,6 +257,10 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [仅异 CPU 轮询](../applications/autodrive/processes-receipt-different.yaml)设置 `receipt_poll_start: different_cpu`。除满足领取条件外，还要在尝试时取得派发器的逻辑 CPU，并与工作线程领取该命令时的 CPU 不同。任一读数缺失或两者相同均使用普通等待。每次重试重新采集派发器 CPU，交接预算不重算。CPU 采样不固定线程，两次读数之间和轮询中均可能迁移。该策略计入恢复签名，使用头文件的程序需重新编译。
 
+[分开主进程和域调度线程](../applications/autodrive/processes-receipt-separate.yaml)的 `stream_master_cpu` 是可选 Linux 逻辑 CPU 编号，0 有效，省略时不作调整。仅滚动部署启用，显式值计入恢复签名。配置必须小于 CPU_SETSIZE，不能与域 dispatcher 显式绑定同一 CPU。启动线程的允许集合必须包含目标和至少另一个 CPU。先派生工作进程，再把主进程调用线程限制在目标 CPU 上。各域启动常驻工作线程之后，从本域调度线程允许集合中排除该 CPU。双方按线程回读核对，失败则中止。返回前恢复并核对调用线程的原集合，包括观察者失败路径。
+
+该选项不独占 CPU。已有算子线程保留原调度设置，之后创建的规划线程继承各自创建者的集合。主进程回调也在收窄后的集合内执行。示例只在允许 CPU 12–19 的普通调度试验中选择 19，不更改宿主机设置、工作负载或调度策略。回退时去掉字段并为不同签名使用独立的恢复状态。
+
 [主进程等最后一个 Stopped](../applications/autodrive/processes-receipt-stop.yaml)的 `stream_stop_poll_us` 默认 0，非零时计入恢复签名，最大 1000 微秒且小于最短窗。仅滚动还有后继窗时启用。主进程收到已鉴权的 Drained 时，若其他域都已确认 Stopped，则发出 Stop 后短暂以零等待时间检查原监督通道。预算从该次 Drained 的接收读数起算，含发送、抢占和重试，不能重启。沿用进展期限、许可检查、凭据和回执校验。到期回到阻塞等待。计时或通道故障仍封锁部署，未确认全部 Stopped 不得换窗或保存。探针有限末窗不启用。观察者主动叫停时，上一窗可能已进入该等待。
 
 可在 `RuntimeReport::stop_poll` 检查域号（未触发为 0）、绝对截止时刻、非阻塞尝试次数和是否在这种尝试中收到有效确认。开窗审计的 `workers` 后可追加 `stop_poll DOMAIN UNTIL ATTEMPTS RECEIVED`，时刻仍相对首次激活。命中标志不等于校验在轮询预算内完成。没有命中也不影响 Stopped 原始判定。分析时用当前工作进程的上一窗记录配对，`served_after_stopped_us` 为上次本地调用返回减去主进程看到 Stopped 的时刻，可为负值。更新头文件后需重新编译。

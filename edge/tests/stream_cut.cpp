@@ -5,6 +5,7 @@
 #include "../src/stream_cut.hpp"
 #include <cerrno>
 #include <fcntl.h>
+#include <sched.h>
 #include <fstream>
 #include <future>
 #include <sys/prctl.h>
@@ -543,6 +544,13 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    cpu_set_t permitted{};
+    CHECK(sched_getaffinity(0,sizeof(permitted),&permitted)==0);
+    if (CPU_COUNT(&permitted)>1) {
+        changed.stream_master_cpu = sched_getcpu();
+        CHECK(*changed.stream_master_cpu>=0 && failed(run_window(next,changed),Error::InvalidBoundary));
+        changed = groups;
+    }
     changed.stream_stop_poll_us = 50;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;

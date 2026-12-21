@@ -228,6 +228,12 @@ int main() {
     for (auto invalid : {"-1","1001","x","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
+    const std::string master = "{x: [io,cpu]}\n  stream_master_cpu: ";
+    CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_master_cpu);
+    for (int cpu : {0,19})
+        CHECK(std::get<ProcessLayout>(parse(master+std::to_string(cpu))).stream_master_cpu==cpu);
+    for (auto invalid : {"-1","1024","4294967296","true","[]","null"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(master+invalid)));
     const std::string stop = "{x: [io,cpu]}\n  stream_stop_poll_us: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_stop_poll_us);
     CHECK(std::get<ProcessLayout>(parse(stop+"1000")).stream_stop_poll_us==1000);

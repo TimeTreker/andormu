@@ -815,6 +815,8 @@ T350 · [最后一个停止确认、登记与控制缺输入](../review/STREAM_S
 
 T351 · [工作进程发送与通道关闭](PROCESSES.zh-CN.md)记录收发两端逻辑 CPU、工作线程 CPU 时间和调度切换。Release 四项回归通过，复核新旧探针各 12 次。预试验严格计时 0/12。满载 driving 的 76 个后续窗中，上窗 Stopped 发送有 47 次达到 500 微秒，本窗 Register 有 3 次。50 次均在发送前与主进程接收时观察到相同 CPU，均记录到非自愿切换。关闭副本最多 4 微秒。
 
+T352 · [滚动主进程与域调度线程分开运行](PROCESSES.zh-CN.md)允许在 YAML 配置 `stream_master_cpu`，默认不变。先派生再收窄，逐线程回读，退出恢复调用线程的允许集合。Release 6/6，覆盖原掩码恢复、配置冲突与签名不匹配。
+
 ## 剩余工作
 
 1. [跨窗停止确认与 Register](../review/STREAM_STOP.zh-CN.md)的 304 个满载交接中，219 次 driving 的上窗调用在主进程发送后续准备命令时尚未返回。为 Stopped 和 Register 发送补充两端 CPU 位置、线程 CPU 和切换证据，分离发送、通道关闭与调度延迟。复测车辆状态、IMU、GNSS 和控制，保留原时限、鉴权、全部 Ready 和 Stopped 屏障。

@@ -52,6 +52,7 @@ struct ProcessLayout {
     Time receipt_park_spin_us = 0; // once before a timed wait while the selected source is active
     Time stream_load_poll_us = 0; // worker, after successor Register only
     Time stream_stop_poll_us = 0; // Master, last outstanding domain after Drained
+    std::optional<int> stream_master_cpu{}; // separate stream Master and domain dispatchers
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

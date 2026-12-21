@@ -7,6 +7,7 @@
 #include "check.hpp"
 
 #include <cerrno>
+#include <sched.h>
 #include <future>
 #include <sys/wait.h>
 #include <thread>
@@ -626,6 +627,52 @@ void exercise(Fault f) {
     else CHECK(r.completed==(f==Fault::Drop ? 20 : 22));
 }
 
+void master_placement() {
+    cpu_set_t inherited{};
+    CHECK(sched_getaffinity(0,sizeof(inherited),&inherited)==0);
+    const int cpu = sched_getcpu();
+    CHECK(cpu>=0 && CPU_ISSET(cpu,&inherited));
+    auto configured = layout;
+    configured.stream_master_cpu = cpu;
+    auto invoke = [&](StreamHooks hooks) {
+        auto result = deploy_stream(dag,registry(Fault::None),configured,{1,2,1,1},2,mock_codec(),hooks);
+        cpu_set_t after{};
+        CHECK(sched_getaffinity(0,sizeof(after),&after)==0 && CPU_EQUAL(&inherited,&after));
+        return result;
+    };
+    auto conflict = dag;
+    conflict.graph.cpu.dispatcher = ThreadSchedule{};
+    conflict.graph.cpu.dispatcher->cpu = cpu;
+    CHECK(failed(deploy_stream(conflict,registry(Fault::None),configured,{1,2,1,1},2,mock_codec()),
+                 Error::InvalidProgram));
+    configured.stream_master_cpu = CPU_SETSIZE;
+    CHECK(failed(invoke({}),Error::InvalidProgram));
+    configured.stream_master_cpu = cpu;
+    if (CPU_COUNT(&inherited)==1) {
+        CHECK(failed(invoke({}),Error::WorkerUnavailable));
+        return;
+    }
+    StreamHooks hooks;
+    hooks.audit_openings = true;
+    Time count = 0;
+    hooks.retired = [&](Time i,const DeploymentReport& frame) {
+        CHECK(i==count++ && sched_getcpu()==cpu && frame.runtime.domains.size()==2);
+        for (const auto& [id,d] : frame.runtime.domains) {
+            CHECK(d.register_cpu==cpu && d.stopped_cpu==cpu);
+            const auto& p = frame.openings.at(id).preparation;
+            auto separate = [&](const auto& op) {
+                CHECK(op.begin_cpu>=0 && op.begin_cpu!=cpu && op.end_cpu>=0 && op.end_cpu!=cpu);
+            };
+            separate(p.registration);
+            if (i) separate(p.previous_stop);
+        }
+        return true;
+    };
+    CHECK(std::holds_alternative<StreamReport>(invoke(hooks)) && count==2);
+    hooks.retired = [](Time,const DeploymentReport&)->bool { throw 1; };
+    CHECK(failed(invoke(hooks),Error::CallbackFailed));
+}
+
 void stale_worker() {
     struct Pool : CpuExchange {
         std::optional<Time> published(const std::string&) const override { CHECK(false); return {}; }
@@ -662,6 +709,7 @@ void stale_worker() {
 }  // namespace
 
 int main() {
+    master_placement();
     stale_worker();
     capacity();
     handoff(false);
