@@ -496,6 +496,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 要核对同一进程中两个源节点的同刻释放，使用 `python3 -B benchmarks/stream_handoff.py DIRECTORY 500 imu vehicle_status --coincident`。需要 `--audit-dispatch` 或 `--audit-waits` 的原始回执。工具按同一运行、窗口、进程及计划偏移统计，保留非相邻计数，只有相邻命令才核对共享通知及首项通知期间跨过启动上限的次数。`missed` 只计同刻样本中各自错槽的次数。`either_missed` 包含 `both_missed`，每对最多计一次。只报错槽的审计无法还原此分母。
 
+`python3 -B benchmarks/stream_waits.py DIRECTORY control deploymentA.yaml processesA.yaml deploymentB.yaml processesB.yaml` 需要 PyYAML 和完整的绑定、分派、等待、锁审计。逐侧校验文件哈希。只统计窗口内非零偏移，`floor_group` 计入启用轮询下限的整组命令，实际可能无需等待。`own_wait` 和 `peer_wait` 分别统计末次等待返回时已触及各自启动上限且错槽的首项和其余项。`consumers` 沿指定消费者首个缺失输入追至这些错槽。返回延迟只取有等待记录的首项，按返回时间减计划偏移，负值置零，包含重新取得锁的时间。
+
 `interior_grants` 只计同刻相邻、窗内、双方都收到命令的任务对。按实际派发顺序，`timer_first`、`timer_second`、`timer_both`、`timer_neither` 分别统计只省去第一条通知、只省去第二条、两条均省去、两条均未用定时唤醒的次数。对应的 `missed_timer_*` 统计其中至少一个工作线程领取超时的对数。共享通知也可能属于 `timer_neither`。拒绝和窗首不计入这四组，仍计入同刻总数。
 
 首项已交接、第二项拒绝时，通知可能在第二次决策后才执行。审计只在同一进程、同刻、相邻、第二项没有交接且通知完整落在第二次决策之后时接受这个顺序。首项的实际通知时刻保留，第二项的 `flushed_us` 约束后面的检查。仍须逐项监督。

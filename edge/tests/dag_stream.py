@@ -1055,6 +1055,42 @@ with TemporaryDirectory() as tmp:
                     raise AssertionError("unverified placement accepted")
             change["end_cpu"] = old
 
+        import stream_waits as waits
+        config = dict(processes={"p": ["io", "pose"], "q": ["image"]},
+                      interior_poll_us="40", interior_poll_lanes=["pose"])
+        lanes = dict(a="io", b="pose", c="image")
+        pause = dict(kind="timeout", begin_us=10, until_us=60, returned_us=130)
+
+        def release(node, rank, limit, *, floor=0, sample=None, domain=1, offset=100):
+            info = dict(window=3, domain=domain, rank=rank, checking_us=131,
+                        wait=sample, interior_floor_us=floor, start_limit_us=limit)
+            return node+"/5", offset, limit <= 130, info
+
+        # A later peer requests the floor. Only the first command gets
+        # the wait. Even an identical offset in another domain is separate.
+        a = release("a", 4, 150, floor=40, sample=pause)
+        b = release("b", 5, 130)
+        c = release("c", 0, 160, domain=2)
+        def read_waits(log, spec=config):
+            return list(waits.observe(log, lanes, waits.policy(spec), {"b/5": 3}))
+
+        group = read_waits([b, c, a])
+        summary = waits.stats(group)
+        assert summary["counts"] == dict(first=2, commands=3, missed=1, floor_group=2, peer_wait=1, consumers=3)
+        assert summary["waits"] == {"timeout": 1} and summary["return_late_p99_us"] == 30
+        assert waits.stats(read_waits([release("b", 0, 129, floor=40, sample=pause)]))["counts"]["own_wait"] == 1
+        assert not read_waits([release("b", 0, 120, offset=0)])
+        assert not read_waits([release("a", 4, 150), b], dict(config, interior_poll_scope="single"))[0]["floor"]
+        for log in ([release("a", 4, 150), b], [a, release("b", 5, 130, sample=pause)],
+                    [a, release("b", 5, 130, floor=40)], [a, release("b", 5, 100)],
+                    [release("b", 5, 130, domain=2)], [release("unknown", 5, 130)]):
+            try:
+                read_waits(log)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("inconsistent wait group accepted")
+
         import stream_first_dispatch as first_dispatch
 
         def command(task, rank, sent, claimed, domain=1):
