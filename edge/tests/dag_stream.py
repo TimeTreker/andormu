@@ -2022,9 +2022,33 @@ with TemporaryDirectory() as tmp:
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(chain)
             data["runs"].append(dict(load=load, deployment=label, **linked))
     import stream_impact
-    shifted = {1: dict(window=4, begin_us=90, accepted_us=8, opened_us=9, checked_us=11),
-               2: dict(window=4, begin_us=90, accepted_us=15, opened_us=17, checked_us=18)}
+    shifted = {1: dict(window=4, domain=1, begin_us=90, accepted_us=8, opened_us=9, checked_us=11),
+               2: dict(window=4, domain=2, begin_us=90, accepted_us=15, opened_us=17, checked_us=18)}
     missed = dict(window=4, domain=1, offset_us=10, decision_us=12)
+    # A shifted release and its threshold are both relative to the
+    # producer's opening. Equality already exhausts the start budget.
+    claim = dict(missed, checking_us=11, checked_us=11, dispatched_us=12, claimed_us=15, rank=0, start_limit_us=15)
+    crossed = stream_impact.missed_path(shifted[1], claim)
+    assert crossed["crossing"] == "claimed" and crossed["margin_us"]["claimed"] == 0
+    assert crossed["limit_us"] == 15
+    denied = dict(claim, checked_us=-1, dispatched_us=-1, claimed_us=-1, start_limit_us=12)
+    assert stream_impact.missed_path(shifted[1], denied)["crossing"] == "decision"
+    cold = dict(denied, offset_us=0, start_limit_us=8)
+    assert stream_impact.missed_path(shifted[1], cold)["crossing"] == "activation"
+    for invalid in (missed, dict(claim, window=5), dict(claim, domain=2), dict(claim, start_limit_us=10),
+                    dict(claim, start_limit_us=16)):
+        try:
+            stream_impact.missed_path(shifted[1], invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid missed root accepted")
+    try:
+        stream_impact.verify(root, data, "c", start_limits=True)
+    except ValueError as e:
+        assert "wait audits" in str(e)
+    else:
+        raise AssertionError("root deadline analysis without recorded limits")
     assert stream_impact.opening_delays(shifted, missed, 100) == dict(
         observed_domains=2, first_accepted_us=-2, last_accepted_us=5, accepted_us=-2,
         opened_us=-1, checked_us=1, decision_us=2)

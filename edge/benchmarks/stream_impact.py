@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
+from stream_activation import dispatch_path
 from stream_pressure import summarize
 from stream_publication import WakeSignals
 
@@ -81,11 +82,26 @@ def opening_delays(openings, handoff, planned):
                 decision_us=handoff["decision_us"]-offset)
 
 
-def verify(directory, data, node, *, peer=None):
+def missed_path(opening, command):
+    """Use the producer's recorded exclusive limit in its own window."""
+    offset = command.get("offset_us", 0)
+    limit = command.get("start_limit_us")
+    if type(limit) is not int or offset < 0 or limit <= offset:
+        raise ValueError("missing or invalid producer start limit")
+    path = dispatch_path(opening, offset, True, command, limit-offset)
+    if not path["crossing"]:
+        raise ValueError("miss without an observed start limit crossing")
+    return path
+
+
+def verify(directory, data, node, *, peer=None, start_limits=False):
+    if start_limits and not all(data.get(key) for key in ("audit_dispatch", "audit_waits", "audit_locks")):
+        raise ValueError("start limit analysis needs lock and dispatch wait audits")
     if not data.get("audit_bindings"):
         raise ValueError("missing binding audit")
     timings = []
-    trace_signals = peer is not None and data.get("audit_locks") and data.get("audit_dispatch")
+    trace_roots = peer is not None or start_limits
+    trace_signals = trace_roots and data.get("audit_locks") and data.get("audit_dispatch")
     by_run = {}
 
     def index_signals(index, log):
@@ -108,7 +124,10 @@ def verify(directory, data, node, *, peer=None):
                 dispatch = run["missed_dispatches"].get(root)
                 item["handoff"] = dispatch if dispatch is not None else run["handoffs"][root]
                 handoff = item["handoff"]
-                item["opening_delays"] = opening_delays(windows[handoff["window"]], handoff, item["planned_us"])
+                owner = windows[handoff["window"]]
+                item["opening_delays"] = opening_delays(owner, handoff, item["planned_us"])
+                if start_limits:
+                    item["start_path"] = missed_path(owner[handoff["domain"]], handoff)
             if signals is not None and "execution" in item:
                 item["post_signals"] = signals.overlaps(root, item["planned_us"], item["execution"]["posting_us"],
                                                         item["finish_us"])
@@ -116,15 +135,16 @@ def verify(directory, data, node, *, peer=None):
 
     groups, contract = summarize(directory, data, with_contract=True,
                                  on_dispatch=index_signals if trace_signals else None,
-                                 on_roots=record if peer is not None else None)
+                                 on_roots=record if trace_roots else None)
     if groups != data["groups"]:
         raise ValueError("changed aggregate")
     if not all(node in group["nodes"] for group in data["groups"]):
         raise ValueError("unknown consumer node")
     result = dict(node=node, inputs=data["inputs"], groups=impact(data["runs"], node))
     if peer is not None:
-        result.update(peer=peer, reservations=reservations(data["runs"], contract, node, peer),
-                      root_timings=timings)
+        result.update(peer=peer, reservations=reservations(data["runs"], contract, node, peer))
+    if trace_roots:
+        result["root_timings"] = timings
     return result
 
 
@@ -133,6 +153,8 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("node")
     parser.add_argument("--peer", help="split roots by whether this node also had a reservation at that time")
+    parser.add_argument("--start-limits", action="store_true",
+                        help="locate missed roots' first observed crossings using their recorded start limits")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
-    print(json.dumps(verify(args.directory, batch, args.node, peer=args.peer), indent=2))
+    print(json.dumps(verify(args.directory, batch, args.node, peer=args.peer, start_limits=args.start_limits), indent=2))
