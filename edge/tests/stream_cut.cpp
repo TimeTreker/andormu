@@ -3,6 +3,7 @@
 #include "recovery_fixture.hpp"
 #include "../src/durable.hpp"
 #include "../src/stream_cut.hpp"
+#include "../src/thread_reading.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -1140,10 +1141,19 @@ void intent_failure() {
 // The planner is joined before collection. Linux can still count an
 // exited task in /proc briefly after join returns. Bound the observation
 // retry here only, without moving any runtime deadline or commit stamp.
-bool single_threaded(bool diagnose=true) {
+struct ThreadObservation {
+    int threads = 0, samples = 0;
+    Time elapsed_us = 0, last_read_us = 0;
+    SyncActivity observer{};
+};
+
+bool single_threaded(ThreadObservation* failure=nullptr,const CommitTrace* cut=nullptr,Time index=-1) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
     const auto limit = start+2ms;
+    detail::ThreadReading before, after;
+    const bool measured = before.sample();
+    auto last_read = start;
     std::ifstream status("/proc/self/status");
     std::string line;
     int count = 0, samples = 0;
@@ -1156,14 +1166,31 @@ bool single_threaded(bool diagnose=true) {
         CHECK(count>0);
         ++samples;
         if (count==1) return true;
+        last_read = steady_clock::now();
         std::this_thread::yield();
     } while (steady_clock::now()<limit);
-    if (diagnose) {
-        // A delayed task-directory snapshot can explain a failure but
-        // must never turn a missed observation into a pass.
-        const auto elapsed = duration_cast<microseconds>(steady_clock::now()-start).count();
-        std::fprintf(stderr,"Threads=%d after %d samples in %lld us\n",count,samples,
-                     static_cast<long long>(elapsed));
+    // Everything below is diagnostic. The last count, observer scheduling
+    // and later task listing describe different intervals. None may retry
+    // or overturn the missed observation.
+    const bool complete = measured && after.sample();
+    const auto elapsed = steady_clock::now()-start;
+    ThreadObservation observed{count,samples,duration_cast<microseconds>(elapsed).count(),
+                               duration_cast<microseconds>(last_read-start).count()};
+    if (complete) after.record(before,duration_cast<nanoseconds>(elapsed).count(),observed.observer);
+    if (failure) *failure = observed;
+    else {
+        const auto& activity = observed.observer;
+        std::fprintf(stderr,"Threads=%d samples=%d elapsed_us=%lld last_read_us=%lld "
+                            "observer_cpu_ns=%lld voluntary=%lld involuntary=%lld\n",
+                     count,samples,static_cast<long long>(observed.elapsed_us),
+                     static_cast<long long>(observed.last_read_us),static_cast<long long>(activity.cpu_ns),
+                     static_cast<long long>(activity.voluntary),static_cast<long long>(activity.involuntary));
+        if (cut) {
+            const auto at = duration_cast<microseconds>(start.time_since_epoch()).count();
+            std::fprintf(stderr,"window=%lld collecting_us=%lld durable_us=%lld observation_us=%lld\n",
+                         static_cast<long long>(index),static_cast<long long>(cut->collecting),
+                         static_cast<long long>(cut->durable),static_cast<long long>(at));
+        }
         for (auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
             std::ifstream info(task.path()/"status");
             while (std::getline(info,line) && line.rfind("State:",0)!=0) {}
@@ -1178,7 +1205,13 @@ void check_thread_observation() {
     std::promise<void> release;
     auto done = release.get_future();
     std::thread held([&] { done.wait(); });
-    CHECK(!single_threaded(false));
+    ThreadObservation missed;
+    CHECK(!single_threaded(&missed));
+    CHECK(missed.threads>=2 && missed.samples>0 && missed.elapsed_us>=2000);
+    CHECK(missed.last_read_us>=0 && missed.last_read_us<=missed.elapsed_us);
+    const auto& observer = missed.observer;
+    if (observer.cpu_ns<0) CHECK(observer.voluntary<0 && observer.involuntary<0);
+    else CHECK(observer.cpu_ns<(missed.elapsed_us+1)*1000 && observer.voluntary>=0 && observer.involuntary>=0);
     release.set_value();
     held.join();
     CHECK(single_threaded());
@@ -1237,7 +1270,7 @@ void coverage_rotation(bool split) {
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         // No planning thread, including the final marker publisher,
         // may still be running in this single-threaded test Master.
-        CHECK(single_threaded());
+        CHECK(single_threaded(nullptr,&trace,index));
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
