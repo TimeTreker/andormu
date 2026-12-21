@@ -31,6 +31,8 @@ def send_path(prior, current):
         extra = dict(load=interval(sends["load"]),
                      same_cpu=None if min(cpus)<0 else len(set(cpus))==1,
                      return_after_load_start_us=current["preparation"]["register_sent_us"]-current["load_sending_us"])
+    if "setup" in sends:
+        extra.update(setup=interval(sends["setup"]), ready=interval(sends["ready"]))
     return dict(register=interval(sends["registration"], sends["register_cpu"], current["register_received_us"]),
                 stopped=interval(stop, prior["sends"]["stopped_cpu"], prior["stopped_received_us"]),
                 before_close_us=close["begin_us"]-stop["end_us"], close=interval(close),
@@ -130,6 +132,37 @@ def worker_path(window, domain):
                 register_return_us=p["register_sent_us"]-d["registered_us"])
 
 
+def ready_path(domain, limit):
+    """Follow one dispatcher from Load to Activate, independent of Master receipt."""
+    p, sends = domain["preparation"], domain["sends"]
+    setup, ready = sends["setup"], sends["ready"]
+    start = domain["load_received_us"]
+    phases = (("load_sample", sends["load"]["end_us"]),
+              ("before_setup", setup["begin_us"]),
+              ("before_import", p["importing_us"]),
+              ("import", p["imported_us"]),
+              ("before_submit", p["submitting_us"]),
+              ("submit", p["submitted_us"]),
+              ("after_submit", setup["end_us"]),
+              ("before_ready", ready["begin_us"]),
+              ("send_sample", domain["ready_sent_us"]),
+              ("send", p["ready_returned_us"]),
+              ("after_send", ready["end_us"]),
+              ("before_wait", p["activate_waiting_us"]),
+              ("activate_wait", domain["activate_received_us"]))
+    spans = {}
+    crossing = "before_load_return" if start >= limit else None
+    for name, end in phases:
+        if end < start:
+            raise ValueError("inverted Ready work interval")
+        spans[name] = end-start
+        if not crossing and end >= limit:
+            crossing = name
+        start = end
+    return dict(intervals_us=spans, crossing=crossing,
+                return_after_receive_us=p["ready_returned_us"]-domain["ready_received_us"])
+
+
 def peer_progress(domain, limit):
     """Compare independent dispatcher and Master observations at the same limit.
 
@@ -158,6 +191,8 @@ def peer_progress(domain, limit):
                register_return_margin_us=limit-prep["register_sent_us"],
                load_start_margin_us=limit-domain["load_sending_us"],
                load_receive_margin_us=limit-domain["load_received_us"])
+    if "setup" in domain["sends"]:
+        row["ready_work"] = ready_path(domain, limit)
     if worker in ("register_send", "load_wait"):
         op = domain["sends"]["registration" if worker == "register_send" else "load"]
         if not op["begin_us"] <= limit <= op["end_us"]:
@@ -275,6 +310,8 @@ def samples(runs, contract, node, threshold, consumer=None, worker=None):
                 current = windows[j]["domains"][worker-1]
                 if "sends" in current:
                     row["worker"]["operations"] = send_path(prior["domains"][worker-1], current)
+                    if "setup" in current["sends"]:
+                        row["worker"]["ready_work"] = ready_path(current, planned+threshold)
             if consumer is not None:
                 row["consumers"] = affected[task]
             result.append(dict(run=i, window=j, task=task, domain=domain, **row))
@@ -330,8 +367,14 @@ def worker_stats(runs, rows, slow_us):
             p = d["preparation"]
             sends = d["sends"]
             op = sends[kind]
-            elapsed = (p["register_sent_us"]-d["registered_us"] if reg else
-                       d["load_received_us"]-p["load_waiting_us"])
+            if reg:
+                elapsed = p["register_sent_us"]-d["registered_us"]
+            elif kind == "load":
+                elapsed = d["load_received_us"]-p["load_waiting_us"]
+            elif kind == "setup":
+                elapsed = op["end_us"]-op["begin_us"]
+            else:
+                elapsed = p["ready_returned_us"]-d["ready_sent_us"]
             waits.append(elapsed)
             if elapsed < slow_us:
                 continue
@@ -345,6 +388,8 @@ def worker_stats(runs, rows, slow_us):
                 slow["cpu_unknown"] += 1
             elif cpus[0] != cpus[1]:
                 slow["cpu_changed"] += 1
+            if kind == "ready" and p["ready_returned_us"] > d["ready_received_us"]:
+                slow["returned_after_receive"] += 1
             if reg:
                 if min(*cpus, sends["register_cpu"]) < 0:
                     slow["placement_unknown"] += 1
@@ -355,9 +400,17 @@ def worker_stats(runs, rows, slow_us):
         waits.sort()
         return dict(p99_us=waits[(99*len(waits)-1)//100], max_us=waits[-1], slow=dict(slow))
 
-    return [dict(deployment=side, load=load, domain=domain, windows=len(points),
-                 register=stage(points, "registration"), load_wait=stage(points, "load"))
-            for (side, load, domain), points in sorted(groups.items())]
+    output = []
+    for (side, load, domain), points in sorted(groups.items()):
+        group = dict(deployment=side, load=load, domain=domain, windows=len(points),
+                     register=stage(points, "registration"), load_wait=stage(points, "load"))
+        measured = sum("setup" in d["sends"] for d in points)
+        if measured:
+            if measured != len(points):
+                raise ValueError("mixed Ready work sampling")
+            group.update(setup=stage(points, "setup"), ready=stage(points, "ready"))
+        output.append(group)
+    return output
 
 
 def verify(directory, data, node, threshold, consumer=None, worker=None, slow_worker_us=None):
@@ -408,7 +461,7 @@ if __name__ == "__main__":
     parser.add_argument("--consumer")
     parser.add_argument("--worker", type=int, help="also report this domain’s preparation path (1-based)")
     parser.add_argument("--slow-worker-us", type=int,
-                        help="summarize Register and Load wall time by deployment, load and domain")
+                        help="summarize Register, Load, setup and Ready wall time by deployment, load and domain")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
     print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer, args.worker,

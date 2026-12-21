@@ -901,6 +901,8 @@ T385 · [从接收 Load 到等待 Activate](PROCESSES.zh-CN.md)。按域采集�
 
 T386 · [按进程延后常驻工作线程通知](PROCESSES.zh-CN.md)。可在 YAML 选择域，在发送 Ready 后、等待 Activate 前通知受监督的常驻工作线程。仍先验证 Load 并安装所有工作，首次与恢复准备保持原顺序。验证配置、恢复签名、常驻线程复用和未发送通知时的排空。默认关闭。
 
+T387 · [拆分 Ready 发送和接收](PROCESSES.zh-CN.md)。按调度线程时间线从 Load 返回分段至 Activate 返回，独立统计主进程收到 Ready 时发送是否返回。上轮一个 228 个后继窗的批次复核输出逐字节相同。
+
 ## 剩余工作
 
 1. [Load 至 Ready 与首批错槽](../review/STREAM_SPLIT.zh-CN.md)。满载 304 个后继窗中，87 个在激活时已超限。66 次在等齐 Ready 时越界，按最后一个就绪域看有 16 次在收到 Load 至发送 Ready 期间、13 次在交付 Ready 期间。后者 10 次来自分开全部域的 perception。分解工作线程准备、调度线程恢复、Ready 交付和回执排队，核对超时、未发、迟交及控制缺输入。

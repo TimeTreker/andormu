@@ -967,6 +967,24 @@ with TemporaryDirectory() as tmp:
         assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
         two = [dict(transitions=dispatcher_rows, deployment=side, load=4) for side in "ab"]
         selected = [dict(run=i, window=1) for i in (0, 1)]
+        operations = stream_activation.send_path(work_windows[0]["domains"][1], work)
+        assert operations["setup"]["elapsed_us"] == 1 and operations["ready"]["queue_ns"] == 500
+        spans = stream_activation.ready_path(work, 15)
+        assert spans["crossing"] == "submit" and spans["return_after_receive_us"] == 3
+        assert sum(spans["intervals_us"].values()) == 5
+        assert stream_activation.peer_progress(work, 16)["ready_work"]["crossing"] == "send"
+        assert stream_activation.ready_path(work, 14)["crossing"] == "before_load_return"
+        assert stream_activation.ready_path(work, 20)["crossing"] is None
+        ready_runs = [dict(transitions=work_windows, deployment="a", load=4)]
+        observed = stream_activation.worker_stats(ready_runs, selected[:1], 4)
+        assert observed[1]["ready"]["slow"] == dict(count=1, cpu_changed=1, returned_after_receive=1)
+        assert observed[1]["setup"]["p99_us"] == 1
+        try:
+            stream_activation.worker_stats(ready_runs + [two[0]], selected, 4)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("inconsistent Ready samples accepted")
         stats = stream_activation.worker_stats(two, selected, 2)
         assert len(stats) == 4 and stats[0]["windows"] == 1 and stats[-1]["deployment"] == "b"
         assert stats[0]["register"] == dict(p99_us=3, max_us=3,

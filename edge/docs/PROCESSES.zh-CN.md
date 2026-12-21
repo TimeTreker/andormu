@@ -299,7 +299,7 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 开启工作进程排队审计时，`stream_activation.py` 为在 Ready 屏障期间越界的每个未就绪域增加 `outstanding[].peer`。按原启动上限分别查工作线程和主进程最后到达的阶段。工作线程可能还在发 Register，或已等待 Load 而主进程尚未受理 Register。主进程侧的 `registration`、`load_setup`、`ready` 分别截止到登记受理、开始发送 Load 和受理 Ready。恰好等于上限计入该段。另列 Register 返回、Load 发送和接收的有符号余量。若界点在工作线程发送登记或接收 Load 期间，附上整个调用的排队增量和首尾 CPU。原有 `stage` 仍采用按交接顺序裁剪重叠的口径，两个线程各自的区间不可相加。
 
-对已经采样的压力批次执行 `python3 benchmarks/stream_activation.py <批次目录> gnss 500 --slow-worker-us 1000`，节点门限应取实际配置。`worker_groups` 按部署侧、竞争数和域列出所选后继窗中 Register 发送、Load 等待的 P99、最大耗时和达到指定微秒数的次数。慢样本另计排队增量达到同一时长、CPU 端点变化与未知读数。发送阶段还统计三次 CPU 读数相同以及返回晚于主进程开始发 Load 的次数。需启用 `--audit-worker-queue`，统计不改变运行时限。
+对已经采样的压力批次执行 `python3 benchmarks/stream_activation.py <批次目录> gnss 500 --slow-worker-us 1000`，节点门限应取实际配置。`worker_groups` 按部署侧、竞争数和域列出所选后继窗中 Register 发送、Load 等待的 P99、最大耗时和达到指定微秒数的次数。若有 `ready_work`，还统计准备的外层墙钟和 Ready 从发送时戳到返回的耗时。`--worker` 另列该域从 Load 返回到 Activate 返回的 13 个连续区间，`return_after_receive_us` 为发送返回减主进程受理，负值代表提前返回。慢样本另计排队增量达到同一时长、CPU 端点变化与未知读数。发送阶段还统计三次 CPU 读数相同以及返回晚于主进程开始发 Load 的次数。需启用 `--audit-worker-queue`，统计不改变运行时限。
 
 启用 `--audit-worker-queue` 时，`ready_work` 记录收到 Load 之后的准备和发送 Ready 两段线程采样。每个域先输出编号、准备和发送排队纳秒、导入开始与结束、提交工作线程任务的开始与结束、Ready 发送返回、开始等待 Activate，再给出两段操作的墙钟起止、CPU 端点和线程活动。时刻为相对逻辑原点的微秒数。冷启动提交后可能还须等待工作线程就绪。兼容无此段的旧批次，同次运行禁止中途改变采样。
 
