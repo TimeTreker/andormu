@@ -775,6 +775,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **期限到达时的两个线程（T381）。** 工作进程在第 10 微秒发 Register，主进程第 12 微秒受理并开始发送 Load，工作进程第 13 微秒记录 Register 返回。若上限为 13 微秒，工作线程记录为 register_send，主进程记录为 ready。不得以受理时刻截短工作线程的发送区间。同一上限可能落在两个线程的等待期间。
 
+**工作线程慢样本（T382）。** `--slow-worker-us 1000` 包含恰好 1000 微秒的发送和等待。若发送两端和登记时落在同一个 CPU，只计一次端点一致。主进程已经开始发 Load 时工作线程可能尚未从 Register 返回，两侧时间有重叠。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。

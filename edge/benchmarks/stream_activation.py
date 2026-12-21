@@ -1,7 +1,7 @@
 """Locate threshold crossings before activation of a rolling window's first node release."""
 import argparse
 from bisect import bisect_left
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
@@ -306,7 +306,61 @@ def dispatch_path(opening, offset, missed, command, threshold):
                 intervals_us=spans, crossing=crossing, wait=wait)
 
 
-def verify(directory, data, node, threshold, consumer=None, worker=None):
+def worker_stats(runs, rows, slow_us):
+    """Count each dispatcher once per selected successor, regardless of fan-out."""
+    if type(slow_us) is not int or slow_us <= 0:
+        raise ValueError("expected a positive worker threshold")
+    groups = defaultdict(list)
+    seen = set()
+    for row in rows:
+        i, j = row["run"], row["window"]
+        if (type(i) is not int or not 0 <= i < len(runs) or type(j) is not int or
+                not 1 <= j < len(runs[i]["transitions"]) or (i, j) in seen):
+            raise ValueError("unexpected or repeated successor")
+        seen.add((i, j))
+        run = runs[i]
+        for d in run["transitions"][j]["domains"]:
+            groups[run["deployment"], run["load"], d["domain"]].append(d)
+
+    def stage(points, kind):
+        waits = []
+        slow = Counter(count=0)
+        reg = kind == "registration"
+        for d in points:
+            p = d["preparation"]
+            sends = d["sends"]
+            op = sends[kind]
+            elapsed = (p["register_sent_us"]-d["registered_us"] if reg else
+                       d["load_received_us"]-p["load_waiting_us"])
+            waits.append(elapsed)
+            if elapsed < slow_us:
+                continue
+            slow["count"] += 1
+            if op["queue_ns"] is None:
+                slow["queue_unknown"] += 1
+            elif op["queue_ns"] >= slow_us*1000:
+                slow["queue_at_least_threshold"] += 1
+            cpus = op["begin_cpu"], op["end_cpu"]
+            if min(cpus) < 0:
+                slow["cpu_unknown"] += 1
+            elif cpus[0] != cpus[1]:
+                slow["cpu_changed"] += 1
+            if reg:
+                if min(*cpus, sends["register_cpu"]) < 0:
+                    slow["placement_unknown"] += 1
+                elif cpus[0] == cpus[1] == sends["register_cpu"]:
+                    slow["same_cpu"] += 1
+                if p["register_sent_us"] > d["load_sending_us"]:
+                    slow["returned_after_load_start"] += 1
+        waits.sort()
+        return dict(p99_us=waits[(99*len(waits)-1)//100], max_us=waits[-1], slow=dict(slow))
+
+    return [dict(deployment=side, load=load, domain=domain, windows=len(points),
+                 register=stage(points, "registration"), load_wait=stage(points, "load"))
+            for (side, load, domain), points in sorted(groups.items())]
+
+
+def verify(directory, data, node, threshold, consumer=None, worker=None, slow_worker_us=None):
     if not data.get("audit_activation"):
         raise ValueError("missing activation audit")
     handoffs = {}
@@ -338,7 +392,12 @@ def verify(directory, data, node, threshold, consumer=None, worker=None):
             if path["margin_us"]["activation"] != row["margin_us"]:
                 raise ValueError("activation and dispatch margins disagree")
             row["dispatch"] = path
-    return dict(node=node, threshold_us=threshold, consumer=consumer, inputs=data["inputs"], samples=rows)
+    result = dict(node=node, threshold_us=threshold, consumer=consumer, inputs=data["inputs"], samples=rows)
+    if slow_worker_us is not None:
+        if not data.get("audit_worker_queue"):
+            raise ValueError("worker statistics require dispatcher queue measurements")
+        result.update(slow_worker_us=slow_worker_us, worker_groups=worker_stats(data["runs"], rows, slow_worker_us))
+    return result
 
 
 if __name__ == "__main__":
@@ -348,6 +407,9 @@ if __name__ == "__main__":
     parser.add_argument("threshold_us", type=int)
     parser.add_argument("--consumer")
     parser.add_argument("--worker", type=int, help="also report this domain’s preparation path (1-based)")
+    parser.add_argument("--slow-worker-us", type=int,
+                        help="summarize Register and Load wall time by deployment, load and domain")
     args = parser.parse_args()
     batch = json.loads((args.directory / "results.json").read_bytes())
-    print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer, args.worker)))
+    print(json.dumps(verify(args.directory, batch, args.node, args.threshold_us, args.consumer, args.worker,
+                            args.slow_worker_us)))

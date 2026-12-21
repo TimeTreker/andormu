@@ -928,6 +928,24 @@ with TemporaryDirectory() as tmp:
         assert stream_activation.peer_progress(dest, 14)["worker"] == "load_setup"
         assert stream_activation.peer_progress(dest, 15)["worker"] == "ready_setup"
         assert stream_activation.peer_progress(dest, 16)["worker"] == "ready_delivery"
+        two = [dict(transitions=dispatcher_rows, deployment=side, load=4) for side in "ab"]
+        selected = [dict(run=i, window=1) for i in (0, 1)]
+        stats = stream_activation.worker_stats(two, selected, 2)
+        assert len(stats) == 4 and stats[0]["windows"] == 1 and stats[-1]["deployment"] == "b"
+        assert stats[0]["register"] == dict(p99_us=3, max_us=3,
+                                             slow=dict(count=1, same_cpu=1, returned_after_load_start=1))
+        assert stats[0]["load_wait"]["slow"] == dict(count=0)
+        assert stats[1]["load_wait"]["slow"] == dict(count=1, queue_unknown=1, cpu_unknown=1)
+        assert stats[1]["load_wait"]["p99_us"] == 2
+        for rows, threshold in ((selected, 0), (selected, True), (selected*2, 1),
+                                ([dict(run=0, window=0)], 1), ([dict(run=-1, window=1)], 1),
+                                ([dict(run=0, window=-1)], 1), ([dict(run=1, window=2)], 1)):
+            try:
+                stream_activation.worker_stats(two, rows, threshold)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid worker summary accepted")
         for changed, limit in ((dest, 17), (dict(dest, load_received_us=16), 13),
                                (dict(dest, load_sending_us=11), 13),
                                (dict(dest, preparation=dict(dest["preparation"], register_sent_us=14)), 14)):
