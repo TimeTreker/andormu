@@ -123,6 +123,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
     // A recreated thread inherits the dispatcher's *current* scheduling
     // context. Do not silently narrow its mask or inherit RT priority.
+    if (layout.checkpoint_worker_planner_per_window &&
+        (dag.graph.cpu.dispatcher || layout.stream_master_cpu || !layout.stream_master_cpus.empty()))
+        return Diagnostic{Error::InvalidProgram,{},"per-window worker planner needs unplaced dispatchers"};
     if (layout.checkpoint_lanes_per_window &&
         (dag.graph.cpu.dispatcher || layout.stream_master_cpu || !layout.stream_master_cpus.empty() ||
          !layout.stream_notify_after_ready.empty() || !layout.stream_start_on_dispatch.empty()))
@@ -704,14 +707,15 @@ class Lookahead {
     }
 public:
     Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,detail::Exchange& pool,
-              std::string process={},Time domain=0)
+              std::string process={},Time domain=0,bool checkpoint_worker=false)
         : dag(d),layout(p),plan(state),exchange(pool),local(std::move(process)),
           delay(p.planner_delay_us+domain*p.planner_spacing_us),
-          per_window(!domain && state.retain_for_cut && p.checkpoint_planner_per_window) {
+          per_window(domain ? checkpoint_worker && p.checkpoint_worker_planner_per_window
+                            : state.retain_for_cut && p.checkpoint_planner_per_window) {
         if (!per_window) ensure_thread();
     }
     ~Lookahead() { stop(); }
-    // Only the Master owns this handle. A per-window planner must be
+    // Only the owning dispatcher manages this handle. A per-window planner is
     // joined before collection, even if its job has already returned.
     bool joined() const { return !thread.joinable(); }
     void stop() {
@@ -782,7 +786,7 @@ public:
         requested = true;
         changed.notify_one();
     }
-    bool storage_ready() {
+    bool finish_plan() {
         std::unique_lock lock(mutex);
         await_frame(lock);
         if (fault || !staged) return false;
@@ -1096,7 +1100,8 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         // Join the planner before destroying its private callbacks, polling
         // rotation or operator session, including on stop and channel loss.
         std::unique_ptr<detail::WorkerWindow> successor;
-        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain));
+        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain),
+                        cut.has_value());
         if (!MasterPlacement::place_dispatcher(layout,initial.name))
             return Diagnostic{Error::WorkerUnavailable,initial.name,"cannot place stream dispatcher"};
         const bool poll_prepare = layout.stream_prepare_poll_us &&
@@ -1200,6 +1205,11 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 report.execution.reset();
             }
             if (cut) {
+                // Leave the successor inert until Prepare. Joining here also
+                // finishes any prebinding before the checkpoint callback.
+                if (layout.checkpoint_worker_planner_per_window && expecting_successor &&
+                    !ahead.finish_plan())
+                    return Diagnostic{Error::WorkerUnavailable,initial.name,"worker planning failed"};
                 // Stop acknowledges a local drain. Only the authenticated
                 // request after the global barrier authorizes a snapshot.
                 auto status = ipc::Status::Invalid;
@@ -1227,6 +1237,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         fields(doc["spec"],{"processes","pool","finite_activation_lead_ms","planner_delay_us","planner_spacing_us","stream_order",
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
+                            "checkpoint_worker_planner",
                             "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync","standby_image_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
@@ -1343,18 +1354,20 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
-        if (auto lanes = doc["spec"]["checkpoint_lanes"]) {
-            const auto policy = name(lanes);
-            if (policy!="persistent" && policy!="per_window")
-                return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_lanes"};
-            layout.checkpoint_lanes_per_window = policy=="per_window";
-        }
-        if (auto planner = doc["spec"]["checkpoint_planner"]) {
-            const auto policy = name(planner);
-            if (policy!="persistent" && policy!="per_window")
-                return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_planner"};
-            layout.checkpoint_planner_per_window = policy=="per_window";
-        }
+        auto lifetime = [&](const char* key,bool& retire) {
+            const auto setting = doc["spec"][key];
+            if (!setting) return true;
+            const auto policy = name(setting);
+            if (policy!="persistent" && policy!="per_window") return false;
+            retire = policy=="per_window";
+            return true;
+        };
+        if (!lifetime("checkpoint_lanes",layout.checkpoint_lanes_per_window))
+            return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_lanes"};
+        if (!lifetime("checkpoint_worker_planner",layout.checkpoint_worker_planner_per_window))
+            return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_worker_planner"};
+        if (!lifetime("checkpoint_planner",layout.checkpoint_planner_per_window))
+            return Diagnostic{Error::InvalidProgram,{},"unknown checkpoint_planner"};
         if (doc["spec"]["checkpoint_poll_us"])
             layout.checkpoint_poll_us = number(doc["spec"],"checkpoint_poll_us");
         if (doc["spec"]["checkpoint_reserve_bytes"]) {
@@ -1754,7 +1767,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         if (hooks.audit_master_queue) queue.emplace();
         std::unique_ptr<detail::StreamMaster> successor;
         std::unique_ptr<RetiredFrame> previous;
-        // Outlive the planner even when timing rejection skips storage_ready().
+        // Outlive the planner even when timing rejection skips finish_plan().
         // Publish measurements to the caller only after the planner joins.
         struct Preparation {
             Time start = 0, reserving = 0, end = 0, prepared = 0;
@@ -2054,7 +2067,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                     return reject(CutFailure::Coverage,"standby coverage lost before cut");
                 if (more) {
                     if (trace) trace->stage_requested = now_us();
-                    if (!ahead.storage_ready())
+                    if (!ahead.finish_plan())
                         return reject(CutFailure::Staging,"stream cut staging failed");
                     if (trace) {
                         trace->successor_prepared = preparation.prepared;

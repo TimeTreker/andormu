@@ -83,15 +83,21 @@ std::string ticks(const Directory& dir) {
 // The decision is per worker, including nodes that share a process. Track
 // only bindings that actually ran, since a successor can already be bound.
 class BindingProbe final : public Operator, public Checkpointable {
-    bool opt_in, expected, renew;
+    bool opt_in, expected, renew, prebind;
+    std::optional<std::weak_ptr<int>> planner;
     std::weak_ptr<int> lane;
     std::weak_ptr<int> last;
     Time boundary = -1;
 public:
-    BindingProbe(bool allow,bool retained,bool once=false)
-        : opt_in(allow),expected(retained),renew(once) {}
+    BindingProbe(bool allow,bool retained,bool once=false,bool plan=false)
+        : opt_in(allow),expected(retained),renew(once),prebind(plan) {}
+    bool can_prebind() const override { return prebind; }
     bool can_checkpoint_bound() const override { return opt_in; }
-    CpuCallback bind(const Task&) override {
+    CpuCallback bind(const Task& task) override {
+        if (prebind && task.release>=200000) {
+            thread_local auto owner = std::make_shared<int>();
+            planner = owner;
+        }
         return [this,token=std::make_shared<int>()](const CpuCall& call) {
             // Observe thread lifetime without relying on recycled TIDs.
             thread_local auto identity = std::make_shared<int>();
@@ -108,6 +114,7 @@ public:
     std::optional<Bytes> checkpoint() const override {
         CHECK(boundary>=0 && last.expired()!=expected);
         CHECK(lane.expired()==renew);
+        if (prebind) CHECK(planner && planner->expired());
         return Bytes{1};
     }
     bool restore(const Bytes&) override { return false; }
@@ -308,7 +315,8 @@ void stage_cycle() {
     CHECK(point && point->next_begin_us==1200000);
 }
 
-void snapshot_lifetime(bool renew=false) {
+void snapshot_lifetime(bool renew=false,bool planner=false) {
+    const Time windows = planner ? 3 : 2;
     auto graph = dag;
     graph.window_us = 200000;
     for (auto& t : graph.graph.tasks) {
@@ -322,8 +330,9 @@ void snapshot_lifetime(bool renew=false) {
         if (mixed) groups.processes["reader"] = "one";
         OperatorRegistry ops;
         groups.checkpoint_lanes_per_window = renew;
-        auto factory = [mixed,renew](const PeriodicTask& t) {
-            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew);
+        groups.checkpoint_worker_planner_per_window = planner;
+        auto factory = [mixed,renew,planner](const PeriodicTask& t) {
+            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew,planner);
         };
         CHECK(!ops.add("source",{{},"Value"},factory));
         CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
@@ -337,7 +346,7 @@ void snapshot_lifetime(bool renew=false) {
         hooks.commit_trace = &trace;
         bool checked = false;
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
-            if (!index) {
+            if (index+1<windows) {
                 CHECK(trace.successor_prepared && trace.successor_prepared<=trace.stage_started);
                 CHECK(trace.stage_started>=frame.runtime.activation+groups.checkpoint_stage_us);
                 CHECK(trace.stage_reserving>=frame.runtime.activation+groups.checkpoint_reserve_us);
@@ -347,11 +356,12 @@ void snapshot_lifetime(bool renew=false) {
             } else CHECK(!trace.stage_started && !trace.stage_reserving && !trace.successor_prepared);
             return true;
         };
-        auto result = deploy_stream(graph,ops,groups,first,2,mock_codec(),hooks);
+        auto result = deploy_stream(graph,ops,groups,first,windows,mock_codec(),hooks);
         CHECK(checked);
         CHECK(std::get<StreamReport>(result).timing_pass());
         const auto point = inspect_stream_checkpoint(dir.path);
-        CHECK(point && point->previous.version==2 && point->next_begin_us==400000);
+        CHECK(point && point->previous.version==static_cast<std::uint64_t>(windows) &&
+              point->next_begin_us==windows*graph.window_us);
     }
 }
 
@@ -529,6 +539,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.intent_poll_us = guarded ? 100 : 0;
     CHECK(failed(run_window(next,changed),guarded ? Error::InvalidProgram : Error::InvalidBoundary));
     changed = groups;
+    changed.checkpoint_worker_planner_per_window = !groups.checkpoint_worker_planner_per_window;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.checkpoint_lanes_per_window = !groups.checkpoint_lanes_per_window;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -698,6 +711,7 @@ void hot_standby(Time restore_poll_us=0) {
         groups.checkpoint_reserve_bytes = 4096;
     }
     groups.checkpoint_lanes_per_window = restore_poll_us!=0;
+    groups.checkpoint_worker_planner_per_window = restore_poll_us!=0;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto pid = fork();
@@ -1613,6 +1627,8 @@ int main(int argc,char** argv) {
         invalid_notice(false,true);
         invalid_notice(true,true);
         snapshot_lifetime(true);
+        snapshot_lifetime(true,true);
+        snapshot_lifetime(false,true);
         paired_prewrite(2);
         paired_prewrite(4);
         return 0;

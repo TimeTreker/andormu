@@ -136,6 +136,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     }
     if (layout.checkpoint_planner_per_window) h.add("checkpoint-planner-per-window");
     if (layout.checkpoint_lanes_per_window) h.add("checkpoint-lanes-per-window");
+    if (layout.checkpoint_worker_planner_per_window) h.add("checkpoint-worker-planner-per-window");
     if (!layout.checkpoint_stage_cycle_us.empty()) {
         h.add("checkpoint-stage-cycle-us");
         h.add(layout.checkpoint_stage_cycle_us.size());

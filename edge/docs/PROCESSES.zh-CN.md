@@ -114,6 +114,10 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 
 [逐窗回收示例](../applications/autodrive/processes-retire.yaml)在快照轮询基础上选择 `checkpoint_planner: per_window`。默认 `persistent`。该选项仅改变检查点流中 Master 规划线程的生命周期。规划线程完成匿名预写和后继计划后退出。Master 在快照收集前等待该线程完全结束，保留后继计划。观察回调、停止检查和工作组准备命令都通过之后，才可启动下一条规划线程发布在途标记。最终窗仅有异步标记时也会回收线程。发布失败禁止激活，工作进程仍常驻。
 
+[逐窗工作进程规划](../applications/autodrive/processes-disk-workers.yaml)可单独设置 `checkpoint_worker_planner: per_window`，默认 `persistent`。开启后，使用检查点的工作进程只在有下一窗时启动规划线程。切片和允许的预绑定结束后线程退出。调度器在本窗排空后、调用快照之前等它结束。准备好的后继仍在原工作进程中，必须收到下一条 Prepare 命令才可切换。没有后继时不等待不存在的任务。规划异常和线程启动失败仍中止运行。
+
+该策略不改变 Master 的 `checkpoint_planner` 或执行线程的 `checkpoint_lanes`。与逐窗执行线程相同，禁止显式调度器策略及 Master CPU 放置。启用后计入恢复签名。算子预绑定必须允许在对应线程退出后继续使用回调。若规划尚未完成，等待会占用收集时限。只有在目标负载上复核回收和跨窗延迟后再选择该策略。
+
 逐窗创建线程也会占用放行余量。部署前应同时比较标记排队、旧主退出与端到端接管。非默认值计入恢复签名，主备和恢复方须使用相同配置，变更结构后需重新编译。
 
 [备组恢复示例](../applications/autodrive/processes-restore.yaml)在快照轮询基础上设 `restore_poll_us: 1000`，保持常驻规划线程。默认 0，最大 1,000 微秒且须小于最短窗口。该选项只用于热备组算子状态下发和应答。按预告的原激活时刻向前计算一次固定轮询区间，每个域等在同一区间，窗口外仍阻塞，早到可唤醒。原有超时、对端凭据、会话身份和确认消息检查仍有效。启用后确认等待可能增加 CPU 竞争，尚未接管的备组也会消耗轮询时间。
