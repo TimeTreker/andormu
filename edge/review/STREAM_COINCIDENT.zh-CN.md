@@ -52,6 +52,49 @@ Release `8a67f35`，普通调度，本机 CPU 12–19。运行 100 ms [DAG](../a
 | locks | timer-brief | 8 | 9/26 | 0/0 | 13/13 | 2/32 | 15/59 | 2/20 | 150 |
 | locks | timer-coincident | 8 | 5/23 | 0/0 | 14/14 | 1/16 | 13/21 | 1/10 | 84 |
 
+## 第二批对原始排队记录的复查
+
+使用相同的两批完整审计记录重新核对 24 次运行。去掉新增的 `dispatcher_intervals` 后，车辆状态、IMU、GNSS 的全部发布统计与先前归档逐项相等。本次只追加[满载车辆状态长排队的 12 条明细](stream-queue-intervals.json)。每条明细以原批次、运行编号、回执文件 SHA-256 和生产者实例定位，排队下限沿用 50 微秒。
+
+| 派发器阶段 | 实例数 | 队列等待范围（微秒） | 整段线程 CPU 范围（纳秒） | 观察到主动切换的区间 | 观察到被动切换的区间 |
+|---|---:|---:|---:|---:|---:|
+| 计时等待 | 6 | 61–2,684 | 1,658–2,401 | 6 | 0 |
+| 解锁 | 4 | 662–2,716 | 2,140–2,359 | 0 | 4 |
+| 观察回调 | 2 | 726–932 | 3,958–7,129 | 0 | 2 |
+
+4 次解锁至返回与排队分别重叠 2,088、2,714、660、1,883 微秒。每段解锁只消耗约 2 微秒线程 CPU，且均有被动切换。2 次观察回调对应的测量段也均有被动切换。6 次计时等待的主动切换可能来自正常阻塞。计数器覆盖整个测量段，无法定位切换相对于入队的时刻。应进一步核对工作线程发通知、派发线程从等待返回以及重新取得调度锁的先后顺序，再选择调度优化。
+
+在 Edge 根目录复核归档关联和裁剪结果。输出按阶段、主动和被动切换次数分组。
+
+```sh
+python3 -B - <<'PY'
+import json
+from collections import Counter
+from pathlib import Path
+
+original = json.loads(Path("review/stream-coincident-trials.json").read_text())
+rows = json.loads(Path("review/stream-queue-intervals.json").read_text())
+seen = set()
+totals = Counter()
+for row in rows:
+    batch = original[row["batch"]]
+    attempt = batch["runs"][row["run"]]
+    key = row["batch"], row["run"], row["producer"]
+    assert key not in seen and row["producer"].split("/")[0] == "vehicle_status"
+    seen.add(key)
+    assert attempt["sha256"] == row["run_sha256"] and attempt["load"] == 8
+    assert batch["profiles"][attempt["deployment"]] == row["layout"]
+    assert row["queue_us"] == row["acquired_us"] - row["queued_us"] >= 50
+    assert row["span_us"] == row["end_us"] - row["begin_us"]
+    assert row["overlap_us"] == max(0, row["end_us"] - row["queued_us"])
+    assert 0 <= row["until_return_us"] <= row["overlap_us"] <= row["queue_us"]
+    activity = row["activity"]
+    assert 0 <= activity["cpu_ns"] < (row["span_us"] + 1) * 1000
+    totals[row["phase"], activity["voluntary"], activity["involuntary"]] += 1
+print(totals)
+PY
+```
+
 ## 复核
 
 以下为完整审计正序。反序交换两个进程配置。只采回执改用 `--audit-receipts --windows 40`。关闭额外采样时去掉审计开关，保留 20 窗。每次使用新的输出目录。

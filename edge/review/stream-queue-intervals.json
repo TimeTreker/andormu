@@ -1,0 +1,254 @@
+[
+  {
+    "batch": "coincidentlocksa",
+    "layout": "timer-brief",
+    "run_sha256": "180192f7e1e5c51dcacf33a4e16b85f0b94db885e066866259293a70d86abe0c",
+    "run": 11,
+    "producer": "vehicle_status/136",
+    "phase": "unlock",
+    "queued_us": 1360066,
+    "acquired_us": 1362156,
+    "queue_us": 2090,
+    "begin_us": 1360064,
+    "end_us": 1362154,
+    "span_us": 2090,
+    "overlap_us": 2088,
+    "activity": {
+      "cpu_ns": 2346,
+      "voluntary": 0,
+      "involuntary": 1
+    },
+    "until_return_us": 2088
+  },
+  {
+    "batch": "coincidentlocksa",
+    "layout": "timer-coincident",
+    "run_sha256": "352aebdc14b216142ae0ac0961768a50254d65725de6d7fee55aea3f621a805b",
+    "run": 9,
+    "producer": "vehicle_status/65",
+    "phase": "observer",
+    "queued_us": 650138,
+    "acquired_us": 651070,
+    "queue_us": 932,
+    "begin_us": 650129,
+    "end_us": 651070,
+    "span_us": 941,
+    "overlap_us": 932,
+    "activity": {
+      "cpu_ns": 7129,
+      "voluntary": 0,
+      "involuntary": 2
+    },
+    "until_return_us": 932
+  },
+  {
+    "batch": "coincidentlocksa",
+    "layout": "timer-coincident",
+    "run_sha256": "352aebdc14b216142ae0ac0961768a50254d65725de6d7fee55aea3f621a805b",
+    "run": 9,
+    "producer": "vehicle_status/69",
+    "phase": "timer",
+    "queued_us": 690092,
+    "acquired_us": 691786,
+    "queue_us": 1694,
+    "begin_us": 690089,
+    "end_us": 691786,
+    "span_us": 1697,
+    "overlap_us": 1694,
+    "activity": {
+      "cpu_ns": 1770,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 1694
+  },
+  {
+    "batch": "coincidentlocksa",
+    "layout": "timer-coincident",
+    "run_sha256": "352aebdc14b216142ae0ac0961768a50254d65725de6d7fee55aea3f621a805b",
+    "run": 9,
+    "producer": "vehicle_status/130",
+    "phase": "unlock",
+    "queued_us": 1300070,
+    "acquired_us": 1302786,
+    "queue_us": 2716,
+    "begin_us": 1300068,
+    "end_us": 1302785,
+    "span_us": 2717,
+    "overlap_us": 2715,
+    "activity": {
+      "cpu_ns": 2359,
+      "voluntary": 0,
+      "involuntary": 1
+    },
+    "until_return_us": 2714
+  },
+  {
+    "batch": "coincidentlocksa",
+    "layout": "timer-coincident",
+    "run_sha256": "af6eca14509e4940ff7891fb42c1a373fde4c6192cd03da1a165c8a3472869dd",
+    "run": 10,
+    "producer": "vehicle_status/89",
+    "phase": "timer",
+    "queued_us": 890112,
+    "acquired_us": 891069,
+    "queue_us": 957,
+    "begin_us": 890108,
+    "end_us": 891069,
+    "span_us": 961,
+    "overlap_us": 957,
+    "activity": {
+      "cpu_ns": 2137,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 957
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-coincident",
+    "run_sha256": "abd5ba1f3dc98f9a399d32bba5e0a4ae5bab563a40e747c631db09f4b806eb8e",
+    "run": 11,
+    "producer": "vehicle_status/148",
+    "phase": "observer",
+    "queued_us": 1480124,
+    "acquired_us": 1480850,
+    "queue_us": 726,
+    "begin_us": 1480110,
+    "end_us": 1480850,
+    "span_us": 740,
+    "overlap_us": 726,
+    "activity": {
+      "cpu_ns": 3958,
+      "voluntary": 0,
+      "involuntary": 1
+    },
+    "until_return_us": 726
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-coincident",
+    "run_sha256": "abd5ba1f3dc98f9a399d32bba5e0a4ae5bab563a40e747c631db09f4b806eb8e",
+    "run": 11,
+    "producer": "vehicle_status/179",
+    "phase": "timer",
+    "queued_us": 1790114,
+    "acquired_us": 1790846,
+    "queue_us": 732,
+    "begin_us": 1790110,
+    "end_us": 1790846,
+    "span_us": 736,
+    "overlap_us": 732,
+    "activity": {
+      "cpu_ns": 1658,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 732
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-brief",
+    "run_sha256": "46ac4addc5ff183219f058b673636aaa40d61f2e150ce92f8bfd596ab21f1415",
+    "run": 9,
+    "producer": "vehicle_status/16",
+    "phase": "unlock",
+    "queued_us": 160100,
+    "acquired_us": 160762,
+    "queue_us": 662,
+    "begin_us": 160096,
+    "end_us": 160760,
+    "span_us": 664,
+    "overlap_us": 660,
+    "activity": {
+      "cpu_ns": 2140,
+      "voluntary": 0,
+      "involuntary": 1
+    },
+    "until_return_us": 660
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-brief",
+    "run_sha256": "46ac4addc5ff183219f058b673636aaa40d61f2e150ce92f8bfd596ab21f1415",
+    "run": 9,
+    "producer": "vehicle_status/44",
+    "phase": "timer",
+    "queued_us": 440087,
+    "acquired_us": 440148,
+    "queue_us": 61,
+    "begin_us": 440084,
+    "end_us": 440148,
+    "span_us": 64,
+    "overlap_us": 61,
+    "activity": {
+      "cpu_ns": 2401,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 61
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-brief",
+    "run_sha256": "46ac4addc5ff183219f058b673636aaa40d61f2e150ce92f8bfd596ab21f1415",
+    "run": 9,
+    "producer": "vehicle_status/197",
+    "phase": "timer",
+    "queued_us": 1970076,
+    "acquired_us": 1972760,
+    "queue_us": 2684,
+    "begin_us": 1970073,
+    "end_us": 1972760,
+    "span_us": 2687,
+    "overlap_us": 2684,
+    "activity": {
+      "cpu_ns": 1840,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 2684
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-brief",
+    "run_sha256": "9c7c345f4bd25e07472e4c617bc9b35d754bdcca83ec35e832645082b292111f",
+    "run": 10,
+    "producer": "vehicle_status/8",
+    "phase": "timer",
+    "queued_us": 80132,
+    "acquired_us": 81936,
+    "queue_us": 1804,
+    "begin_us": 80128,
+    "end_us": 81936,
+    "span_us": 1808,
+    "overlap_us": 1804,
+    "activity": {
+      "cpu_ns": 1935,
+      "voluntary": 1,
+      "involuntary": 0
+    },
+    "until_return_us": 1804
+  },
+  {
+    "batch": "coincidentlocksb",
+    "layout": "timer-brief",
+    "run_sha256": "9c7c345f4bd25e07472e4c617bc9b35d754bdcca83ec35e832645082b292111f",
+    "run": 10,
+    "producer": "vehicle_status/50",
+    "phase": "unlock",
+    "queued_us": 500052,
+    "acquired_us": 501937,
+    "queue_us": 1885,
+    "begin_us": 500050,
+    "end_us": 501935,
+    "span_us": 1885,
+    "overlap_us": 1883,
+    "activity": {
+      "cpu_ns": 2235,
+      "voluntary": 0,
+      "involuntary": 1
+    },
+    "until_return_us": 1883
+  }
+]

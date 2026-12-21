@@ -853,6 +853,29 @@ entry = post_log[0][3]
 assert entry["receipt_post"] == dict(path="retry", budget_us=8, begin_us=26, until_us=34)
 assert entry["control_unlock"]["released_us"] == 29
 assert entry["control_unlock"]["activity"]["involuntary"] == 1
+# Clip the queue overlap without attributing a whole switch count to it.
+def slow_span(state, queued, **details):
+    trace = queued, -1, 35, pressure.DISPATCHER_ACTIVITY.index(state), 1
+    return stream_publication.dispatcher_interval(dict(queue=trace, locks=details))
+
+assert slow_span("control", 25) is None
+for queued, overlap, before in ((25, 5, 4), (29, 1, 0), (32, 0, 0)):
+    detail = slow_span("control", queued, unlock=entry["control_unlock"])
+    assert (detail["phase"], detail["overlap_us"], detail["until_return_us"]) == ("unlock", overlap, before)
+    assert detail["activity"]["cpu_ns"] == 1010 and detail["span_us"] == 7
+span = mailbox_log[0][3]["dispatch_interval"]
+assert slow_span("timer", 26, interval=span)["overlap_us"] == 4
+assert "until_return_us" not in slow_span("observer", 26, interval=span)
+assert slow_span("observer", 26, interval=span, observer_return=25)["until_return_us"] == 0
+assert slow_span("observer", 26, interval=dict(span, activity=None))["activity"] is None
+for state, queued, record in (("timer", 31, {}), ("control", 25, {}),
+                              ("observer", 25, dict(observer_return=31))):
+    try:
+        slow_span(state, queued, interval=span, **record)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid slow receipt interval")
 assert pressure.receipt_post([3, 8, 26, 24], 23, 28)["path"] == "blocking"
 assert pressure.receipt_post([1, 8, 26, 26], 23, 28)["path"] == "immediate"
 for before, bad in ((b"2 8 26 34", b"2 0 26 26"), (b"2 8 26 34", b"2 1001 26 34"),

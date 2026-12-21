@@ -155,6 +155,38 @@ def execution_stats(rows, threshold):
     return results
 
 
+def dispatcher_interval(sample):
+    """Join one validated receipt to its dispatcher span, retaining whole-span counters."""
+    locks = sample.get("locks", {})
+    span = locks.get("unlock") or locks.get("interval")
+    if not span:
+        return None
+    queued, _, acquired, state, _ = sample["queue"]
+    name = DISPATCHER_ACTIVITY[state]
+    begin, end = span["begin_us"], span["end_us"]
+    if "unlock" in locks:
+        if name != "control" or "interval" in locks or not begin <= span["releasing_us"] <= queued:
+            raise ValueError("unexpected control unlock")
+        phase = "unlock"
+        returned = span["released_us"]
+    else:
+        if name not in ("timer", "observer") or queued > end:
+            raise ValueError("unexpected dispatcher interval")
+        phase = name
+        returned = locks.get("observer_return") if name == "observer" else end
+    if (not begin <= queued <= acquired or end > acquired or
+            (returned is not None and not begin <= returned <= end)):
+        raise ValueError("inconsistent dispatcher span")
+    # A control enqueue can occur after unlock. An observer may have
+    # returned before the post, while the dispatcher still needs its lock.
+    result = dict(phase=phase, queued_us=queued, acquired_us=acquired, queue_us=acquired-queued,
+                  begin_us=begin, end_us=end, span_us=end-begin,
+                  overlap_us=max(0, end-queued), activity=span["activity"])
+    if returned is not None:
+        result["until_return_us"] = max(0, returned-queued)
+    return result
+
+
 def poll_stats(rows, threshold):
     """Group by point samples. A shared CPU ID does not prove preemption."""
     counts = defaultdict(Counter)
@@ -201,6 +233,7 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
     polls = defaultdict(list)
     executions = defaultdict(list)
     slow_signals = defaultdict(list)
+    slow_intervals = defaultdict(list)
     control_segments = defaultdict(lambda: defaultdict(list))
     intervals = defaultdict(lambda: defaultdict(list))
 
@@ -309,6 +342,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                 costs["planned_to_publication"].append(published - sample["planned"])
                 if acquired - queued >= queue_threshold_us:
                     slow[key][DISPATCHER_ACTIVITY[state]].append(sample["queue"] + sample.get("worker_signal", ()))
+                    if interval := dispatcher_interval(sample):
+                        slow_intervals[key].append(dict(run=index, producer=producer, **interval))
                     if (relocking := sample.get("locks", {}).get("relocking")) is not None:
                         # Only control enqueues have a measured relock. Clip
                         # each interval to the queued part of this one check.
@@ -333,6 +368,8 @@ def verify(root, data, nodes, *, queue_threshold_us=None):
                                                  by_activity={k: len(v) for k, v in slow[key].items()})
                 if slow_signals[key]:
                     groups[-1]["slow_queue"]["dispatcher_signals"] = slow_signals[key]
+                if slow_intervals[key]:
+                    groups[-1]["slow_queue"]["dispatcher_intervals"] = slow_intervals[key]
                 if executions[key]:
                     groups[-1]["worker_execution"] = execution_stats(executions[key], queue_threshold_us)
                 if polls[key]:
