@@ -249,7 +249,7 @@ void backpressure() {
 }
 
 enum class Fault { WrongPlan, Gap, Duplicate, Disconnect, Stall, WrongInput, OldBoot, NoOutput, LateStop, MissingStop,
-                   LateReady, StaleLoad, MissingReady };
+                   LateReady, StaleLoad, MissingReady, MissingRegister, StaleRegister };
 void inject(Fault fault,Status expected) {
     auto g = example("");
     auto plan = std::get<Plan>(compile(g));
@@ -260,11 +260,16 @@ void inject(Fault fault,Status expected) {
     if (!pid) {
         a.close();
         Slice s{run,owner,fingerprint(plan)};
-        if (fault==Fault::WrongPlan) ++s.run.version;
+        if (fault==Fault::MissingRegister) {
+            Message denied{};
+            CHECK(b.receive(parent,denied,2s)==Status::Lost);
+            _exit(0);
+        }
+        if (fault==Fault::WrongPlan || fault==Fault::StaleRegister) ++s.run.version;
         if (fault==Fault::OldBoot) --s.local.boot;
         Message reg{s,Kind::Register,1,0};
         CHECK(b.send(reg)==Status::Ok);
-        if (fault==Fault::WrongPlan || fault==Fault::OldBoot) _exit(0);
+        if (fault==Fault::WrongPlan || fault==Fault::OldBoot || fault==Fault::StaleRegister) _exit(0);
         Message m{};
         CHECK(b.receive(parent,m,2s)==Status::Ok && m.kind==Kind::Load);
         if (fault==Fault::Stall || fault==Fault::MissingReady) {
@@ -315,7 +320,23 @@ void inject(Fault fault,Status expected) {
     std::vector<CpuDomain> domains;
     domains.push_back({owner,pid,std::move(a),g,plan});
     RuntimeReport result;
-    if (fault==Fault::MissingReady || fault==Fault::LateReady || fault==Fault::StaleLoad) {
+    if (fault==Fault::MissingRegister || fault==Fault::StaleRegister) {
+        Exchange pool;
+        domains.front().exchange = &pool;
+        detail::StreamMaster candidate;
+        CHECK(candidate.prepare(run,std::move(domains)));
+        // A current Load hint cannot bypass a missing or stale registration.
+        detail::LoadNotice hint;
+        hint.version.store(run.version);
+        result = candidate.start(run,0,0,400ms,20ms,{},0,true,200,{&hint,1},100);
+        const auto& d = result.domains.at(owner.domain);
+        CHECK(result.register_poll.begin_us && result.register_poll.until_us==result.register_poll.begin_us+100);
+        CHECK(!result.register_poll.received && !result.ready_poll.until_us && !result.ready_poll.attempts);
+        CHECK(!d.register_received_us && !d.load_sending_us && !d.confirmed && !result.activation);
+        CHECK(result.failed_domain==owner.domain);
+        CHECK(result.fault==(fault==Fault::MissingRegister ? SupervisionFault::ProgressTimeout :
+                                                          SupervisionFault::Worker));
+    } else if (fault==Fault::MissingReady || fault==Fault::LateReady || fault==Fault::StaleLoad) {
         Exchange pool;
         domains.front().exchange = &pool;
         detail::StreamMaster candidate;
@@ -401,6 +422,8 @@ int main() {
     inject(Fault::LateReady,Status::Ok);
     inject(Fault::StaleLoad,Status::Ok);
     inject(Fault::MissingReady,Status::Timeout);
+    inject(Fault::MissingRegister,Status::Timeout);
+    inject(Fault::StaleRegister,Status::Stale);
     inject(Fault::LateStop,Status::Ok);
     inject(Fault::MissingStop,Status::Timeout);
 }
