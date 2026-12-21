@@ -16,6 +16,16 @@
 | 故障处理 | 提前下发有限期计划。旧授权未隔离、设备状态不明时禁止重复分配。独立监督域管理切换。 |
 | 研发顺序 | 先建立参考执行器和调度仿真，再用真实负载判定滚动优化相对简单策略的净收益。 |
 
+### 当前实现与评审入口
+
+![Edge 多进程 DAG 运行架构](architecture.zh-CN.svg)
+
+[打开矢量原图](architecture.zh-CN.svg) · [应用节点与端口](AUTODRIVE.zh-CN.md) · [进程间读写权限](PROCESSES.zh-CN.md#跨进程数据) · [热备验收](ACCEPTANCE.zh-CN.md#单备组磁盘接管)
+
+上图展示 Linux 单机滚动运行时及其可选热备路径。三个工作进程由 [Processes 配置](../applications/autodrive/processes-disk-workers.yaml)指定。蓝色连接为各域与 Master 的独立控制通道，三个域都返回回执、计时事件与检查点快照。绿色连接为 Exchange 共享池，采集发布传感器数据，驾驶发布定位供感知使用，感知把融合结果传回驾驶。控制请求止于 Mock。
+
+橙色连接表示可选的本机热备。提前同步只转移磁盘等待，不能提前读取或执行。旧主退出与整组回收由外部监督方确认。[单备组探针](../tests/stream_takeover.cpp)实现了这项检查，独立服务重启另见[服务恢复](SERVICE.zh-CN.md)。底部是[独立受管 GPU 路径](GPU_IPC.zh-CN.md)，当前 CPU 示例没有接入设备。下文保留目标架构与设计提案。
+
 ### 阅读路径
 
 [详细设计与开发顺序](IMPLEMENTATION.zh-CN.md)给出静态参考版本的范围。在线规划、设备接入和恢复仍为后续方案。

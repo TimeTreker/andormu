@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1220" viewBox="0 0 1600 1220" role="img" aria-labelledby="title desc">
+  <title id="title">Andormu Edge 多进程 DAG 运行架构</title>
+  <desc id="desc">从四份 YAML 编译并切分计划。Runtime Master 监督三个 CPU 工作进程，控制通道与共享数据池分离。只有旧组完全退出且恢复校验和持久化成功，热备才能按原时轴接管。受管 GPU 另有独立执行路径。</desc>
+  <defs>
+    <marker id="blue" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2359b2"/></marker>
+    <marker id="green" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#037667"/></marker>
+    <marker id="gold" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#a64b13"/></marker>
+    <style>
+      text {font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#132c43;font-size:21px}
+      .title {font-size:40px;font-weight:700}
+      .heading {font-size:26px;font-weight:700}
+      .tag {font-size:17px;font-weight:700;letter-spacing:1.5px;fill:#405c74}
+      .en {font-family:"DejaVu Sans Mono",monospace;font-size:18px;font-weight:bold}
+      .detail {font-size:19px;fill:#40586e}
+      .white {fill:white}
+      .pale {fill:#d3e7ff}
+      .control {fill:#2359b2}
+      .data {fill:#037667}
+      .disk {fill:#a64b13}
+      .box {fill:white;stroke:#bed0e0;stroke-width:2}
+      .cmd,.payload,.io {fill:none;stroke-linejoin:round;stroke-width:3}
+      .cmd {stroke:#2359b2;marker-end:url(#blue)}
+      .payload {stroke:#037667;marker-end:url(#green)}
+      .io {stroke:#a64b13;marker-end:url(#gold)}
+      .dash {stroke-dasharray:7 6}
+    </style>
+  </defs>
+  <rect width="1600" height="1220" fill="#f3f7fb"/>
+  <text x="56" y="54" class="tag control">ANDORMU    /    EDGE     +     LINUX</text>
+  <text x="54" y="111" class="title">多进程 DAG 运行架构</text>
+  <text x="564" y="108" class="detail">自动驾驶 Mock　·　15 个算子　·　100 ms 滚动窗口</text>
+  <path class="cmd" d="M1120 46h46"/><text class="detail" x="1180" y="53">控制</text>
+  <path class="payload" d="M1264 46h46"/><text class="detail" x="1324" y="53">数据</text>
+  <path class="io" d="M1408 46h46"/><text class="detail" x="1468" y="53">恢复</text>
+  <text x="1120" y="105" class="detail">虚线表示回执或提示</text>
+  <path d="M56 142H1544" stroke="#c5d4e1" stroke-width="2"/>
+  <text class="tag" x="56" y="184">01　声明与编译</text>
+  <rect class="box" x="56" y="207" width="446" height="136" rx="14"/>
+  <text class="heading" x="80" y="248">YAML 配置</text>
+  <text x="80" y="285">DAG 拓扑　·　部署与 CPU 参数</text>
+  <text class="detail" x="80" y="316">进程与共享池　·　Mock 数据</text>
+  <path class="cmd" d="M502 275H562"/>
+  <rect class="box" x="562" y="207" width="526" height="136" rx="14"/>
+  <text class="heading" x="588" y="248">图编译器与滚动规划</text>
+  <text x="588" y="285">周期展开 → 绑定输入版本 → 校验全图</text>
+  <text class="detail" x="588" y="316">按域切分计划　·　预备下一窗</text>
+  <path class="cmd" d="M824 343V391"/>
+  <text class="tag" x="56" y="378">02　主组与工作进程</text>
+  <rect x="56" y="391" width="1032" height="130" rx="14" fill="#173a63"/>
+  <text class="heading white" x="82" y="438">Runtime Master</text>
+  <text class="white" x="82" y="480">统一激活时刻　·　域身份与计划核验　·　计时策略　·　排空屏障</text>
+  <text class="en pale" x="745" y="437">RunId + PID + Plan</text>
+  <path class="cmd" d="M196 521V632"/><path class="cmd" d="M550 521V632"/><path class="cmd" d="M904 521V632"/>
+  <path class="cmd dash" d="M240 632V521"/><path class="cmd dash" d="M594 632V521"/><path class="cmd dash" d="M948 632V521"/>
+  <text x="80" y="564" class="detail control">下发控制</text>
+  <text x="263" y="564" class="detail control">就绪与回执</text>
+  <text x="80" y="597" class="detail control">独立 IPC</text>
+  <text class="detail control" x="263" y="597">计时事件</text>
+  <text class="en control" x="626" y="585">SOCK_SEQPACKET</text>
+  <text class="detail control" x="969" y="580">快照</text>
+  <g transform="translate(56,632)">
+    <rect class="box" width="324" height="214" rx="14"/>
+    <text class="heading" x="21" y="40">采集</text>
+    <text class="en control" x="102" y="39">capture</text>
+    <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
+    <text class="detail" x="21" y="91">相机、激光雷达</text>
+    <text class="detail" x="21" y="123">IMU · 200 Hz　GNSS · 10 Hz</text>
+    <text class="detail" x="21" y="155">车辆状态 · 100 Hz</text>
+    <text class="en control" x="21" y="193">Local Scheduler · CPU</text>
+    <path class="payload" d="M140 214V278"/>
+    <text class="detail data" x="81" y="253">写</text>
+  </g>
+  <g transform="translate(410,632)">
+    <rect class="box" width="324" height="214" rx="14"/>
+    <text class="heading" x="21" y="40">感知</text>
+    <text class="en control" x="102" y="39">perception</text>
+    <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
+    <text class="detail" x="21" y="91">图像与点云预处理</text>
+    <text class="detail" x="21" y="123">目标、车道线、3D 检测</text>
+    <text class="detail" x="21" y="155">传感器融合</text>
+    <text class="en control" x="21" y="193">Local Scheduler · CPU</text>
+    <path class="payload" d="M140 214V278"/>
+    <path class="payload" d="M184 278V214"/>
+    <text class="detail data" x="81" y="253">写</text>
+    <text class="detail data" x="211" y="253">读</text>
+  </g>
+  <g transform="translate(764,632)">
+    <rect class="box" width="324" height="214" rx="14"/>
+    <text class="heading" x="21" y="40">驾驶</text>
+    <text class="en control" x="102" y="39">driving</text>
+    <path d="M20 59H304" stroke="#d4dfea" stroke-width="2"/>
+    <text class="detail" x="21" y="91">定位 · 200 Hz</text>
+    <text class="detail" x="21" y="123">预测 · 20 Hz　规划 · 10 Hz</text>
+    <text class="detail" x="21" y="155">控制请求 · 100 Hz</text>
+    <text class="en control" x="21" y="193">Local Scheduler · CPU</text>
+    <path class="payload" d="M140 214V278"/>
+    <path class="payload" d="M184 278V214"/>
+    <text class="detail data" x="81" y="253">写</text>
+    <text class="detail data" x="211" y="253">读</text>
+  </g>
+  <rect x="56" y="910" width="1032" height="108" rx="14" fill="#def4ef" stroke="#75bcaf" stroke-width="2"/>
+  <text class="heading data" x="80" y="954">Exchange　/　跨进程共享数据池</text>
+  <text class="detail" x="80" y="993">按写入域隔离 memfd　·　只读映射　·　精确版本与时间戳　·　不回退到旧数据</text>
+  <text class="tag disk" x="1160" y="184">03　检查点与热备</text>
+  <rect x="1160" y="207" width="384" height="136" rx="14" fill="#fff8ef" stroke="#dfb595" stroke-width="2"/>
+  <text class="heading disk" x="1185" y="249">热备组</text>
+  <text x="1185" y="286">预备 Master 与工作进程</text>
+  <text class="detail" x="1185" y="317">独立身份和池　·　禁止先执行</text>
+  <path class="io dash" d="M1088 418H1124V274H1160"/>
+  <path class="io" d="M1352 343V391"/>
+  <path class="io" d="M1088 486H1160"/>
+  <rect x="1160" y="391" width="384" height="130" rx="14" fill="#fff8ef" stroke="#dfb595" stroke-width="2"/>
+  <text class="heading disk" x="1185" y="433">本机磁盘　/　StreamCut</text>
+  <text x="1185" y="473">算子快照 + 跨窗数据</text>
+  <text class="detail" x="1185" y="504">单页封存　·　独占锁　·　意图</text>
+  <path class="io" d="M1352 521V583"/>
+  <rect x="1160" y="583" width="384" height="435" rx="14" fill="#fff8ef" stroke="#dfb595" stroke-width="2"/>
+  <text class="heading disk" x="1185" y="628">接管前必须全部通过</text>
+  <path d="M1207 673V889" stroke="#dfb595" stroke-width="3"/>
+  <g fill="#a64b13">
+    <circle cx="1207" cy="680" r="16"/><circle cx="1207" cy="746" r="16"/>
+    <circle cx="1207" cy="812" r="16"/><circle cx="1207" cy="878" r="16"/>
+  </g>
+  <g text-anchor="middle">
+    <text class="en white" x="1207" y="686">1</text><text class="en white" x="1207" y="752">2</text>
+    <text class="en white" x="1207" y="818">3</text><text class="en white" x="1207" y="884">4</text>
+  </g>
+  <text x="1243" y="687">旧主退出，工作进程已回收</text>
+  <text x="1243" y="753">取得独占锁，校验与对账</text>
+  <text x="1243" y="819">恢复各域，持久化新意图</text>
+  <text x="1243" y="885">按原时轴核验并激活</text>
+  <path d="M1186 921H1518" stroke="#dfb595" stroke-width="2"/>
+  <text class="detail disk" x="1185" y="956">预览和提交提示不授予执行权。</text>
+  <text class="detail disk" x="1185" y="987">任一检查失败或超时，拒绝接管。</text>
+  <rect x="56" y="1060" width="1488" height="116" rx="14" fill="#e9e8f7"/>
+  <text class="heading" x="81" y="1107">独立 GPU 路径</text>
+  <text class="detail" x="81" y="1147">本图的 CPU Mock 未调用</text>
+  <path d="M402 1081V1155" stroke="#b7b3d8" stroke-width="2"/>
+  <text x="444" y="1107" class="en">GlobalScheduler   →   GpuExec   →   Local / Remote Backend</text>
+  <text x="444" y="1147" class="detail">独占授权与完成凭据　·　BufferPool 引用回收　·　GPU 日志与独立见证　·　状态不明时隔离</text>
+</svg>
