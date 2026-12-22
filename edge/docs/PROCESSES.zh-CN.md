@@ -469,6 +469,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 接管复核中 `stream_boundary.py --exits` 的 `master_crossing` 只细分已归入旧主退出阶段的首次越界。进入等待前、等待至首次观察、观察后至回收、缺少观察分别列出。提前进入等待时从退出前的采样点计时，恰好归零归入刚结束的区间。首次观察的余量为 `observed_slack_us`，包含旧组工作进程回收前还剩的时间。不能由等待时长直接推断旧主耗费的 CPU 时间。
 
+`standby_presync_us` 是备组预同步的总耗时。`exit_presync_overlap_us` 只计算其中落在旧主开始退出至确认回收之间的时长。两项均由同一条记录对齐计算，不从旧主退出耗时或接管预算中扣除。未执行预同步时不生成这两项。详见[旧主退出与备组预同步](ACCEPTANCE.zh-CN.md#旧主退出与备组预同步)。
+
 `stream_boundary.py --slack` 的 `primary_intent_slack` 只包含同时有规划排队和意图屏障记录的主组交接。按侧、布局、后继版本分组。`durable` 是前一版本持久化完成时的余量，`queued` 到 `intent_begin` 是等待规划线程的区间。`directory_begin` 和 `directory_end` 是意图目录同步两端。`both` 取 `ready` 与 `intent_end` 两者较小的余量，`guard` 为实际检查时余量。正值代表仍在原时限内，零和负值均超时。各点基于同一交接重建，不能相加或将各列中位数之差当作耗时中位数。
 
 入队前的 `observed`、`preparing` 和 `prepare_sent` 分别记录前窗提交观察结束、开始发送 Prepare 和全部发送完成时的主组余量。`first_nonpositive` 沿持久化、观察、准备、入队、意图、两项齐备、检查的顺序，每次仅归入第一个余量不大于零的端点，始终为正计入 `positive`。归入 `both` 表示意图尚有余量，但等齐 Ready 时已超时。并行的两条分支另外用 `late_branches` 单独分组，`both` 表示两者都超时。两份计数包含同一批交接，不能相加。

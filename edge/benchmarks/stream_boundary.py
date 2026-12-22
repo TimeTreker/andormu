@@ -538,12 +538,24 @@ def restore_margins(rows, exits=None):
     return result
 
 
+def presync_metrics(row):
+    """Project the standby barrier onto the observed exit interval, once per cut."""
+    if "presync" not in row:
+        return {}
+    # Presync timestamps are relative to durable commit. The exit clock
+    # starts after the observer. The validated barrier ends before reap.
+    start, end = (row["presync"][field] for field in ("begin_us", "end_us"))
+    return dict(standby_presync_us=end - start,
+                exit_presync_overlap_us=max(0, end - max(start, row["observer_us"])))
+
+
 def exit_sample(row):
     """Attribute the first exhausted margin to observed waits, never to death order."""
     if row["result"] == "no_cut":
         return "no_cut", {}
     sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
                                   "reap_us", "release_slack_us")}
+    sample.update(presync_metrics(row))
     if wait := row.get("master_wait"):
         # Partition the existing interval. Ignore pre-exit waiting, without
         # subtracting the observer or double-counting the loss notice.

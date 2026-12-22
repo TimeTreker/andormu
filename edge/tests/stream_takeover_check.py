@@ -730,6 +730,25 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(map(json.dumps, batch[:-1]))
 
+    def test_presync_during_observed_exit(self):
+        from stream_boundary import exit_sample
+        from stream_profiles import distribution, profile
+
+        def sample(start, end, wait):
+            row = parse(self.sample, 0, 80)
+            validate_trace(row, "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\n"
+                           f"presync_us {start} {end} 1\nmaster_wait_us {wait} 1090\n", "hot")
+            return row
+
+        rows = [sample(10, 80, -10), sample(20, 540, 450), sample(100, 540, 550)]
+        self.assertEqual([exit_sample(r)[1]["exit_presync_overlap_us"] for r in rows], [0, 450, 440])
+        latency = profile(rows)["latency"]
+        self.assertEqual(latency["standby_presync_us"], distribution([70, 520, 440]))
+        self.assertEqual(latency["exit_presync_overlap_us"], distribution([0, 450, 440]))
+        self.assertEqual(latency["group_exit_us"], distribution([1410]*3))
+        with self.assertRaises(ValueError):
+            sample(20, 540, 449)  # standby cannot enter wait before the barrier ends
+
     def test_sync_spikes(self):
         from stream_profiles import profile
         item = dict(result="rejected", passed=False, collect_us=120, save_us=6000, file_sync_us=2500,

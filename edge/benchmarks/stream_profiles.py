@@ -7,9 +7,9 @@ from statistics import median
 import sys
 
 if __package__:
-    from .stream_boundary import summarize
+    from .stream_boundary import presync_metrics, summarize
 else:
-    from stream_boundary import summarize
+    from stream_boundary import presync_metrics, summarize
 
 
 def distribution(samples):
@@ -62,6 +62,8 @@ def profile(rows, sync_threshold_us=2000):
         for field in ("master_exit_us", "worker_reap_us"):
             costs[field].append(row[field])
         costs["group_exit_us"].append(row["master_exit_us"] + row["worker_reap_us"])
+        for field, duration in presync_metrics(row).items():
+            costs[field].append(duration)
         if "exit_usage" in row:
             usage = row["exit_usage"]
             costs["exit_cpu_us"].append(usage["after"]["cpu_us"] - usage["before"]["cpu_us"])

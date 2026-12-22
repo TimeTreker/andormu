@@ -353,7 +353,8 @@ def check_master_wait(result, required=None, parent_required=None):
     # A hot standby can start waiting well before the final commit.
     notice = result.get("promotion", {}).get("loss_notice_us", -1)
     if (not -(2**63) < begin <= observed or not 0 <= observed <= elapsed < 2**63
-            or (notice >= 0 and begin < notice)):
+            or (notice >= 0 and begin < notice)
+            or ("presync" in result and result["presync"]["end_us"] > result["observer_us"] + begin)):
         raise ValueError("inconsistent Master wait ordering")
     if parent:
         sample = result["parent_wait"]
