@@ -133,7 +133,8 @@ def candidate(a, b, output):
     tests = {t["name"] for t in inventory["tests"]}
     mandatory = {"rolling", "dag_rolling", "operators", "deployment", "exchange", "service",
                  "release", "dag_deploy", "deployment_launch_report", "stream", "dag_stream", "stream_cut",
-                 "runtime", "runtime_timing", "fault_campaign", "stream_coverage", "stream_takeover_check"}
+                 "runtime", "runtime_timing", "fault_campaign", "stream_coverage", "stream_restore_reply",
+                 "stream_takeover_check"}
     if not mandatory <= tests:
         raise ValueError("incomplete test inventory")
     with tempfile.TemporaryDirectory() as tmp:

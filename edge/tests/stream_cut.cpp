@@ -1673,6 +1673,11 @@ int main(int argc,char** argv) {
         paired_prewrite(4);
         return 0;
     }
+    if (argc==2 && std::string_view(argv[1])=="--restore-reply") {
+        hot_standby(0,1000);
+        hot_standby(1000,0);
+        return 0;
+    }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {
         check_thread_observation();
         stage_cycle();
@@ -1684,7 +1689,6 @@ int main(int argc,char** argv) {
         invalid_notice(false);
         invalid_notice(true);
         hot_standby(1000);
-        hot_standby(0,1000);
         advanced_boundary(4096);
         advanced_boundary(4096,true,true);
         advanced_boundary(8192,true);
