@@ -416,6 +416,38 @@ python3 -B benchmarks/stream_profiles.py review/fixed-planner.jsonl
 
 请求至持久化 P95 为 2668 → 2549 µs，最大 4710 → 5076 µs。提交 58 → 49，按时接管 0 → 1。车辆状态连续漏槽均为 1 轮，计时事件 19 → 33，IMU 事件 33 → 67。预写尖峰有所减少，但正文同步尖峰次数没有减少，封存尾部、首窗完成情况回退，目录样本太少。
 
+### 固定负载组合复核
+
+[组合配置](../applications/autodrive/processes-disk-chassis-combined.yaml)采用 Master 调度线程 CPU 16–19、窗内车辆状态定时唤醒、60 µs 短等和 42.5 ms 预写。保留常驻 Master 规划线程，取消提交后空等意图的提示，仍按原路径通知实际任务。备组保留原先的 1000 µs 状态和回包轮询。未改应用、验收档位、激活时刻或任何同步屏障。
+
+[正反向对照](../review/fixed-combo.jsonl)继续采用 CPU 12–19，4 个竞争进程分别固定在 CPU 12–15，每侧 128 次，退出和持久化耗时仅统计首窗提交样本。µs 数值越小越好。固定的是附加竞争负载，主机其他任务和磁盘活动仍然可能变化。下表展示组合效果，不能单独归因于其中一个参数。
+
+| 指标 | 原配置 | 组合配置 |
+|---|---:|---:|
+| 车辆状态连续漏槽轮次 / 最长连续槽数 | 12 / 7 | 0 / 1 |
+| 车辆状态派发端 / 领取端漏槽数 | 21 / 58 | 18 / 14 |
+| 车辆状态计时事件 / IMU 计时事件 | 80 / 98 | 36 / 128 |
+| IMU 连续漏槽轮次 / 最长连续槽数 | 11 / 9 | 11 / 17 |
+| 提交 / 按时接管 | 59 / 0 | 52 / 0 |
+| 旧主退出中位 / P95 / 最大 | 2300 / 3626 / 6382 | 2197.5 / 4201 / 5617 |
+| 整组退出中位 / P95 | 2406 / 3719 | 2412 / 4258 |
+| 预写同步 P95 / 至少 2 ms 次数 | 6672 / 5 | 1719 / 1 |
+| 正文同步 P95 / 至少 2 ms 次数 | 1780 / 1 | 582 / 2 |
+| 封存同步 P95 / 至少 2 ms 次数 | 1027 / 0 | 286 / 0 |
+| 保存 P95 / 最大 | 2955 / 3160 | 1124 / 3916 |
+| 请求至持久化 P95 / 最大 | 3319 / 3504 | 1680 / 4250 |
+
+[独立验收](../review/fixed-gate.jsonl)只运行组合配置，64 次中首窗未提交 33 次，31 次注入，按时接管 1 次。另 30 次按余量耗尽的位置分为旧主退出 23、旧组回收 2、状态恢复 2、校验 1、意图 1、保存 1。车辆状态有 1 轮连续漏 2 槽。31 次提交的预写、正文和封存均未达到 2 ms，只有 2 次观测到备组意图目录同步。原时轴接管未通过，车辆状态连续漏槽仍存在。未将组合配置设为默认。
+
+```bash
+p=applications/autodrive
+dir=$(mktemp -d build/fixed-gate-XXXXXXXX)
+taskset -c 12-19 python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
+  "$p"/{dag,deployment-window-brief,mock,processes-disk-chassis-combined}.yaml \
+  --mode hot --rounds 64 --max-first-start-us 1000 --competitors 4 \
+  --directory "$dir" > "$dir/gate.jsonl"
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
