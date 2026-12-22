@@ -396,6 +396,54 @@ void paired_markers() {
 #endif
 }
 
+void direct_intent() {
+    using detail::DurableFile;
+    constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
+    auto next = anchor;
+    ++next.version;
+    const auto active = DurableFile::page_marker(anchor), intent = DurableFile::page_marker(next);
+    for (auto fault : {Fault::None,Fault::ShortPage,Fault::FileSync}) {
+#ifndef EDGE_TEST_IO_ERRORS
+        if (fault!=Fault::None) break;
+#endif
+        Directory dir;
+        auto owner = DurableFile::open(dir.path,true);
+        CHECK(owner && owner->save(active));
+        const int fd = open(dir.path.c_str(),O_TMPFILE|O_DIRECT|O_WRONLY|O_CLOEXEC,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            CHECK(!owner->stage_next_intent(intent,size,nullptr,false,true) && !owner->owned());
+            return;
+        }
+        CHECK(!close(fd));
+        CHECK(!owner->stage_next_intent(intent,size-1,nullptr,false,true));
+#ifdef EDGE_TEST_IO_ERRORS
+        armed = fault;
+#endif
+        const auto ok = owner->stage_next_intent(intent,size,nullptr,false,true);
+        CHECK(ok==(fault==Fault::None) && owner->owned()==ok);
+#ifdef EDGE_TEST_IO_ERRORS
+        CHECK(armed==Fault::None);
+#endif
+        if (!ok) {
+            owner.reset();
+            CHECK(DurableFile::open(dir.path,false)->load()==active.bytes);
+            continue;
+        }
+        CHECK(owner->reserve_marker(anchor));
+        ipc::wire::Writer cut;
+        cut.string("cpu-cut-3");
+        cut.bytes.resize(size,17);
+        CHECK(owner->save_window(cut) && owner->load()==cut.bytes);
+        CHECK(owner->save(intent) && owner->load()==intent.bytes);
+        auto standby = DurableFile::standby(dir.path);
+        CHECK(standby && standby->prewrite(active,true));
+        owner.reset();
+        CHECK(standby->promote() && standby->load()==intent.bytes);
+        CHECK(standby->save(active) && standby->load()==active.bytes);
+    }
+}
+
 void sealed_window() {
     using detail::DurableFile;
     constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
@@ -757,6 +805,7 @@ int main() {
     staged_padding();
     implicit_padding();
     direct_window();
+    direct_intent();
     precreated_window();
     paired_markers();
     sealed_window();

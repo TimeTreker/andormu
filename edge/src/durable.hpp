@@ -59,7 +59,7 @@ public:
     static std::unique_ptr<DurableFile> standby(const std::string& directory);
     // Sync an unnamed record before promotion. Unsupported filesystems
     // retain the ordinary synchronous save path.
-    bool prewrite(const ipc::wire::Writer&);
+    bool prewrite(const ipc::wire::Writer&,bool direct_intent=false);
     // Under the stream lease, stage anonymous storage for the next cut
     // and the exact intent that must follow it. Publish in that order.
     static constexpr std::size_t window_bytes = 16384;
@@ -72,7 +72,8 @@ public:
     // Release only references to replaced images after durable publication.
     // Safe to repeat before scheduling the next prewrite.
     bool release_retired();
-    bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k);
+    bool stage_next_intent(const ipc::wire::Writer&,std::size_t body_bytes,StageTimes*,bool direct_4k,
+                           bool direct_intent=false);
     // A precreated pending name has no recovery authority.
     bool reserve_window(bool defer_marker_reclaim,StageTimes*,bool precreate=false);
     // A fresh 4 KiB in-flight marker can be sealed exactly once. Never
@@ -121,8 +122,8 @@ private:
     bool marker_window_ = false, pending_intent_ = false;
     bool same_pending(int fd) const;
     bool verify_pending_intent(const ipc::wire::Writer&) const;
-    bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr);
-    bool write_anonymous(const ipc::wire::Writer&,int&,std::chrono::nanoseconds*);
+    bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr,bool direct_intent=false);
+    bool write_anonymous(const ipc::wire::Writer&,int&,std::chrono::nanoseconds*,bool direct_intent=false);
     bool publish(const ipc::wire::Writer&,int& fd,bool synced,SyncTimes*,std::size_t zeros=0);
     std::optional<std::uint64_t> volume_;
     DurableFile() = default;

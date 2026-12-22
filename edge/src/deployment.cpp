@@ -187,6 +187,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
     if (layout.standby_image_presync && !(layout.standby_presync && layout.checkpoint_sealed_4k))
         return Diagnostic{Error::InvalidProgram,{},"standby image presync requires sealed_4k and directory presync"};
+    if (layout.direct_intent_prewrite && (!layout.checkpoint_sealed_4k || layout.paired_intent_prewrite))
+        return Diagnostic{Error::InvalidProgram,{},"direct intent requires one sealed_4k page"};
     if (layout.paired_intent_prewrite && !layout.checkpoint_sealed_4k)
         return Diagnostic{Error::InvalidProgram,{},"paired intent prewrite requires sealed_4k"};
     if (layout.prelink_intent && !layout.checkpoint_sealed_4k)
@@ -1299,9 +1301,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto prewrite = doc["spec"]["intent_prewrite"]) {
             const auto policy = name(prewrite);
-            if (policy!="single" && policy!="paired")
+            if (policy!="single" && policy!="paired" && policy!="direct_4k")
                 return Diagnostic{Error::InvalidProgram,{},"unknown intent_prewrite"};
             layout.paired_intent_prewrite = policy=="paired";
+            layout.direct_intent_prewrite = policy=="direct_4k";
         }
         if (auto link = doc["spec"]["intent_link"]) {
             const auto policy = name(link);

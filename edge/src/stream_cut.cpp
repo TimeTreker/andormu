@@ -244,6 +244,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
     if (layout.prelink_intent) h.add("prelink-sealed-intent");
     if (layout.paired_intent_prewrite) h.add("paired-sealed-intent-prewrite");
+    if (layout.direct_intent_prewrite) h.add("direct-sealed-intent-prewrite");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.standby_image_presync) h.add("standby-image-on-commit");
     if (layout.checkpoint_reserve_bytes) {
@@ -333,6 +334,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     presync_page = layout.standby_image_presync;
     prelink_intent = layout.prelink_intent;
     paired_intent_prewrite = layout.paired_intent_prewrite;
+    direct_intent_prewrite = layout.direct_intent_prewrite;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -608,7 +610,7 @@ static ipc::wire::Writer intent(RunId run,bool sealed) {
 bool StreamCut::stage_intent(RunId run) {
     if (!standby || prepared_intent) return false;
     prepared_intent.emplace(run,intent(run,sealed));
-    if (!file->prewrite(prepared_intent->second)) return false;
+    if (!file->prewrite(prepared_intent->second,direct_intent_prewrite)) return false;
     for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
@@ -624,7 +626,7 @@ bool StreamCut::stage_next_intent(RunId run,StageTimes* times,bool allow_followi
     auto marker = intent(run,sealed);
     const bool staged = paired_intent_prewrite
         ? file->stage_marker_pair(run,times,allow_following)
-        : file->stage_next_intent(marker,body_bytes,times,direct_4k);
+        : file->stage_next_intent(marker,body_bytes,times,direct_4k,direct_intent_prewrite);
     if (staged) prepared_intent.emplace(run,std::move(marker));
     return staged;
 }

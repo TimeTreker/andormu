@@ -698,6 +698,7 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["latency"]["worker_reap_us"], distribution([310]*7))
             # A legacy sample with no storage trace is not a zero wait.
             self.assertEqual(result[key]["latency"]["prewrite_sync_us"], distribution([20]))
+            self.assertEqual(result[key]["latency"]["stage_us"], distribution([200]))
             self.assertEqual(result[key]["latency"]["wait_to_collect_us"], distribution([5]))
             self.assertEqual(result[key]["latency"]["request_to_durable_us"], distribution([505]))
             self.assertNotIn("seal_sync_us", result[key]["latency"])

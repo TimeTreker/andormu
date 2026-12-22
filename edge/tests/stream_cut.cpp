@@ -889,6 +889,8 @@ void dispatcher_preview(bool only=false) {
     CHECK(*selected.stream_master_cpus.begin()>=0);
     selected.stream_master_only = only;
     selected.stream_receipt_lane = "writer";
+    selected.checkpoint_sealed_4k = true;
+    selected.checkpoint_reserve_bytes = 4096;
     if (!only) {
         selected.stream_share_master_cpus = true;
         selected.stream_shared_dispatchers = {"one"};
@@ -918,6 +920,9 @@ void dispatcher_preview(bool only=false) {
     changed.stream_receipt_lane.clear();
     changed.stream_receipt_lanes = {"writer"};
     CHECK(accepts(changed));
+    changed.direct_intent_prewrite = true;
+    CHECK(!accepts(changed));
+    changed.direct_intent_prewrite = false;
     changed.stream_receipt_lanes.insert("reader");
     CHECK(!accepts(changed));
     changed = selected;
@@ -950,12 +955,21 @@ void dispatcher_preview(bool only=false) {
     CHECK(accepts(selected));
 }
 
-void prepared_marker(bool paired) {
+void prepared_marker(bool paired,bool direct=false) {
     Directory dir;
+    if (direct) {
+        const int fd = open(dir.path.c_str(),O_TMPFILE|O_DIRECT|O_WRONLY|O_CLOEXEC,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            return;
+        }
+        CHECK(!close(fd));
+    }
     auto groups = layout;
     groups.checkpoint_sealed_4k = true;
     groups.checkpoint_reserve_bytes = 4096;
     groups.paired_intent_prewrite = paired;
+    groups.direct_intent_prewrite = direct;
     const auto codec = mock_codec();
     detail::Exchange pool({},groups,codec,first);
     detail::StreamCut primary;
@@ -1717,6 +1731,7 @@ int main(int argc,char** argv) {
     dispatcher_preview();
     dispatcher_preview(true);
     prepared_marker(false);
+    prepared_marker(false,true);
     prepared_marker(true);
     expired_promotion();
     follow(false);

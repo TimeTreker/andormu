@@ -493,6 +493,9 @@ int main() {
         "\n  checkpoint_io: sealed_4k\n  standby_image_sync: on_commit")));
     const auto prewrite = "{x: [io,cpu]}"+page+"\n  intent_prewrite: ";
     CHECK(!std::get<ProcessLayout>(sealed).paired_intent_prewrite);
+    CHECK(!std::get<ProcessLayout>(sealed).direct_intent_prewrite);
+    CHECK(std::get<ProcessLayout>(parse(prewrite+"direct_4k")).direct_intent_prewrite);
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  intent_prewrite: direct_4k")));
     CHECK(std::get<ProcessLayout>(parse(prewrite+"paired")).paired_intent_prewrite);
     CHECK(!std::get<ProcessLayout>(parse(prewrite+"single")).paired_intent_prewrite);
     for (auto policy : {"null","[]","true","pair","0"})

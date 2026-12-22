@@ -146,27 +146,30 @@ std::unique_ptr<DurableFile> DurableFile::standby(const std::string& directory) 
     return acquire(directory,Access::Standby,{});
 }
 
-bool DurableFile::prewrite(const ipc::wire::Writer& record) {
-    return !standby_path_.empty() && stage(record);
+bool DurableFile::prewrite(const ipc::wire::Writer& record,bool direct_intent) {
+    return !standby_path_.empty() && stage(record,nullptr,direct_intent);
 }
 
-bool DurableFile::stage(const ipc::wire::Writer& record,std::chrono::nanoseconds* elapsed) {
+bool DurableFile::stage(const ipc::wire::Writer& record,std::chrono::nanoseconds* elapsed,bool direct_intent) {
     if (failed_ || owner_!=getpid() || !prepared_record_.empty() ||
         !record.valid || record.bytes.empty() || record.bytes.size()>limit) return false;
     if (following_>=0) return false;
     prepared_record_ = record.bytes;
-    return write_anonymous(record,prepared_,elapsed);
+    return write_anonymous(record,prepared_,elapsed,direct_intent);
 }
 
 bool DurableFile::write_anonymous(const ipc::wire::Writer& record,int& fd,
-                                  std::chrono::nanoseconds* elapsed) {
+                                  std::chrono::nanoseconds* elapsed,bool direct_intent) {
     auto bytes = envelope(boot_,record);
     if (bytes.empty() || fd>=0) return false;
-    fd = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
+    // A direct marker must be a single, aligned, complete private page.
+    // The fsync below still covers the inode before any link or rename.
+    fd = openat(dir_,".",O_TMPFILE|O_WRONLY|O_CLOEXEC|(direct_intent ? O_DIRECT : 0),0600);
     if (fd<0) {
-        failed_ = errno!=EOPNOTSUPP && errno!=EINVAL && errno!=EISDIR;
-    } else if (!transfer(fd,bytes,true) || !sync_file(fd,elapsed)) {
-        failed_ = true;
+        failed_ = direct_intent || (errno!=EOPNOTSUPP && errno!=EINVAL && errno!=EISDIR);
+    } else {
+        const bool written = direct_intent ? direct_page(fd,&bytes) : transfer(fd,bytes,true);
+        if (!written || !sync_file(fd,elapsed)) failed_ = true;
     }
     return !failed_;
 }
@@ -199,11 +202,11 @@ bool DurableFile::release_retired() {
 }
 
 bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t body_bytes,
-                                    StageTimes* times,bool direct_4k) {
+                                    StageTimes* times,bool direct_4k,bool direct_intent) {
     if (times) *times = {};
-    if (direct_4k && body_bytes!=direct_bytes-overhead) return false;
+    if ((direct_4k || direct_intent) && body_bytes!=direct_bytes-overhead) return false;
     if (!body_bytes || body_bytes>limit || !release_retired()) return false;
-    if (!stage(next,times ? &times->intent : nullptr)) return false;
+    if (!stage(next,times ? &times->intent : nullptr,direct_intent)) return false;
     if (prepared_<0 && direct_4k) { failed_ = true; return false; }
     stage_ = Stage::Intent;
     direct_4k_ = direct_4k;

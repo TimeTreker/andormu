@@ -32,7 +32,7 @@ class StreamCut {
     bool guarded = false;
     bool direct_4k = false;
     bool precreate = false, sealed = false, prelink_intent = false;
-    bool paired_intent_prewrite = false;
+    bool paired_intent_prewrite = false, direct_intent_prewrite = false;
     bool defer_marker_reclaim = false;
     bool defer_checkpoint_reclaim = false;
     std::size_t body_bytes = DurableFile::window_bytes;

@@ -70,6 +70,11 @@ def profile(rows, sync_threshold_us=2000):
             # after the request is on the path, not the whole prewrite.
             stage = row["storage"][-1]
             wait = stage["wait_to_collect_us"]
+            # Direct writes can move delay from fsync to the transfer.
+            # Always report the complete preparation interval as well.
+            costs["stage_us"].append(stage["stage_us"])
+            if "reserve_offset_us" in stage:
+                costs["prewrite_to_reserve_us"].append(stage["reserve_offset_us"])
             costs["prewrite_sync_us"].append(stage["intent_sync_us"])
             costs["wait_to_collect_us"].append(wait)
             costs["request_to_durable_us"].append(wait + row["collect_us"] + row["save_us"])
