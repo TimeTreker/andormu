@@ -80,6 +80,11 @@ struct ProcessLayout {
     bool stream_master_only = false; // narrow Master without changing child dispatcher masks
     std::optional<Time> restore_reply_poll_us{}; // standby Master only, inherits restore_poll_us
     bool stream_place_master_planner = false; // apply the Master mask before creating lookahead
+    std::set<std::string> stream_receipt_lanes{}; // at most one independent source lane per process
+    std::set<std::string> receipt_lanes() const {
+        if (stream_receipt_lane.empty()) return stream_receipt_lanes;
+        return {stream_receipt_lane};
+    }
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

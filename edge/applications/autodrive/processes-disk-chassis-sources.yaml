@@ -1,0 +1,35 @@
+apiVersion: andormu.edge/v1
+kind: Processes
+name: autodrive
+revision: 1
+spec:
+  # Fresh finite deployments only. Rolling and resumed clocks are unchanged.
+  finite_activation_lead_ms: 3
+  stream_order: start_limit
+  stream_tiebreak_lanes: [imu_io, chassis_io, gnss_io]
+  interior_poll_us: 200
+  interior_poll_lanes: [imu_io, chassis_io]
+  stream_receipt_lanes: [chassis_io, imu_io]
+  # Host trial on logical CPUs 12-19. Domain dispatchers keep the launcher mask.
+  stream_master_cpus: [16, 17, 18, 19]
+  stream_dispatcher_placement: master_only
+  stream_receipt_wake: timer
+  receipt_timer_spin_us: 60
+  planner_delay_us: 2500
+  planner_spacing_us: 10000
+  checkpoint_lanes: per_window
+  checkpoint_worker_planner: per_window
+  checkpoint_stage_us: 42500
+  checkpoint_poll_us: 340
+  checkpoint_reply_poll_us: 60
+  restore_poll_us: 1000
+  checkpoint_reserve_bytes: 4096
+  checkpoint_io: sealed_4k
+  standby_directory_sync: on_commit
+  standby_image_sync: on_commit
+  pool: {slots: 4096, slot_bytes: 1024}
+  # Localize vehicle status with all three consumers. IMU and GNSS share a dispatcher.
+  processes:
+    capture: [imu_io, gnss_io]
+    perception: [camera_io, lidar_io, image, cloud, inference, fusion]
+    driving: [chassis_io, pose, prediction, planner, controller]

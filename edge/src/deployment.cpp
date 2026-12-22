@@ -283,15 +283,18 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     for (const auto& lane : layout.interior_poll_lanes)
         if (!layout.interior_poll_us || !lanes.count(lane))
             return Diagnostic{Error::InvalidProgram,lane,"interior polling needs a positive budget and known lanes"};
+    if (!layout.stream_receipt_lane.empty() && !layout.stream_receipt_lanes.empty())
+        return Diagnostic{Error::InvalidProgram,{},"use one receipt lane setting"};
+    const auto priorities = layout.receipt_lanes();
     if (layout.receipt_poll_us<0 || layout.receipt_poll_us>1000 ||
-        layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && layout.stream_receipt_lane.empty()))
+        layout.receipt_poll_us>=shortest || (layout.receipt_poll_us && priorities.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt polling needs a lane and 0..1000 us inside the window"};
     if (layout.receipt_post_spin_us<0 || layout.receipt_post_spin_us>1000 ||
-        layout.receipt_post_spin_us>=shortest || (layout.receipt_post_spin_us && layout.stream_receipt_lane.empty()))
+        layout.receipt_post_spin_us>=shortest || (layout.receipt_post_spin_us && priorities.empty()))
         return Diagnostic{Error::InvalidProgram,{},"receipt post spin needs a lane and 0..1000 us inside the window"};
     if (layout.receipt_park_spin_us<0 || layout.receipt_park_spin_us>1000 ||
         layout.receipt_park_spin_us>=shortest ||
-        (layout.receipt_park_spin_us && (layout.stream_receipt_lane.empty() || layout.receipt_poll_us)))
+        (layout.receipt_park_spin_us && (priorities.empty() || layout.receipt_poll_us)))
         return Diagnostic{Error::InvalidProgram,{},"receipt park needs a lane, no receipt polling and 0..1000 us inside the window"};
     if (layout.poll_other_cpu && !layout.poll_after_claim)
         return Diagnostic{Error::InvalidProgram,{},"different CPU polling requires a claim"};
@@ -300,16 +303,16 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.receipt_wake!=ReceiptWake::Locked && layout.receipt_wake!=ReceiptWake::Unlocked &&
         layout.receipt_wake!=ReceiptWake::Timer)
         return Diagnostic{Error::InvalidProgram,{},"unknown receipt wake policy"};
-    if (layout.receipt_wake!=ReceiptWake::Locked && layout.stream_receipt_lane.empty())
+    if (layout.receipt_wake!=ReceiptWake::Locked && priorities.empty())
         return Diagnostic{Error::InvalidProgram,{},"wake policy requires a receipt lane"};
-    if (layout.release_source_peers && layout.stream_receipt_lane.empty())
+    if (layout.release_source_peers && priorities.empty())
         return Diagnostic{Error::InvalidProgram,{},"peer release requires a receipt lane"};
     if ((layout.release_only_on_timer || layout.release_only_on_signal) &&
         (!layout.release_mailbox_after_scheduler || layout.receipt_wake!=ReceiptWake::Timer ||
          (layout.release_only_on_timer && layout.release_only_on_signal)))
         return Diagnostic{Error::InvalidProgram,{},"select one mailbox condition with a receipt timer and deferred release"};
     if (layout.release_mailbox_after_scheduler &&
-        (layout.stream_receipt_lane.empty() || layout.receipt_wake==ReceiptWake::Unlocked))
+        (priorities.empty() || layout.receipt_wake==ReceiptWake::Unlocked))
         return Diagnostic{Error::InvalidProgram,{},"late mailbox release needs a locked or timed receipt lane"};
     if (layout.receipt_timer_spin_us<0 || layout.receipt_timer_spin_us>1000 ||
         layout.receipt_timer_spin_us>=shortest || (layout.receipt_timer_spin_us &&
@@ -321,18 +324,19 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     if (layout.receipt_wake==ReceiptWake::Timer && dag.graph.cpu.adaptive_wait &&
         dag.graph.cpu.adaptive_wait->max_polling_workers && !dag.graph.cpu.adaptive_wait->window_release_only)
         return Diagnostic{Error::InvalidProgram,{},"receipt timer conflicts with interior adaptive worker polling"};
-    if (!layout.stream_receipt_lane.empty()) {
-        if (!lanes.count(layout.stream_receipt_lane))
-            return Diagnostic{Error::InvalidProgram,{},"unknown receipt lane"};
+    std::set<std::string> priority_domains;
+    for (const auto& lane : priorities) {
+        if (!lanes.count(lane) || !priority_domains.insert(layout.processes.at(lane)).second)
+            return Diagnostic{Error::InvalidProgram,lane,"expected one known receipt lane per selected process"};
         for (const auto& t : dag.graph.tasks)
-            if (t.lane==layout.stream_receipt_lane && (!t.source || !t.inputs.empty()))
+            if (t.lane==lane && (!t.source || !t.inputs.empty()))
                 return Diagnostic{Error::InvalidProgram,t.path,"receipt priority requires a source lane"};
     }
     const auto& peer = layout.stream_peer_timer_lane;
     if (!peer.empty()) {
         if (layout.receipt_wake!=ReceiptWake::Timer || !lanes.count(peer) ||
-            peer==layout.stream_receipt_lane || layout.release_source_peers ||
-            layout.processes.at(peer)!=layout.processes.at(layout.stream_receipt_lane))
+            priorities.count(peer) || layout.release_source_peers ||
+            !priority_domains.count(layout.processes.at(peer)))
             return Diagnostic{Error::InvalidProgram,{},"peer timer needs another independent source in the receipt process"};
         for (const auto& t : dag.graph.tasks)
             if (t.lane==peer && (!t.source || !t.inputs.empty()))
@@ -351,7 +355,7 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         if (pair[0]==peer || pair[1]==peer)
             return Diagnostic{Error::InvalidProgram,{},"peer timer conflicts with a wake pair"};
         if ((layout.receipt_wake!=ReceiptWake::Locked || layout.release_mailbox_after_scheduler) &&
-            (pair[0]==layout.stream_receipt_lane || pair[1]==layout.stream_receipt_lane))
+            (priorities.count(pair[0]) || priorities.count(pair[1])))
             return Diagnostic{Error::InvalidProgram,{},"wake policy requires an independent receipt lane"};
         for (const auto& t : dag.graph.tasks)
             if ((t.lane==pair[0] || t.lane==pair[1]) && (!t.source || !t.inputs.empty()))
@@ -1067,8 +1071,11 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         rotation.polling.wake_pair = layout.stream_wake_pair;
         rotation.polling.deferred_pair = layout.deferred_pair;
         rotation.polling.timed_pair = layout.timed_pair;
-        rotation.polling.receipt_lane = layout.stream_receipt_lane;
-        rotation.polling.peer_timer_lane = layout.stream_peer_timer_lane;
+        // Each domain owns an independent scheduler, mailbox and timer.
+        for (const auto& lane : layout.receipt_lanes())
+            if (initial.lanes.count(lane)) rotation.polling.receipt_lane = lane;
+        if (initial.lanes.count(layout.stream_peer_timer_lane))
+            rotation.polling.peer_timer_lane = layout.stream_peer_timer_lane;
         rotation.polling.receipt_poll_us = layout.receipt_poll_us;
         rotation.polling.receipt_post_spin_us = layout.receipt_post_spin_us;
         rotation.polling.receipt_park_spin_us = layout.receipt_park_spin_us;
@@ -1274,7 +1281,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
                             "stream_exclude_dispatcher_lanes","stream_lane_cpus",
-                            "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
+                            "stream_receipt_lane","stream_receipt_lanes","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","receipt_timer_spin_us","stream_wake_pair_mode"});
@@ -1312,6 +1319,13 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["stream_receipt_lane"])
             layout.stream_receipt_lane = name(doc["spec"]["stream_receipt_lane"]);
+        if (auto lanes = doc["spec"]["stream_receipt_lanes"]) {
+            if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
+                return Diagnostic{Error::InvalidProgram,{},"expected a nonempty list of receipt lanes"};
+            for (const auto& lane : lanes)
+                if (!layout.stream_receipt_lanes.insert(name(lane)).second)
+                    return Diagnostic{Error::InvalidProgram,{},"duplicate receipt lane"};
+        }
         if (doc["spec"]["stream_peer_timer_lane"])
             layout.stream_peer_timer_lane = name(doc["spec"]["stream_peer_timer_lane"]);
         if (auto release = doc["spec"]["peer_mailbox_release"]) {

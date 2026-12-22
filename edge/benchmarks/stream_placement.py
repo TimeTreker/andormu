@@ -316,15 +316,20 @@ def verify(directory, batch, a, b, slow_us):
         raise ValueError("need both queue audits and a positive threshold")
     placement, policies, budgets, triggers = {}, {}, {}, {}
     require_load_trace = False
-    separated = set()
+    separated = {}
     for side, path in (("a", a), ("b", b)):
         raw = path.read_bytes()
         if sha(raw) != batch["inputs"][side+"_processes"]:
             raise ValueError("process layout hash mismatch")
         spec = yaml.load(raw, Loader=yaml.BaseLoader)["spec"]
         placement[side] = masks(spec, batch["cpus"])
-        if spec.get("stream_receipt_lane") in spec.get("stream_exclude_dispatcher_lanes", []):
-            separated.add(side)
+        selected = set(spec.get("stream_receipt_lanes", []))
+        if "stream_receipt_lane" in spec:
+            selected.add(spec["stream_receipt_lane"])
+        excluded = selected.intersection(spec.get("stream_exclude_dispatcher_lanes", []))
+        if excluded:
+            separated[side] = {i for i, name in enumerate(sorted(spec["processes"]), 1)
+                               if excluded.intersection(spec["processes"][name])}
         policies[side] = prepare_policy(spec)
         budgets[side] = load_policy(spec)
         triggers[side] = register_policy(spec)
@@ -334,7 +339,8 @@ def verify(directory, batch, a, b, slow_us):
     def check(index, rows):
         side = batch["runs"][index]["deployment"]
         if side in separated:
-            grants[side] += check_receipt_placement(rows, placement[side][0], set(batch["cpus"]))
+            affected = (row for row in rows if row[3]["domain"] in separated[side])
+            grants[side] += check_receipt_placement(affected, placement[side][0], set(batch["cpus"]))
 
     audit = check if separated and batch.get("audit_locks") else None
     if summarize(directory, batch, on_dispatch=audit) != batch["groups"]:

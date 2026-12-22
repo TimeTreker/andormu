@@ -281,7 +281,9 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [发布优先级](../applications/autodrive/processes-receipt.yaml)可独立指定 `stream_receipt_lane: chassis_io`。必须是已分配且全部任务均为无输入源的通道。仅对监督下运行的滚动进程生效。调度器按原入队顺序收取回执，处理超时事件后，在同一批终态通知中把此通道的成功任务前移。只能越过与其计划开始时刻相同的连续成功记录。不会越过失败、取消或其它时刻，也不会等它凑齐一批。每条通知仍先发布该记录再发送进度。最终报告保持原顺序。
 
-[锁外通知](../applications/autodrive/processes-receipt-unlock.yaml)可选 `stream_receipt_wake: unlocked`。省略或指定 `locked` 时保持原行为。启用时必须指定 `stream_receipt_lane`，该通道不能同时加入 `stream_wake_pair`。仅受监督的滚动调度器在完成该通道的授权和邮箱写入后，释放调度锁，发送独立通知并重新取锁。其他通道仍使用原通知顺序。该选项计入恢复签名。修改 `ProcessLayout` 与 `OpeningHandoff` 后需重编译调用方。
+[多个进程各选一条优先源](../applications/autodrive/processes-disk-chassis-sources.yaml)可用 `stream_receipt_lanes: [chassis_io, imu_io]`，与 `stream_receipt_lane` 二选一。列表必须非空，通道不能重复，同一进程至多一条，均须为无输入源。每个进程只对自己的通道执行相同的通知、投递和等待策略，不会共享邮箱、授权或时钟预算。各进程的轮询会同时消耗 CPU。`stream_peer_timer_lane` 仍限一条，必须和其中一条优先源同进程且为另一条独立源。列表顺序不影响恢复签名，单项列表兼容相同的旧式单通道配置。通道集合改变须重新建立检查点，调用方需重编。
+
+[锁外通知](../applications/autodrive/processes-receipt-unlock.yaml)可选 `stream_receipt_wake: unlocked`。省略或指定 `locked` 时保持原行为。启用时必须指定优先源，每条选中通道不能同时加入 `stream_wake_pair`。仅受监督的滚动调度器在完成该通道的授权和邮箱写入后，释放调度锁，发送独立通知并重新取锁。其他通道仍使用原通知顺序。该选项计入恢复签名。修改 `ProcessLayout` 与 `OpeningHandoff` 后需重编译调用方。
 
 [定时唤醒](../applications/autodrive/processes-receipt-timer.yaml)可改用 `stream_receipt_wake: timer`。要求独立的优先源通道。启用自适应工作线程轮询时须设置 `window_release_only: true`。此时窗首仅做自适应等待，窗内才使用独立定时器，同刻源定时等待也遵循该边界。见[车辆状态配置](../applications/autodrive/processes-disk-chassis-timer.yaml)。工作线程使用本窗原始单调时钟，阻塞到窗内预约时刻。只有在派发器写入邮箱时，工作线程仍登记着同一命令的到期等待，才省去这次通知。窗首、等待已撤销、等待其他命令或工作线程尚未就绪时仍按原路径通知。计时器不授予执行许可，取消、停止和关闭不依赖计时器到期。三种策略的恢复签名互不兼容。
 
@@ -421,7 +423,7 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 启用 `--activation --worker-queue` 的回执探针在每个域记录 `load_poll`。字段依次为域号、实际预算、首次选择非阻塞接收的时刻、首次因预算已用尽而选择常规等待的时刻。时刻相对运行原点，缺少时用 `-`。首窗和未启用的域预算为零，没有这两个时刻。非阻塞选择必须早于 Register 读钟加预算，回退可以等于截止时刻。若进入等待时预算已经用尽，仅记录回退。两列都来自原接收循环的决策点，无法据此断定系统调用在该时刻完成。重试和抢占均不重置预算。旧批次可以整批不含这一扩展。
 
-[派发器等待前短轮询](../applications/autodrive/processes-receipt-park.yaml)设置 `receipt_park_spin_us: 8`。默认 0，最大 1000 微秒且必须小于最短窗。正值需要指定 `stream_receipt_lane`，不能叠加 `receipt_poll_us`。配置计入恢复签名。选择该选项的进程在准备时分配一个独立条件变量和互斥量。调用方使用新头文件时需要重新编译。
+[派发器等待前短轮询](../applications/autodrive/processes-receipt-park.yaml)设置 `receipt_park_spin_us: 8`。默认 0，最大 1000 微秒且必须小于最短窗。正值需要指定优先源，不能叠加 `receipt_poll_us`。配置计入恢复签名。选择该选项的进程在准备时分配一个独立条件变量和互斥量。调用方使用新头文件时需要重新编译。
 
 派发器只在选定源命令仍在途且首次准备为后续预约定时等待时启用。预算从决定等待开始，止于预算到期、该命令槽尾、原唤醒目标和监督检查中的最早时刻。释放调度锁后短轮询中断标记，未中断则按原绝对时刻阻塞。首条回执（包括其他通道）和停止都在调度锁内设置中断标记。通知方经过独立互斥量，避免检查标记到进入等待之间漏掉通知。派发器先退出独立互斥区再取调度锁。不论提前中断、超时或伪唤醒，均回到原来的监督和收集流程，不提前派发，不重复获得轮询预算。
 
@@ -429,13 +431,13 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [工作线程投递重试](../applications/autodrive/processes-receipt-post.yaml)设置 `receipt_post_spin_us: 8`。允许 0 至 1000 微秒且必须小于最短窗，正值须指定优先源通道。该通道成功启动的任务在投递回执时先试取调度锁，失败后最多重试到配置上限或本槽原定结束时刻，两者取早。用完重试时间后仍需按原规则阻塞取得锁并记录真实完成时刻，超时和监督策略不变。未成功启动的任务不重试。默认 0 直接阻塞，非零值计入恢复签名。该项可能增加 CPU 占用，使用新头文件的调用方要重编。
 
-[定时邮箱](../applications/autodrive/processes-receipt-timer-gated.yaml)和[独立通知](../applications/autodrive/processes-receipt-split-gated.yaml)可设 `receipt_mailbox_release: after_scheduler`。默认为 `immediate`。选定的 `stream_receipt_lane` 必须是独立源，不能参与双通道唤醒或使用 `stream_receipt_wake: unlocked`。监督许可复核、输入冻结和在途登记仍在交接之前。选择此项时，派发器在下一次监督检查前先释放调度锁，再开放已授权的邮箱，仍按原规则通知工作线程。已经授权的命令不可撤回，领取仍受原时限约束。该选项计入恢复签名，使用新结构的调用方需重编。
+[定时邮箱](../applications/autodrive/processes-receipt-timer-gated.yaml)和[独立通知](../applications/autodrive/processes-receipt-split-gated.yaml)可设 `receipt_mailbox_release: after_scheduler`。默认为 `immediate`。每条选定通道必须是独立源，不能参与双通道唤醒或使用 `stream_receipt_wake: unlocked`。监督许可复核、输入冻结和在途登记仍在交接之前。选择此项时，派发器在下一次监督检查前先释放调度锁，再开放已授权的邮箱，仍按原规则通知工作线程。已经授权的命令不可撤回，领取仍受原时限约束。该选项计入恢复签名，使用新结构的调用方需重编。
 
 [按等待者选择](../applications/autodrive/processes-receipt-timer-matched.yaml)使用 `receipt_mailbox_release: after_scheduler_if_timed`，仅允许 `stream_receipt_wake: timer`。持有邮箱锁时确认工作线程正等待本次命令且预约已到，才先释放调度锁。首条、尚未登记、提前醒来或正在等待其他命令时沿用 `immediate` 并正常通知。两种释放策略不能混用检查点。
 
 [只对显式通知调整顺序](../applications/autodrive/processes-receipt-signaled.yaml)使用 `receipt_mailbox_release: after_scheduler_if_signaled`，同样要求独立源和 `stream_receipt_wake: timer`。在持有邮箱锁时检查本次命令。已有匹配的到期等待者时按原顺序开放邮箱，不必通知。其他情况包括首窗首条、等待撤销或等待另一条命令，先释放调度锁，再开放已授权邮箱并显式通知。目的在于减少回执线程被通知后立即竞争调度锁的情况。工作线程仍可能在通知返回前投递，派发器仍须监督后才能继续。选项计入恢复签名，默认 `immediate` 不变。直接构造 `ProcessLayout` 时需开启 `release_mailbox_after_scheduler`，`release_only_on_signal` 与 `release_only_on_timer` 互斥。使用新头文件需重编。
 
-[其他源的邮箱释放](../applications/autodrive/processes-receipt-timer-peers.yaml)通过 `peer_mailbox_release: after_scheduler` 开启，默认 `immediate`。需要指定 `stream_receipt_lane`。只在该通道存在的本地窗口内，对同进程其他无输入源的独立交接生效。先在原有锁和监督许可下冻结并登记，再释放调度锁，开放邮箱并通知。之后才做下一次监督检查。该策略不改变优先通道自身的释放设置，共用邮箱和配对交接仍走原路径。开启完整锁审计时，`peer_release` 记录窗内开放邮箱前的时刻，介于派发与领取之间且不晚于通知开始。该策略参与恢复签名，调用方需重编。
+[其他源的邮箱释放](../applications/autodrive/processes-receipt-timer-peers.yaml)通过 `peer_mailbox_release: after_scheduler` 开启，默认 `immediate`。需要指定优先源。只在该域的优先通道存在的本地窗口内，对同进程其他无输入源的独立交接生效。先在原有锁和监督许可下冻结并登记，再释放调度锁，开放邮箱并通知。之后才做下一次监督检查。该策略不改变优先通道自身的释放设置，共用邮箱和配对交接仍走原路径。开启完整锁审计时，`peer_release` 记录窗内开放邮箱前的时刻，介于派发与领取之间且不晚于通知开始。该策略参与恢复签名，调用方需重编。
 
 [同刻源定时等待](../applications/autodrive/processes-receipt-timer-coincident.yaml)可在 `stream_receipt_wake: timer` 下用 `stream_peer_timer_lane` 指定同一进程内另一条独立的无输入源通道。不能加入唤醒对或叠加 `peer_mailbox_release: after_scheduler`。按计划合并两个通道的预约时刻，仅在窗内同刻预约时为该源设置独立等待，允许不同开始上限和非相邻命令。提前量只适用于回执优先源。每项独立复核监督和取消。单项、窗首和等待者不匹配时照常通知。默认省略，指定后参与恢复签名。调用方需重新编译。
 

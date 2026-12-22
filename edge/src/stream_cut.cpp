@@ -161,9 +161,17 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("checkpoint-reserve-us");
         h.add(layout.checkpoint_reserve_us);
     }
-    if (!layout.stream_receipt_lane.empty()) {
-        h.add("stream-receipt-lane");
-        h.add(layout.stream_receipt_lane);
+    const auto priorities = layout.receipt_lanes();
+    if (!priorities.empty()) {
+        // Keep both spellings of a single lane compatible with old cuts.
+        if (priorities.size()==1) {
+            h.add("stream-receipt-lane");
+            h.add(*priorities.begin());
+        } else {
+            h.add("stream-receipt-lanes");
+            h.add(priorities.size());
+            for (const auto& lane : priorities) h.add(lane);
+        }
         h.add(layout.receipt_poll_us);
         if (layout.release_mailbox_after_scheduler) h.add("receipt-mailbox-after-scheduler");
         if (layout.release_only_on_timer) h.add("receipt-mailbox-timed-only");

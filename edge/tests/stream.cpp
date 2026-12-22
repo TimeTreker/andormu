@@ -922,6 +922,42 @@ void master_placement() {
     CHECK(failed(invoke(hooks),Error::InvalidProgram));
 }
 
+void independent_receipts() {
+    auto sources = dag;
+    sources.graph.tasks[1] = {"other","cpu",step,0,40000,50000,"Count",SourceClock{1,1},{}};
+    sources.operators = {{"sample","source"},{"other","source"}};
+    sources.graph.cpu.adaptive_wait = AdaptiveWait{10,100,1};
+    sources.graph.cpu.adaptive_wait->window_release_only = true;
+    auto selected = layout;
+    selected.stream_receipt_lanes = {"cpu","io"};
+    selected.receipt_wake = ReceiptWake::Timer;
+    selected.receipt_timer_spin_us = 60;
+    StreamHooks hooks;
+    hooks.audit_dispatch = true;
+    hooks.audit_locks = true;
+    hooks.retired = [&](Time,const DeploymentReport& frame) {
+        CHECK(frame.handoffs.size()==6);
+        for (const auto& [id,domain] : frame.runtime.domains) {
+            CHECK(domain.records.size()==3);
+            bool armed = false;
+            for (const auto& [key,r] : domain.records) {
+                const auto& sample = frame.handoffs.at(key);
+                CHECK(sample.receipt_poll.selected && sample.receipt_timer.budget_us==60);
+                CHECK(r.started && *r.started>=r.planned);
+                if (sample.receipt_timer.armed>=0) {
+                    CHECK(r.planned>frame.begin_us);
+                    armed = true;
+                }
+            }
+            CHECK(armed);
+        }
+        return true;
+    };
+    const auto result = deploy_stream(sources,registry(Fault::None),selected,{1,2,1,1},2,mock_codec(),hooks);
+    CHECK(std::get<StreamReport>(result).completed==12);
+    CHECK(failed(deploy_stream(dag,registry(Fault::None),selected,{1,2,1,1},2,mock_codec()),Error::InvalidProgram));
+}
+
 void stale_worker() {
     struct Pool : CpuExchange {
         std::optional<Time> published(const std::string&) const override { CHECK(false); return {}; }
@@ -998,6 +1034,7 @@ int main() {
         CHECK(!first && ran==2);
     }
     master_placement();
+    independent_receipts();
     stale_worker();
     capacity();
     handoff(false);

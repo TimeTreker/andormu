@@ -888,6 +888,7 @@ void dispatcher_preview(bool only=false) {
     selected.stream_master_cpus = {sched_getcpu()};
     CHECK(*selected.stream_master_cpus.begin()>=0);
     selected.stream_master_only = only;
+    selected.stream_receipt_lane = "writer";
     if (!only) {
         selected.stream_share_master_cpus = true;
         selected.stream_shared_dispatchers = {"one"};
@@ -914,6 +915,12 @@ void dispatcher_preview(bool only=false) {
         return standby.open(options,dag,candidate,next,{},state,expires,pool,&hot);
     };
     auto changed = selected;
+    changed.stream_receipt_lane.clear();
+    changed.stream_receipt_lanes = {"writer"};
+    CHECK(accepts(changed));
+    changed.stream_receipt_lanes.insert("reader");
+    CHECK(!accepts(changed));
+    changed = selected;
     if (only) {
         changed.stream_place_master_planner = true;
         CHECK(!accepts(changed));

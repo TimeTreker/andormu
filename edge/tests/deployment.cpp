@@ -148,6 +148,16 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(pair+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(
         parse("{x: [io], y: [cpu]}\n  stream_wake_pair: [io,cpu]")));
+    const std::string multi = "{x: [io], y: [cpu]}\n  stream_receipt_lanes: ";
+    auto many = std::get<ProcessLayout>(parse(multi+"[io,cpu]\n  stream_receipt_wake: timer"));
+    CHECK(many.receipt_lanes()==std::set<std::string>({"cpu","io"}));
+    for (auto value : {"[]","null","io","[missing]","[io,io]","[cpu]\n  stream_receipt_lane: io",
+                       "[io,cpu]\n  stream_receipt_wake: timer\n  stream_peer_timer_lane: cpu"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(multi+value)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_receipt_lanes: [io,cpu]")));
+    CHECK(std::get<ProcessLayout>(parse(
+        "{x: [io,cpu]}\n  stream_receipt_lanes: [io]\n  stream_receipt_wake: timer\n  stream_peer_timer_lane: cpu"
+    )).stream_peer_timer_lane=="cpu");
     const std::string preferred = "{x: [io,cpu]}\n  stream_receipt_lane: ";
     auto priority = std::get<ProcessLayout>(parse(preferred+"io\n  receipt_poll_us: 1000"));
     CHECK(priority.stream_receipt_lane=="io" && priority.receipt_poll_us==1000);
