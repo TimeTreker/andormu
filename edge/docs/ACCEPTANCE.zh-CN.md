@@ -325,6 +325,25 @@ do
 done
 ```
 
+### 固定竞争负载
+
+Linux 下 `stream_takeover.py --competitors N` 记录调用方可用逻辑 CPU 列表，在按编号排序的前 N 个 CPU 上各运行一个和 `stream_pressure.py` 相同的持续计算进程。每个竞争进程受父进程和 300 秒上限约束。启动后、每次探针结束时检查，失效则中止，不生成完整批次。显式 0 记录空竞争组，省略则保留旧格式。只固定本次注入的 CPU 竞争，其他主机负载、文件系统和设备状态不受控。不要跨不同竞争条件合并。
+
+```bash
+p=applications/autodrive
+dir=$(mktemp -d build/fixed-XXXXXXXX)
+taskset -c 12-19 python3 -B benchmarks/stream_takeover.py build/test_stream_takeover \
+  "$p"/{dag,deployment-window-brief,mock,processes-disk-chassis}.yaml \
+  --binary-b build/test_stream_takeover --alternate-processes "$p/processes-disk-chassis-retire.yaml" \
+  --competitors 4 --audit-parent --audit-master --directory "$dir" \
+  --mode hot --rounds 64 --max-first-start-us 1000 > "$dir/forward.jsonl"
+python3 -B benchmarks/stream_profiles.py review/fixed-planner.jsonl
+```
+
+[首组原始记录](../review/fixed-planner.jsonl)使用 `ece6e3c` 的 Release 探针，反向再跑一批交换两份 Processes 输入。后续固定负载对照默认同样采用 CPU 12–19、4 个竞争进程、100 ms 首窗磁盘热备和 1,000 µs 首启动上限。退出码 3 表示未全数达标。每批内部按布局和探针交错，合并时按布局摘要重新归组。
+
+[原配置](../applications/autodrive/processes-disk-chassis.yaml)与[逐窗回收 Master 规划线程并取消其提示](../applications/autodrive/processes-disk-chassis-retire.yaml)各 64 次，提交 35 → 31，按时接管 1 → 0。原配置车辆状态漏槽 45 次，36 次有工作线程领取失败记录，9 次在派发端。连续漏槽轮次 7 → 8。旧主退出前线程 2 → 1，退出墙钟中位值 1,979 → 1,837 µs，P95 为 3,481 → 3,717 µs。这里启用父线程等待与旧主占用采样，不能与关闭采样的批次做配对比较。测量保留组回收和持久化检查。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

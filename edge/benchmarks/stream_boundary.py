@@ -700,6 +700,15 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
         raise ValueError("expected positive sync threshold")
     records = map(json.loads, lines)
     for header in records:
+        if "fixed_load" in header:
+            load = header["fixed_load"]
+            if not isinstance(load, dict) or set(load) != {"cpus", "busy"}:
+                raise ValueError("invalid fixed load")
+            cpus, busy = load["cpus"], load["busy"]
+            if (not isinstance(cpus, list) or not cpus or not isinstance(busy, list) or
+                    any(type(cpu) is not int or cpu < 0 for cpu in cpus + busy) or
+                    cpus != sorted(set(cpus)) or busy != cpus[:len(busy)]):
+                raise ValueError("invalid fixed CPU set or competitors")
         count, limit = header["rounds"], header["max_first_start_us"]
         compare = "binary_b" in header["sha256"]
         alternate = "alternate_processes" in header["sha256"]
@@ -1069,6 +1078,8 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                 report["retiring_hints"] = [
                     dict(side=side, layout=layout, version=version, state=state, **exit_stats(rows))
                     for (side, layout, version, state), rows in sorted(by_hint.items())]
+        if "fixed_load" in header:
+            report["fixed_load"] = header["fixed_load"]
         yield report
 
 

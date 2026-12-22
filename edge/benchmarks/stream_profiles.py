@@ -57,6 +57,11 @@ def profile(rows):
         for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
             if row[field] >= 0:
                 costs[field].append(row[field])
+        for field in ("master_exit_us", "worker_reap_us"):
+            costs[field].append(row[field])
+        if "exit_usage" in row:
+            usage = row["exit_usage"]
+            costs["exit_cpu_us"].append(usage["after"]["cpu_us"] - usage["before"]["cpu_us"])
         if "storage" in row:
             # Account for a planner still staging at drain. Only the wait
             # after the request is on the path, not the whole prewrite.

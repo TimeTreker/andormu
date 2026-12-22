@@ -1,5 +1,6 @@
 """Exercise a pre-armed CPU stream on a specified filesystem. Host Mock only."""
 import argparse
+from contextlib import contextmanager
 from collections import Counter
 import hashlib
 import json
@@ -956,6 +957,45 @@ def trial(index, compare, alternate, mode=None):
             dict(group=group+1, side=side, layout=layout))
 
 
+@contextmanager
+def fixed_load(count):
+    """Run one bounded competitor on each selected CPU for the entire batch."""
+    if count is None:
+        yield {}, lambda: None
+        return
+    if __package__:
+        from .stream_pressure import BUSY
+    else:
+        from stream_pressure import BUSY
+    cpus = sorted(os.sched_getaffinity(0))
+    if not 0 <= count <= len(cpus):
+        raise ValueError("competitors must fit the caller's CPU set")
+    children = []
+
+    def verify():
+        if sorted(os.sched_getaffinity(0)) != cpus:
+            raise RuntimeError("takeover CPU set changed")
+        for cpu, child in children:
+            if child.poll() is not None or os.sched_getaffinity(child.pid) != {cpu}:
+                raise RuntimeError("takeover competitor lost or moved")
+
+    try:
+        for cpu in cpus[:count]:
+            child = subprocess.Popen([sys.executable, "-c", BUSY, str(cpu), str(os.getpid())],
+                                     stdout=subprocess.PIPE, text=True)
+            children.append((cpu, child))
+            if child.stdout.readline() != "ready\n":
+                raise RuntimeError("takeover competitor failed to start")
+        verify()
+        yield dict(fixed_load=dict(cpus=cpus, busy=cpus[:count])), verify
+    finally:
+        for _, child in children:
+            child.terminate()
+        for _, child in children:
+            child.wait(timeout=5)
+            child.stdout.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = ("binary", "dag", "deployment", "mock", "processes")
@@ -975,6 +1015,8 @@ def main():
                         help="trace final Stop and per-window duplicate close before checkpoint replies")
     parser.add_argument("--audit-master", action="store_true",
                         help="sample /proc before injected exit, charging this time to the observer")
+    parser.add_argument("--competitors", type=int,
+                        help="pin one busy process to each of the first N allowed CPUs (Linux)")
     parser.add_argument("--rounds", required=True, type=int)
     parser.add_argument("--max-first-start-us", required=True, type=int)
     args = parser.parse_args()
@@ -989,6 +1031,13 @@ def main():
     paths = {key: getattr(args, key).resolve(strict=True)
              for key in (*inputs, "binary_b", "alternate_processes") if getattr(args, key)}
 
+    if args.competitors is not None and not 0 <= args.competitors <= len(os.sched_getaffinity(0)):
+        parser.error("competitors must fit the caller's CPU set")
+    with fixed_load(args.competitors) as (load, verify):
+        return measure(args, paths, load, verify)
+
+
+def measure(args, paths, load, verify):
     def identity():
         return dict(sha256={key: hashlib.sha256(path.read_bytes()).hexdigest()
                             for key, path in paths.items()}, device=args.directory.stat().st_dev)
@@ -1010,7 +1059,7 @@ def main():
         env["EDGE_TAKEOVER_MASTER"] = "1"
     counts = Counter()
     passed = 0
-    print(json.dumps(dict(original, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
+    print(json.dumps(dict(original, **load, mode=args.mode, rounds=args.rounds, audit_master=args.audit_master,
                           audit_stops=args.audit_stops, audit_wait=args.audit_wait,
                           audit_parent=args.audit_parent,
                           max_first_start_us=args.max_first_start_us)), flush=True)
@@ -1020,6 +1069,7 @@ def main():
         command = [paths[binary], paths["dag"], paths["deployment"], paths["mock"], paths[processes]]
         probe = subprocess.run([*command, "--" + mode], capture_output=True,
                                text=True, timeout=12, env=env)
+        verify()
         if probe.stderr:
             print(probe.stderr, end="", file=sys.stderr)
         result = parse(probe.stdout, probe.returncode, args.max_first_start_us)

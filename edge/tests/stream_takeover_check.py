@@ -47,6 +47,24 @@ class Takeover(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 compare(lines[:2] + [" ".join(row)] + lines[3:], 12, 72500)
 
+    def test_fixed_load(self):
+        from stream_takeover import fixed_load
+        with patch("stream_takeover.os.sched_getaffinity", return_value={8, 10}):
+            for count in (-1, 3):
+                with self.assertRaises(ValueError), fixed_load(count):
+                    self.fail("invalid load")
+            with fixed_load(0) as (meta, check):
+                self.assertEqual(meta["fixed_load"], dict(cpus=[8, 10], busy=[]))
+                check()
+            with patch("stream_takeover.subprocess.Popen") as popen:
+                child = popen.return_value
+                child.stdout.readline.return_value = "ready\n"
+                child.poll.return_value = None
+                with self.assertRaisesRegex(RuntimeError, "lost or moved"), fixed_load(1):
+                    self.fail("wrong affinity accepted")
+                child.terminate.assert_called_once()
+                child.wait.assert_called_once()
+
     def test_comparison(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
@@ -676,11 +694,24 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["missed_slot_runs"], {
                 "group/a": dict(attempts=1, consecutive_attempts=1, longest=2)})
             self.assertEqual(result[key]["latency"]["save_us"]["n"], 7)
+            self.assertEqual(result[key]["latency"]["master_exit_us"], distribution([1100]*7))
+            self.assertEqual(result[key]["latency"]["worker_reap_us"], distribution([310]*7))
             # A legacy sample with no storage trace is not a zero wait.
             self.assertEqual(result[key]["latency"]["prewrite_sync_us"], distribution([20]))
             self.assertEqual(result[key]["latency"]["wait_to_collect_us"], distribution([5]))
             self.assertEqual(result[key]["latency"]["request_to_durable_us"], distribution([505]))
             self.assertNotIn("seal_sync_us", result[key]["latency"])
+        load = dict(cpus=[8, 9], busy=[8])
+        fixed = dict(header, fixed_load=load)
+        report, = summarize(map(json.dumps, [fixed, *rows, totals]))
+        self.assertEqual(report["fixed_load"], load)
+        for bad in (None, {}, dict(load, busy=[9]), dict(load, busy=[8, 8]),
+                    dict(load, cpus=[8, 8]), dict(load, cpus=[]), dict(cpus=[0], busy=[False])):
+            with self.assertRaises(ValueError):
+                list(summarize(map(json.dumps, [dict(header, fixed_load=bad), *rows, totals])))
+        for other in (header, dict(header, fixed_load=dict(load, busy=[]))):
+            with self.assertRaisesRegex(ValueError, "mixed captures"):
+                compare(map(json.dumps, [fixed, *rows, totals, other, *rows, totals]))
         for bad in (dict(header, device=2), dict(header, max_first_start_us=81),
                     dict(header, sha256=dict(header["sha256"], binary_b="other"))):
             with self.assertRaises(ValueError):
