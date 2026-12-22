@@ -613,6 +613,32 @@ done
 
 新增检查拒绝预同步晚于等待开始的记录。16 份历史归档中的 1784 条退出等待记录通过核验，其中 196 条附预同步时间。Release、ASan + UBSan、启用 CUDA 编译的主机回归各 75/75，排除硬件用例。增加统计后，三套构建的接管和恢复用例各复测 2/2，离线接管检查 53/53。
 
+### 只提前同步目录
+
+在相同的 4 进程固定负载下，比较[提交后同步镜像与目录](../applications/autodrive/processes-disk-chassis-bounded.yaml)与[只提前同步目录](../applications/autodrive/processes-disk-chassis-directory.yaml)。唯一变量是 `standby_image_sync` 从 `on_commit` 改到 `on_promotion`。取得独占租约后仍完成镜像同步与检查，未取消任何持久化屏障。
+
+[交错对照](../review/fixed-directory.jsonl)各 128 次，首窗提交 61 → 68 次，按时接管 3 → 1 次。旧主退出 P95 在两批分别为 3679 → 3771、2992 → 3446 µs。合并同配置按提交统计如下。预同步只在收到提示并实际执行时计入。
+
+| 指标，µs | 镜像和目录均提前 | 只提前同步目录 |
+|---|---:|---:|
+| 预同步样本数 | 59 | 67 |
+| 预同步中位 / P95 | 1551 / 2748 | 1193 / 3290 |
+| 预同步与旧主退出重叠 P95 | 2748 | 3281 |
+| 旧主退出 P95 | 3487 | 3514 |
+| 工作进程回收 P95 | 1099 | 1418 |
+| 整组退出 P95 | 3589 | 3767 |
+| 请求至持久化 P95 | 1734 | 1946 |
+
+[只提前同步目录的独立验收](../review/fixed-directory-gate.jsonl)中，32 次未到注入点，32 次已注入，1 次按时接管。其余首次耗尽余量的阶段为旧主退出 21、工作进程回收 1、提升身份核对 2、提升加载 2、意图 5。启动上限仍为 1000 µs。预写、正文、封存同步在 32 次提交中均未达到 2 ms。备组意图目录同步只有 6 个样本。虽然提前同步的中位耗时下降，退出及整组回收 P95 仍回退，不推荐切换。不同时间段的独立验收不能直接作为 A/B 对照。
+
+复核命令在 Edge 目录执行。前两条验证原始记录并按配置摘要重新分组。未全部通过时返回 3。最后一条运行离线测试。
+
+```sh
+python3 -B benchmarks/stream_profiles.py review/fixed-directory.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-pairwait.jsonl
+python3 -B tests/stream_takeover_check.py
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
