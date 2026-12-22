@@ -340,6 +340,10 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         const int cpu = sched_getcpu();
         CHECK(cpu>=0);
         groups.stream_lane_cpus["writer"] = {cpu};
+        if (renew && planner) {
+            groups.stream_master_only = true;
+            groups.stream_master_cpus = {cpu};
+        }
         auto factory = [mixed,renew,planner,cpu](const PeriodicTask& t) {
             return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew,planner,
                                                   t.lane=="writer" ? cpu : -1);
@@ -869,15 +873,18 @@ void hot_standby(Time restore_poll_us=0) {
     CHECK(point && point->previous.version==next.version+1 && point->next_begin_us==3*dag.window_us);
 }
 
-void dispatcher_preview() {
+void dispatcher_preview(bool only=false) {
     using namespace std::chrono;
     Directory dir;
     auto selected = layout;
     selected.stream_master_cpus = {sched_getcpu()};
     CHECK(*selected.stream_master_cpus.begin()>=0);
-    selected.stream_share_master_cpus = true;
-    selected.stream_shared_dispatchers = {"one"};
-    selected.stream_exclude_dispatcher_lanes = {"writer"};
+    selected.stream_master_only = only;
+    if (!only) {
+        selected.stream_share_master_cpus = true;
+        selected.stream_shared_dispatchers = {"one"};
+        selected.stream_exclude_dispatcher_lanes = {"writer"};
+    }
     selected.stream_load_poll_us = 200;
     selected.stream_load_poll_processes = {"two"};
     selected.stream_register_poll_us = 500;
@@ -899,6 +906,11 @@ void dispatcher_preview() {
         return standby.open(options,dag,candidate,next,{},state,expires,pool,&hot);
     };
     auto changed = selected;
+    if (only) {
+        changed.stream_master_only = false;
+        CHECK(!accepts(changed) && accepts(selected));
+        return;
+    }
     changed.register_poll_after_first = false;
     CHECK(!accepts(changed));
     changed = selected;
@@ -1680,6 +1692,7 @@ int main(int argc,char** argv) {
     takeover();
     hot_standby();
     dispatcher_preview();
+    dispatcher_preview(true);
     prepared_marker(false);
     prepared_marker(true);
     expired_promotion();

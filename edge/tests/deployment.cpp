@@ -304,6 +304,14 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(sharing+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_dispatcher_placement: shared")));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: separate")));
+    const auto alone = sharing+"master_only";
+    CHECK(std::get<ProcessLayout>(parse(alone)).stream_master_only);
+    CHECK(std::get<ProcessLayout>(parse(alone+"\n  checkpoint_lanes: per_window"
+                                             "\n  checkpoint_worker_planner: per_window")).stream_master_only);
+    for (auto bad : {"stream_shared_dispatchers: [x]","stream_separate_dispatchers: [x]",
+                     "stream_exclude_dispatcher_lanes: [cpu]","stream_master_cpu: 0"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(alone+"\n  "+bad)));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: master_only")));
     const auto subset = sharing+"shared\n  stream_shared_dispatchers: ";
     CHECK(std::get<ProcessLayout>(parse(sharing+"shared")).stream_shared_dispatchers.empty());
     CHECK(std::get<ProcessLayout>(parse(subset+"[y]")).stream_shared_dispatchers==std::set<std::string>{"y"});

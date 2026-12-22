@@ -350,6 +350,25 @@ python3 -B benchmarks/stream_profiles.py review/fixed-planner.jsonl
 
 [同一二进制的交叉对照](../review/fixed-lane.jsonl)中，车辆状态连续漏槽轮次 4 → 3，最长连续 5 → 4，总事件 33 → 31，IMU 总事件 54 → 52。提交 63 → 59，按时 1 → 2。收集 P95 为 711 → 659，Master 退出 P95 为 3,223 → 3,280，请求至持久化 P95 为 3,402 → 3,865。差异较小，不能证明持续改善。
 
+### Master 独立放置
+
+[双通道分组试验](../review/fixed-split.jsonl)尝试在原配置上将[车辆状态移至 CPU 18、19，IMU 移至 CPU 16、17](../applications/autodrive/processes-disk-chassis-split.yaml)。每侧 96 次。连续漏槽的轮次分别从 2 增至 10、从 4 增至 19。提交 58 → 41，按时均为 1。减少调度器可选 CPU 在本次负载下有明显代价，保留作反例。
+
+[仅调整 Master 的对照](../review/fixed-master.jsonl)仍以[原配置](../applications/autodrive/processes-disk-chassis.yaml)为基线。[新配置](../applications/autodrive/processes-disk-chassis-master.yaml)只把主备 Master 的调度线程限制到 CPU 16–19，其余线程仍可用 CPU 12–19。两侧都采用原 DAG、相同的构建和磁盘，关闭父进程和占用采样。每侧 128 次。Master 退出从退出前最后一次读钟计至父进程回收旧主，包括父进程唤醒等待，不含后续工作组回收。下表给出到达提交的样本，单位为 µs。
+
+| 指标 | 原配置 | Master 独立放置 |
+|---|---:|---:|
+| 车辆状态连续漏槽轮次 / 最长连续槽数 | 7 / 6 | 6 / 6 |
+| IMU 连续漏槽轮次 / 最长连续槽数 | 3 / 9 | 10 / 13 |
+| 提交 / 按时接管 | 77 / 1 | 76 / 4 |
+| 退出中位 / P95 | 2247 / 3434 | 2161.5 / 3541 |
+| 正文同步 P95 / 最大 | 712 / 1681 | 509 / 836 |
+| 封存同步 P95 / 最大 | 297 / 1118 | 294 / 315 |
+| 保存 P95 / 最大 | 1338 / 2768 | 924 / 1193 |
+| 请求至持久化 P95 / 最大 | 2327 / 6603 | 1691 / 4194 |
+
+连续漏槽统计覆盖每侧全部 128 次。退出中位略降，P95 上升。保存尾部缩短，但 IMU 回退。备组目录同步只观测到 8 和 14 次，最大值 1016 → 1854 µs。保留为实验配置。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

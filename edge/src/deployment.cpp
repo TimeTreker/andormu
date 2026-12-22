@@ -123,12 +123,15 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidGraph,{},"process revision mismatch"};
     // A recreated thread inherits the dispatcher's *current* scheduling
     // context. Do not silently narrow its mask or inherit RT priority.
-    if (layout.checkpoint_worker_planner_per_window &&
-        (dag.graph.cpu.dispatcher || layout.stream_master_cpu || !layout.stream_master_cpus.empty()))
+    const bool placed_dispatchers = dag.graph.cpu.dispatcher || layout.stream_master_cpu ||
+                                    (!layout.stream_master_cpus.empty() && !layout.stream_master_only);
+    if (layout.stream_master_only && (layout.stream_master_cpus.empty() || layout.stream_share_master_cpus ||
+        !layout.stream_separate_dispatchers.empty() || !layout.stream_shared_dispatchers.empty()))
+        return Diagnostic{Error::InvalidProgram,{},"master_only requires only a stream Master CPU set"};
+    if (layout.checkpoint_worker_planner_per_window && placed_dispatchers)
         return Diagnostic{Error::InvalidProgram,{},"per-window worker planner needs unplaced dispatchers"};
     if (layout.checkpoint_lanes_per_window &&
-        (dag.graph.cpu.dispatcher || layout.stream_master_cpu || !layout.stream_master_cpus.empty() ||
-         !layout.stream_notify_after_ready.empty() || !layout.stream_start_on_dispatch.empty()))
+        (placed_dispatchers || !layout.stream_notify_after_ready.empty() || !layout.stream_start_on_dispatch.empty()))
         return Diagnostic{Error::InvalidProgram,{},"per-window lanes need unplaced dispatchers and cold Ready"};
     if (layout.finite_activation_lead_ms<1 || layout.finite_activation_lead_ms>50)
         return Diagnostic{Error::InvalidProgram,{},"finite activation lead must be 1..50 ms"};
@@ -149,7 +152,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
          (dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu)))
         return Diagnostic{Error::InvalidProgram,{},"shared stream CPUs require one unambiguous dispatcher mask"};
     for (int cpu : layout.stream_master_cpus)
-        if (cpu<0 || cpu>=CPU_SETSIZE || (dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu==cpu))
+        if (cpu<0 || cpu>=CPU_SETSIZE ||
+            (!layout.stream_master_only && dag.graph.cpu.dispatcher && dag.graph.cpu.dispatcher->cpu==cpu))
             return Diagnostic{Error::InvalidProgram,{},"invalid or conflicting CPU in stream Master set"};
     const auto shortest = dag.window_us-layout.handoff_advance_us;
     if (layout.planner_delay_us<0 || layout.planner_delay_us>=shortest)
@@ -988,7 +992,8 @@ public:
         if (!current(inherited)) return false;
         CPU_AND(&intersection,&inherited,&selected);
         return CPU_EQUAL(&intersection,&selected) &&
-               ((layout.stream_share_master_cpus && layout.stream_exclude_dispatcher_lanes.empty()) ||
+               (layout.stream_master_only ||
+                (layout.stream_share_master_cpus && layout.stream_exclude_dispatcher_lanes.empty()) ||
                 !CPU_EQUAL(&selected,&inherited));
     }
     bool enter() {
@@ -1005,7 +1010,7 @@ public:
     // Run after launching workers and lookahead. Never expand the child
     // dispatcher's current mask or overwrite an explicit dispatcher CPU.
     static bool place_dispatcher(const ProcessLayout& layout,const std::string& process) {
-        if (!layout.stream_master_cpu && layout.stream_master_cpus.empty()) return true;
+        if (layout.stream_master_only || (!layout.stream_master_cpu && layout.stream_master_cpus.empty())) return true;
         const auto& targets = layout.stream_share_master_cpus ?
             layout.stream_shared_dispatchers : layout.stream_separate_dispatchers;
         // Unselected domains retain their full inherited mask, including
@@ -1478,8 +1483,9 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto policy = doc["spec"]["stream_dispatcher_placement"]) {
             const auto mode = name(policy);
-            if (layout.stream_master_cpus.empty() || (mode!="shared" && mode!="separate"))
-                return Diagnostic{Error::InvalidProgram,{},"expected shared or separate with stream_master_cpus"};
+            if (layout.stream_master_cpus.empty() || (mode!="shared" && mode!="separate" && mode!="master_only"))
+                return Diagnostic{Error::InvalidProgram,{},"expected shared, separate or master_only with stream_master_cpus"};
+            layout.stream_master_only = mode=="master_only";
             layout.stream_share_master_cpus = mode=="shared";
         }
         for (const auto& [key,names] : {
@@ -1649,6 +1655,16 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         timeout<=lead || timeout.count()>INT_MAX)
         return Diagnostic{Error::InvalidProgram,{},"stream arguments"};
     if (auto d = placement(dag,layout)) return *d;
+    // Reject unreachable worker masks before staging a checkpoint or
+    // invoking any operator. Each parked thread verifies its own mask too.
+    if (!layout.stream_lane_cpus.empty()) {
+        cpu_set_t allowed{};
+        if (sched_getaffinity(0,sizeof(allowed),&allowed))
+            return Diagnostic{Error::WorkerUnavailable,{},"cannot read stream launcher CPU set"};
+        for (const auto& [lane,cpus] : layout.stream_lane_cpus)
+            for (int cpu : cpus) if (!CPU_ISSET(cpu,&allowed))
+                return Diagnostic{Error::WorkerUnavailable,lane,"stream lane CPU outside launcher set"};
+    }
     const bool place_master = layout.stream_master_cpu || !layout.stream_master_cpus.empty();
     if (place_master && !placement_guard.available(layout))
         return Diagnostic{Error::WorkerUnavailable,{},"unavailable stream Master or dispatcher CPU set"};

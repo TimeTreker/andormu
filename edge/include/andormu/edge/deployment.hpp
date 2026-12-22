@@ -77,6 +77,7 @@ struct ProcessLayout {
     bool checkpoint_worker_planner_per_window = false; // join worker lookahead before snapshot
     std::optional<Time> checkpoint_reply_poll_us{}; // Master only, inherits checkpoint_poll_us when omitted
     std::map<std::string,std::set<int>> stream_lane_cpus{}; // exact worker masks, applied on every start
+    bool stream_master_only = false; // narrow Master without changing child dispatcher masks
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

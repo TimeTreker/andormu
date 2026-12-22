@@ -747,6 +747,12 @@ void master_placement() {
         CHECK(sched_getaffinity(0,sizeof(after),&after)==0 && CPU_EQUAL(&inherited,&after));
         return result;
     };
+    for (int n=0;n<CPU_SETSIZE;++n) if (!CPU_ISSET(n,&inherited)) {
+        configured.stream_lane_cpus["io"] = {cpu,n};
+        CHECK(failed(invoke({}),Error::WorkerUnavailable));
+        configured.stream_lane_cpus.clear();
+        break;
+    }
     auto conflict = dag;
     conflict.graph.cpu.dispatcher = ThreadSchedule{};
     conflict.graph.cpu.dispatcher->cpu = cpu;
@@ -785,6 +791,12 @@ void master_placement() {
     CHECK(failed(invoke({}),Error::WorkerUnavailable));
     configured.stream_share_master_cpus = true;
     CHECK(std::holds_alternative<StreamReport>(invoke({}))); // entire inherited mask is legal
+    configured.stream_master_only = true;
+    CHECK(failed(invoke({}),Error::InvalidProgram));
+    configured.stream_share_master_cpus = false;
+    CHECK(std::holds_alternative<StreamReport>(invoke({})));
+    configured.stream_master_only = false;
+    configured.stream_share_master_cpus = true;
     configured.stream_exclude_dispatcher_lanes = {"io"};
     CHECK(failed(invoke({}),Error::WorkerUnavailable));
     configured.stream_exclude_dispatcher_lanes.clear();
@@ -868,6 +880,21 @@ void master_placement() {
         };
         CHECK(std::holds_alternative<StreamReport>(invoke(hooks)) && count==2);
     }
+    configured.stream_shared_dispatchers.clear();
+    configured.stream_share_master_cpus = false;
+    configured.stream_master_only = true;
+    configured.stream_master_cpus = {cpu};
+    hooks.retired = [&](Time,const DeploymentReport& frame) {
+        cpu_set_t current{};
+        CHECK(sched_getaffinity(0,sizeof(current),&current)==0 && CPU_COUNT(&current)==1);
+        CHECK(CPU_ISSET(cpu,&current));
+        for (const auto& [id,pid] : frame.children) {
+            (void)id;
+            CHECK(sched_getaffinity(pid,sizeof(current),&current)==0 && CPU_EQUAL(&current,&inherited));
+        }
+        return true;
+    };
+    CHECK(std::holds_alternative<StreamReport>(invoke(hooks)));
     hooks.retired = [](Time,const DeploymentReport&)->bool { throw 1; };
     CHECK(failed(invoke(hooks),Error::CallbackFailed));
 }
