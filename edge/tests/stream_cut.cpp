@@ -84,13 +84,14 @@ std::string ticks(const Directory& dir) {
 // only bindings that actually ran, since a successor can already be bound.
 class BindingProbe final : public Operator, public Checkpointable {
     bool opt_in, expected, renew, prebind;
+    int worker_cpu;
     std::optional<std::weak_ptr<int>> planner;
     std::weak_ptr<int> lane;
     std::weak_ptr<int> last;
     Time boundary = -1;
 public:
-    BindingProbe(bool allow,bool retained,bool once=false,bool plan=false)
-        : opt_in(allow),expected(retained),renew(once),prebind(plan) {}
+    BindingProbe(bool allow,bool retained,bool once=false,bool plan=false,int cpu=-1)
+        : opt_in(allow),expected(retained),renew(once),prebind(plan),worker_cpu(cpu) {}
     bool can_prebind() const override { return prebind; }
     bool can_checkpoint_bound() const override { return opt_in; }
     CpuCallback bind(const Task& task) override {
@@ -99,6 +100,11 @@ public:
             planner = owner;
         }
         return [this,token=std::make_shared<int>()](const CpuCall& call) {
+            if (worker_cpu>=0) {
+                cpu_set_t actual{};
+                CHECK(sched_getaffinity(0,sizeof(actual),&actual)==0);
+                CHECK(CPU_COUNT(&actual)==1 && CPU_ISSET(worker_cpu,&actual));
+            }
             // Observe thread lifetime without relying on recycled TIDs.
             thread_local auto identity = std::make_shared<int>();
             if (call.boundary_us!=boundary) {
@@ -331,8 +337,12 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         OperatorRegistry ops;
         groups.checkpoint_lanes_per_window = renew;
         groups.checkpoint_worker_planner_per_window = planner;
-        auto factory = [mixed,renew,planner](const PeriodicTask& t) {
-            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew,planner);
+        const int cpu = sched_getcpu();
+        CHECK(cpu>=0);
+        groups.stream_lane_cpus["writer"] = {cpu};
+        auto factory = [mixed,renew,planner,cpu](const PeriodicTask& t) {
+            return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew,planner,
+                                                  t.lane=="writer" ? cpu : -1);
         };
         CHECK(!ops.add("source",{{},"Value"},factory));
         CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
@@ -895,6 +905,9 @@ void dispatcher_preview() {
     changed.stream_load_poll_processes = {"one"};
     CHECK(!accepts(changed));
     changed.stream_load_poll_processes.clear();
+    CHECK(!accepts(changed));
+    changed = selected;
+    changed.stream_lane_cpus["reader"] = selected.stream_master_cpus;
     CHECK(!accepts(changed));
     changed = selected;
     changed.stream_exclude_dispatcher_lanes.clear();

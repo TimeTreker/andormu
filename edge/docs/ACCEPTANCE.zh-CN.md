@@ -344,6 +344,12 @@ python3 -B benchmarks/stream_profiles.py review/fixed-planner.jsonl
 
 [原配置](../applications/autodrive/processes-disk-chassis.yaml)与[逐窗回收 Master 规划线程并取消其提示](../applications/autodrive/processes-disk-chassis-retire.yaml)各 64 次，提交 35 → 31，按时接管 1 → 0。原配置车辆状态漏槽 45 次，36 次有工作线程领取失败记录，9 次在派发端。连续漏槽轮次 7 → 8。旧主退出前线程 2 → 1，退出墙钟中位值 1,979 → 1,837 µs，P95 为 3,481 → 3,717 µs。这里启用父线程等待与旧主占用采样，不能与关闭采样的批次做配对比较。测量保留组回收和持久化检查。
 
+### 工作线程的 CPU 集合
+
+在 [车辆状态同进程布局](../applications/autodrive/processes-disk-chassis.yaml)上只给车辆状态工作线程配置 [CPU 16–19](../applications/autodrive/processes-disk-chassis-fixed.yaml)，派发线程、其他通道和规划线程都保留原设置。没有独占 CPU。按上一节的命令更换两份 Processes，去掉两个审计参数，每批 96 次，正反各一批。以下每侧 96 次，延迟单位为 µs。
+
+[同一二进制的交叉对照](../review/fixed-lane.jsonl)中，车辆状态连续漏槽轮次 4 → 3，最长连续 5 → 4，总事件 33 → 31，IMU 总事件 54 → 52。提交 63 → 59，按时 1 → 2。收集 P95 为 711 → 659，Master 退出 P95 为 3,223 → 3,280，请求至持久化 P95 为 3,402 → 3,865。差异较小，不能证明持续改善。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

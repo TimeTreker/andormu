@@ -237,6 +237,15 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         for (const auto& process : *subset)
             if (!names.count(process))
                 return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto& [lane,cpus] : layout.stream_lane_cpus) {
+        const auto worker = dag.graph.cpu.workers.find(lane);
+        if (!lanes.count(lane) || cpus.empty() || layout.stream_exclude_dispatcher_lanes.count(lane) ||
+            (worker!=dag.graph.cpu.workers.end() && worker->second.cpu))
+            return Diagnostic{Error::InvalidProgram,lane,"expected one CPU placement per known stream lane"};
+        for (int cpu : cpus)
+            if (cpu<0 || cpu>=CPU_SETSIZE)
+                return Diagnostic{Error::InvalidProgram,lane,"invalid stream lane CPU"};
+    }
     for (const auto& lane : layout.stream_exclude_dispatcher_lanes) {
         if (!layout.stream_share_master_cpus || !lanes.count(lane) ||
             (!layout.stream_shared_dispatchers.empty() &&
@@ -1073,14 +1082,22 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
         }
         const bool renew = cut && layout.checkpoint_lanes_per_window;
-        auto start_lanes = [&] {
-            return rotation.team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
-                                       layout.stream_start_on_dispatch.count(initial.name)!=0,renew);
+        auto start_lanes = [&]() -> std::optional<Diagnostic> {
+            using Mask = detail::WindowTeam::CpuMask;
+            auto& team = rotation.team;
+            if (auto d = team.start(local,layout.stream_notify_after_ready.count(initial.name)!=0,
+                                    layout.stream_start_on_dispatch.count(initial.name)!=0,renew)) return d;
+            // Every new thread starts parked. Verify its mask before any
+            // assignment, including when a checkpoint retires the old team.
+            for (const auto& [lane,cpus] : layout.stream_lane_cpus)
+                if (initial.lanes.count(lane))
+                    if (auto d = team.place_worker(lane,cpus,Mask::Include)) return d;
+            for (const auto& lane : layout.stream_exclude_dispatcher_lanes)
+                if (initial.lanes.count(lane))
+                    if (auto d = team.place_worker(lane,layout.stream_master_cpus,Mask::Exclude)) return d;
+            return {};
         };
         if (auto d = start_lanes()) return d;
-        for (const auto& lane : layout.stream_exclude_dispatcher_lanes)
-            if (initial.lanes.count(lane))
-                if (auto d = rotation.team.exclude_cpus(lane,layout.stream_master_cpus)) return d;
         // Admission must sample the dispatcher's current CPU set. A cold-only
         // operator must never bind before its checkpoint state is settled.
         bool prebind = !dag.graph.cpu.admission;
@@ -1246,7 +1263,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
                             "stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
-                            "stream_exclude_dispatcher_lanes",
+                            "stream_exclude_dispatcher_lanes","stream_lane_cpus",
                             "stream_receipt_lane","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1433,6 +1450,22 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (!lanes.IsSequence() || !lanes.size() || lanes.size()>dag.graph.tasks.size())
                 return Diagnostic{Error::InvalidProgram,{},"expected nonempty subset of lanes"};
             for (const auto& lane : lanes) layout.stream_tiebreak_lanes.push_back(name(lane));
+        }
+        if (auto masks = doc["spec"]["stream_lane_cpus"]) {
+            if (!masks.IsMap() || !masks.size() || masks.size()>dag.graph.tasks.size())
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty stream lane CPU map"};
+            for (const auto& item : masks) {
+                const auto lane = name(item.first);
+                const auto cpus = item.second;
+                auto [it,added] = layout.stream_lane_cpus.try_emplace(lane);
+                if (!added || !cpus.IsSequence() || !cpus.size() || cpus.size()>CPU_SETSIZE)
+                    return Diagnostic{Error::InvalidProgram,lane,"expected unique lane and nonempty CPU list"};
+                for (const auto& value : cpus) {
+                    const auto cpu = integer(value,"stream_lane_cpus",0);
+                    if (cpu>=CPU_SETSIZE || !it->second.insert(static_cast<int>(cpu)).second)
+                        return Diagnostic{Error::InvalidProgram,lane,"invalid or repeated lane CPU"};
+                }
+            }
         }
         if (auto cpus = doc["spec"]["stream_master_cpus"]) {
             if (!cpus.IsSequence() || !cpus.size() || cpus.size()>CPU_SETSIZE)

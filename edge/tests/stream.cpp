@@ -807,6 +807,15 @@ void master_placement() {
     CHECK(!checked.add("consumer",{{{"in","Count"}},"Result"},verify));
     const auto separated = deploy_stream(dag,checked,configured,{1,2,1,1},2,mock_codec());
     CHECK(std::get<StreamReport>(separated).completed==10);
+    auto chosen = configured;
+    for (int n=0;n<CPU_SETSIZE;++n)
+        if (CPU_ISSET(n,&remaining)) chosen.stream_lane_cpus["io"].insert(n);
+    CHECK(failed(deploy_stream(dag,checked,chosen,{1,2,1,1},2,mock_codec()),Error::InvalidProgram));
+    chosen.stream_exclude_dispatcher_lanes.clear();
+    CHECK(failed(deploy_stream(pinned,checked,chosen,{1,2,1,1},2,mock_codec()),Error::InvalidProgram));
+    CHECK(std::get<StreamReport>(deploy_stream(dag,checked,chosen,{1,2,1,1},2,mock_codec())).completed==10);
+    chosen.stream_lane_cpus.at("io").clear();
+    CHECK(failed(deploy_stream(dag,checked,chosen,{1,2,1,1},2,mock_codec()),Error::InvalidProgram));
     configured.stream_exclude_dispatcher_lanes.clear();
     configured.stream_shared_dispatchers.clear();
     auto outside = conflict;

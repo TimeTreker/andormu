@@ -73,24 +73,30 @@ void WindowTeam::retire() {
     warmed = false;
 }
 
-std::optional<Diagnostic> WindowTeam::exclude_cpus(const std::string& lane,const std::set<int>& excluded) {
+std::optional<Diagnostic> WindowTeam::place_worker(const std::string& lane,const std::set<int>& cpus,
+                                                   CpuMask mode) {
 #ifdef __linux__
     auto target = workers.at(lane).thread.native_handle();
     cpu_set_t allowed{}, applied{};
     if (pthread_getaffinity_np(target,sizeof(allowed),&allowed))
         return Diagnostic{Error::WorkerUnavailable,lane,"cannot read worker CPU set"};
-    for (int cpu : excluded) {
+    auto wanted = allowed;
+    if (mode==CpuMask::Include) CPU_ZERO(&wanted);
+    for (int cpu : cpus) {
         if (cpu<0 || cpu>=CPU_SETSIZE)
-            return Diagnostic{Error::InvalidProgram,lane,"invalid dispatcher CPU"};
-        CPU_CLR(cpu,&allowed);
+            return Diagnostic{Error::InvalidProgram,lane,"invalid worker CPU"};
+        if (mode==CpuMask::Exclude) CPU_CLR(cpu,&wanted);
+        else if (CPU_ISSET(cpu,&allowed)) CPU_SET(cpu,&wanted);
+        else return Diagnostic{Error::WorkerUnavailable,lane,"worker CPU outside inherited set"};
     }
-    if (!CPU_COUNT(&allowed) || pthread_setaffinity_np(target,sizeof(allowed),&allowed) ||
-        pthread_getaffinity_np(target,sizeof(applied),&applied) || !CPU_EQUAL(&allowed,&applied))
-        return Diagnostic{Error::WorkerUnavailable,lane,"cannot separate worker from shared dispatcher"};
+    if (!CPU_COUNT(&wanted) || pthread_setaffinity_np(target,sizeof(wanted),&wanted) ||
+        pthread_getaffinity_np(target,sizeof(applied),&applied) || !CPU_EQUAL(&wanted,&applied))
+        return Diagnostic{Error::WorkerUnavailable,lane,"cannot install exact worker CPU set"};
     return {};
 #else
-    (void)excluded;
-    return Diagnostic{Error::WorkerUnavailable,lane,"worker CPU exclusion requires Linux"};
+    (void)cpus;
+    (void)mode;
+    return Diagnostic{Error::WorkerUnavailable,lane,"worker CPU placement requires Linux"};
 #endif
 }
 

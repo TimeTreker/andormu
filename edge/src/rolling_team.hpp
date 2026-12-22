@@ -92,7 +92,8 @@ public:
     // state, but require a fresh startup barrier on the next window.
     void retire();
     // Startup only, after explicit worker settings, before the first submission.
-    std::optional<Diagnostic> exclude_cpus(const std::string& lane,const std::set<int>& excluded);
+    enum class CpuMask { Include, Exclude };
+    std::optional<Diagnostic> place_worker(const std::string& lane,const std::set<int>& cpus,CpuMask mode);
     void submit(const std::string& lane,std::function<void()> job,bool prepared=false,
                 Assignment* first=nullptr);
     bool notifications_pending() const { return !pending.empty(); }

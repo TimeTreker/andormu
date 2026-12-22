@@ -270,6 +270,14 @@ int main() {
     for (auto invalid : {"-1","1001","x","[]","null"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  interior_poll_us: ")+invalid)));
+    const std::string lane_masks = "{x: [io,cpu]}\n  stream_lane_cpus: ";
+    const auto masks = std::get<ProcessLayout>(parse(lane_masks+"{io: [3,0], cpu: [0]}"));
+    CHECK(masks.stream_lane_cpus.at("io")==std::set<int>({0,3}));
+    CHECK(masks.stream_lane_cpus.at("cpu")==std::set<int>{0});
+    for (auto invalid : {"[]","{}","null","{io: []}","{io: null}","{io: 3}","{x: [0]}",
+                         "{io: [-1]}","{io: [1024]}","{io: [true]}","{io: [1,1]}",
+                         "{io: [1], io: [2]}","{io: [0]}\n  stream_lane_cpus: {cpu: [1]}"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(lane_masks+invalid)));
     const std::string master = "{x: [io,cpu]}\n  stream_master_cpu: ";
     CHECK(!std::get<ProcessLayout>(parse("{x: [io,cpu]}")).stream_master_cpu);
     for (int cpu : {0,19})

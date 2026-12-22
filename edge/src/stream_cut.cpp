@@ -72,6 +72,15 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_tiebreak_lanes.size());
         for (const auto& lane : layout.stream_tiebreak_lanes) h.add(lane);
     }
+    if (!layout.stream_lane_cpus.empty()) {
+        h.add("stream-lane-cpus");
+        h.add(layout.stream_lane_cpus.size());
+        for (const auto& [lane,cpus] : layout.stream_lane_cpus) {
+            h.add(lane);
+            h.add(cpus.size());
+            for (int cpu : cpus) h.add(cpu);
+        }
+    }
     if (layout.stream_master_cpu) {
         h.add("stream-master-cpu");
         h.add(*layout.stream_master_cpu);

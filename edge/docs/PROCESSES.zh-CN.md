@@ -321,6 +321,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 可选 `stream_exclude_dispatcher_lanes` 只用于 `stream_dispatcher_placement: shared`。名单须非空、无重复，每条通道所属的域都必须采用共享调度核。示例见[压力布局](../applications/autodrive/processes-receipt-separate-sources.yaml)和[接管布局](../applications/autodrive/processes-page-separate-sources.yaml)。两者让主进程与采集调度线程使用 CPU 18，并从 IMU 和车辆状态工作线程的允许集合中去掉 CPU 18。示例按本机 CPU 编号编写，部署前应核对目标机允许集合。
 
+可选 `stream_lane_cpus` 为滚动部署的指定工作通道设置允许的逻辑 CPU 集合。例如[车辆状态配置](../applications/autodrive/processes-disk-chassis-fixed.yaml)使用 `stream_lane_cpus: {chassis_io: [16, 17, 18, 19]}`。未列出的通道沿用原设置。集合非空、编号不重复、必须完全落在继承范围内，同一通道不得同时指定 Deployment 中的单核或 `stream_exclude_dispatcher_lanes`。不会改变调度优先级或保留独占 CPU。每次线程组启动均在分配任务前校验和回读，失败拒绝运行。通道和集合按排序后内容计入恢复签名。未配置时签名不变，公共头文件更新后调用方须重新编译。
+
 启动时先应用原有线程配置，再缩小所选线程的允许集合并回读验证。已有的显式绑核与排除集合冲突、没有可用核或内核拒绝时，启动失败。省略名单时保持旧行为。选项不分配独占核，不更改优先级，不限制其他算子和规划线程。集合按通道名排序计入恢复签名，变更后须重新生成匹配的预览和检查点。新增结构字段后需重新编译调用方。
 
 [位置复核工具](../benchmarks/stream_placement.py)读取两份匹配摘要的进程配置。若回执通道在排除名单中，锁审计中的每个 `receipt_poll` 都应显示派发 CPU 在共享集合内，领取 CPU 在启动集合内且在共享集合外。未知或越界采样拒绝通过复核。`checked_separated_grants` 按布局侧报告实际检查的授权数量，未采样时不能证明线程分离。其他工作线程没有该采样，仍须验证启动回读。
