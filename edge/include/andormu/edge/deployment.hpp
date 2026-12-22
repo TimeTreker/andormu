@@ -79,6 +79,7 @@ struct ProcessLayout {
     std::map<std::string,std::set<int>> stream_lane_cpus{}; // exact worker masks, applied on every start
     bool stream_master_only = false; // narrow Master without changing child dispatcher masks
     std::optional<Time> restore_reply_poll_us{}; // standby Master only, inherits restore_poll_us
+    bool stream_place_master_planner = false; // apply the Master mask before creating lookahead
 };
 Result<ProcessLayout> load_processes(const Dag&,std::istream&);
 

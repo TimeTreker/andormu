@@ -319,6 +319,8 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 设为 `stream_dispatcher_placement: master_only` 时只缩小 Master 调度线程的 CPU 范围，保留域调度线程原有的设置。仍要求非空的 `stream_master_cpus`，允许取完整启动集合。不能与共享或分离域名单、通道排除策略或 `stream_master_cpu` 混用。主备均须使用相同布局。工作进程先派生，常驻 Master 规划线程先创建，之后 Master 调度线程才设置和回读自己的集合。后续新建的 Master 规划线程继承当时的调度线程范围。逐窗重建工作线程时仍不允许另外指定域调度器调度参数。
 
+[调度及规划线程共用集合](../applications/autodrive/processes-disk-chassis-planner.yaml)使用 `stream_dispatcher_placement: master_with_planner`。约束同 `master_only`，但在所有工作进程派生后、创建常驻 Master 规划线程前即应用并回读 `stream_master_cpus`，后者继承该集合。不会改变域调度器或工作线程的 CPU 集合，作用于主备双方。更改模式会改变恢复签名。调用方需重编。
+
 在 `shared` 下可用 `stream_shared_dispatchers: [capture]` 指定共享主进程 CPU 集合的域调度线程。省略列表时所有域都共享。列表使用 `processes` 的进程名，必须非空、无重复且每项存在。其他域保留启动时继承的允许集合，仍可使用主进程所在 CPU。此选项不分配独占核，不改变算子线程、规划线程及其调度优先级。禁止与 `stream_separate_dispatchers` 混用。显式列表按排序后的进程名集合计入恢复签名，改选、删除或新增列表后都需要匹配的新预览与检查点。旧配置签名保持不变。
 
 ### 按通道避开共享调度核

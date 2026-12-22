@@ -306,6 +306,12 @@ int main() {
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: separate")));
     const auto alone = sharing+"master_only";
     CHECK(std::get<ProcessLayout>(parse(alone)).stream_master_only);
+    const auto colocated = std::get<ProcessLayout>(parse(sharing+"master_with_planner"));
+    CHECK(colocated.stream_master_only && colocated.stream_place_master_planner);
+    CHECK(!std::get<ProcessLayout>(parse(alone)).stream_place_master_planner);
+    CHECK(std::holds_alternative<Diagnostic>(parse(sharing+"master_with_planner\n  stream_shared_dispatchers: [x]")));
+    CHECK(std::holds_alternative<Diagnostic>(
+        parse("{x: [io,cpu]}\n  stream_dispatcher_placement: master_with_planner")));
     CHECK(std::get<ProcessLayout>(parse(alone+"\n  checkpoint_lanes: per_window"
                                              "\n  checkpoint_worker_planner: per_window")).stream_master_only);
     for (auto bad : {"stream_shared_dispatchers: [x]","stream_separate_dispatchers: [x]",

@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <sched.h>
 #include <future>
+#include <filesystem>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -896,6 +897,16 @@ void master_placement() {
         cpu_set_t current{};
         CHECK(sched_getaffinity(0,sizeof(current),&current)==0 && CPU_COUNT(&current)==1);
         CHECK(CPU_ISSET(cpu,&current));
+        bool found = false;
+        for (const auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
+            const auto tid = std::stoi(task.path().filename());
+            if (tid==getpid()) continue;
+            cpu_set_t actual{};
+            CHECK(!sched_getaffinity(tid,sizeof(actual),&actual));
+            CHECK(CPU_EQUAL(&actual,configured.stream_place_master_planner ? &current : &inherited));
+            found = true;
+        }
+        CHECK(found);
         for (const auto& [id,pid] : frame.children) {
             (void)id;
             CHECK(sched_getaffinity(pid,sizeof(current),&current)==0 && CPU_EQUAL(&current,&inherited));
@@ -903,8 +914,12 @@ void master_placement() {
         return true;
     };
     CHECK(std::holds_alternative<StreamReport>(invoke(hooks)));
+    configured.stream_place_master_planner = true;
+    CHECK(std::holds_alternative<StreamReport>(invoke(hooks)));
     hooks.retired = [](Time,const DeploymentReport&)->bool { throw 1; };
     CHECK(failed(invoke(hooks),Error::CallbackFailed));
+    configured.stream_master_only = false;
+    CHECK(failed(invoke(hooks),Error::InvalidProgram));
 }
 
 void stale_worker() {

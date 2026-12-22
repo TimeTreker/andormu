@@ -31,7 +31,7 @@ def masks(spec, cpus):
         master = selected
     names = sorted(spec["processes"])
     mode = spec.get("stream_dispatcher_placement", "separate")
-    if mode not in ("shared", "separate"):
+    if mode not in ("shared", "separate", "master_only", "master_with_planner"):
         raise ValueError("invalid dispatcher placement")
     subset = names
     for policy in ("shared", "separate"):
@@ -45,7 +45,11 @@ def masks(spec, cpus):
             raise ValueError("invalid dispatcher subset")
     if "stream_dispatcher_placement" in spec and "stream_master_cpus" not in spec:
         raise ValueError("missing Master CPU set")
-    mask = master if mode == "shared" else allowed - selected
+    mask = allowed
+    if mode == "shared":
+        mask = master
+    elif mode == "separate":
+        mask = allowed - selected
     if not mask:
         raise ValueError("empty dispatcher mask")
     if "stream_exclude_dispatcher_lanes" in spec:

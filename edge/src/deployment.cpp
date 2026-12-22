@@ -125,6 +125,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     // context. Do not silently narrow its mask or inherit RT priority.
     const bool placed_dispatchers = dag.graph.cpu.dispatcher || layout.stream_master_cpu ||
                                     (!layout.stream_master_cpus.empty() && !layout.stream_master_only);
+    if (layout.stream_place_master_planner && !layout.stream_master_only)
+        return Diagnostic{Error::InvalidProgram,{},"planner placement requires a Master-only CPU set"};
     if (layout.stream_master_only && (layout.stream_master_cpus.empty() || layout.stream_share_master_cpus ||
         !layout.stream_separate_dispatchers.empty() || !layout.stream_shared_dispatchers.empty()))
         return Diagnostic{Error::InvalidProgram,{},"master_only requires only a stream Master CPU set"};
@@ -1488,9 +1490,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto policy = doc["spec"]["stream_dispatcher_placement"]) {
             const auto mode = name(policy);
-            if (layout.stream_master_cpus.empty() || (mode!="shared" && mode!="separate" && mode!="master_only"))
-                return Diagnostic{Error::InvalidProgram,{},"expected shared, separate or master_only with stream_master_cpus"};
-            layout.stream_master_only = mode=="master_only";
+            layout.stream_place_master_planner = mode=="master_with_planner";
+            layout.stream_master_only = mode=="master_only" || layout.stream_place_master_planner;
+            if (layout.stream_master_cpus.empty() || (mode!="shared" && mode!="separate" && !layout.stream_master_only))
+                return Diagnostic{Error::InvalidProgram,{},"expected shared, separate, master_only or master_with_planner with stream_master_cpus"};
             layout.stream_share_master_cpus = mode=="shared";
         }
         for (const auto& [key,names] : {
@@ -1831,8 +1834,12 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             Time start = 0, reserving = 0, end = 0, prepared = 0;
             detail::StageTimes sync;
         } preparation;
+        // Forked domains keep their launcher mask. Bind before creating a
+        // persistent planner only when it should inherit the Master mask.
+        if (layout.stream_place_master_planner && !placement_guard.enter())
+            return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master and planner CPUs"};
         Lookahead ahead(dag,layout,plan,exchange);
-        if (place_master && !placement_guard.enter())
+        if (place_master && !layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master CPU"};
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {

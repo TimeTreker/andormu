@@ -1076,6 +1076,11 @@ with TemporaryDirectory() as tmp:
         mask = placement.masks(dict(control, stream_separate_dispatchers=["z"]), range(1, 5))
         assert mask == ({2, 3}, [("a", {1, 2, 3, 4}), ("z", {1, 4})])
         shared = dict(control, stream_dispatcher_placement="shared")
+        for mode in ("master_only", "master_with_planner"):
+            bound = dict(control, stream_dispatcher_placement=mode)
+            assert placement.masks(bound, range(1, 5)) == (
+                {2, 3}, [("a", {1, 2, 3, 4}), ("z", {1, 2, 3, 4})])
+            assert placement.masks(bound, [2, 3]) == placement.masks(shared, [2, 3])
         assert placement.masks(shared, [2, 3]) == ({2, 3}, [("a", {2, 3}), ("z", {2, 3})])
         one = dict(shared, stream_shared_dispatchers=["z"])
         assert placement.masks(one, range(1, 5)) == ({2, 3}, [("a", {1, 2, 3, 4}), ("z", {2, 3})])

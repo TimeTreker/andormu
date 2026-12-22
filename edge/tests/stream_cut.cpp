@@ -915,6 +915,9 @@ void dispatcher_preview(bool only=false) {
     };
     auto changed = selected;
     if (only) {
+        changed.stream_place_master_planner = true;
+        CHECK(!accepts(changed));
+        changed = selected;
         changed.stream_master_only = false;
         CHECK(!accepts(changed) && accepts(selected));
         return;
