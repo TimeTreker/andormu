@@ -448,6 +448,53 @@ taskset -c 12-19 python3 -B benchmarks/stream_takeover.py build/test_stream_take
   --directory "$dir" > "$dir/gate.jsonl"
 ```
 
+### 规划线程退出复核
+
+[仅切换 Master 规划线程为逐窗回收](../applications/autodrive/processes-disk-chassis-joined.yaml)，在收集前等待退出，其余沿用组合配置。两侧均取消提交后轮询。[交错对照](../review/fixed-joined.jsonl)每侧 96 次，延迟单位为 µs。
+
+| 指标 | 常驻规划线程 | 逐窗回收 |
+|---|---:|---:|
+| 首窗提交 / 按时接管 | 56 / 1 | 49 / 0 |
+| 车辆状态连续漏槽轮次 | 0 | 0 |
+| IMU 计时事件 | 46 | 74 |
+| 旧主退出中位 / P95 | 2086 / 3464 | 1824 / 3528 |
+| 工作进程回收中位 / P95 | 28.5 / 1072 | 717 / 1680 |
+| 整组退出中位 / P95 | 2169.5 / 3493 | 2648 / 4219 |
+| 正文同步至少 2 ms / 观测数 | 22/56 | 24/49 |
+| 正文同步 P95 | 20908 | 20591 |
+
+旧主退出中位数下降，但整组退出和首窗提交均回退，不采用该调整。固定的 CPU 竞争不能固定存储负载。本批两侧合计 45 次正文同步达到 10 ms，其中 12 次达到 20 ms。45 次的同步线程 CPU 耗时中位约 135 µs，44 次有两次主动切换、零次被动切换。仅据线程活动无法确定设备或文件系统根因。磁盘所在分区使用率约 98%。不将本批和早先的低延迟批次合并估算。
+
+### 连续运行复核
+
+用 `edge_process_receipts` 做独立的非故障滚动试验。未启用磁盘检查点或故障切换，不测预写和退出。两侧沿用同一份 [100 ms 部署](../applications/autodrive/deployment-window-brief.yaml)。[两批结果](../review/fixed-rolling.json)中 `ab` 的 a 和 `ba` 的 b 代表[原配置](../applications/autodrive/processes-disk-chassis.yaml)，另一侧代表[组合配置](../applications/autodrive/processes-disk-chassis-combined.yaml)。按每批 ABBA 顺序运行，每档每侧共 4 次，每次 12 窗。复算时检查预约、远程生产版本和发布时限一致，另保留车辆状态错槽的逻辑序号 `vehicle_missed_ticks`。连续槽可跨窗，不跨运行。表中箭头从原配置指向组合配置。
+
+| 竞争进程数 | 完成任务 / 3808 | 车辆状态错槽 | 最长连续错槽 | IMU 错槽 | 控制错槽 | 缺输入任务 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 3789 → 3439 | 2 → 5 | 1 → 1 | 0 → 44 | 0 → 1 | 16 → 306 |
+| 4 | 3476 → 3473 | 30 → 12 | 8 → 2 | 25 → 34 | 5 → 2 | 262 → 272 |
+| 8 | 2875 → 2964 | 13 → 6 | 2 → 1 | 28 → 21 | 48 → 6 | 586 → 576 |
+
+4 个竞争进程下两侧各有 2 次车辆状态连续漏槽，持续长度缩短。8 个竞争进程下跨进程输入迟到 2 → 8，未发布 316 → 308。零附加竞争时 IMU 和缺输入明显回退，不建议全负载使用组合配置。短时样本不能代替持续运行验收。
+
+```bash
+cmake --build build --target edge_process_receipts
+p=applications/autodrive
+dir=$(mktemp -d build/rolling-XXXXXXXX)
+a="$p/processes-disk-chassis.yaml"
+b="$p/processes-disk-chassis-combined.yaml"
+for order in ab ba
+do
+  python3 -B benchmarks/stream_pressure.py build/edge_process_receipts "$p/dag.yaml" \
+    "$p/deployment-window-brief.yaml" "$p/deployment-window-brief.yaml" "$p/mock.yaml" \
+    "$a" "$dir/$order" --processes-b "$b" --windows 12 --cpus 12,13,14,15,16,17,18,19 \
+    --audit-schedule || test "$?" = 3 || break
+  previous=$a
+  a=$b
+  b=$previous
+done
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
