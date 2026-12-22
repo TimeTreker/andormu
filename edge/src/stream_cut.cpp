@@ -215,6 +215,11 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add("restore-poll-us");
         h.add(layout.restore_poll_us);
     }
+    const auto restore_reply = layout.restore_reply_poll_us.value_or(layout.restore_poll_us);
+    if (restore_reply!=layout.restore_poll_us) {
+        h.add("restore-reply-poll-us");
+        h.add(restore_reply);
+    }
     if (layout.checkpoint_poll_us) {
         h.add("checkpoint-poll-us");
         h.add(layout.checkpoint_poll_us);
@@ -345,6 +350,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
         b.revision = dag.graph.revision;
         expected_boundary = b.at;
         restore_poll_us = layout.restore_poll_us;
+        restore_reply_poll_us = layout.restore_reply_poll_us.value_or(restore_poll_us);
         for (const auto& t : dag.graph.tasks) b.available[t.lane] = b.at;
         auto count = r.get();
         if (count>layout.slots) return false;
@@ -547,11 +553,11 @@ bool StreamCut::distribute(const DeploymentReport& frame,const std::vector<ipc::
         const auto left = ceil<milliseconds>(deadline-steady_clock::now());
         if (left.count()<=0) return false;
         const auto peer = frame.children.at(i+1);
-        // Every reply shares the workers' one fixed interval. Delayed
-        // responses do not restart the budget or move the activation.
-        const auto status = restore_poll_us ?
-            receive_with_poll(links[i],peer,ack,deadline,origin+expected_boundary-restore_poll_us,
-                               restore_poll_us) :
+        // Waiting for replies starts only after promotion. Use one absolute
+        // interval for every peer, even if workers parked through the exit.
+        const auto status = restore_reply_poll_us ?
+            receive_with_poll(links[i],peer,ack,deadline,origin+expected_boundary-restore_reply_poll_us,
+                               restore_reply_poll_us) :
             links[i].receive_packet(peer,ack,left);
         if (status!=ipc::Status::Ok || ack.size()!=1 || ack.front()!=5) return false;
         if (trace) trace->restore_acked.at(i) = now_us();

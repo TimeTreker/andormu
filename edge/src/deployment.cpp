@@ -197,6 +197,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"intent polling needs a persistent planner and 0..1000 us inside the window"};
     if (layout.restore_poll_us<0 || layout.restore_poll_us>1000 || layout.restore_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"restore polling outside window"};
+    if (auto poll = layout.restore_reply_poll_us; poll && (*poll<0 || *poll>1000 || *poll>=shortest))
+        return Diagnostic{Error::InvalidProgram,{},"restore reply polling outside window"};
     if (layout.checkpoint_poll_us<0 || layout.checkpoint_poll_us>1000 || layout.checkpoint_poll_us>=shortest)
         return Diagnostic{Error::InvalidProgram,{},"checkpoint polling outside window"};
     if (auto poll = layout.checkpoint_reply_poll_us; poll && (*poll<0 || *poll>1000 || *poll>=shortest))
@@ -1262,7 +1264,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
                             "checkpoint_worker_planner","checkpoint_reply_poll_us",
-                            "restore_poll_us","checkpoint_io","interior_poll_us","standby_directory_sync","standby_image_sync",
+                            "restore_poll_us","restore_reply_poll_us","checkpoint_io","interior_poll_us",
+                            "standby_directory_sync","standby_image_sync",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
@@ -1378,6 +1381,8 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (doc["spec"]["restore_poll_us"])
             layout.restore_poll_us = number(doc["spec"],"restore_poll_us");
+        if (doc["spec"]["restore_reply_poll_us"])
+            layout.restore_reply_poll_us = number(doc["spec"],"restore_reply_poll_us");
         auto lifetime = [&](const char* key,bool& retire) {
             const auto setting = doc["spec"][key];
             if (!setting) return true;

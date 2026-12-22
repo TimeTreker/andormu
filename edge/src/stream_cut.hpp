@@ -36,7 +36,7 @@ class StreamCut {
     bool defer_marker_reclaim = false;
     bool defer_checkpoint_reclaim = false;
     std::size_t body_bytes = DurableFile::window_bytes;
-    Time poll_us = 0, restore_poll_us = 0;
+    Time poll_us = 0, restore_poll_us = 0, restore_reply_poll_us = 0;
     ipc::Packet load_buffer;
     // One expected marker, built before publication for both owner paths.
     std::optional<std::pair<RunId,ipc::wire::Writer>> prepared_intent;

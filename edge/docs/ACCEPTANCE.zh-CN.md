@@ -387,6 +387,20 @@ python3 -B benchmarks/stream_profiles.py review/fixed-planner.jsonl
 
 车辆状态连续漏槽减少，受影响轮数变化小。IMU 事件增加，首窗提交减少。单次改善不足以替换原配置。
 
+### 备组等待与旧主退出
+
+旧主退出可能与备组等待算子状态的最后一毫秒重叠。[仅回包轮询](../applications/autodrive/processes-disk-chassis-reply.yaml)让工作进程保持阻塞，Master 保留分发后的回包轮询。与[窗内定时配置](../applications/autodrive/processes-disk-chassis-timer.yaml)的[交错对照](../review/fixed-reply.jsonl)只改变上述等待分工。每侧 96 次，微秒数按实际提交计算，包含拒绝接管的样本。整组退出按每一轮的旧主退出和工作进程回收耗时相加再取分位数。
+
+| 指标 | 原工作进程和 Master 均轮询 | 仅 Master 回包轮询 |
+|---|---:|---:|
+| 提交 / 按时接管 | 51 / 1 | 51 / 0 |
+| 车辆状态连续漏槽轮次 | 0 | 1 |
+| 旧主退出中位 / P95 | 2243 / 3090 | 2118 / 3781 |
+| 整组退出中位 / P95 | 2332 / 3137 | 2274 / 3881 |
+| 请求至持久化 P95 | 2998 | 2440 |
+
+中位下降但退出尾部上升。备组阻塞等待还可能把时间转移至恢复时，保留原有的默认继承。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

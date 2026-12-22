@@ -429,6 +429,14 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(intent+invalid)));
     auto restored = parse("{x: [io,cpu]}\n  restore_poll_us: 1000");
     CHECK(std::get<ProcessLayout>(restored).restore_poll_us==1000);
+    CHECK(!std::get<ProcessLayout>(restored).restore_reply_poll_us);
+    const std::string ack = "{x: [io,cpu]}\n  restore_reply_poll_us: ";
+    for (auto budget : {0,100,1000}) {
+        const auto split = std::get<ProcessLayout>(parse(ack+std::to_string(budget)));
+        CHECK(!split.restore_poll_us && split.restore_reply_poll_us==budget);
+    }
+    for (auto invalid : {"-1","1001","null","x","[]"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(ack+invalid)));
     for (auto invalid : {"-1","1001","x"})
         CHECK(std::holds_alternative<Diagnostic>(
             parse(std::string("{x: [io,cpu]}\n  restore_poll_us: ")+invalid)));

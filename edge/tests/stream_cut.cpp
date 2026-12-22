@@ -668,6 +668,9 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.restore_reply_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
     changed.restore_poll_us = 1;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -720,10 +723,11 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
-void hot_standby(Time restore_poll_us=0) {
+void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     Directory dir;
     auto groups = layout;
     groups.restore_poll_us = restore_poll_us;
+    groups.restore_reply_poll_us = reply;
     groups.checkpoint_planner_per_window = restore_poll_us!=0;
     groups.standby_presync = restore_poll_us!=0;
     if (groups.standby_presync) {
@@ -781,6 +785,10 @@ void hot_standby(Time restore_poll_us=0) {
         CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
         changed = groups;
     }
+    changed.restore_reply_poll_us = reply.value_or(restore_poll_us) ? 0 : 1000;
+    CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
+    changed = groups;
+    if (!reply) groups.restore_reply_poll_us = restore_poll_us; // equivalent explicit value
     changed.restore_poll_us = restore_poll_us ? 0 : 1000;
     CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
     // A false release signal cannot displace the live group.
@@ -1676,6 +1684,7 @@ int main(int argc,char** argv) {
         invalid_notice(false);
         invalid_notice(true);
         hot_standby(1000);
+        hot_standby(0,1000);
         advanced_boundary(4096);
         advanced_boundary(4096,true,true);
         advanced_boundary(8192,true);
