@@ -227,10 +227,14 @@ void wake_pair(SecondPermit permit,bool different_limit=false,Wake mode=Wake::Pa
 
 // A fast singleton interrupts the next pair's timer. A cancelled peer
 // must neither claim its slot nor strand either worker on a stale hint.
-void timed_sources(bool audit,bool different_limit,bool peer = false,Time park_us = 0) {
+void timed_sources(bool audit,bool different_limit,bool peer = false,Time park_us = 0,bool opening=false) {
     TemplateGraph sources{"timers@1",{
         {"fast","one",60000,0,30000,50000,"Value",SourceClock{1,1},{}},
         {"slow","two",120000,0,different_limit ? 40000 : 30000,50000,"Value",SourceClock{1,1},{}}}};
+    if (opening) {
+        sources.cpu.adaptive_wait = AdaptiveWait{10,100,1};
+        sources.cpu.adaptive_wait->window_release_only = true;
+    }
     auto graph = std::get<Graph>(expand(sources,{0,300000}));
     auto plan = std::get<Plan>(compile(graph));
     CpuProgram program;
@@ -316,9 +320,13 @@ void park_handshake() {
     }
 }
 
-void cancel_early() {
+void cancel_early(bool opening=false) {
     TemplateGraph sources{"cancel@1",{
         {"pulse","io",80000,0,40000,60000,"Value",SourceClock{1,1},{}}}};
+    if (opening) {
+        sources.cpu.adaptive_wait = AdaptiveWait{10,100,1};
+        sources.cpu.adaptive_wait->window_release_only = true;
+    }
     auto graph = std::get<Graph>(expand(sources,{0,240000}));
     auto plan = std::get<Plan>(compile(graph));
     CpuProgram program;
@@ -982,10 +990,12 @@ int main() {
     handoff(true,true);
     handoff(true,true,20000);
     cancel_early();
+    cancel_early(true);
     timed_sources(false,false);
     timed_sources(true,false);
     timed_sources(true,true);
     timed_sources(true,true,true);
+    timed_sources(true,true,true,0,true);
     timed_sources(false,false,true);
     park_handshake();
     timed_sources(true,false,true,8);
@@ -1213,6 +1223,20 @@ int main() {
     const auto spinning = std::get<StreamReport>(
         deploy_stream(longer,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),extended));
     CHECK(spinning.completed==14 && spinning.timing_pass());
+    polling.graph.cpu.adaptive_wait->window_release_only = true;
+    bool armed = false;
+    auto combined = extended;
+    combined.retired = [&](Time index,const DeploymentReport& frame) {
+        for (const auto& [name,sample] : frame.handoffs) {
+            if (sample.receipt_timer.armed<0) continue;
+            CHECK(frame.runtime.domains.at(1).records.at(name).planned>frame.begin_us);
+            armed = true;
+        }
+        return extended.retired(index,frame);
+    };
+    const auto hybrid = std::get<StreamReport>(
+        deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),combined));
+    CHECK(armed && hybrid.completed==14 && hybrid.timing_pass());
     advanced.receipt_timer_spin_us = 0;
     advanced.poll_other_cpu = true;
     advanced.receipt_post_spin_us = 8;

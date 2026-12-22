@@ -281,7 +281,7 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 [锁外通知](../applications/autodrive/processes-receipt-unlock.yaml)可选 `stream_receipt_wake: unlocked`。省略或指定 `locked` 时保持原行为。启用时必须指定 `stream_receipt_lane`，该通道不能同时加入 `stream_wake_pair`。仅受监督的滚动调度器在完成该通道的授权和邮箱写入后，释放调度锁，发送独立通知并重新取锁。其他通道仍使用原通知顺序。该选项计入恢复签名。修改 `ProcessLayout` 与 `OpeningHandoff` 后需重编译调用方。
 
-[定时唤醒](../applications/autodrive/processes-receipt-timer.yaml)可改用 `stream_receipt_wake: timer`。同样要求独立的优先源通道，且不能启用自适应工作线程轮询。工作线程使用本窗原始单调时钟，阻塞到窗内预约时刻。只有在派发器写入邮箱时，工作线程仍登记着同一命令的到期等待，才省去这次通知。窗首、等待已撤销、等待其他命令或工作线程尚未就绪时仍按原路径通知。计时器不授予执行许可，取消、停止和关闭不依赖计时器到期。三种策略的恢复签名互不兼容。
+[定时唤醒](../applications/autodrive/processes-receipt-timer.yaml)可改用 `stream_receipt_wake: timer`。要求独立的优先源通道。启用自适应工作线程轮询时须设置 `window_release_only: true`。此时窗首仅做自适应等待，窗内才使用独立定时器，同刻源定时等待也遵循该边界。见[车辆状态配置](../applications/autodrive/processes-disk-chassis-timer.yaml)。工作线程使用本窗原始单调时钟，阻塞到窗内预约时刻。只有在派发器写入邮箱时，工作线程仍登记着同一命令的到期等待，才省去这次通知。窗首、等待已撤销、等待其他命令或工作线程尚未就绪时仍按原路径通知。计时器不授予执行许可，取消、停止和关闭不依赖计时器到期。三种策略的恢复签名互不兼容。
 
 [提前唤醒实验](../applications/autodrive/processes-receipt-early.yaml)在 `timer` 下指定 `receipt_timer_lead_us: 80`。省略或零保持原定时方式，非零须在 1 至 1000 微秒之间且小于最短窗口。提前量只影响窗内独立优先源的定时提示，提示不早于本窗起点。分段长等待到达最后一段才应用提前量。提示到期且邮箱尚无授权时，工作线程继续阻塞等待真实通知或后续提示，不轮询，也不对本次预约重复设定时器。该选项不改变调度器提前量。非零值参与恢复签名，调用方须重编译。
 

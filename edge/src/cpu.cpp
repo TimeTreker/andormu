@@ -273,6 +273,10 @@ struct LocalScheduler::Impl {
         return waiting ? waiting->max_polling_workers>0 : program.wake_ahead_us!=0;
     }
 
+    bool interior_timers_allowed() const {
+        return !worker_hints() || (waiting && waiting->window_release_only);
+    }
+
     bool timer_enabled(Time at) const {
         if (!waiting) return true;
         if (waiting->window_release_only) return at==plan.boundary().at;
@@ -526,7 +530,7 @@ struct LocalScheduler::Impl {
             }
         }
         if (receipt_lane && receipt_wake==ReceiptWake::Timer && !rotation->peer_timer_lane.empty() &&
-            !worker_hints()) {
+            interior_timers_allowed()) {
             // Merge the two lane schedules once. Equal start limits and adjacency
             // are unnecessary: the timers never share a grant or a mailbox.
             auto peer = lanes.find(rotation->peer_timer_lane);
@@ -650,7 +654,7 @@ struct LocalScheduler::Impl {
 
     bool timer_lane(const Lane& lane) const {
         return lane.has_pair_timer ||
-               (receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && !worker_hints() && !lane.wake_gate);
+               (receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && interior_timers_allowed() && !lane.wake_gate);
     }
 
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
@@ -658,7 +662,7 @@ struct LocalScheduler::Impl {
         const auto* config = waiting;
         if ((worker_hints() || !lane.simultaneous.empty() || timer_lane(lane)) && !lane.armed)
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
-        if (timer_lane(lane)) {
+        auto await_interior = [&] {
             const Time lead = lane.has_pair_timer ? 0 : receipt_timer_lead_us;
             while (!ready() && hint<lane.slots.size()) {
                 const auto* cmd = lane.slots[hint];
@@ -709,7 +713,10 @@ struct LocalScheduler::Impl {
                 // An earlier grant can interrupt this wait. Keep the hint
                 // until the target is reached, including waits capped at 60s.
             }
-        }
+        };
+        // With opening-only polling, leave the first slot to the adaptive
+        // path below. Both paths advance the same cursor under the mailbox lock.
+        if (!worker_hints() && timer_lane(lane)) await_interior();
         while (!ready() && hint<lane.simultaneous.size()) {
             const auto first = lane.simultaneous[hint];
             const auto wall = Steady::now();
@@ -731,7 +738,10 @@ struct LocalScheduler::Impl {
             }
             const auto* cmd = lane.slots[hint];
             const auto at = cmd->slot->start;
-            if (!timer_enabled(at)) break; // later releases wait for their actual handoff
+            if (!timer_enabled(at)) {
+                if (timer_lane(lane)) await_interior();
+                break; // a timer never authorizes execution
+            }
             const auto lead = config ? lane.waiting.lead(at,cmd->poll_rank) : program.wake_ahead_us;
             const auto wall = Steady::now();
             const auto due = release_time(at,wall);

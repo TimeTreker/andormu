@@ -315,8 +315,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         layout.receipt_timer_lead_us>=shortest || (layout.receipt_timer_lead_us && layout.receipt_wake!=ReceiptWake::Timer))
         return Diagnostic{Error::InvalidProgram,{},"receipt lead needs timer wake and 0..1000 us inside the window"};
     if (layout.receipt_wake==ReceiptWake::Timer && dag.graph.cpu.adaptive_wait &&
-        dag.graph.cpu.adaptive_wait->max_polling_workers)
-        return Diagnostic{Error::InvalidProgram,{},"receipt timer conflicts with adaptive worker polling"};
+        dag.graph.cpu.adaptive_wait->max_polling_workers && !dag.graph.cpu.adaptive_wait->window_release_only)
+        return Diagnostic{Error::InvalidProgram,{},"receipt timer conflicts with interior adaptive worker polling"};
     if (!layout.stream_receipt_lane.empty()) {
         if (!lanes.count(layout.stream_receipt_lane))
             return Diagnostic{Error::InvalidProgram,{},"unknown receipt lane"};
