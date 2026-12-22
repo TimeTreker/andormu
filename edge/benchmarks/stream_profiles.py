@@ -29,7 +29,9 @@ def longest_run(ticks):
     return longest
 
 
-def profile(rows):
+def profile(rows, sync_threshold_us=2000):
+    if type(sync_threshold_us) is not int or sync_threshold_us <= 0:
+        raise ValueError("expected positive sync threshold")
     # One failure can generate multiple receipts on the same node. Keep
     # module incidence separate from the event count and the trial total.
     affected, events, costs = Counter(), Counter(), defaultdict(list)
@@ -59,6 +61,7 @@ def profile(rows):
                 costs[field].append(row[field])
         for field in ("master_exit_us", "worker_reap_us"):
             costs[field].append(row[field])
+        costs["group_exit_us"].append(row["master_exit_us"] + row["worker_reap_us"])
         if "exit_usage" in row:
             usage = row["exit_usage"]
             costs["exit_cpu_us"].append(usage["after"]["cpu_us"] - usage["before"]["cpu_us"])
@@ -76,14 +79,20 @@ def profile(rows):
         intent = row.get("standby_intent")
         if intent and intent["directory_begin_us"] >= 0 and intent["directory_end_us"] >= 0:
             costs["intent_directory_us"].append(intent["directory_end_us"] - intent["directory_begin_us"])
+    # Count spikes at the last committed cut, including rejected promotions.
+    # Report the denominator per barrier. Directory sync may never be reached.
+    barriers = ("prewrite_sync_us", "file_sync_us", "seal_sync_us", "intent_directory_us")
+    spikes = {k: dict(observed=len(costs[k]), at_least=sum(v >= sync_threshold_us for v in costs[k]))
+              for k in barriers if k in costs}
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
+                sync_threshold_us=sync_threshold_us, sync_spikes=spikes,
                 timing_attempts=dict(affected), timing_events=dict(events),
                 missed_slot_runs={k: dict(attempts=len(runs), consecutive_attempts=sum(n > 1 for n in runs),
                                           longest=max(runs)) for k, runs in misses.items()},
                 latency={k: distribution(v) for k, v in costs.items()})
 
 
-def compare(lines):
+def compare(lines, sync_threshold_us=2000):
     records = iter(lines)
     reference = None
     layouts = defaultdict(list)
@@ -105,21 +114,23 @@ def compare(lines):
         for _ in range(header["rounds"] + 1):
             batch.append(next(records, ""))
         # Validate the schedule, events, intervals and totals before grouping.
-        _, = summarize(batch, timing=True, trace_slack=True, exits=True, sync_threshold_us=2000)
+        _, = summarize(batch, timing=True, trace_slack=True, exits=True, sync_threshold_us=sync_threshold_us)
         for row in map(json.loads, batch[1:-1]):
             layouts[a if row["layout"] == "a" else b].append(row)
     if reference is None:
         raise ValueError("missing capture")
-    return {key: profile(rows) for key, rows in layouts.items()}
+    return {key: profile(rows, sync_threshold_us) for key, rows in layouts.items()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
+    parser.add_argument("--sync-threshold-us", type=int, default=2000,
+                        help="diagnostic spike threshold, independent of the acceptance gate")
     args = parser.parse_args()
     try:
         with args.capture.open(encoding="utf-8") as source:
-            reports = compare(source)
+            reports = compare(source, args.sync_threshold_us)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
         parser.error(str(exc))
     print(json.dumps(reports, sort_keys=True, indent=2))

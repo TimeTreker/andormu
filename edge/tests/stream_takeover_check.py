@@ -701,6 +701,16 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["latency"]["wait_to_collect_us"], distribution([5]))
             self.assertEqual(result[key]["latency"]["request_to_durable_us"], distribution([505]))
             self.assertNotIn("seal_sync_us", result[key]["latency"])
+            self.assertEqual(result[key]["latency"]["group_exit_us"], distribution([1410]*7))
+            self.assertEqual(result[key]["sync_spikes"], {
+                "prewrite_sync_us": dict(observed=1, at_least=0),
+                "file_sync_us": dict(observed=7, at_least=0)})
+        lower = compare(map(json.dumps, batch + [reverse, *rows, totals]), 20)
+        self.assertEqual(lower["x"]["sync_threshold_us"], 20)
+        self.assertEqual(lower["x"]["sync_spikes"]["prewrite_sync_us"]["at_least"], 1)
+        self.assertEqual(lower["y"]["sync_spikes"]["file_sync_us"]["at_least"], 7)
+        with self.assertRaises(ValueError):
+            compare(map(json.dumps, batch), 0)
         load = dict(cpus=[8, 9], busy=[8])
         fixed = dict(header, fixed_load=load)
         report, = summarize(map(json.dumps, [fixed, *rows, totals]))
@@ -718,6 +728,19 @@ class Takeover(unittest.TestCase):
                 compare(map(json.dumps, batch + [bad, *rows, totals]))
         with self.assertRaises(ValueError):
             compare(map(json.dumps, batch[:-1]))
+
+    def test_sync_spikes(self):
+        from stream_profiles import profile
+        item = dict(result="rejected", passed=False, collect_us=120, save_us=6000, file_sync_us=2500,
+                    intent_us=-1, master_exit_us=3000, worker_reap_us=40,
+                    barriers=dict(save=[dict(seal=dict(elapsed_us=2000))]))
+        short = dict(item, master_exit_us=30, worker_reap_us=500,
+                     standby_intent=dict(directory_begin_us=100, directory_end_us=2099))
+        result = profile([dict(result="no_cut"), item, short])
+        self.assertEqual(result["latency"]["group_exit_us"]["maximum"], 3040)
+        self.assertEqual(result["sync_spikes"]["seal_sync_us"], dict(observed=2, at_least=2))
+        self.assertEqual(result["sync_spikes"]["intent_directory_us"], dict(observed=1, at_least=0))
+        self.assertNotIn("prewrite_sync_us", result["sync_spikes"])
 
     def test_missed_slot_runs(self):
         from stream_profiles import profile
