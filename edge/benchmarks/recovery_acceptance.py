@@ -1,6 +1,7 @@
 """Score CPU Mock recovery independently of normal stream timing (Linux)."""
 import argparse
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -8,6 +9,7 @@ import sys
 
 from service_restarts import exercise, require, sha
 from stream_boundary import summarize
+from stream_takeover import fixed_load
 
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +46,7 @@ def fresh(plan, trials, rounds):
                 mode="fresh_mock", strict_timing_passed=timing, restart_limit_us=limit)
 
 
-def seamless(capture, rounds, code):
+def seamless(capture, rounds, code, expected_load=None, expected_inputs=None):
     # Reuse the offline validator, including ordered attempts, stage clocks,
     # worker exits, trace coverage, first-start delays and recomputed totals.
     with capture.open() as lines:
@@ -54,6 +56,10 @@ def seamless(capture, rounds, code):
         for _ in range(batch["rounds"]):
             next(lines)
         totals = json.loads(next(lines))
+    require(header.get("fixed_load") == expected_load, "wrong takeover CPU load")
+    if expected_inputs is not None:
+        require(header["sha256"] == expected_inputs and header["device"] == capture.stat().st_dev,
+                "wrong takeover inputs or device")
     require(batch["mode"] == "hot" and batch["rounds"] == rounds and
             header["max_first_start_us"] == FIRST_START_US and
             code == (0 if batch["passed"] == rounds else 3), "wrong takeover campaign")
@@ -76,7 +82,14 @@ def main():
     parser.add_argument("--rounds", type=int, default=1, help="one trial per role in each round")
     parser.add_argument("--prepare-retry", action="store_true", help="pre-partition one fresh retry")
     parser.add_argument("--takeover-probe", type=Path, help="seamless only, defaults to sibling test_stream_takeover")
+    parser.add_argument("--competitors", type=int, help="pin one bounded competitor to each of the first N CPUs")
     args = parser.parse_args()
+    load = {}
+    if args.competitors is not None:
+        cpus = sorted(os.sched_getaffinity(0))
+        if not 0 <= args.competitors <= len(cpus):
+            parser.error("competitors must fit the caller's CPU set")
+        load["fixed_load"] = dict(cpus=cpus, busy=cpus[:args.competitors])
     if args.rounds < 1 or (args.windows is not None and args.windows < 1):
         parser.error("expected positive rounds and windows")
     paths = {name: getattr(args, name).resolve(strict=True) for name in inputs}
@@ -104,30 +117,42 @@ def main():
         if args.windows is None:
             plan = inspect(10)
         paths["runner"] = SUPERVISOR
+    if load:
+        paths["load_runner"] = TAKEOVER
+        paths["load_source"] = HERE / "stream_pressure.py"
     original.update({name: sha(p) for name, p in paths.items() if name not in original})
     windows = plan["windows"]
     dest = args.directory.absolute()
     dest.mkdir(mode=0o700)
     emit(dict(kind="recovery_plan", rounds=args.rounds, sha256=original, recovery=plan["recovery"],
               window_us=plan["window_us"], workers=plan["workers"], windows=windows,
-              prepare_retry=args.prepare_retry))
+              prepare_retry=args.prepare_retry, **load))
     if hot:
+        # The probe owns the competitors and records the exact load in its
+        # evidence. Do not launch a second set in the acceptance wrapper.
+        options = ["--competitors", str(args.competitors)] if load else []
         capture = dest / "takeover.jsonl"
         with capture.open("x") as out, (dest / "takeover.stderr").open("x") as err:
             result = subprocess.run([sys.executable, "-B", TAKEOVER, paths["probe"], *configs,
                                      "--mode", "hot", "--directory", dest, "--rounds", str(args.rounds),
-                                     "--max-first-start-us", str(FIRST_START_US)], stdout=out, stderr=err)
-        summary = seamless(capture, args.rounds, result.returncode)
+                                     "--max-first-start-us", str(FIRST_START_US), *options], stdout=out, stderr=err)
+        expected = {key: original[key] for key in ("dag", "deployment", "mock", "processes")}
+        expected["binary"] = original["probe"]
+        summary = seamless(capture, args.rounds, result.returncode, load.get("fixed_load"), expected)
     else:
         trials = []
-        for i in range(args.rounds):
-            for role in ("master", "worker"):
-                row = exercise(binary, SUPERVISOR, configs, dest / f"{i}-{role}", [role], 1,
-                               windows=windows, worker_count=plan["workers"], task_count=plan["tasks"],
-                               delay=min(.35, windows * plan["window_us"] / 4000000),
-                               prepare_retry=args.prepare_retry)
-                trials.append(row)
-                emit(dict(kind="restart", index=i, **row))
+        with fixed_load(args.competitors) as (observed, verify):
+            require(observed == load, "restart CPU load changed before launch")
+            for i in range(args.rounds):
+                for role in ("master", "worker"):
+                    verify()
+                    row = exercise(binary, SUPERVISOR, configs, dest / f"{i}-{role}", [role], 1,
+                                   windows=windows, worker_count=plan["workers"], task_count=plan["tasks"],
+                                   delay=min(.35, windows * plan["window_us"] / 4000000),
+                                   prepare_retry=args.prepare_retry)
+                    verify()
+                    trials.append(row)
+                    emit(dict(kind="restart", index=i, **row))
         summary = fresh(plan, trials, args.rounds)
     require(original == {name: sha(p) for name, p in paths.items()}, "recovery inputs changed")
     emit(dict(kind="recovery_summary", recovery=plan["recovery"], **summary))

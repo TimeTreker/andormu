@@ -60,6 +60,25 @@ taskset -c 12-19 python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
 
 单次故障快速激活达到本次样本门限。仍需验证连续故障、长时间负载和恢复后的严格计时。尚未验证物理掉电。
 
+### 固定竞争负载验收
+
+`benchmarks/recovery_acceptance.py --competitors N` 在调用者允许使用的逻辑 CPU 中按编号选择前 N 个，每个放置一个有 300 秒上限的计算进程。显式 0 记录空竞争集，省略则保留原清单格式。快速重启由验收工具在两个角色的整批独立试验期间维持负载，每次前后核查 CPU 范围和竞争进程。原时轴接管只由探针驱动程序创建负载。工具核对记录中的 CPU 清单、探针与四个输入文件的摘要、检查点所在设备号、原始评分和退出状态。竞争进程提前结束、CPU 范围变化或输入不一致时，整批不得计为通过。
+
+以下使用同一份 [Processes](../applications/autodrive/processes-disk-chassis-block.yaml)。在 Edge 目录、支持预备重启的主机上执行。每个命令都需要独立的新目录。快速重启仅计有限 Mock 服务的新会话激活，进程配置中的滚动和热备选项只用于原时轴接管。
+
+```sh
+p=applications/autodrive
+d=$(mktemp -d build/recovery-load-XXXXXXXX)
+taskset -c 12-19 python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
+  "$p"/{dag,deployment-window-brief,mock,processes-disk-chassis-block,acceptance-fast}.yaml \
+  --prepare-retry --rounds 6 --competitors 4 --directory "$d/fast"
+taskset -c 12-19 python3 -B benchmarks/recovery_acceptance.py build/edge_dag \
+  "$p"/{dag,deployment-window-brief,mock,processes-disk-chassis-block,acceptance-seamless}.yaml \
+  --rounds 64 --competitors 4 --directory "$d/hot"
+```
+
+[验收记录](ACCEPTANCE.zh-CN.md#固定负载恢复验收里程碑)分开报告快速重启、重启后严格计时、首窗提交和原时轴接管。增加到 8 个竞争进程时只复测快速重启。
+
 ## 监督程序崩溃
 
 初次运行不带 --resume。监督程序异常退出后，可在相同命令末尾加 --resume 显式对账。只适用于单次有限展开的无副作用 Mock。每次重启都会重新计算整段图。保留初始的参数与输入路径，不能扩大重试额度。

@@ -1,0 +1,8 @@
+apiVersion: andormu.edge/v1
+kind: Acceptance
+name: autodrive
+revision: 1
+spec:
+  # Host Mock engineering targets. No runtime deadline or action changes.
+  timing: strict
+  recovery: seamless

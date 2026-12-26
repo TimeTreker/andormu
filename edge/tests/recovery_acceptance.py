@@ -1,5 +1,6 @@
 """Separate recovery evidence from timing, with real Linux CPU Mock process losses."""
 import json
+import os
 import signal
 import socket
 from pathlib import Path
@@ -57,6 +58,15 @@ with TemporaryDirectory() as tmp:
     assert score["all_injected_passed"] and not score["recovery_pass"]
     assert score["not_injected"] == score["within_budget"] == 1
     reject(seamless, capture, 2, 0)
+    load = dict(cpus=[1, 3], busy=[1])
+    reject(seamless, capture, 2, 3, load)
+    bound = dict(header, fixed_load=load, device=capture.stat().st_dev, sha256=dict(binary="probe"))
+    capture.write_text("\n".join([json.dumps(bound), *lines[1:]]))
+    assert seamless(capture, 2, 3, load, bound["sha256"])["within_budget"] == 1
+    reject(seamless, capture, 2, 3, dict(load, busy=[]))
+    reject(seamless, capture, 2, 3, load, dict(binary="other"))
+    capture.write_text("\n".join([json.dumps(dict(bound, device=-1)), *lines[1:]]))
+    reject(seamless, capture, 2, 3, load, bound["sha256"])
     capture.write_text("\n".join(lines[:-1]))
     reject(seamless, capture, 2, 3)
 
@@ -102,11 +112,17 @@ with TemporaryDirectory() as tmp:
         cmd = [sys.executable, "-B", bench / "recovery_acceptance.py", sys.argv[1], dag, dep, mock,
                layout, policy, "--directory", dest, "--windows", "6"]
         if prepared:
-            cmd.append("--prepare-retry")
+            cmd.extend(["--prepare-retry", "--competitors", "0"])
+            invalid = subprocess.run([*cmd[:-1], "-1"], capture_output=True, timeout=4)
+            assert invalid.returncode == 2 and not dest.exists()
         result = subprocess.run(cmd, capture_output=True, timeout=22)
         assert result.returncode in (0, 3), result.stderr
         manifest, master, worker, summary = map(json.loads, result.stdout.splitlines())
         assert manifest["prepare_retry"] is prepared
+        if prepared:
+            assert manifest["fixed_load"] == dict(cpus=sorted(os.sched_getaffinity(0)), busy=[])
+        else:
+            assert "fixed_load" not in manifest
         assert manifest["workers"] == 2 and manifest["windows"] == 6
         assert summary["injected"] == summary["reactivated"] == 2
         assert summary["recovery_pass"] == (result.returncode == 0)
