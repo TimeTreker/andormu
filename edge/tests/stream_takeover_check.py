@@ -770,7 +770,14 @@ class Takeover(unittest.TestCase):
         self.assertEqual(sum(d[k] for k in parts), both["master_exit_us"])
         directory = sample(early + "presync_split_us -1 10\nload_image_us 1 25\n")
         late = sample("load_image_us 0 0\n")
-        report = profile([both, directory, late, sample(early)])["latency"]
+        summary = profile([both, directory, late, sample(early), dict(result="no_cut")])
+        groups = summary["exit_by_presync"]
+        self.assertEqual(set(groups), {"serial", "directory", "combined_only", "unobserved"})
+        self.assertEqual(sum(g["committed"] for g in groups.values()), summary["committed"])
+        self.assertEqual(sum(g["passed"] for g in groups.values()), summary["passed"])
+        self.assertNotIn("standby_presync_us", groups["unobserved"]["latency"])
+        self.assertNotIn("presync_image_us", groups["combined_only"]["latency"])
+        report = summary["latency"]
         self.assertEqual(report["presync_image_us"]["n"], 1)
         self.assertEqual(report["presync_directory_us"]["n"], 2)
         self.assertEqual(report["load_image_us"]["n"], 2)

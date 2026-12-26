@@ -29,6 +29,16 @@ def longest_run(ticks):
     return longest
 
 
+def presync_path(row):
+    """Keep late saves without a recorded barrier out of observed-path comparisons."""
+    if "presync_pair" in row:
+        return "parallel"
+    if "presync_split" in row:
+        return "serial" if row["presync_split"]["image_end_us"] >= 0 else "directory"
+    # Missing telemetry is not evidence that sync took zero time.
+    return "combined_only" if "presync" in row else "unobserved"
+
+
 def profile(rows, sync_threshold_us=2000):
     if type(sync_threshold_us) is not int or sync_threshold_us <= 0:
         raise ValueError("expected positive sync threshold")
@@ -36,6 +46,8 @@ def profile(rows, sync_threshold_us=2000):
     # module incidence separate from the event count and the trial total.
     affected, events, costs = Counter(), Counter(), defaultdict(list)
     misses = defaultdict(list)
+    exit_costs = defaultdict(lambda: defaultdict(list))
+    successes = Counter()
     committed = passed = traced = 0
     for row in rows:
         if row["result"] == "no_cut":
@@ -59,11 +71,14 @@ def profile(rows, sync_threshold_us=2000):
         for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
             if row[field] >= 0:
                 costs[field].append(row[field])
-        for field in ("master_exit_us", "worker_reap_us"):
-            costs[field].append(row[field])
-        costs["group_exit_us"].append(row["master_exit_us"] + row["worker_reap_us"])
-        for field, duration in exit_intervals(row).items():
+        path = presync_path(row)
+        successes[path] += int(row["passed"])
+        observed = exit_intervals(row)
+        master, workers = row["master_exit_us"], row["worker_reap_us"]
+        observed.update(master_exit_us=master, worker_reap_us=workers, group_exit_us=master + workers)
+        for field, duration in observed.items():
             costs[field].append(duration)
+            exit_costs[path][field].append(duration)
         if "exit_usage" in row:
             usage = row["exit_usage"]
             costs["exit_cpu_us"].append(usage["after"]["cpu_us"] - usage["before"]["cpu_us"])
@@ -95,6 +110,9 @@ def profile(rows, sync_threshold_us=2000):
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
                 sync_threshold_us=sync_threshold_us, sync_spikes=spikes,
                 timing_attempts=dict(affected), timing_events=dict(events),
+                exit_by_presync={path: dict(committed=len(values["group_exit_us"]), passed=successes[path],
+                                            latency={k: distribution(v) for k, v in values.items()})
+                                 for path, values in exit_costs.items()},
                 missed_slot_runs={k: dict(attempts=len(runs), consecutive_attempts=sum(n > 1 for n in runs),
                                           longest=max(runs)) for k, runs in misses.items()},
                 latency={k: distribution(v) for k, v in costs.items()})
