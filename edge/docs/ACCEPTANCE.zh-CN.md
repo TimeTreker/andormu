@@ -761,6 +761,23 @@ Release、启用 CUDA 编译的非硬件回归各 75/75。ASan + UBSan 首轮 74
 
 并发组常规采样中，提交同步任务至实际开始 P95 为 1167 µs，整组清空后距离屏障完成的正差 P95 为 834 µs。提前进入等待没有稳定改善完整路径，默认配置保持串行。离线检查 57/57，定向 Release 测试 6/6，包含拒绝与异常退出。两份记录使用 `python3 -B benchmarks/stream_profiles.py` 分别重算，均返回 3，严格接管未通过。
 
+### 恢复回包与工作组回收
+
+本节均采用上节常规采样条件。每对试验只改变一项，每侧 128 次。[工作进程阻塞、Master 提前轮询](../applications/autodrive/processes-disk-chassis-late-park.yaml)为共同基线。两次试验分时进行。
+
+[逐窗退出](../review/fixed-restore-quiet.jsonl)只在[实验配置](../applications/autodrive/processes-disk-chassis-quiet.yaml)启用 `checkpoint_planner: per_window`。首窗提交 74 → 78，按时 24 → 27。旧主退出中位 1339 → 1098.5 µs，但工作组回收 P95 为 616 → 1411 µs，整组退出 P95 为 2546 → 3610 µs。两批整组退出尾部均回退，后续保留常驻规划线程。
+
+[关闭 Master 恢复回包轮询](../review/fixed-restore-block.jsonl)只在[双侧阻塞配置](../applications/autodrive/processes-disk-chassis-block.yaml)设置 `restore_reply_poll_us: 0`。首窗提交 81 → 73，按时接管 14 → 18。整组退出 P95 为 2765 → 2517 µs。首次在恢复阶段耗尽余量 32 → 6 次，在发布意图时耗尽 7 → 17 次，发布后被拒 9 → 15 次。不能把前一阶段减少的失败全算成有效接管。
+
+| 恢复观测，µs | 回包轮询 | 回包阻塞 |
+|---|---:|---:|
+| 总时间中位 / P95 | 181.5 / 974 | 107 / 891 |
+| 首个确认等待 P95 | 73 | 86 |
+| 第二个确认等待 P95 | 811 | 51 |
+| 第三个确认等待 P95 | 795 | 775 |
+
+[分析工具](../benchmarks/stream_profiles.py)从最后一次发送完成开始按顺序计算各域确认间隔。分项百分位不能相加。只在收到全部回复时有完整恢复耗时。第二批阻塞配置的恢复 P95 仍达 981 µs，后续复核各域唤醒时的调度竞争。两对记录均未通过严格门槛。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

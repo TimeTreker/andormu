@@ -1382,6 +1382,15 @@ class Takeover(unittest.TestCase):
             return item
         row = restore("3 10 10 20 25 25 350")
         self.assertEqual(row["standby_restore"]["acked_us"], [25, 25, 350])
+        from stream_profiles import profile
+        old = dict(row)
+        del old["standby_restore"]
+        costs = profile([row, old])["latency"]
+        self.assertEqual(costs["restore_us"]["n"], 2)
+        fields = ["restore_send_us", "restore_ack_1_us", "restore_ack_2_us",
+                  "restore_ack_3_us", "restore_return_us"]
+        self.assertEqual([costs[k]["n"] for k in fields], [1] * 5)
+        self.assertEqual([costs[k]["median"] for k in fields], [20, 5, 0, 325, 0])
         for bad in ("", "2 1 2 3", "1 1 2 3 4", "1 -1 0", "2 10 9 20 30", "2 10 20 19 25",
                     "2 10 20 25 24", "1 0 351", "1 0 1\nstandby_restore_us 1 1 2", "17" + " 1"*34):
             with self.assertRaises(ValueError):

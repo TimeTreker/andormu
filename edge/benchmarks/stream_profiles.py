@@ -74,6 +74,18 @@ def profile(rows, sync_threshold_us=2000):
         for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
             if row[field] >= 0:
                 costs[field].append(row[field])
+        if row.get("restore_us", -1) >= 0:
+            costs["restore_us"].append(row["restore_us"])
+        if "standby_restore" in row:
+            # Receive order is fixed. An inter-ack gap is the supervisor's
+            # wait for that domain, not the duration of its callback.
+            stamps = row["standby_restore"]
+            last = stamps["sent_us"][-1]
+            costs["restore_send_us"].append(last)
+            for domain, observed_at in enumerate(stamps["acked_us"], 1):
+                costs[f"restore_ack_{domain}_us"].append(observed_at - last)
+                last = observed_at
+            costs["restore_return_us"].append(row["restore_us"] - last)
         path = presync_path(row)
         successes[path] += int(row["passed"])
         observed = exit_intervals(row)
