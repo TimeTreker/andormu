@@ -32,6 +32,8 @@ def longest_run(ticks):
 
 def presync_path(row):
     """Keep late saves without a recorded barrier out of observed-path comparisons."""
+    if "presync_job" in row:
+        return "during_release" if row["presync_split"]["image_end_us"] >= 0 else "directory_during_release"
     if "presync_pair" in row:
         return "parallel"
     if "presync_split" in row:
@@ -77,6 +79,9 @@ def profile(rows, sync_threshold_us=2000):
         observed = exit_intervals(row)
         master, workers = row["master_exit_us"], row["worker_reap_us"]
         observed.update(master_exit_us=master, worker_reap_us=workers, group_exit_us=master + workers)
+        if "promotion" in row:
+            gap = row["promotion"]["release_gap_us"]
+            observed.update(release_gap_us=gap, exit_to_release_us=master + workers + gap)
         for field, duration in observed.items():
             costs[field].append(duration)
             exit_costs[path][field].append(duration)

@@ -723,7 +723,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
-void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
+void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concurrent=false) {
     Directory dir;
     auto groups = layout;
     groups.restore_poll_us = restore_poll_us;
@@ -733,6 +733,7 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     if (groups.standby_presync) {
         groups.standby_image_presync = true;
         groups.parallel_standby_sync = reply.has_value();
+        groups.standby_sync_during_release = concurrent;
         groups.checkpoint_sealed_4k = true;
         groups.checkpoint_reserve_bytes = 4096;
     }
@@ -782,6 +783,9 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     };
     auto changed = groups;
     if (groups.standby_image_presync) {
+        changed.standby_sync_during_release = false;
+        if (concurrent)
+            CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
         changed.parallel_standby_sync = !groups.parallel_standby_sync;
         CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
         changed.parallel_standby_sync = false;
@@ -810,6 +814,8 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     }
     hooks.standby->await_release = [&] {
         CHECK(!inspect_stream_checkpoint(dir.path));
+        CHECK(bool(trace.presync_queued)==concurrent && !trace.presync_joined);
+        if (concurrent) CHECK(!trace.presync_end && !trace.locked);
         CHECK(receiver.send_packet({9})==ipc::Status::Ok);
         int status;
         CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==23);
@@ -820,6 +826,8 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     if (groups.standby_presync) {
         CHECK(trace.prepared && trace.prepared<=trace.presync_begin && trace.presync_begin<=trace.presync_end);
         CHECK(trace.presync_end<=trace.released && trace.reused_directory_sync);
+        if (concurrent) CHECK(trace.prepared<=trace.presync_queued && trace.presync_queued<=trace.presync_begin &&
+                              trace.presync_end<=trace.presync_joined && trace.presync_joined<=trace.released);
         CHECK(trace.presync_directory_begin>=trace.presync_begin && trace.presync_directory_begin<=trace.presync_end);
         CHECK(bool(trace.presync_image_end)==groups.standby_image_presync);
         CHECK(!trace.load_image_end && trace.presync_directory_begin<=trace.presync_directory_end);
@@ -863,6 +871,7 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     const auto result = try_resume();
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(!trace.presync_begin && !trace.reused_directory_sync);
+    CHECK(!trace.presync_queued && !trace.presync_joined);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
           trace.durable>=trace.restored && trace.durable<origin+dag.window_us);
     Time previous = trace.verified;
@@ -1090,10 +1099,12 @@ void follow(bool replay) {
 
 // A Ready echo and a committed notice grant no execution rights. A
 // mismatched or repeated notice must be rejected even from the right pid.
-void invalid_notice(bool duplicate,bool direct=false) {
+enum class ReleaseTest { Normal, Refuse, Throw };
+void invalid_notice(bool duplicate,bool direct=false,ReleaseTest test=ReleaseTest::Normal) {
     Directory dir;
     auto groups = layout;
     groups.standby_presync = true;
+    groups.standby_sync_during_release = test!=ReleaseTest::Normal;
     auto [sender,receiver] = ipc::Channel::pair();
     const auto parent = getpid();
     const auto pid = fork();
@@ -1116,7 +1127,7 @@ void invalid_notice(bool duplicate,bool direct=false) {
             w.string("cpu-committed-1");
             detail::put_run(w,duplicate ? first : next);
             CHECK(sender.send_packet(w.bytes)==ipc::Status::Ok);
-            if (duplicate) CHECK(sender.send_packet(w.bytes)==ipc::Status::Ok);
+            if (duplicate && test==ReleaseTest::Normal) CHECK(sender.send_packet(w.bytes)==ipc::Status::Ok);
             return true;
         };
         auto result = launch(dir,first,1,Mode::Normal,active,"counter-v1",groups);
@@ -1137,7 +1148,8 @@ void invalid_notice(bool duplicate,bool direct=false) {
             hooks.standby = StreamStandby{first,std::move(preview),[&] {
                 joined(pid);
                 confirmed = true;
-                return true;
+                if (test==ReleaseTest::Throw) throw std::runtime_error("release failed");
+                return test!=ReleaseTest::Refuse;
             },pid};
             return launch(dir,next,1,Mode::Normal,hooks,"counter-v1",groups);
         }
@@ -1147,8 +1159,10 @@ void invalid_notice(bool duplicate,bool direct=false) {
     };
     auto result = attempt();
     if (!direct) joined(pid);
-    CHECK(confirmed==direct && failed(result,Error::InvalidBoundary) && !trace.released && !trace.locked);
-    CHECK(bool(trace.presync_end)==duplicate && !trace.reused_directory_sync);
+    const auto expected = test==ReleaseTest::Throw ? Error::WorkerUnavailable : Error::InvalidBoundary;
+    CHECK(confirmed==direct && failed(result,expected) && !trace.released && !trace.locked);
+    CHECK(bool(trace.presync_end)==(duplicate && test!=ReleaseTest::Throw) && !trace.reused_directory_sync);
+    if (test==ReleaseTest::Refuse) CHECK(trace.presync_queued && trace.presync_joined>=trace.presync_end);
     CHECK(ticks(dir)=="0\n1\n");
 }
 
@@ -1712,6 +1726,12 @@ int main(int argc,char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--restore-reply") {
         hot_standby(0,1000);
         hot_standby(1000,0);
+        return 0;
+    }
+    if (argc==2 && std::string_view(argv[1])=="--release-sync") {
+        hot_standby(1000,{},true);
+        invalid_notice(true,true,ReleaseTest::Refuse);
+        invalid_notice(true,true,ReleaseTest::Throw);
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {

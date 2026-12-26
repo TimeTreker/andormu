@@ -174,7 +174,8 @@ def check_standby_reject(result, gap):
 
 
 GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
-PROMOTION_DETAILS = ("promotion_activity", "presync", "presync_split", "presync_pair", "load_image", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "presync_split", "presync_pair", "presync_job",
+                     "load_image", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
 
 
 def check_standby_grant(result, gap):
@@ -244,15 +245,25 @@ def check_promotion(result, mode):
         raise ValueError("invalid promotion trace")
     check_activity(result.get("promotion_activity"), p["sync_us"])
     notice, gap, *parts = (p[k] for k in PROMOTION)
+    # Only a direct, explicitly traced job can finish after wait4. All
+    # stamps are relative to durable commit, including the final join.
+    end = result["observer_us"] + (result["master_exit_us"] if mode == "hot" else notice)
+    if "presync_job" in result:
+        job = result["presync_job"]
+        if (mode != "hot" or "presync" not in result or "presync_split" not in result or
+                not isinstance(job, dict) or set(job) != {"queued_us", "joined_us"} or
+                any(type(v) is not int for v in job.values()) or not 0 <= job["queued_us"] <= end or
+                not result["reap_us"] <= job["joined_us"] <= result["reap_us"] + gap):
+            raise ValueError("invalid presync job")
+        end = job["joined_us"]
     if "presync" in result:
         early = result["presync"]
-        # Direct standby observes exit via wait4 after the early barrier.
-        end = result["master_exit_us"] if mode == "hot" else notice
         if ((mode != "hot" and not mode.startswith("paired")) or not isinstance(early, dict) or
                 set(early) != {"begin_us", "end_us", "reused"} or
                 type(early["begin_us"]) is not int or type(early["end_us"]) is not int or
                 type(early["reused"]) is not bool or
-                not 0 <= early["begin_us"] <= early["end_us"] <= result["observer_us"] + end or
+                not 0 <= early["begin_us"] <= early["end_us"] <= end or
+                ("presync_job" in result and early["begin_us"] < job["queued_us"]) or
                 (early["reused"] and (p["sync_us"] != 0 or result.get("promotion_activity") is not None))):
             raise ValueError("invalid standby directory presync")
     if "presync_split" in result:
@@ -381,9 +392,11 @@ def check_master_wait(result, required=None, parent_required=None):
     begin, observed = wait["begin_us"], wait["observed_us"]
     # A hot standby can start waiting well before the final commit.
     notice = result.get("promotion", {}).get("loss_notice_us", -1)
+    before_wait = (result["presync_job"]["queued_us"] if "presync_job" in result
+                   else result.get("presync", {}).get("end_us"))
     if (not -(2**63) < begin <= observed or not 0 <= observed <= elapsed < 2**63
             or (notice >= 0 and begin < notice)
-            or ("presync" in result and result["presync"]["end_us"] > result["observer_us"] + begin)):
+            or (before_wait is not None and before_wait > result["observer_us"] + begin)):
         raise ValueError("inconsistent Master wait ordering")
     if parent:
         sample = result["parent_wait"]
@@ -461,6 +474,10 @@ def validate_trace(result, stderr, mode):
                 raise ValueError("invalid presync fields")
             result["presync"] = dict(begin_us=int(fields[1]), end_us=int(fields[2]),
                                      reused=fields[3] == "1")
+        if fields and fields[0] == "presync_job_us":
+            if "presync_job" in result or len(fields) != 3:
+                raise ValueError("invalid presync job fields")
+            result["presync_job"] = dict(queued_us=int(fields[1]), joined_us=int(fields[2]))
         if fields and fields[0] == "presync_split_us":
             if "presync_split" in result or len(fields) != 3:
                 raise ValueError("invalid presync split fields")

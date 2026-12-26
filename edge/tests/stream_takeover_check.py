@@ -793,6 +793,42 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             sample(20, 540, 449)  # standby cannot enter wait before the barrier ends
 
+    def test_presync_during_release(self):
+        from stream_profiles import profile
+        from stream_boundary import exit_sample
+
+        def sample(job="20 1504", start=30, end=1503, wait=-40, mode="hot"):
+            row = parse(self.sample, 0, 80)
+            validate_trace(row, "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\n"
+                           f"master_wait_us {wait} 1090\npresync_job_us {job}\n"
+                           f"presync_us {start} {end} 1\npresync_split_us {start} {start}\n", mode)
+            return row
+
+        row = sample()
+        d = exit_sample(row)[1]
+        for name, expected in (("presync_dispatch_us", 10), ("exit_presync_overlap_us", 1100),
+                               ("wait_presync_overlap_us", 1090), ("worker_presync_overlap_us", 310),
+                               ("presync_after_group_us", 3), ("group_to_barriers_us", 3),
+                               ("presync_join_delay_us", 1)):
+            self.assertEqual(d[name], expected)
+        self.assertNotIn("exit_presync_to_wait_us", d)
+        delayed = exit_sample(sample(start=1501))[1]
+        self.assertEqual(delayed["presync_after_group_us"], 2)
+        self.assertEqual(delayed["exit_presync_overlap_us"], 0)
+        self.assertEqual(delayed["worker_presync_overlap_us"], 0)
+        self.assertEqual(delayed["group_to_barriers_us"], 3)
+        report = profile([row, sample(end=700)])
+        self.assertEqual(report["exit_by_presync"]["during_release"]["committed"], 2)
+        self.assertEqual(report["latency"]["exit_to_release_us"]["median"], 1415)
+        for bad in ("20", "20 1506", "20 1499", "20 1502", "31 1504", "-1 1504",
+                    "20 1504\npresync_job_us 20 1504"):
+            with self.assertRaises(ValueError):
+                sample(bad)
+        with self.assertRaises(ValueError):
+            sample(wait=-71)
+        with self.assertRaises(ValueError):
+            sample(mode="paired")
+
     def test_individual_standby_barriers(self):
         from stream_boundary import exit_sample
         from stream_profiles import profile

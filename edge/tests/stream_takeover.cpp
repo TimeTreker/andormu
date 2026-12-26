@@ -789,7 +789,16 @@ int main(int argc,char** argv) {
             }
             if (trace.presync_begin) {
                 CHECK((paired || !follow) && layout.standby_presync && sample->commit.durable<=trace.presync_begin);
-                CHECK(trace.presync_begin<=trace.presync_end && trace.presync_end<=(paired ? noticed : master));
+                const bool concurrent = !follow && layout.standby_sync_during_release;
+                CHECK(trace.presync_begin<=trace.presync_end);
+                if (concurrent) {
+                    const auto commit = sample->commit.durable;
+                    CHECK(commit<=trace.presync_queued && trace.presync_queued<=trace.presync_begin);
+                    CHECK(trace.presync_queued<=(audit_wait ? wait_started : master));
+                    CHECK(std::max(reaped,trace.presync_end)<=trace.presync_joined && trace.presync_joined<=trace.released);
+                    std::cerr << "presync_job_us " << trace.presync_queued-commit << ' '
+                              << trace.presync_joined-commit << '\n';
+                } else CHECK(trace.presync_end<=(paired ? noticed : master));
                 CHECK(!trace.reused_directory_sync || (trace.syncing && trace.syncing==trace.synced));
                 std::cerr << "presync_us " << trace.presync_begin-sample->commit.durable << ' '
                           << trace.presync_end-sample->commit.durable << ' '

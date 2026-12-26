@@ -47,15 +47,15 @@ ipc::Packet committed(RunId prior) {
 
 // One direct handoff, one optional hint. The sender may exit before
 // sending it. Invalid credentials or a different run are not a lost hint.
-bool presync_direct(detail::StreamCut& cut,const StreamStandby& hot,ipc::Channel& channel,
-                    Time at,milliseconds timeout,TakeoverTrace* trace) {
+enum class CommitNotice { Absent, Valid, Invalid };
+CommitNotice direct_notice(const StreamStandby& hot,ipc::Channel& channel,Time at,milliseconds timeout) {
     const auto left = ceil<milliseconds>(microseconds(at-now_us()));
-    if (left<=0ms) return true; // the original activation guard will reject
+    if (left<=0ms) return CommitNotice::Absent; // the original activation guard will reject
     ipc::Packet notice;
     const auto status = channel.receive_packet(hot.primary,notice,std::min(left,timeout));
-    if (status==ipc::Status::Lost || status==ipc::Status::Timeout) return true;
-    return status==ipc::Status::Ok && notice==committed(hot.previous) &&
-           (now_us()>=at || cut.presync_directory(trace));
+    if (status==ipc::Status::Lost || status==ipc::Status::Timeout) return CommitNotice::Absent;
+    if (status!=ipc::Status::Ok || notice!=committed(hot.previous)) return CommitNotice::Invalid;
+    return now_us()>=at ? CommitNotice::Absent : CommitNotice::Valid;
 }
 
 ipc::Packet withdraw(RunId prior) {
@@ -185,6 +185,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.standby_sync_during_release && (!layout.standby_presync || layout.parallel_standby_sync))
+        return Diagnostic{Error::InvalidProgram,{},"during_release requires serial commit barriers"};
     if (layout.parallel_standby_sync && !layout.standby_image_presync)
         return Diagnostic{Error::InvalidProgram,{},"parallel standby sync requires image presync"};
     if (layout.standby_image_presync && !(layout.standby_presync && layout.checkpoint_sealed_4k))
@@ -630,6 +632,8 @@ class Lookahead final : public detail::SyncPartner {
     detail::StreamCut* standby_cut = nullptr;
     const detail::StandbyBarriers* barriers = nullptr;
     bool directory_ok = false;
+    bool syncing = false, sync_ok = false;
+    std::optional<detail::SyncTimes> sync_times;
     steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
 
@@ -661,9 +665,18 @@ class Lookahead final : public detail::SyncPartner {
             std::unique_lock lock(mutex);
             for (;;) {
                 changed.wait(lock,[&]{
-                    return requested || intent || closing || barriers || intent_until.load(std::memory_order_relaxed);
+                    return requested || intent || closing || barriers || syncing || intent_until.load(std::memory_order_relaxed);
                 });
                 if (closing) return;
+                if (syncing) {
+                    lock.unlock();
+                    const bool ok = standby_cut->sync_standby(sync_times ? &*sync_times : nullptr);
+                    lock.lock();
+                    sync_ok = ok;
+                    syncing = false;
+                    changed.notify_one();
+                    continue;
+                }
                 if (barriers) {
                     const auto* job = barriers;
                     lock.unlock();
@@ -755,15 +768,41 @@ public:
         if (!per_window) ensure_thread();
     }
     ~Lookahead() {
-        if (standby_cut) standby_cut->sync_partner = nullptr;
         stop();
+        if (standby_cut) standby_cut->sync_partner = nullptr;
     }
     void prepare_presync(detail::StreamCut& cut) {
         // Workers have forked. A per-window planner can also start before
         // standby Ready and serve its first real plan after promotion.
         ensure_thread();
         standby_cut = &cut;
-        cut.sync_partner = this;
+        if (layout.parallel_standby_sync) cut.sync_partner = this;
+    }
+    // Only the planner touches the pinned file until both operations finish.
+    // All job storage outlives stop(), including if the supervisor throws.
+    bool sync_during_release(const StreamStandby& hot,TakeoverTrace* trace) {
+        std::unique_lock lock(mutex);
+        const bool available = standby_cut && !closing && !requested && !pending && !intent &&
+                               !barriers && !syncing && !fault;
+        if (available) {
+            if (trace) {
+                sync_times.emplace();
+                trace->presync_queued = now_us();
+            }
+            syncing = true;
+            changed.notify_one();
+        }
+        lock.unlock();
+        const bool released = hot.await_release();
+        if (!available) return false;
+        lock.lock();
+        changed.wait(lock,[&]{ return !syncing || fault; });
+        if (fault || !sync_ok) return false;
+        if (trace) {
+            detail::StreamCut::record_presync(*trace,*sync_times);
+            trace->presync_joined = now_us();
+        }
+        return released;
     }
     bool run(const detail::StandbyBarriers& job) noexcept override {
         std::unique_lock lock(mutex);
@@ -1339,9 +1378,10 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
         }
         if (auto order = doc["spec"]["standby_sync_order"]) {
             const auto policy = name(order);
-            if (policy!="serial" && policy!="parallel")
+            if (policy!="serial" && policy!="parallel" && policy!="during_release")
                 return Diagnostic{Error::InvalidProgram,{},"unknown standby_sync_order"};
             layout.parallel_standby_sync = policy=="parallel";
+            layout.standby_sync_during_release = policy=="during_release";
         }
         if (auto prewrite = doc["spec"]["intent_prewrite"]) {
             const auto policy = name(prewrite);
@@ -1900,7 +1940,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         if (layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master and planner CPUs"};
         Lookahead ahead(dag,layout,plan,exchange);
-        if (hot && layout.parallel_standby_sync) ahead.prepare_presync(*cut);
+        if (hot && (layout.parallel_standby_sync || (layout.standby_sync_during_release && hooks.commit_notices)))
+            ahead.prepare_presync(*cut);
         if (place_master && !layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master CPU"};
         Time origin = cut ? cut->origin : 0;
@@ -2031,11 +2072,19 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 if (promoting) {
                     auto* trace = hooks.takeover_trace;
                     if (trace) trace->prepared = now_us();
-                    const bool synced = !hooks.commit_notices ||
-                        presync_direct(*cut,*hot,*hooks.commit_notices,at,timeout,trace);
+                    const auto notice = hooks.commit_notices
+                        ? direct_notice(*hot,*hooks.commit_notices,at,timeout) : CommitNotice::Absent;
                     // Even a failed barrier must not bypass the supervisor's
                     // release check. A missing hint leaves the normal sync intact.
-                    if (!hot->await_release() || !synced)
+                    bool accepted;
+                    if (notice==CommitNotice::Valid && layout.standby_sync_during_release) {
+                        accepted = ahead.sync_during_release(*hot,trace);
+                    } else {
+                        const bool synced = notice==CommitNotice::Absent ||
+                            (notice==CommitNotice::Valid && cut->presync_directory(trace));
+                        accepted = hot->await_release() && synced;
+                    }
+                    if (!accepted)
                         return reject(Error::InvalidBoundary,"standby release or directory sync denied");
                     if (hooks.commit_notices) {
                         // Once the prior group is gone there can be no new

@@ -543,14 +543,23 @@ def presync_metrics(row):
     if "presync" not in row:
         return {}
     # Presync timestamps are relative to durable commit. The exit clock
-    # starts after the observer. The validated barrier ends before reap.
+    # starts after the observer. A concurrent job may outlast the whole group.
     start, end = (row["presync"][field] for field in ("begin_us", "end_us"))
     exit_start = row["observer_us"]
 
+    master = exit_start + row["master_exit_us"]
+
     def overlap(a, b):
-        return max(0, b - max(a, exit_start))
+        return max(0, min(b, master) - max(a, exit_start))
 
     metrics = dict(standby_presync_us=end - start, exit_presync_overlap_us=overlap(start, end))
+    if job := row.get("presync_job"):
+        group = row["reap_us"]
+        metrics.update(presync_dispatch_us=start - job["queued_us"],
+                       worker_presync_overlap_us=max(0, min(end, group) - max(start, master)),
+                       presync_after_group_us=max(0, end - max(start, group)),
+                       group_to_barriers_us=max(0, end - group),
+                       presync_join_delay_us=job["joined_us"] - max(group, end))
     if pair := row.get("presync_pair"):
         a, b = pair["image_begin_us"], pair["image_end_us"]
         c, d = pair["directory_begin_us"], pair["directory_end_us"]
@@ -578,8 +587,8 @@ def exit_intervals(row):
     if image := row.get("load_image"):
         metrics["load_image_us"] = image["end_us"] - image["begin_us"]
     if wait := row.get("master_wait"):
-        # Clip a waiter already blocked before exit. Entry includes the
-        # standby's presync and any scheduling delay, never add them again.
+        # Clip a waiter already blocked before exit. A concurrent sync
+        # can span both wait entry and observation. Never add it twice.
         entry = max(0, row.get("parent_wait", {}).get("entered_us", wait["begin_us"]))
         metrics.update(exit_to_wait_us=entry, exit_wait_us=wait["observed_us"] - entry,
                        wait_to_reap_us=row["master_exit_us"] - wait["observed_us"])
@@ -588,7 +597,11 @@ def exit_intervals(row):
         sampled = max(0, wait["begin_us"])
         if "parent_wait" in row:
             metrics["exit_wait_setup_us"] = entry - sampled
-        if "exit_presync_overlap_us" in metrics:
+        if "presync_job" in row:
+            begin = row["presync"]["begin_us"] - row["observer_us"]
+            end = row["presync"]["end_us"] - row["observer_us"]
+            metrics["wait_presync_overlap_us"] = max(0, min(end, wait["observed_us"]) - max(entry, begin))
+        elif "exit_presync_overlap_us" in metrics:
             start, end = row["presync"]["begin_us"], row["presync"]["end_us"]
             metrics["exit_before_presync_us"] = max(0, start - row["observer_us"])
             metrics["exit_presync_to_wait_us"] = sampled - max(0, end - row["observer_us"])

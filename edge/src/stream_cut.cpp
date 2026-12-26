@@ -248,6 +248,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.standby_image_presync) h.add("standby-image-on-commit");
     if (layout.parallel_standby_sync) h.add("standby-parallel-barriers");
+    if (layout.standby_sync_during_release) h.add("standby-sync-during-release");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
         h.add(layout.checkpoint_reserve_bytes);
@@ -387,18 +388,25 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     return recover(options,dag,layout,run,rings,b,expires,pool,nullptr);
 }
 
+bool StreamCut::sync_standby(SyncTimes* times) {
+    return standby && file->presync_directory(times,presync_page,sync_partner);
+}
+
+void StreamCut::record_presync(TakeoverTrace& trace,const SyncTimes& times) {
+    const auto& f = times.file_span;
+    const auto& d = times.directory_span;
+    trace.presync_image_begin = f.begin;
+    trace.presync_directory_end = d.end;
+    trace.presync_begin = f.begin ? std::min(f.begin,d.begin) : d.begin;
+    trace.presync_image_end = f.end;
+    trace.presync_directory_begin = d.begin;
+    trace.presync_end = std::max(f.end,d.end);
+}
+
 bool StreamCut::presync_directory(TakeoverTrace* trace) {
     SyncTimes times;
-    if (!standby || !file->presync_directory(trace ? &times : nullptr,presync_page,sync_partner)) return false;
-    if (trace) {
-        trace->presync_image_begin = times.file_span.begin;
-        trace->presync_directory_end = times.directory_span.end;
-        trace->presync_begin = times.file_span.begin ? std::min(times.file_span.begin,times.directory_span.begin)
-                                                     : times.directory_span.begin;
-        trace->presync_image_end = times.file_span.end;
-        trace->presync_directory_begin = times.directory_span.begin;
-        trace->presync_end = std::max(times.file_span.end,times.directory_span.end);
-    }
+    if (!sync_standby(trace ? &times : nullptr)) return false;
+    if (trace) record_presync(*trace,times);
     return true;
 }
 

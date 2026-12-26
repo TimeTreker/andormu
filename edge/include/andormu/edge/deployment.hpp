@@ -83,6 +83,7 @@ struct ProcessLayout {
     std::set<std::string> stream_receipt_lanes{}; // at most one independent source lane per process
     bool direct_intent_prewrite = false; // require aligned anonymous 4 KiB marker writes
     bool parallel_standby_sync = false; // reuse the idle standby planner for one directory barrier
+    bool standby_sync_during_release = false; // direct standby planner syncs while supervisor reaps
     std::set<std::string> receipt_lanes() const {
         if (stream_receipt_lane.empty()) return stream_receipt_lanes;
         return {stream_receipt_lane};
@@ -193,6 +194,8 @@ struct StreamStandby {
     ipc::Packet preview; // from the expected peer, never an execution grant
     // Called once after all standby workers are prepared. Wait for release
     // of the prior group or cancel. Must return within the progress timeout.
+    // With during_release, the planner may sync the committed image and
+    // directory concurrently. Do not modify the checkpoint in this callback.
     std::function<bool()> await_release;
     pid_t primary = 0; // expected sender when using direct commit notices
 };
@@ -208,7 +211,7 @@ struct TakeoverTrace {
     Time locked = 0, syncing = 0, synced = 0, loaded = 0;
     SyncActivity directory_activity{};
     Time prepared = 0; // Ready barrier, before waiting for a commit or release
-    Time presync_begin = 0, presync_end = 0; // before confirmed loss, no lease
+    Time presync_begin = 0, presync_end = 0; // before promotion, no lease
     bool reused_directory_sync = false;
     // Only a successfully published post-restore marker has these stamps.
     // An already synced anonymous file has no in-interval file barrier.
@@ -227,6 +230,7 @@ struct TakeoverTrace {
     Time presync_image_end = 0, presync_directory_begin = 0;
     Time load_image_begin = 0, load_image_end = 0;
     Time presync_image_begin = 0, presync_directory_end = 0;
+    Time presync_queued = 0, presync_joined = 0; // direct concurrent release only
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

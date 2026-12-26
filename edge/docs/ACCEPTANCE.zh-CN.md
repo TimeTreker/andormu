@@ -746,6 +746,21 @@ python3 -B benchmarks/stream_profiles.py review/fixed-stage82-gate.jsonl \
 
 Release、启用 CUDA 编译的非硬件回归各 75/75。ASan + UBSan 首轮 74/75，[补强监督测试诊断](#监督故障诊断)后整套复测 75/75。离线接管检查 56/56。本机测试未执行硬件复位、掉电或车辆实测。下一步在相同的预同步路径上比较等待前后排队和回收，降低恢复分发与意图持久化后至实际启动的延迟，复现监督续租异常。
 
+### 预同步与旧组回收并发
+
+[串行基线](../applications/autodrive/processes-disk-chassis-late-stage.yaml)与[并发回收](../applications/autodrive/processes-disk-chassis-release.yaml)只改变 [standby_sync_order](PROCESSES.zh-CN.md#同步期间回收旧组)。两组均使用同一 Release 探针、原图、100 ms 首窗、82.5 ms 预写、1000 µs 首启动限制，CPU 12–19，4 个竞争进程固定在 12–15。每项正反两批交错对照。操作系统和磁盘背景负载未固定。
+
+| 观测，时长为 P95，µs | [父进程采样](../review/fixed-release-sync.jsonl)，各 96 次 | [常规](../review/fixed-release-plain.jsonl)，各 128 次 |
+|---|---:|---:|
+| 已提交 / 实际预同步 | 64 / 63 → 65 / 65 | 61 / 60 → 51 / 49 |
+| 按时接管 | 20 → 19 | 19 → 9 |
+| 退出开始至进入等待 | 2275 → 227 | 未采样 |
+| 整组退出，已提交 | 2712 → 2596 | 2891 → 3110 |
+| 整组退出，已预同步 | 2712 → 2596 | 2852 → 3110 |
+| 退出开始至同步并回收完成，已预同步 | 2715 → 2809 | 2862 → 3800 |
+
+并发组常规采样中，提交同步任务至实际开始 P95 为 1167 µs，整组清空后距离屏障完成的正差 P95 为 834 µs。提前进入等待没有稳定改善完整路径，默认配置保持串行。离线检查 57/57，定向 Release 测试 6/6，包含拒绝与异常退出。两份记录使用 `python3 -B benchmarks/stream_profiles.py` 分别重算，均返回 3，严格接管未通过。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
