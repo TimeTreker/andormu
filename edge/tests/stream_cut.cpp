@@ -732,6 +732,7 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     groups.standby_presync = restore_poll_us!=0;
     if (groups.standby_presync) {
         groups.standby_image_presync = true;
+        groups.parallel_standby_sync = reply.has_value();
         groups.checkpoint_sealed_4k = true;
         groups.checkpoint_reserve_bytes = 4096;
     }
@@ -781,6 +782,9 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     };
     auto changed = groups;
     if (groups.standby_image_presync) {
+        changed.parallel_standby_sync = !groups.parallel_standby_sync;
+        CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
+        changed.parallel_standby_sync = false;
         changed.standby_image_presync = false;
         CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
         changed = groups;
@@ -818,7 +822,11 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
         CHECK(trace.presync_end<=trace.released && trace.reused_directory_sync);
         CHECK(trace.presync_directory_begin>=trace.presync_begin && trace.presync_directory_begin<=trace.presync_end);
         CHECK(bool(trace.presync_image_end)==groups.standby_image_presync);
-        CHECK(trace.presync_image_end<=trace.presync_directory_begin && !trace.load_image_end);
+        CHECK(!trace.load_image_end && trace.presync_directory_begin<=trace.presync_directory_end);
+        CHECK(trace.presync_begin==std::min(trace.presync_image_begin,trace.presync_directory_begin));
+        CHECK(trace.presync_end==std::max(trace.presync_image_end,trace.presync_directory_end));
+        CHECK(trace.presync_image_begin<=trace.presync_image_end);
+        if (!groups.parallel_standby_sync) CHECK(trace.presync_image_end<=trace.presync_directory_begin);
         // Leave the channel at EOF. Retries must sync normally under lock.
     }
     CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&
@@ -1397,6 +1405,7 @@ void coverage_rotation(bool split) {
     auto groups = layout;
     const auto offset = dag.window_us-1;
     groups.standby_presync = split;
+    groups.parallel_standby_sync = groups.standby_image_presync = split;
     groups.checkpoint_sealed_4k = split;
     if (split) groups.checkpoint_reserve_bytes = 4096;
     if (split) groups.checkpoint_reserve_us = offset;

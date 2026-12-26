@@ -247,6 +247,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.direct_intent_prewrite) h.add("direct-sealed-intent-prewrite");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.standby_image_presync) h.add("standby-image-on-commit");
+    if (layout.parallel_standby_sync) h.add("standby-parallel-barriers");
     if (layout.checkpoint_reserve_bytes) {
         h.add("checkpoint-reserve-bytes");
         h.add(layout.checkpoint_reserve_bytes);
@@ -388,12 +389,15 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
 
 bool StreamCut::presync_directory(TakeoverTrace* trace) {
     SyncTimes times;
-    if (!standby || !file->presync_directory(trace ? &times : nullptr,presync_page)) return false;
+    if (!standby || !file->presync_directory(trace ? &times : nullptr,presync_page,sync_partner)) return false;
     if (trace) {
-        trace->presync_begin = times.file_span.begin ? times.file_span.begin : times.directory_span.begin;
+        trace->presync_image_begin = times.file_span.begin;
+        trace->presync_directory_end = times.directory_span.end;
+        trace->presync_begin = times.file_span.begin ? std::min(times.file_span.begin,times.directory_span.begin)
+                                                     : times.directory_span.begin;
         trace->presync_image_end = times.file_span.end;
         trace->presync_directory_begin = times.directory_span.begin;
-        trace->presync_end = times.directory_span.end;
+        trace->presync_end = std::max(times.file_span.end,times.directory_span.end);
     }
     return true;
 }

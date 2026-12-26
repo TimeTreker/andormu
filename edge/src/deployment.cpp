@@ -185,6 +185,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"interior polling outside window"};
     if (layout.interior_poll_single && !layout.interior_poll_us)
         return Diagnostic{Error::InvalidProgram,{},"single release polling needs a positive interior_poll_us"};
+    if (layout.parallel_standby_sync && !layout.standby_image_presync)
+        return Diagnostic{Error::InvalidProgram,{},"parallel standby sync requires image presync"};
     if (layout.standby_image_presync && !(layout.standby_presync && layout.checkpoint_sealed_4k))
         return Diagnostic{Error::InvalidProgram,{},"standby image presync requires sealed_4k and directory presync"};
     if (layout.direct_intent_prewrite && (!layout.checkpoint_sealed_4k || layout.paired_intent_prewrite))
@@ -601,7 +603,7 @@ struct RetiredFrame {
 // The planner owns the nominal boundary from request() until take().
 // It builds a private successor index and optionally validates the next
 // Master window. take() runs at a drain barrier, before the next request.
-class Lookahead {
+class Lookahead final : public detail::SyncPartner {
     using Frame = Result<std::vector<Slice>>;
     using Check = std::function<std::optional<Diagnostic>(std::vector<Slice>&)>;
     const Dag& dag;
@@ -625,6 +627,9 @@ class Lookahead {
     bool polling_intent = false; // under mutex, planner cannot park until it checks intent
     CommitTrace::IntentHint hint{}; // under mutex, never writes into a caller's trace
     bool published = false;
+    detail::StreamCut* standby_cut = nullptr;
+    const detail::StandbyBarriers* barriers = nullptr;
+    bool directory_ok = false;
     steady_clock::time_point earliest{}, storage_at{}, reserve_at{};
     std::thread thread;
 
@@ -656,9 +661,19 @@ class Lookahead {
             std::unique_lock lock(mutex);
             for (;;) {
                 changed.wait(lock,[&]{
-                    return requested || intent || closing || intent_until.load(std::memory_order_relaxed);
+                    return requested || intent || closing || barriers || intent_until.load(std::memory_order_relaxed);
                 });
                 if (closing) return;
+                if (barriers) {
+                    const auto* job = barriers;
+                    lock.unlock();
+                    const bool ok = job->directory();
+                    lock.lock();
+                    directory_ok = ok;
+                    barriers = nullptr;
+                    changed.notify_one();
+                    continue;
+                }
                 if (const auto until = intent_until.load(std::memory_order_relaxed)) {
                     // The observer and stop check can still veto this handoff.
                     // Only take() can install an actual publication under mutex.
@@ -739,7 +754,30 @@ public:
                             : state.retain_for_cut && p.checkpoint_planner_per_window) {
         if (!per_window) ensure_thread();
     }
-    ~Lookahead() { stop(); }
+    ~Lookahead() {
+        if (standby_cut) standby_cut->sync_partner = nullptr;
+        stop();
+    }
+    void prepare_presync(detail::StreamCut& cut) {
+        // Workers have forked. A per-window planner can also start before
+        // standby Ready and serve its first real plan after promotion.
+        ensure_thread();
+        standby_cut = &cut;
+        cut.sync_partner = this;
+    }
+    bool run(const detail::StandbyBarriers& job) noexcept override {
+        std::unique_lock lock(mutex);
+        if (!standby_cut || closing || requested || pending || intent || barriers || fault) return false;
+        barriers = &job;
+        changed.notify_one();
+        lock.unlock();
+        const bool image_ok = job.image();
+        lock.lock();
+        // Join on both outcomes. Descriptor close and promotion must never
+        // race a directory sync still running on the idle planner.
+        changed.wait(lock,[&]{return !barriers || fault;});
+        return !fault && image_ok && directory_ok;
+    }
     // Only the owning dispatcher manages this handle. A per-window planner is
     // joined before collection, even if its job has already returned.
     bool joined() const { return !thread.joinable(); }
@@ -1276,7 +1314,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
                             "checkpoint_worker_planner","checkpoint_reply_poll_us",
                             "restore_poll_us","restore_reply_poll_us","checkpoint_io","interior_poll_us",
-                            "standby_directory_sync","standby_image_sync",
+                            "standby_directory_sync","standby_image_sync","standby_sync_order",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
@@ -1298,6 +1336,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
             if (policy!="on_commit" && policy!="on_promotion")
                 return Diagnostic{Error::InvalidProgram,{},"unknown standby_image_sync"};
             layout.standby_image_presync = policy=="on_commit";
+        }
+        if (auto order = doc["spec"]["standby_sync_order"]) {
+            const auto policy = name(order);
+            if (policy!="serial" && policy!="parallel")
+                return Diagnostic{Error::InvalidProgram,{},"unknown standby_sync_order"};
+            layout.parallel_standby_sync = policy=="parallel";
         }
         if (auto prewrite = doc["spec"]["intent_prewrite"]) {
             const auto policy = name(prewrite);
@@ -1856,6 +1900,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         if (layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master and planner CPUs"};
         Lookahead ahead(dag,layout,plan,exchange);
+        if (hot && layout.parallel_standby_sync) ahead.prepare_presync(*cut);
         if (place_master && !layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master CPU"};
         Time origin = cut ? cut->origin : 0;

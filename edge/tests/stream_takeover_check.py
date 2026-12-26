@@ -783,6 +783,29 @@ class Takeover(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sample(bad)
 
+    def test_parallel_standby_barriers(self):
+        from stream_boundary import exit_sample
+
+        def sample(parts):
+            row = parse(self.sample, 0, 80)
+            validate_trace(row, "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\n"
+                           "master_wait_us 600 1090\npresync_us 10 540 1\npresync_pair_us " + parts, "hot")
+            return exit_sample(row)[1]
+
+        for stamps, common, gap in (("10 300 100 540", 200, 0), ("90 540 10 220", 130, 0),
+                                    ("10 540 90 300", 210, 0), ("310 540 10 300", 0, 10),
+                                    ("10 80 90 540", 0, 10), ("10 540 10 540", 530, 0)):
+            d = sample(stamps)
+            self.assertEqual(d["presync_concurrent_us"], common)
+            self.assertEqual(d["presync_gap_us"], gap)
+            self.assertEqual(d["exit_directory_overlap_us"] + d["exit_image_overlap_us"]
+                             - d["exit_concurrent_us"] + d["exit_gap_overlap_us"], 450)
+        for bad in ("10 9 90 540", "10 540 91 90", "10 70 90 541", "11 70 90 540",
+                    "10 540 10", "10 540 11 90\npresync_pair_us 10 540 11 90",
+                    "10 540 11 90\npresync_split_us 10 10"):
+            with self.assertRaises(ValueError):
+                sample(bad)
+
     def test_sync_spikes(self):
         from stream_profiles import profile
         item = dict(result="rejected", passed=False, collect_us=120, save_us=6000, file_sync_us=2500,

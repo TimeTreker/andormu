@@ -174,7 +174,7 @@ def check_standby_reject(result, gap):
 
 
 GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
-PROMOTION_DETAILS = ("promotion_activity", "presync", "presync_split", "load_image", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "presync_split", "presync_pair", "load_image", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
 
 
 def check_standby_grant(result, gap):
@@ -229,6 +229,9 @@ def check_standby_restore(result):
         raise ValueError("inconsistent standby restore offsets")
 
 
+PAIR_FIELDS = ("image_begin_us", "image_end_us", "directory_begin_us", "directory_end_us")
+
+
 def check_promotion(result, mode):
     """The loss notification is inside master exit, the release gap precedes verification."""
     if "promotion" not in result:
@@ -263,6 +266,15 @@ def check_promotion(result, mode):
                 (directory != early["begin_us"] if image == -1 else
                  not early["begin_us"] <= image <= directory)):
             raise ValueError("inconsistent presync split")
+    if "presync_pair" in result:
+        pair = result["presync_pair"]
+        if ("presync" not in result or "presync_split" in result or not isinstance(pair, dict) or
+                set(pair) != set(PAIR_FIELDS) or any(type(t) is not int for t in pair.values())):
+            raise ValueError("invalid paired presync")
+        a, b, c, d = (pair[k] for k in PAIR_FIELDS)
+        # Either barrier may start or finish first. Overlap is not guaranteed.
+        if a > b or c > d or min(a, c) != early["begin_us"] or max(b, d) != early["end_us"]:
+            raise ValueError("inconsistent paired presync")
     if "load_image" in result:
         image = result["load_image"]
         if (not isinstance(image, dict) or set(image) != {"begin_us", "end_us"} or
@@ -453,6 +465,10 @@ def validate_trace(result, stderr, mode):
             if "presync_split" in result or len(fields) != 3:
                 raise ValueError("invalid presync split fields")
             result["presync_split"] = dict(image_end_us=int(fields[1]), directory_begin_us=int(fields[2]))
+        if fields and fields[0] == "presync_pair_us":
+            if "presync_pair" in result or len(fields) != len(PAIR_FIELDS)+1:
+                raise ValueError("invalid paired presync fields")
+            result["presync_pair"] = dict(zip(PAIR_FIELDS, map(int, fields[1:])))
         if fields and fields[0] == "load_image_us":
             if "load_image" in result or len(fields) != 3:
                 raise ValueError("invalid leased image fields")

@@ -62,6 +62,7 @@ public:
     bool open(const StreamCheckpoint&,const Dag&,const ProcessLayout&,RunId,const Rings&,
               BoundaryState&,std::map<std::string,Time>& expires,Exchange&,const StreamStandby*);
     ipc::Packet preview(RunId,Time,const BoundaryState&,const std::map<std::string,Time>&) const;
+    SyncPartner* sync_partner = nullptr; // borrowed while the standby planner is alive
     bool presync_directory(TakeoverTrace*);
     bool promote(const StreamHooks&,const Dag&,const ProcessLayout&,RunId,const Rings&,Exchange&);
     bool waiting() const { return standby; }

@@ -1,7 +1,9 @@
 #include "andormu/edge/arbiter.hpp"
 #include "../src/durable.hpp"
 #include "recovery_fixture.hpp"
+#include <atomic>
 #include <cerrno>
+#include <thread>
 #include <fcntl.h>
 #include <string_view>
 #include <sys/socket.h>
@@ -15,7 +17,7 @@ enum class Fault { None, Interrupted, Full, FileSync, Replace, DirSync, Trailer,
 #ifdef EDGE_TEST_IO_ERRORS
 // Arm only in the child, after opening the existing ledger. Record each
 // injection to ensure a changed syscall path cannot silently skip a case.
-static Fault armed = Fault::None;
+static std::atomic<Fault> armed{Fault::None};
 static int writes = 0;
 static std::size_t written = 0;
 static bool measure = false;
@@ -655,14 +657,26 @@ void early_page_sync() {
         CHECK(watcher->load_promoted_page()==(replaced ? next.bytes : original.bytes));
     }
 #ifdef EDGE_TEST_IO_ERRORS
-    for (auto failure : {Fault::FileSync,Fault::DirSync}) {
+    struct Partner final : detail::SyncPartner {
+        bool run(const detail::StandbyBarriers& pair) noexcept override {
+            bool directory_ok = false;
+            std::thread thread([&] { directory_ok = pair.directory(); });
+            const bool image_ok = pair.image();
+            thread.join();
+            return image_ok && directory_ok;
+        }
+    } partner;
+    for (bool parallel : {false,true}) for (auto failure : {Fault::FileSync,Fault::DirSync}) {
         Directory dir;
         auto owner = DurableFile::open(dir.path,true);
         CHECK(owner && owner->save(first));
         auto watcher = DurableFile::standby(dir.path);
         CHECK(watcher);
         armed = failure;
-        CHECK(!watcher->presync_directory(nullptr,true) && armed==Fault::None);
+        detail::SyncTimes spans;
+        CHECK(!watcher->presync_directory(&spans,true,parallel ? &partner : nullptr) && armed==Fault::None);
+        CHECK(spans.file_span.begin && spans.file_span.end>=spans.file_span.begin);
+        CHECK(bool(spans.directory_span.begin)==(parallel || failure==Fault::DirSync));
         owner.reset();
         CHECK(!watcher->promote() && !watcher->owned());
     }

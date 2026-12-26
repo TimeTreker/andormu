@@ -383,7 +383,15 @@ bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times,c
     return true;
 }
 
-bool DurableFile::presync_directory(SyncTimes* times,bool sealed_page) {
+bool StandbyBarriers::image() const noexcept {
+    return sync_file(image_fd,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr);
+}
+
+bool StandbyBarriers::directory() const noexcept {
+    return sync_file(directory_fd,times ? &times->directory : nullptr,false,times ? &times->directory_span : nullptr);
+}
+
+bool DurableFile::presync_directory(SyncTimes* times,bool sealed_page,SyncPartner* partner) {
     if (times) *times = {};
     if (standby_path_.empty() || failed_ || owner_!=getpid() || synchronized_image_>=0)
         return false;
@@ -400,13 +408,14 @@ bool DurableFile::presync_directory(SyncTimes* times,bool sealed_page) {
         const int fd = openat(dir_,"image",O_RDONLY|flags);
         if (fd<0) return false;
         struct stat opened{};
+        const StandbyBarriers barriers(fd,dir_,times);
         const bool ok = regular(fd,opened) && opened.st_dev==image.st_dev && opened.st_ino==image.st_ino &&
-                        sync_file(fd,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr);
+                        (partner ? partner->run(barriers) : barriers.image());
         if (::close(fd) || !ok) return false;
         page_synced_ = true;
     }
-    if (!sync_file(dir_,times ? &times->directory : nullptr,false,times ? &times->directory_span : nullptr))
-        return false;
+    // Smaller fallback images never entered the parallel path.
+    if (!(partner && page_synced_) && !StandbyBarriers(-1,dir_,times).directory()) return false;
     failed_ = false;
     return true;
 }

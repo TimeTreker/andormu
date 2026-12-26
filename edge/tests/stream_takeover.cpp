@@ -794,8 +794,15 @@ int main(int argc,char** argv) {
                 std::cerr << "presync_us " << trace.presync_begin-sample->commit.durable << ' '
                           << trace.presync_end-sample->commit.durable << ' '
                           << trace.reused_directory_sync << '\n';
-                std::cerr << "presync_split_us " << elapsed(sample->commit.durable,trace.presync_image_end)
-                          << ' ' << trace.presync_directory_begin-sample->commit.durable << '\n';
+                const auto commit = sample->commit.durable;
+                if (layout.parallel_standby_sync && trace.presync_image_begin) {
+                    std::cerr << "presync_pair_us " << trace.presync_image_begin-commit << ' '
+                              << trace.presync_image_end-commit << ' ' << trace.presync_directory_begin-commit
+                              << ' ' << trace.presync_directory_end-commit << '\n';
+                } else {
+                    std::cerr << "presync_split_us " << elapsed(commit,trace.presync_image_end)
+                              << ' ' << trace.presync_directory_begin-commit << '\n';
+                }
             } else CHECK(!trace.reused_directory_sync);
         }
         std::cout << "hot " << (ready ? at-ready : 0) << ' '

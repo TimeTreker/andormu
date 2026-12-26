@@ -664,6 +664,12 @@ python3 -B tests/stream_takeover_check.py
 
 保存阶段已耗尽余量的有 51、50 次。两侧正文同步 P95 均超过 10 ms，实际观测预同步只有 12、11 次。只有主进程先退出无法保证整组更快清空。保留常驻规划线程基线，后续分别复核有提示和无提示的完整路径。
 
+### 备组并行预同步
+
+[串行基线](../applications/autodrive/processes-disk-chassis-bounded.yaml)与[并行方案](../applications/autodrive/processes-disk-chassis-parallel.yaml)只相差 `standby_sync_order`。仍在 42.5 ms 预写。使用[同负载父进程采样](../review/fixed-syncpair.jsonl)，每侧 96 次，提交 67 → 74 次，按时接管均为 0。65 → 60 次在保存阶段已经耗尽余量。两侧正文同步 P95 为 10676、10644 µs，整组退出 P95 为 2246、2916 µs。
+
+分别只有 2 和 14 次观测到预同步。并行组同时处于两段同步的时长中位为 84.5 µs，最长 937 µs。最长一次目录同步为 5002 µs。未到预同步的尝试也包含在整组退出统计中，不能将两侧差异全归因于同步顺序。保留默认串行。另行复测预写时机，减少在保存阶段就失去的接管机会。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

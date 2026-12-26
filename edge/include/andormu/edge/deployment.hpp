@@ -82,6 +82,7 @@ struct ProcessLayout {
     bool stream_place_master_planner = false; // apply the Master mask before creating lookahead
     std::set<std::string> stream_receipt_lanes{}; // at most one independent source lane per process
     bool direct_intent_prewrite = false; // require aligned anonymous 4 KiB marker writes
+    bool parallel_standby_sync = false; // reuse the idle standby planner for one directory barrier
     std::set<std::string> receipt_lanes() const {
         if (stream_receipt_lane.empty()) return stream_receipt_lanes;
         return {stream_receipt_lane};
@@ -225,6 +226,7 @@ struct TakeoverTrace {
     // Individual barriers inside presync and leased load. Zero means absent.
     Time presync_image_end = 0, presync_directory_begin = 0;
     Time load_image_begin = 0, load_image_end = 0;
+    Time presync_image_begin = 0, presync_directory_end = 0;
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

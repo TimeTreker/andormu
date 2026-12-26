@@ -551,14 +551,24 @@ def presync_metrics(row):
         return max(0, b - max(a, exit_start))
 
     metrics = dict(standby_presync_us=end - start, exit_presync_overlap_us=overlap(start, end))
-    if split := row.get("presync_split"):
-        image, directory = split["image_end_us"], split["directory_begin_us"]
-        metrics.update(presync_directory_us=end - directory,
-                       exit_directory_overlap_us=overlap(directory, end))
-        if image >= 0:
-            metrics.update(presync_image_us=image - start, presync_gap_us=directory - image,
-                           exit_image_overlap_us=overlap(start, image),
-                           exit_gap_overlap_us=overlap(image, directory))
+    if pair := row.get("presync_pair"):
+        a, b = pair["image_begin_us"], pair["image_end_us"]
+        c, d = pair["directory_begin_us"], pair["directory_end_us"]
+    elif split := row.get("presync_split"):
+        a, b = start, split["image_end_us"]
+        c, d = split["directory_begin_us"], end
+    else:
+        return metrics  # Combined timestamps only on historical probes.
+    metrics.update(presync_directory_us=d - c, exit_directory_overlap_us=overlap(c, d))
+    if b >= 0:
+        # The common interval is counted by each barrier. Report the
+        # intersection and any idle gap separately, including at exit.
+        left, right = max(a, c), min(b, d)
+        metrics.update(presync_image_us=b - a, exit_image_overlap_us=overlap(a, b),
+                       presync_concurrent_us=max(0, right - left),
+                       exit_concurrent_us=overlap(left, right),
+                       presync_gap_us=max(0, left - right),
+                       exit_gap_overlap_us=overlap(right, left))
     return metrics
 
 

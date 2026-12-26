@@ -484,6 +484,12 @@ int main() {
     const std::string image_policy = "{x: [io,cpu]}\n  checkpoint_reserve_bytes: 4096"
         "\n  checkpoint_io: sealed_4k\n  standby_directory_sync: on_commit\n  standby_image_sync: ";
     CHECK(std::get<ProcessLayout>(parse(image_policy+"on_commit")).standby_image_presync);
+    const auto order = image_policy+"on_commit\n  standby_sync_order: ";
+    CHECK(!std::get<ProcessLayout>(parse(order+"serial")).parallel_standby_sync);
+    CHECK(std::get<ProcessLayout>(parse(order+"parallel")).parallel_standby_sync);
+    CHECK(std::holds_alternative<Diagnostic>(parse(image_policy+"on_promotion\n  standby_sync_order: parallel")));
+    for (auto invalid : {"true","[]","off","parallel\n  standby_sync_order: serial"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(order+invalid)));
     CHECK(!std::get<ProcessLayout>(parse(image_policy+"on_promotion")).standby_image_presync);
     for (auto bad : {"true","[]","off","on_commit\n  standby_image_sync: on_promotion"})
         CHECK(std::holds_alternative<Diagnostic>(parse(image_policy+bad)));

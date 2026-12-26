@@ -31,6 +31,25 @@ struct SyncTimes {
     Time blocks_before = -1, blocks_after = -1; // fstat st_blocks, in 512-byte units
 };
 
+// Borrowed descriptors, disjoint measurements. Only the recovery
+// path may use these after a primary has announced a durable commit.
+class StandbyBarriers {
+    int image_fd, directory_fd;
+    SyncTimes* times;
+public:
+    StandbyBarriers(int image,int directory,SyncTimes* t)
+        : image_fd(image),directory_fd(directory),times(t) {}
+    bool image() const noexcept;
+    bool directory() const noexcept;
+};
+
+struct SyncPartner {
+    // Both calls must finish before returning, including after an error.
+    virtual bool run(const StandbyBarriers&) noexcept = 0;
+protected:
+    ~SyncPartner() = default;
+};
+
 struct StageTimes {
     std::chrono::nanoseconds intent{},window{};
     // intent includes both independent syncs when the second page is staged.
@@ -94,7 +113,7 @@ public:
     bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Pin metadata and sync the directory. For a sealed commit, optionally
     // fdatasync its page as well. No contents read or written before lease.
-    bool presync_directory(SyncTimes* = nullptr,bool sealed_page=false);
+    bool presync_directory(SyncTimes* = nullptr,bool sealed_page=false,SyncPartner* = nullptr);
     // Consume at most one pinned page barrier. A missing or changed image
     // still needs fdatasync on the descriptor opened under the lease.
     ipc::Packet load_promoted_page(ipc::Packet scratch = {},SyncTimes::Span* image=nullptr);
