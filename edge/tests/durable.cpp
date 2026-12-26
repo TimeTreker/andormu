@@ -625,9 +625,13 @@ void early_page_sync() {
         CHECK(owner && owner->save(original));
         auto watcher = DurableFile::standby(dir.path);
         CHECK(watcher);
-        detail::SyncTimes::Span early;
-        if (change!=Change::Missing)
-            CHECK(watcher->presync_directory(&early,true) && early.begin && early.end>=early.begin);
+        detail::SyncTimes early;
+        if (change!=Change::Missing) {
+            CHECK(watcher->presync_directory(&early,true));
+            CHECK(early.directory_span.begin && early.directory_span.end>=early.directory_span.begin);
+            CHECK(bool(early.file_span.begin)==(change!=Change::Small));
+            CHECK(early.file_span.begin<=early.file_span.end && early.file_span.end<=early.directory_span.begin);
+        }
         CHECK(watcher->load_promoted_page().empty() && !watcher->owned());
         if (change==Change::Pending) std::ofstream(dir.path+"/pending") << "partial";
         if (change==Change::Image) CHECK(owner->save(next));
@@ -638,7 +642,9 @@ void early_page_sync() {
         if (change==Change::AfterPromotion) CHECK(watcher->save(next));
 #ifdef EDGE_TEST_IO_ERRORS
         armed = Fault::FileSync;
-        auto loaded = watcher->load_promoted_page();
+        detail::SyncTimes::Span load;
+        auto loaded = watcher->load_promoted_page({},&load);
+        CHECK(bool(load.begin)==(change!=Change::None) && load.end>=load.begin);
         if (change==Change::None) CHECK(loaded==first.bytes && armed==Fault::FileSync);
         else CHECK(loaded.empty() && armed==Fault::None);
         // The pin is one-shot, even if the load failed.
@@ -679,8 +685,9 @@ void early_directory_sync() {
         CHECK(pid>=0);
         if (!pid) _exit(watcher->presync_directory() ? 1 : 0);
         joined(pid);
-        detail::SyncTimes::Span early;
-        CHECK(watcher->presync_directory(&early) && early.begin && early.end>=early.begin);
+        detail::SyncTimes early;
+        CHECK(watcher->presync_directory(&early) && !early.file_span.begin);
+        CHECK(early.directory_span.begin && early.directory_span.end>=early.directory_span.begin);
         CHECK(!watcher->presync_directory() && !watcher->owned());
         CHECK(watcher->load().empty() && !watcher->save(next) && !watcher->promote());
         if (change==Change::Pending) std::ofstream(dir.path+"/pending") << "partial";
@@ -694,7 +701,7 @@ void early_directory_sync() {
         }
         detail::PromotionTimes times;
         CHECK(watcher->promote(&times) && times.reused==(change==Change::None));
-        CHECK(times.syncing && times.synced>=times.syncing && times.locked>=early.end);
+        CHECK(times.syncing && times.synced>=times.syncing && times.locked>=early.directory_span.end);
         CHECK(bool(times.directory_span.begin)==!times.reused);
         CHECK(watcher->load()==(change==Change::Image ? next.bytes : first.bytes));
         CHECK(!std::filesystem::exists(dir.path+"/pending"));

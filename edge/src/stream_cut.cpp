@@ -387,11 +387,13 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
 }
 
 bool StreamCut::presync_directory(TakeoverTrace* trace) {
-    SyncTimes::Span span;
-    if (!standby || !file->presync_directory(trace ? &span : nullptr,presync_page)) return false;
+    SyncTimes times;
+    if (!standby || !file->presync_directory(trace ? &times : nullptr,presync_page)) return false;
     if (trace) {
-        trace->presync_begin = span.begin;
-        trace->presync_end = span.end;
+        trace->presync_begin = times.file_span.begin ? times.file_span.begin : times.directory_span.begin;
+        trace->presync_image_end = times.file_span.end;
+        trace->presync_directory_begin = times.directory_span.begin;
+        trace->presync_end = times.directory_span.end;
     }
     return true;
 }
@@ -427,9 +429,15 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         RunId run,const Rings& rings,BoundaryState& b,
                         std::map<std::string,Time>& expires,Exchange& pool,const StreamStandby* hot,
                         TakeoverTrace* trace) {
-    const auto bytes = hot && presync_page ? file->load_promoted_page(std::move(load_buffer))
-                                          : file->load(DurableFile::limit,{},std::move(load_buffer),sealed);
-    if (trace && !bytes.empty()) trace->loaded = now_us();
+    SyncTimes::Span image;
+    auto* timing = trace ? &image : nullptr;
+    const auto bytes = hot && presync_page ? file->load_promoted_page(std::move(load_buffer),timing)
+                                          : file->load(DurableFile::limit,{},std::move(load_buffer),sealed,timing);
+    if (trace && !bytes.empty()) {
+        trace->load_image_begin = image.begin;
+        trace->load_image_end = image.end;
+        trace->loaded = now_us();
+    }
     Reader r{bytes};
     std::uint64_t stored = 0;
     bool padded = false;

@@ -816,6 +816,9 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={}) {
     if (groups.standby_presync) {
         CHECK(trace.prepared && trace.prepared<=trace.presync_begin && trace.presync_begin<=trace.presync_end);
         CHECK(trace.presync_end<=trace.released && trace.reused_directory_sync);
+        CHECK(trace.presync_directory_begin>=trace.presync_begin && trace.presync_directory_begin<=trace.presync_end);
+        CHECK(bool(trace.presync_image_end)==groups.standby_image_presync);
+        CHECK(trace.presync_image_end<=trace.presync_directory_begin && !trace.load_image_end);
         // Leave the channel at EOF. Retries must sync normally under lock.
     }
     CHECK(trace.locked>=trace.released && trace.syncing>=trace.locked &&

@@ -174,7 +174,7 @@ def check_standby_reject(result, gap):
 
 
 GRANT_FIELDS = ("after_intent_us", "guard_to_check_us", "first_check_slack_us")
-PROMOTION_DETAILS = ("promotion_activity", "presync", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
+PROMOTION_DETAILS = ("promotion_activity", "presync", "presync_split", "load_image", "standby_intent", "standby_reject", "standby_grant", "standby_checks", "standby_restore")
 
 
 def check_standby_grant(result, gap):
@@ -252,6 +252,23 @@ def check_promotion(result, mode):
                 not 0 <= early["begin_us"] <= early["end_us"] <= result["observer_us"] + end or
                 (early["reused"] and (p["sync_us"] != 0 or result.get("promotion_activity") is not None))):
             raise ValueError("invalid standby directory presync")
+    if "presync_split" in result:
+        split = result["presync_split"]
+        if ("presync" not in result or not isinstance(split, dict) or
+                set(split) != {"image_end_us", "directory_begin_us"} or
+                any(type(t) is not int for t in split.values())):
+            raise ValueError("invalid presync split")
+        image, directory = split["image_end_us"], split["directory_begin_us"]
+        if (not early["begin_us"] <= directory <= early["end_us"] or
+                (directory != early["begin_us"] if image == -1 else
+                 not early["begin_us"] <= image <= directory)):
+            raise ValueError("inconsistent presync split")
+    if "load_image" in result:
+        image = result["load_image"]
+        if (not isinstance(image, dict) or set(image) != {"begin_us", "end_us"} or
+                any(type(t) is not int for t in image.values()) or
+                not 0 <= image["begin_us"] <= image["end_us"] <= p["load_us"]):
+            raise ValueError("inconsistent leased image sync")
     if ((mode == "hot") != (notice == -1) or notice > result["master_exit_us"] or gap < 0 or
             any(a == -1 and b != -1 for a, b in zip(parts, parts[1:])) or
             (parts[0] >= 0 and gap >= result["release_slack_us"])):
@@ -432,6 +449,14 @@ def validate_trace(result, stderr, mode):
                 raise ValueError("invalid presync fields")
             result["presync"] = dict(begin_us=int(fields[1]), end_us=int(fields[2]),
                                      reused=fields[3] == "1")
+        if fields and fields[0] == "presync_split_us":
+            if "presync_split" in result or len(fields) != 3:
+                raise ValueError("invalid presync split fields")
+            result["presync_split"] = dict(image_end_us=int(fields[1]), directory_begin_us=int(fields[2]))
+        if fields and fields[0] == "load_image_us":
+            if "load_image" in result or len(fields) != 3:
+                raise ValueError("invalid leased image fields")
+            result["load_image"] = dict(begin_us=int(fields[1]), end_us=int(fields[2]))
         if fields and fields[0] == "promotion_thread":
             if "promotion_activity" in result or len(fields) != 4:
                 raise ValueError("invalid promotion activity fields")

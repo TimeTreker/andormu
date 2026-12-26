@@ -545,8 +545,37 @@ def presync_metrics(row):
     # Presync timestamps are relative to durable commit. The exit clock
     # starts after the observer. The validated barrier ends before reap.
     start, end = (row["presync"][field] for field in ("begin_us", "end_us"))
-    return dict(standby_presync_us=end - start,
-                exit_presync_overlap_us=max(0, end - max(start, row["observer_us"])))
+    exit_start = row["observer_us"]
+
+    def overlap(a, b):
+        return max(0, b - max(a, exit_start))
+
+    metrics = dict(standby_presync_us=end - start, exit_presync_overlap_us=overlap(start, end))
+    if split := row.get("presync_split"):
+        image, directory = split["image_end_us"], split["directory_begin_us"]
+        metrics.update(presync_directory_us=end - directory,
+                       exit_directory_overlap_us=overlap(directory, end))
+        if image >= 0:
+            metrics.update(presync_image_us=image - start, presync_gap_us=directory - image,
+                           exit_image_overlap_us=overlap(start, image),
+                           exit_gap_overlap_us=overlap(image, directory))
+    return metrics
+
+
+def exit_intervals(row):
+    """Keep observed waits, nested I/O and leased load on their own clocks."""
+    metrics = presync_metrics(row)
+    if image := row.get("load_image"):
+        metrics["load_image_us"] = image["end_us"] - image["begin_us"]
+    if wait := row.get("master_wait"):
+        # Clip a waiter already blocked before exit. Entry includes the
+        # standby's presync and any scheduling delay, never add them again.
+        entry = max(0, row.get("parent_wait", {}).get("entered_us", wait["begin_us"]))
+        metrics.update(exit_to_wait_us=entry, exit_wait_us=wait["observed_us"] - entry,
+                       wait_to_reap_us=row["master_exit_us"] - wait["observed_us"])
+        if "exit_presync_overlap_us" in metrics:
+            metrics["exit_before_wait_other_us"] = entry - metrics["exit_presync_overlap_us"]
+    return metrics
 
 
 def exit_sample(row):
@@ -555,15 +584,8 @@ def exit_sample(row):
         return "no_cut", {}
     sample = {k: row[k] for k in ("observer_us", "master_exit_us", "worker_reap_us",
                                   "reap_us", "release_slack_us")}
-    sample.update(presync_metrics(row))
+    sample.update(exit_intervals(row))
     if wait := row.get("master_wait"):
-        # Partition the existing interval. Ignore pre-exit waiting, without
-        # subtracting the observer or double-counting the loss notice.
-        # With parent sampling, charge pre-read time before waitid.
-        entry = max(0, row.get("parent_wait", {}).get("entered_us", wait["begin_us"]))
-        sample["exit_to_wait_us"] = entry
-        sample["exit_wait_us"] = wait["observed_us"] - entry
-        sample["wait_to_reap_us"] = row["master_exit_us"] - wait["observed_us"]
         # Reconstruct signed margins backwards from the same wait4 return.
         # For an early waiter, entry is the start of the exit interval.
         reaped = row["release_slack_us"] + row["worker_reap_us"]

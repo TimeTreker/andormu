@@ -741,6 +741,12 @@ int main(int argc,char** argv) {
                       << elapsed(trace.locked,trace.syncing) << ' ' << elapsed(trace.syncing,trace.synced)
                       << ' ' << elapsed(trace.synced,trace.loaded) << '\n';
             std::cerr << "promotion_thread " << trace.directory_activity << '\n';
+            if (trace.load_image_end) {
+                CHECK(trace.synced && trace.synced<=trace.load_image_begin &&
+                      trace.load_image_begin<=trace.load_image_end && trace.load_image_end<=trace.loaded);
+                std::cerr << "load_image_us " << trace.load_image_begin-trace.synced << ' '
+                          << trace.load_image_end-trace.synced << '\n';
+            }
             if (trace.restored) {
                 CHECK(trace.domain_count && trace.domain_count<=trace.restore_sent.size());
                 std::cerr << "standby_restore_us " << trace.domain_count;
@@ -788,6 +794,8 @@ int main(int argc,char** argv) {
                 std::cerr << "presync_us " << trace.presync_begin-sample->commit.durable << ' '
                           << trace.presync_end-sample->commit.durable << ' '
                           << trace.reused_directory_sync << '\n';
+                std::cerr << "presync_split_us " << elapsed(sample->commit.durable,trace.presync_image_end)
+                          << ' ' << trace.presync_directory_begin-sample->commit.durable << '\n';
             } else CHECK(!trace.reused_directory_sync);
         }
         std::cout << "hot " << (ready ? at-ready : 0) << ' '

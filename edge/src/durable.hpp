@@ -94,10 +94,10 @@ public:
     bool save_padded_window(const ipc::wire::Writer&,SyncTimes* times=nullptr);
     // Pin metadata and sync the directory. For a sealed commit, optionally
     // fdatasync its page as well. No contents read or written before lease.
-    bool presync_directory(SyncTimes::Span* = nullptr,bool sealed_page=false);
+    bool presync_directory(SyncTimes* = nullptr,bool sealed_page=false);
     // Consume at most one pinned page barrier. A missing or changed image
     // still needs fdatasync on the descriptor opened under the lease.
-    ipc::Packet load_promoted_page(ipc::Packet scratch = {});
+    ipc::Packet load_promoted_page(ipc::Packet scratch = {},SyncTimes::Span* image=nullptr);
     bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -110,13 +110,13 @@ public:
     // Empty selects only this boot. Otherwise require the exact, different
     // boot supplied by the recovery authority. Writes always use this boot.
     ipc::Packet load(std::size_t bound = limit,const std::string& previous_boot = {},
-                     ipc::Packet scratch = {},bool sync_image=false) const;
+                     ipc::Packet scratch = {},bool sync_image=false,SyncTimes::Span* image=nullptr) const;
 private:
     enum class Access { Provision, Recover, Inspect, Standby };
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
-    ipc::Packet load_impl(std::size_t,const std::string&,ipc::Packet,bool,int synced_pin) const;
+    ipc::Packet load_impl(std::size_t,const std::string&,ipc::Packet,bool,int synced_pin,SyncTimes::Span*) const;
     bool pin_image(int& slot);
     bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
     bool marker_window_ = false, pending_intent_ = false;

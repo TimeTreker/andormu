@@ -749,6 +749,40 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             sample(20, 540, 449)  # standby cannot enter wait before the barrier ends
 
+    def test_individual_standby_barriers(self):
+        from stream_boundary import exit_sample
+        from stream_profiles import profile
+
+        def sample(parts):
+            row = parse(self.sample, 0, 80)
+            validate_trace(row, "reap_us 90 1100 310\npromotion_us -1 5 10 20 0 25\n"
+                           "master_wait_us 600 1090\n" + parts, "hot")
+            return row
+
+        early = "presync_us 10 540 1\n"
+        both = sample(early + "presync_split_us 100 115\n")
+        d = exit_sample(both)[1]
+        self.assertEqual([d[k] for k in ("presync_image_us", "presync_gap_us", "presync_directory_us")],
+                         [90, 15, 425])
+        parts = ("exit_image_overlap_us", "exit_gap_overlap_us", "exit_directory_overlap_us",
+                 "exit_before_wait_other_us", "exit_wait_us", "wait_to_reap_us")
+        self.assertEqual([d[k] for k in parts], [10, 15, 425, 150, 490, 10])
+        self.assertEqual(sum(d[k] for k in parts), both["master_exit_us"])
+        directory = sample(early + "presync_split_us -1 10\nload_image_us 1 25\n")
+        late = sample("load_image_us 0 0\n")
+        report = profile([both, directory, late, sample(early)])["latency"]
+        self.assertEqual(report["presync_image_us"]["n"], 1)
+        self.assertEqual(report["presync_directory_us"]["n"], 2)
+        self.assertEqual(report["load_image_us"]["n"], 2)
+        self.assertEqual(report["load_image_us"]["maximum"], 24)
+        self.assertEqual(report["exit_wait_us"]["n"], 4)
+        for bad in ("presync_split_us 10 10", early + "presync_split_us 5 10",
+                    early + "presync_split_us -1 11", early + "presync_split_us 160 150",
+                    early + "presync_split_us 15 541", early + "presync_split_us 20 20\npresync_split_us 20 20",
+                    "load_image_us 0 26", "load_image_us 5 4", "load_image_us 1 2\nload_image_us 1 2"):
+            with self.assertRaises(ValueError):
+                sample(bad)
+
     def test_sync_spikes(self):
         from stream_profiles import profile
         item = dict(result="rejected", passed=False, collect_us=120, save_us=6000, file_sync_us=2500,

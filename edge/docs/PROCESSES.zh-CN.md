@@ -242,6 +242,10 @@ Master 从开始发送请求前计时，发送、编码跨窗数据和已收到�
 
 `TakeoverTrace.presync_begin` 与 `presync_end` 记录提前同步的单调时钟微秒值。`reused_directory_sync` 表示实际复用。复用时锁内 `sync_us` 为 0。报告的 `presync` 与退出阶段重叠，单列展示。
 
+`TakeoverTrace` 增加单个屏障的时间戳，调用方须重编。热备探针的 `presync_split_us` 按持久化时刻记录镜像结束和目录开始，未执行镜像屏障时前者为 −1。`load_image_us` 按锁内目录同步结束记录重新同步镜像的起止，仅在实际同步并成功加载封装时出现。锁内镜像耗时已包含在 `load_us`。历史记录没有分段时仍可统计总耗时，不能补出单项数据。
+
+`--audit-parent` 下的 `exit_before_wait_other_us` 是进入等待之前的观测区间扣除与预同步重叠部分的剩余时间，可能包含排队、通知和采样。对每次退出分别核对进入等待、首次观察和回收三个区间，见[分段对照](ACCEPTANCE.zh-CN.md#备组屏障与退出分段)。
+
 [封存页提前同步](../applications/autodrive/processes-disk-presync.yaml)在逐窗执行线程配置上加 `standby_image_sync: on_commit`。默认 `on_promotion`。开启时必须同时选 `standby_directory_sync: on_commit`、`checkpoint_io: sealed_4k` 和 4,096 字节预留。该策略计入恢复签名。原主组的正文和封存字节仍分别同步，每次激活仍替换新文件。此优化依赖已提交页不再原地改写和独占的受信目录。
 
 备组收到有效提示后，固定镜像并以只读方式打开同一单链接文件。若为完整单页，先执行 `fdatasync`，再同步目录。此时不读取内容。原 `presync_begin` 至 `presync_end` 覆盖两次同步，`reused_directory_sync` 只说明目录屏障是否复用。取得租约后重新按名称打开镜像，核对设备、inode、大小和变更时间。只有目录检查也通过的同一页可以一次性复用提前完成的数据屏障。未收到提示、镜像变化、长度不符或清理过 pending 时，回到锁内同步或拒绝接管。冷恢复始终执行原同步。同步错误不能放行，启动标识、校验和、恢复点、操作员对账、算子恢复与新意图持久化检查保持不变。

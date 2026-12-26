@@ -222,6 +222,9 @@ struct TakeoverTrace {
     std::size_t domain_count = 0;
     // Supervisor observations in domain order, including partial restore attempts.
     std::array<Time,16> restore_sent{}, restore_acked{};
+    // Individual barriers inside presync and leased load. Zero means absent.
+    Time presync_image_end = 0, presync_directory_begin = 0;
+    Time load_image_begin = 0, load_image_end = 0;
 };
 enum class CutFailure { None, Timing, Coverage, Staging, Collection, Save };
 struct CommitTrace {

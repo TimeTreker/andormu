@@ -7,9 +7,9 @@ from statistics import median
 import sys
 
 if __package__:
-    from .stream_boundary import presync_metrics, summarize
+    from .stream_boundary import exit_intervals, summarize
 else:
-    from stream_boundary import presync_metrics, summarize
+    from stream_boundary import exit_intervals, summarize
 
 
 def distribution(samples):
@@ -62,7 +62,7 @@ def profile(rows, sync_threshold_us=2000):
         for field in ("master_exit_us", "worker_reap_us"):
             costs[field].append(row[field])
         costs["group_exit_us"].append(row["master_exit_us"] + row["worker_reap_us"])
-        for field, duration in presync_metrics(row).items():
+        for field, duration in exit_intervals(row).items():
             costs[field].append(duration)
         if "exit_usage" in row:
             usage = row["exit_usage"]
@@ -88,7 +88,8 @@ def profile(rows, sync_threshold_us=2000):
             costs["intent_directory_us"].append(intent["directory_end_us"] - intent["directory_begin_us"])
     # Count spikes at the last committed cut, including rejected promotions.
     # Report the denominator per barrier. Directory sync may never be reached.
-    barriers = ("prewrite_sync_us", "file_sync_us", "seal_sync_us", "intent_directory_us")
+    barriers = ("prewrite_sync_us", "file_sync_us", "seal_sync_us", "intent_directory_us",
+                "presync_image_us", "presync_directory_us", "load_image_us")
     spikes = {k: dict(observed=len(costs[k]), at_least=sum(v >= sync_threshold_us for v in costs[k]))
               for k in barriers if k in costs}
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
