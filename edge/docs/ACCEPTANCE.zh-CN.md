@@ -687,6 +687,35 @@ python3 -B tests/stream_takeover_check.py
 
 `stream_profiles.py` 的 `exit_by_presync` 按实际记录分列串行、并行、仅目录、只有总时长和未观测五种情况。每次只归入其中一组，未到提交点仍计入总体尝试次数。固定 CPU 竞争并未固定存储背景活动，不将不同批次的绝对数当成单项效果。
 
+### 整组退出与独立验收
+
+先在[82.5 ms 串行配置](../applications/autodrive/processes-disk-chassis-late-stage.yaml)中仅关闭备组工作进程的提前轮询，保留 Master 1000 µs 恢复回包轮询。[阻塞等待](../applications/autodrive/processes-disk-chassis-late-park.yaml)与原配置[各 96 次](../review/fixed-latepark.jsonl)，仍使用 `--audit-parent`。首窗提交 66 → 55，按时接管 23 → 28。工作进程回收 P95 为 357 → 205 µs，整组退出 P95 为 2665 → 3383 µs。
+
+[常规正反序对照](../review/fixed-overlap.jsonl)关闭额外等待和父进程采样。A 为[42.5 ms 的串行基线](../applications/autodrive/processes-disk-chassis-bounded.yaml)，B 为[82.5 ms、并行同步、工作进程阻塞等待](../applications/autodrive/processes-disk-chassis-late-overlap.yaml)。仍使用同一个 Release 探针、100 ms 首窗、CPU 12–19、4 个竞争进程和 1000 µs 启动偏差上限。各 128 次，首窗提交 65 → 71，按时接管 11 → 25。两批整组退出 P95 分别为 2723 → 2929、2510 → 2133 µs，变化方向不同。
+
+| 指标，µs | A 中位 / P95 | B 中位 / P95 |
+|---|---:|---:|
+| 请求至持久化 | 975 / 1784 | 869 / 1270 |
+| 预同步（63、71 次） | 1192 / 2094 | 626 / 1941 |
+| Master 退出 | 1383 / 2501 | 1251 / 2537 |
+| 工作进程回收 | 25 / 585 | 25 / 1017 |
+| 整组退出 | 1508 / 2572 | 1306 / 2650 |
+
+首次耗尽余量在旧主退出或回收的轮次为 27 → 8，恢复阶段为 4 → 17。IMU 连续漏槽轮次 4 → 2，车辆状态 2 → 1。较快到达后续阶段并不保证原时轴可接管。
+
+独立验收同样关闭额外采样。[B 组](../review/fixed-overlap-gate.jsonl)未注入 26 次，注入 38 次，按时 7 次。拒绝中 13 次在恢复时耗尽余量，7 次在意图持久化之后，5 次在旧主退出时。[仅推迟预写](../review/fixed-stage82-gate.jsonl)未注入 40 次，注入 24 次，按时 3 次。两组均未通过，不互作配对基线。配置仍为实验选项。
+
+新增 `--single` 只接收一份完整的单配置热备记录，核对指定 Processes 文件的 SHA-256，保留原采样设置和预算。以下命令在 Edge 目录运行，原始证据未全数达标时退出 3，输入错误或摘要不匹配时退出 2。
+
+```sh
+p=applications/autodrive
+python3 -B benchmarks/stream_profiles.py review/fixed-overlap.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-overlap-gate.jsonl \
+  --single "$p/processes-disk-chassis-late-overlap.yaml"
+python3 -B benchmarks/stream_profiles.py review/fixed-stage82-gate.jsonl \
+  --single "$p/processes-disk-chassis-late-stage.yaml"
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

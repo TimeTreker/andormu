@@ -1,6 +1,7 @@
-"""Compare two process layouts on the same hot takeover probe and device."""
+"""Profile one hot takeover capture or compare layouts on the same probe and device."""
 import argparse
 from collections import Counter, defaultdict
+import hashlib
 import json
 from pathlib import Path
 from statistics import median
@@ -148,15 +149,39 @@ def compare(lines, sync_threshold_us=2000):
     return {key: profile(rows, sync_threshold_us) for key, rows in layouts.items()}
 
 
+def single(lines, processes, sync_threshold_us=2000):
+    """Bind one independent run to a Processes file, never pool it with A/B trials."""
+    batch = list(lines)
+    if not batch:
+        raise ValueError("missing capture")
+    header = json.loads(batch[0])
+    digests = header["sha256"]
+    key = hashlib.sha256(processes.read_bytes()).hexdigest()
+    if (header["mode"] != "hot" or "binary_b" in digests or "alternate_processes" in digests or
+            digests["processes"] != key or not digests["binary"]):
+        raise ValueError("expected one hot capture matching the Processes file")
+    if type(header["rounds"]) is not int or header["rounds"] <= 0 or len(batch) != header["rounds"] + 2:
+        raise ValueError("expected exactly one complete capture")
+    _, = summarize(batch, timing=True, trace_slack=True, exits=True, sync_threshold_us=sync_threshold_us)
+    report = profile(list(map(json.loads, batch[1:-1])), sync_threshold_us)
+    # Keep the original budget and load visible. This is a diagnostic view,
+    # not a replacement for the independent recovery acceptance verdict.
+    report["capture"] = header
+    return {key: report}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
+    parser.add_argument("--single", type=Path, metavar="PROCESSES",
+                        help="profile exactly one independent hot run after checking the layout digest")
     parser.add_argument("--sync-threshold-us", type=int, default=2000,
                         help="diagnostic spike threshold, independent of the acceptance gate")
     args = parser.parse_args()
     try:
         with args.capture.open(encoding="utf-8") as source:
-            reports = compare(source, args.sync_threshold_us)
+            reports = (single(source, args.single, args.sync_threshold_us) if args.single
+                       else compare(source, args.sync_threshold_us))
     except (OSError, KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
         parser.error(str(exc))
     print(json.dumps(reports, sort_keys=True, indent=2))

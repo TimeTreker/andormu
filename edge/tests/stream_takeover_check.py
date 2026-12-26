@@ -730,6 +730,39 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(map(json.dumps, batch[:-1]))
 
+    def test_single_capture_layout_binding(self):
+        import hashlib
+        from stream_profiles import single
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.yaml"
+            path.write_bytes(b"kind: Processes\n")
+            key = hashlib.sha256(path.read_bytes()).hexdigest()
+            header = dict(rounds=2, mode="hot", max_first_start_us=80,
+                          sha256=dict(binary="probe", processes=key))
+            row = dict(parse(self.sample, 0, 80), index=1, exit=0)
+            validate_trace(row, "reap_us 90 1100 310", "hot")
+            missing = dict(parse("no_cut", 3, 80), index=0, exit=3)
+            validate_trace(missing, "cut_failure 1 timing 50 1 1 1 0 0 1 0 0 0 0 0 0 0\n"
+                           "cut_timing 1 0\ncut_event task/0 missed_slot 0 -1 -1 50 60\n", "hot")
+            totals = dict(counts=dict(no_cut=1, resumed=1), passed=1, checks_pass=False)
+            batch = [header, missing, row, totals]
+
+            def read(rows):
+                return single(map(json.dumps, rows), path)[key]
+
+            report = read(batch)
+            self.assertEqual((report["attempts"], report["committed"], report["passed"]), (2, 1, 1))
+            self.assertEqual(report["capture"], header)
+            for bad in ([], batch + batch, batch[:-1], batch[:-1] + [dict(totals, checks_pass=True)],
+                        [dict(header, sha256=dict(header["sha256"], binary_b="probe")), *batch[1:]],
+                        [dict(header, sha256=dict(header["sha256"], alternate_processes=key)), *batch[1:]]):
+                with self.assertRaises(ValueError):
+                    read(bad)
+            path.write_bytes(b"kind: Changed\n")
+            with self.assertRaises(ValueError):
+                read(batch)
+
     def test_presync_during_observed_exit(self):
         from stream_boundary import exit_sample
         from stream_profiles import distribution, profile
@@ -742,6 +775,17 @@ class Takeover(unittest.TestCase):
 
         rows = [sample(10, 80, -10), sample(20, 540, 450), sample(100, 540, 550)]
         self.assertEqual([exit_sample(r)[1]["exit_presync_overlap_us"] for r in rows], [0, 450, 440])
+        self.assertEqual([exit_sample(r)[1]["exit_before_presync_us"] for r in rows], [0, 0, 10])
+        self.assertEqual([exit_sample(r)[1]["exit_presync_to_wait_us"] for r in rows], [0, 0, 100])
+        self.assertNotIn("exit_wait_setup_us", exit_sample(rows[0])[1])
+        measured = dict(rows[-1], parent_wait=dict(entered_us=570, sampled_us=1095,
+                                                   queue_ns=None, activity=None))
+        parts = exit_sample(measured)[1]
+        self.assertEqual(parts["exit_wait_setup_us"], 20)
+        self.assertEqual(parts["exit_before_wait_other_us"], 130)
+        fields = ("exit_before_presync_us", "exit_presync_overlap_us", "exit_presync_to_wait_us",
+                  "exit_wait_setup_us", "exit_wait_us", "wait_to_reap_us")
+        self.assertEqual(sum(parts[k] for k in fields), measured["master_exit_us"])
         latency = profile(rows)["latency"]
         self.assertEqual(latency["standby_presync_us"], distribution([70, 520, 440]))
         self.assertEqual(latency["exit_presync_overlap_us"], distribution([0, 450, 440]))

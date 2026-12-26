@@ -583,7 +583,15 @@ def exit_intervals(row):
         entry = max(0, row.get("parent_wait", {}).get("entered_us", wait["begin_us"]))
         metrics.update(exit_to_wait_us=entry, exit_wait_us=wait["observed_us"] - entry,
                        wait_to_reap_us=row["master_exit_us"] - wait["observed_us"])
+        # Separate the parent's instrumentation from the gap after the
+        # final barrier, clipping all three intervals at exit start.
+        sampled = max(0, wait["begin_us"])
+        if "parent_wait" in row:
+            metrics["exit_wait_setup_us"] = entry - sampled
         if "exit_presync_overlap_us" in metrics:
+            start, end = row["presync"]["begin_us"], row["presync"]["end_us"]
+            metrics["exit_before_presync_us"] = max(0, start - row["observer_us"])
+            metrics["exit_presync_to_wait_us"] = sampled - max(0, end - row["observer_us"])
             metrics["exit_before_wait_other_us"] = entry - metrics["exit_presync_overlap_us"]
     return metrics
 

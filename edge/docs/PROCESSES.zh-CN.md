@@ -246,6 +246,8 @@ Master 从开始发送请求前计时，发送、编码跨窗数据和已收到�
 
 `--audit-parent` 下的 `exit_before_wait_other_us` 是进入等待之前的观测区间扣除与预同步重叠部分的剩余时间，可能包含排队、通知和采样。对每次退出分别核对进入等待、首次观察和回收三个区间，见[分段对照](ACCEPTANCE.zh-CN.md#备组屏障与退出分段)。
 
+有预同步和等待采样时，`exit_before_presync_us` 从退出起点至同步开始，`exit_presync_to_wait_us` 从同步结束至父进程开始观测。另开启父进程采样时，`exit_wait_setup_us` 为开始观测至实际进入等待的部分。以上均裁去早于退出起点的时间，不能再加上已含它们的 `exit_to_wait_us`。等待开始前未采样的排队不能从这几项单独推断。
+
 [封存页提前同步](../applications/autodrive/processes-disk-presync.yaml)在逐窗执行线程配置上加 `standby_image_sync: on_commit`。默认 `on_promotion`。开启时必须同时选 `standby_directory_sync: on_commit`、`checkpoint_io: sealed_4k` 和 4,096 字节预留。该策略计入恢复签名。原主组的正文和封存字节仍分别同步，每次激活仍替换新文件。此优化依赖已提交页不再原地改写和独占的受信目录。
 
 备组收到有效提示后，固定镜像并以只读方式打开同一单链接文件。若为完整单页，先执行 `fdatasync`，再同步目录。此时不读取内容。原 `presync_begin` 至 `presync_end` 覆盖两次同步，`reused_directory_sync` 只说明目录屏障是否复用。取得租约后重新按名称打开镜像，核对设备、inode、大小和变更时间。只有目录检查也通过的同一页可以一次性复用提前完成的数据屏障。未收到提示、镜像变化、长度不符或清理过 pending 时，回到锁内同步或拒绝接管。冷恢复始终执行原同步。同步错误不能放行，启动标识、校验和、恢复点、操作员对账、算子恢复与新意图持久化检查保持不变。
