@@ -658,6 +658,12 @@ python3 -B tests/stream_takeover_check.py
 
 针对性测试覆盖同步、封存、接管和失败拒绝。离线重算 21 份固定负载记录共 3904 次尝试，并核查 1892 条等待记录。重算成功只说明证据一致，未通过的验收仍然失败。
 
+### 双源配置逐窗退出
+
+[固定负载复测](../review/fixed-drain.jsonl)仍使用父进程采样。只在[双源短轮询配置](../applications/autodrive/processes-disk-chassis-bounded.yaml)中增加 [checkpoint_planner 逐窗回收](../applications/autodrive/processes-disk-chassis-drain.yaml)。每侧 96 次。首窗提交 63 → 61，按时接管 1 → 3。旧主退出 P95 为 3101 → 2588 µs，工作进程回收 P95 为 660 → 1289 µs。整组退出 P95 为 3158 → 2901 µs，最大 3511 → 5088 µs。
+
+保存阶段已耗尽余量的有 51、50 次。两侧正文同步 P95 均超过 10 ms，实际观测预同步只有 12、11 次。只有主进程先退出无法保证整组更快清空。保留常驻规划线程基线，后续分别复核有提示和无提示的完整路径。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
