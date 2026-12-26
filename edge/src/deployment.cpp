@@ -251,6 +251,10 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         for (const auto& process : *subset)
             if (!names.count(process))
                 return Diagnostic{Error::InvalidProgram,process,"unknown dispatcher process"};
+    for (const auto& [process,cpu] : layout.restore_wait_cpus) {
+        if (!names.count(process) || cpu<0 || cpu>=CPU_SETSIZE || placed_dispatchers)
+            return Diagnostic{Error::InvalidProgram,process,"restore wait requires a known unplaced dispatcher and CPU"};
+    }
     for (const auto& [lane,cpus] : layout.stream_lane_cpus) {
         const auto worker = dag.graph.cpu.workers.find(lane);
         if (!lanes.count(lane) || cpus.empty() || layout.stream_exclude_dispatcher_lanes.count(lane) ||
@@ -1083,6 +1087,12 @@ public:
                 (layout.stream_share_master_cpus && layout.stream_exclude_dispatcher_lanes.empty()) ||
                 !CPU_EQUAL(&selected,&inherited));
     }
+    bool enter_wait(int cpu) {
+        if (cpu<0 || cpu>=CPU_SETSIZE || !current(inherited) || !CPU_ISSET(cpu,&inherited)) return false;
+        CPU_ZERO(&selected);
+        CPU_SET(cpu,&selected);
+        return enter();
+    }
     bool enter() {
         cpu_set_t allowed{};
         if (!current(allowed) || !CPU_EQUAL(&allowed,&inherited)) return false;
@@ -1171,7 +1181,14 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         if (cut) {
             rotation.origin = cut->origin;
             if (cut->waiting()) rotation.restore = [&] {
-                return cut->restore(channel,parent,run,nodes,timeout);
+                // Only narrow this dispatcher after Ready, when all execution
+                // threads already exist. Restore before callbacks or ACK.
+                MasterPlacement wait_mask;
+                const auto cpu = layout.restore_wait_cpus.find(initial.name);
+                if (cpu!=layout.restore_wait_cpus.end() && !wait_mask.enter_wait(cpu->second)) return false;
+                ipc::Packet packet;
+                const bool received = cut->receive_restore(channel,parent,packet,timeout);
+                return wait_mask.restore() && received && cut->apply_restore(channel,packet,run,nodes);
             };
             if (!cut->prepare(initial.name,nodes) || channel.send_packet({4})!=ipc::Status::Ok)
                 return Diagnostic{Error::CallbackFailed,initial.name,"operator restore rejected"};
@@ -1352,7 +1369,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_wake_pair","stream_tiebreak_lanes","stream_prepare_order","handoff_advance_us","checkpoint_stage_us","checkpoint_reserve_us",
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
                             "checkpoint_worker_planner","checkpoint_reply_poll_us",
-                            "restore_poll_us","restore_reply_poll_us","checkpoint_io","interior_poll_us",
+                            "restore_poll_us","restore_reply_poll_us","restore_wait_cpus","checkpoint_io","interior_poll_us",
                             "standby_directory_sync","standby_image_sync","standby_sync_order",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
@@ -1564,6 +1581,16 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                 return Diagnostic{Error::InvalidProgram,{},"expected nonempty subset of lanes"};
             for (const auto& lane : lanes) layout.stream_tiebreak_lanes.push_back(name(lane));
         }
+        if (auto waits = doc["spec"]["restore_wait_cpus"]) {
+            if (!waits.IsMap() || !waits.size() || waits.size()>16)
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty restore wait CPU map"};
+            for (const auto& entry : waits) {
+                const auto process = name(entry.first);
+                const auto cpu = integer(entry.second,"restore_wait_cpus",0);
+                if (cpu>=CPU_SETSIZE || !layout.restore_wait_cpus.emplace(process,static_cast<int>(cpu)).second)
+                    return Diagnostic{Error::InvalidProgram,process,"invalid CPU or duplicate restore process"};
+            }
+        }
         if (auto masks = doc["spec"]["stream_lane_cpus"]) {
             if (!masks.IsMap() || !masks.size() || masks.size()>dag.graph.tasks.size())
                 return Diagnostic{Error::InvalidProgram,{},"expected nonempty stream lane CPU map"};
@@ -1766,10 +1793,13 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
     if (auto d = placement(dag,layout)) return *d;
     // Reject unreachable worker masks before staging a checkpoint or
     // invoking any operator. Each parked thread verifies its own mask too.
-    if (!layout.stream_lane_cpus.empty()) {
+    if (!layout.stream_lane_cpus.empty() || !layout.restore_wait_cpus.empty()) {
         cpu_set_t allowed{};
         if (sched_getaffinity(0,sizeof(allowed),&allowed))
             return Diagnostic{Error::WorkerUnavailable,{},"cannot read stream launcher CPU set"};
+        for (const auto& [process,cpu] : layout.restore_wait_cpus)
+            if (!CPU_ISSET(cpu,&allowed))
+                return Diagnostic{Error::WorkerUnavailable,process,"restore wait CPU outside launcher set"};
         for (const auto& [lane,cpus] : layout.stream_lane_cpus)
             for (int cpu : cpus) if (!CPU_ISSET(cpu,&allowed))
                 return Diagnostic{Error::WorkerUnavailable,lane,"stream lane CPU outside launcher set"};

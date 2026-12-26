@@ -72,6 +72,14 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
         h.add(layout.stream_tiebreak_lanes.size());
         for (const auto& lane : layout.stream_tiebreak_lanes) h.add(lane);
     }
+    if (!layout.restore_wait_cpus.empty()) {
+        h.add("restore-wait-cpus");
+        h.add(layout.restore_wait_cpus.size());
+        for (const auto& [process,cpu] : layout.restore_wait_cpus) {
+            h.add(process);
+            h.add(cpu);
+        }
+    }
     if (!layout.stream_lane_cpus.empty()) {
         h.add("stream-lane-cpus");
         h.add(layout.stream_lane_cpus.size());
@@ -549,9 +557,8 @@ bool StreamCut::prepare(const std::string& process,const OperatorRegistry::Nodes
 }
 
 // A private, credential-checked subprotocol between Ready and Activate.
-bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
-                        const OperatorRegistry::Nodes& nodes,std::chrono::milliseconds timeout) const {
-    ipc::Packet packet;
+bool StreamCut::receive_restore(const ipc::Channel& link,pid_t parent,ipc::Packet& packet,
+                                std::chrono::milliseconds timeout) const {
     if (!standby) return false;
     // The preview fixes an absolute polling interval, never a right to
     // restore. An earlier message must still wake us and pass credentials.
@@ -559,7 +566,12 @@ bool StreamCut::restore(const ipc::Channel& link,pid_t parent,RunId run,
         receive_with_poll(link,parent,packet,std::chrono::steady_clock::now()+timeout,
                            origin+expected_boundary-restore_poll_us,restore_poll_us) :
         link.receive_packet(parent,packet,timeout);
-    if (status!=ipc::Status::Ok) return false;
+    return status==ipc::Status::Ok;
+}
+
+bool StreamCut::apply_restore(const ipc::Channel& link,const ipc::Packet& packet,RunId run,
+                              const OperatorRegistry::Nodes& nodes) const {
+    if (!standby) return false;
     Reader r{packet};
     if (!(get_run(r)==run)) return false;
     const auto size = r.get();

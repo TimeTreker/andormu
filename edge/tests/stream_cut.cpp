@@ -23,14 +23,17 @@ const Dag dag{{"counter@1",{
     {{"a","source"},{"b","sink"}},2*step};
 const ProcessLayout layout{"counter@1",{{"writer","one"},{"reader","two"}},4,64};
 constexpr RunId first{1,10,7,1}, next{2,20,8,1};
-enum class Mode { Normal, Lost, Oversize, Reject, ColdOnly, Slow };
+enum class Mode { Normal, Lost, Oversize, Reject, ColdOnly, Slow, CheckMask };
 
 class Count final : public StatefulOperator, public Checkpointable {
     Mode mode;
     std::string log;
     std::uint8_t count = 0;
 public:
-    Count(Mode m,std::string path) : mode(m),log(std::move(path)) {}
+    cpu_set_t inherited{};
+    Count(Mode m,std::string path) : mode(m),log(std::move(path)) {
+        if (mode==Mode::CheckMask) CHECK(!sched_getaffinity(0,sizeof(inherited),&inherited));
+    }
     bool can_prebind() const override { return mode!=Mode::ColdOnly; }
     std::any process(const CpuCall& c) override {
         const auto tick = c.slot.task.release/step;
@@ -54,6 +57,10 @@ public:
         return Bytes{count};
     }
     bool restore(const Bytes& data) override {
+        if (mode==Mode::CheckMask) {
+            cpu_set_t actual{};
+            CHECK(!sched_getaffinity(0,sizeof(actual),&actual) && CPU_EQUAL(&actual,&inherited));
+        }
         if (mode==Mode::Reject || data.size()!=1 || count) return false;
         count = data[0];
         return true;
@@ -62,7 +69,10 @@ public:
 
 OperatorRegistry registry(Mode mode,const Directory& dir) {
     OperatorRegistry registry;
-    auto make = [mode,path=dir.path](const PeriodicTask&) {return std::make_unique<Count>(mode,path+"/ticks");};
+    auto make = [mode,path=dir.path](const PeriodicTask& task) {
+        if (mode==Mode::CheckMask) std::ofstream(path+"/pid-"+task.path) << getpid() << '\n';
+        return std::make_unique<Count>(mode,path+"/ticks");
+    };
     CHECK(!registry.add("source",{{},"Value"},make));
     CHECK(!registry.add("sink",{{{"in","Value"}},"Copy"},make));
     return registry;
@@ -723,9 +733,14 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
-void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concurrent=false) {
+void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concurrent=false,bool placed=false) {
     Directory dir;
     auto groups = layout;
+    if (placed) {
+        const int cpu = sched_getcpu();
+        CHECK(cpu>=0 && cpu<CPU_SETSIZE);
+        groups.restore_wait_cpus.emplace("one",cpu);
+    }
     groups.restore_poll_us = restore_poll_us;
     groups.restore_reply_poll_us = reply;
     groups.checkpoint_planner_per_window = restore_poll_us!=0;
@@ -782,6 +797,18 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concur
         return launch(dir,next,2,mode,hooks,"counter-v1",groups);
     };
     auto changed = groups;
+    if (placed) {
+        changed.restore_wait_cpus.clear();
+        CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::InvalidBoundary));
+        cpu_set_t allowed{};
+        CHECK(!sched_getaffinity(0,sizeof(allowed),&allowed));
+        for (int cpu=0; cpu<CPU_SETSIZE; ++cpu) if (!CPU_ISSET(cpu,&allowed)) {
+            changed.restore_wait_cpus.emplace("one",cpu);
+            CHECK(failed(launch(dir,next,2,Mode::Normal,hooks,"counter-v1",changed),Error::WorkerUnavailable));
+            break;
+        }
+        changed = groups;
+    }
     if (groups.standby_image_presync) {
         changed.standby_sync_during_release = false;
         if (concurrent)
@@ -868,7 +895,26 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concur
         return true;
     };
     hooks.audit_inputs = true;
-    const auto result = try_resume();
+    if (placed) hooks.standby->await_release = [&] {
+        // Ready is sent just before entering the receive. Observe both live
+        // dispatchers before allowing the Master to send either state.
+        pid_t one = 0, two = 0;
+        CHECK(std::ifstream(dir.path+"/pid-a") >> one);
+        CHECK(std::ifstream(dir.path+"/pid-b") >> two);
+        CHECK(one>0 && two>0 && one!=two);
+        cpu_set_t expected{}, actual{}, inherited{};
+        CPU_SET(groups.restore_wait_cpus.at("one"),&expected);
+        CHECK(!sched_getaffinity(0,sizeof(inherited),&inherited));
+        CHECK(!sched_getaffinity(two,sizeof(actual),&actual) && CPU_EQUAL(&actual,&inherited));
+        const auto until = std::chrono::steady_clock::now()+std::chrono::milliseconds(200);
+        do {
+            CHECK(!sched_getaffinity(one,sizeof(actual),&actual));
+            if (CPU_EQUAL(&actual,&expected)) return true;
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        } while (std::chrono::steady_clock::now()<until);
+        return false;
+    };
+    const auto result = try_resume(placed ? Mode::CheckMask : Mode::Normal);
     CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
     CHECK(!trace.presync_begin && !trace.reused_directory_sync);
     CHECK(!trace.presync_queued && !trace.presync_joined);
@@ -1729,7 +1775,8 @@ int main(int argc,char** argv) {
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--release-sync") {
-        hot_standby(1000,{},true);
+        hot_standby(1000,{},true,true);
+        hot_standby(0,0,false,true);
         invalid_notice(true,true,ReleaseTest::Refuse);
         invalid_notice(true,true,ReleaseTest::Throw);
         return 0;

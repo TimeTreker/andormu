@@ -68,8 +68,8 @@ public:
     bool presync_directory(TakeoverTrace*);
     bool promote(const StreamHooks&,const Dag&,const ProcessLayout&,RunId,const Rings&,Exchange&);
     bool waiting() const { return standby; }
-    bool restore(const ipc::Channel&,pid_t,RunId,const OperatorRegistry::Nodes&,
-                 std::chrono::milliseconds) const;
+    bool receive_restore(const ipc::Channel&,pid_t,ipc::Packet&,std::chrono::milliseconds) const;
+    bool apply_restore(const ipc::Channel&,const ipc::Packet&,RunId,const OperatorRegistry::Nodes&) const;
     bool distribute(const DeploymentReport&,const std::vector<ipc::Channel>&,RunId,
                     std::chrono::milliseconds,TakeoverTrace*) const;
     bool prepare(const std::string& process,const OperatorRegistry::Nodes&) const;

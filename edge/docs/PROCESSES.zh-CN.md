@@ -262,6 +262,12 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 独立校验器按时间顺序重算来源，并将结果按全图原槽位编号交给分区器。远端输入采用对应槽位的标称完成时刻和来源，跨窗历史保留上窗原输出。实际接收仍须验证发布与输入年龄。
 
+### 热备接收恢复包的 CPU 范围
+
+[实验配置](../applications/autodrive/processes-disk-chassis-spread.yaml)在 Processes 中设置 `restore_wait_cpus: {capture: 16, perception: 17, driving: 18}`。每项是进程名和单个逻辑 CPU。省略的进程保留原调度范围。不预留 CPU，也不改变常驻执行线程、规划线程或 Master 的范围。调度器已有显式调度配置或已有分区时拒绝叠加该选项。仅收窄 Master 范围的 `master_only` 或 `master_with_planner` 可以使用。
+
+启动前按进程名和启动器可用 CPU 校验。热备调度器在 Ready 后保存自己的范围，收窄到指定 CPU 并读回核实。收到恢复包后先还原并核对原范围，再校验运行身份、恢复算子和确认。无法设置或恢复时不得确认，通道异常也要还原。配置参与恢复签名。更改公共结构后须重新编译。共享主机上某个 CPU 被占用时该策略可能增加延迟，默认关闭。
+
 ### 备组同步顺序
 
 [并行同步配置](../applications/autodrive/processes-disk-chassis-parallel.yaml)使用 `standby_sync_order: parallel`，需要 `standby_image_sync: on_commit`、`standby_directory_sync: on_commit` 和 `sealed_4k`。默认为 `serial`，仅非默认值加入恢复签名。公共结构变更后须重编。同步顺序只适用于已认证的完整提交提示。主组提交时的正文、封存、替换与目录屏障顺序不变。

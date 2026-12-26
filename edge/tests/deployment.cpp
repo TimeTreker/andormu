@@ -314,6 +314,11 @@ int main() {
         CHECK(std::holds_alternative<Diagnostic>(parse(sharing+invalid)));
     CHECK(std::holds_alternative<Diagnostic>(parse(master+"1\n  stream_dispatcher_placement: shared")));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  stream_dispatcher_placement: separate")));
+    const std::string waits = "{x: [io,cpu]}\n  restore_wait_cpus: ";
+    CHECK(std::get<ProcessLayout>(parse(waits+"{x: 0}")).restore_wait_cpus.at("x")==0);
+    for (auto invalid : {"{}","[]","null","{y: 1}","{x: 1, x: 2}","{x: -1}","{x: true}",
+                         "{x: 1024}","{x: 4294967296}","{x: [1]}","{x: 0}\n  stream_master_cpu: 1"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(waits+invalid)));
     const auto alone = sharing+"master_only";
     CHECK(std::get<ProcessLayout>(parse(alone)).stream_master_only);
     const auto colocated = std::get<ProcessLayout>(parse(sharing+"master_with_planner"));
