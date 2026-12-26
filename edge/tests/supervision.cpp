@@ -3,6 +3,7 @@
 #include "andormu/edge/reconciliation.hpp"
 #include "fixtures.hpp"
 #include "recovery_fixture.hpp"
+#include <cstdio>
 #include <future>
 #include <thread>
 
@@ -33,13 +34,32 @@ void image(const Directory& trial,const StorageReceipt& receipt) {
 }
 
 enum class Fault { None, Unhealthy, Silent, Replay, Last, WorkerStall };
+// Do not let a diagnostic alternative throw bad_variant_access in a
+// forked worker and mask the actual startup or lease failure.
+const CpuReport& checked_cpu(const LocalReport& local,Fault mode) {
+    const auto* cpu = local.execution ? std::get_if<CpuReport>(&*local.execution) : nullptr;
+    if (!cpu || cpu->records.empty()) {
+        const auto* issue = local.execution ? std::get_if<Diagnostic>(&*local.execution) : nullptr;
+        std::fprintf(stderr,"worker mode=%d status=%d error=%d detail=%s\n",
+                     static_cast<int>(mode),static_cast<int>(local.status),
+                     issue ? static_cast<int>(issue->code) : -1,
+                     issue ? issue->detail.c_str() : "no CPU records");
+        CHECK(cpu && !cpu->records.empty());
+    }
+    return *cpu;
+}
+
 void monitor(Channel& server,pid_t master,const StartupPolicy& expected,Fault mode) {
     if (mode==Fault::Replay || mode==Fault::Silent) {
         Packet packet;
-        CHECK(server.receive_packet(master,packet,3s)==Status::Ok);
+        CHECK(server.receive_packet(master,packet,3s)==Status::Ok && packet.size()>4);
         packet[4] = 2;
         CHECK(server.send_packet(packet)==Status::Ok);
-        CHECK(server.receive_packet(master,packet,2s)==Status::Ok && packet[4]==3);
+        const auto renewal = server.receive_packet(master,packet,2s);
+        if (renewal!=Status::Ok || packet.size()<=4 || packet[4]!=3)
+            std::fprintf(stderr,"renewal mode=%d status=%d bytes=%zu\n",
+                         static_cast<int>(mode),static_cast<int>(renewal),packet.size());
+        CHECK(renewal==Status::Ok && packet.size()>4 && packet[4]==3);
         if (mode==Fault::Replay) {
             packet[4] = 4;
             CHECK(server.send_packet(packet)==Status::Ok);
@@ -197,8 +217,7 @@ void exercise(Fault mode,std::uint64_t volume) {
         p.callbacks["later"] = [done](const CpuCall&) { CHECK(done); return 1; };
         auto local = serve_cpu(std::move(b),parent,run,owner,graph,plan,p,3s,receipts.path,
                                volume,expected.lease);
-        CHECK(local.execution);
-        const auto& cpu = std::get<CpuReport>(*local.execution);
+        const auto& cpu = checked_cpu(local,mode);
         CHECK(cpu.records.front().outcome==(done ? CpuOutcome::Completed : CpuOutcome::Cancelled));
         CHECK(done ? local.status==Status::Ok :
               (local.status==Status::Lost || local.status==Status::Timeout) && cpu.supervision_stopped);
@@ -247,7 +266,7 @@ void stalled_master(std::uint64_t volume) {
         p.callbacks["later"] = [](const CpuCall&) { CHECK(false); return 1; };
         auto local = serve_cpu(std::move(b),parent,run,owner,graph,plan,p,3s,receipts.path,volume);
         CHECK(local.status==Status::Timeout && local.execution);
-        CHECK(std::get<CpuReport>(*local.execution).records[0].outcome==CpuOutcome::Cancelled);
+        CHECK(checked_cpu(local,Fault::WorkerStall).records.front().outcome==CpuOutcome::Cancelled);
         _exit(0);
     }
     b.close();

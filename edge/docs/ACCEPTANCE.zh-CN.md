@@ -716,6 +716,12 @@ python3 -B benchmarks/stream_profiles.py review/fixed-stage82-gate.jsonl \
   --single "$p/processes-disk-chassis-late-stage.yaml"
 ```
 
+### 监督故障诊断
+
+本轮 Release 和启用 CUDA 的非硬件回归各 75/75。ASan + UBSan 首轮 74/75，`supervision` 监控端未在预期检查处收到合法续租，另一个进程报告 `std::bad_variant_access`。原样单独复测通过。首次日志不足以确认哪一端先失败，也不能据此推断存储或调度根因。
+
+原测试在有执行结果时直接取 `CpuReport`，遇到诊断分支反而可能丢失实际错误。现在先检查结果类型和记录是否为空，报告模式、IPC 状态、错误类型及详情。监控端在按下标读写消息前检查长度。没有改变运行时代码、故障注入、续租条件、超时或成功判断。改动后两个 Release 版本各单独通过 1 次，ASan + UBSan 在 CPU 48–55 上另连续通过 5 次。续租异常保留为待复现项。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
