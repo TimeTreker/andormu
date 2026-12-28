@@ -4,10 +4,12 @@
 #include "check.hpp"
 #include "../src/thread_reading.hpp"
 
+#include <cerrno>
 #include <chrono>
 #include <fstream>
 #include <string>
 #include <thread>
+#include <sys/stat.h>
 
 namespace andormu::edge::test {
 // Linux can still count an exited task in /proc after join returns.
@@ -18,6 +20,38 @@ struct ThreadObservation {
     SyncActivity observer{};
     Time started_us = 0;
 };
+
+// Diagnostic only, after a failed observation. Do not start a new thread
+// between the join and this follow-up (TIDs can be reused). Bracket each
+// lookup so a preempted reader cannot inflate the last known presence.
+struct TaskVisibility {
+    Time last_present_us = -1, first_absent_us = -1;
+    int error = 0;
+};
+
+inline TaskVisibility follow_task(pid_t tid,const ThreadObservation& missed) {
+    using namespace std::chrono;
+    TaskVisibility result;
+    if (tid<=0) return {-1,-1,EINVAL};
+    const auto path = "/proc/self/task/"+std::to_string(tid);
+    const auto limit = steady_clock::now()+10ms;
+    auto offset = [&](steady_clock::time_point at) {
+        return duration_cast<microseconds>(at.time_since_epoch()).count()-missed.started_us;
+    };
+    do {
+        struct stat info{};
+        const auto start = steady_clock::now();
+        if (stat(path.c_str(),&info)<0) {
+            const auto error = errno;
+            if (error==ENOENT) result.first_absent_us = offset(steady_clock::now());
+            else result.error = error;
+            break;
+        }
+        result.last_present_us = offset(start);
+        std::this_thread::sleep_for(100us);
+    } while (steady_clock::now()<limit);
+    return result;
+}
 
 // Decide using the completion time of the read. A descheduled observer
 // must not accept a single-thread sample obtained after the deadline.

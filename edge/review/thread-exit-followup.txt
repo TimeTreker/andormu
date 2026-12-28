@@ -1,0 +1,23 @@
+[taskset -c 44-49 build/edge_thread_exit 60000, exit 1]
+iteration=5737 tid=1088411 return_to_join_us=14 threads=2 samples=75 elapsed_us=2007 last_read_us=2005 observer_cpu_ns=2005527 voluntary=0 involuntary=0 last_present_us=2747 first_absent_us=2927 lookup_error=0 later=State:	R (running)
+iteration=13791 tid=1096576 return_to_join_us=19 threads=2 samples=74 elapsed_us=2003 last_read_us=2001 observer_cpu_ns=1962336 voluntary=0 involuntary=1 last_present_us=2229 first_absent_us=2367 lookup_error=0 later=State:	R (running)
+iteration=18454 tid=1101284 return_to_join_us=23 threads=2 samples=76 elapsed_us=2019 last_read_us=2007 observer_cpu_ns=2016364 voluntary=0 involuntary=0 last_present_us=2987 first_absent_us=3170 lookup_error=0 later=State:	R (running)
+iteration=46836 tid=1130225 return_to_join_us=14 threads=2 samples=77 elapsed_us=2017 last_read_us=2015 observer_cpu_ns=2015553 voluntary=0 involuntary=0 last_present_us=3049 first_absent_us=3219 lookup_error=0 later=State:	R (running)
+iteration=49059 tid=1132487 return_to_join_us=10 threads=2 samples=250 elapsed_us=2003 last_read_us=2003 observer_cpu_ns=2003137 voluntary=0 involuntary=0 last_present_us=-1 first_absent_us=2022 lookup_error=0 later=unavailable
+iteration=54853 tid=1138400 return_to_join_us=11 threads=2 samples=171 elapsed_us=2010 last_read_us=2009 observer_cpu_ns=2009751 voluntary=0 involuntary=0 last_present_us=2543 first_absent_us=2692 lookup_error=0 later=State:	R (running)
+joined=60000 missed=6
+[taskset -c 44-49 build-sanitize/edge_thread_exit 60000, exit 1]
+iteration=3203 tid=1147314 return_to_join_us=93 threads=2 samples=23 elapsed_us=2065 last_read_us=2061 observer_cpu_ns=2060183 voluntary=0 involuntary=0 last_present_us=-1 first_absent_us=2283 lookup_error=0 later=unavailable
+iteration=17001 tid=1162197 return_to_join_us=217 threads=2 samples=43 elapsed_us=2034 last_read_us=2031 observer_cpu_ns=2031322 voluntary=0 involuntary=0 last_present_us=4526 first_absent_us=4692 lookup_error=0 later=State:	R (running)
+iteration=18076 tid=1163349 return_to_join_us=138 threads=2 samples=2 elapsed_us=2832 last_read_us=210 observer_cpu_ns=221509 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=2925 lookup_error=0 later=unavailable
+iteration=18079 tid=1163352 return_to_join_us=91 threads=2 samples=2 elapsed_us=3414 last_read_us=190 observer_cpu_ns=197804 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=3465 lookup_error=0 later=unavailable
+iteration=18089 tid=1163362 return_to_join_us=93 threads=2 samples=2 elapsed_us=3810 last_read_us=191 observer_cpu_ns=202343 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=3897 lookup_error=0 later=unavailable
+iteration=18122 tid=1163396 return_to_join_us=89 threads=2 samples=2 elapsed_us=3427 last_read_us=190 observer_cpu_ns=203642 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=3516 lookup_error=0 later=unavailable
+iteration=18131 tid=1163405 return_to_join_us=101 threads=2 samples=2 elapsed_us=3773 last_read_us=194 observer_cpu_ns=204028 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=3848 lookup_error=0 later=unavailable
+iteration=26060 tid=1171781 return_to_join_us=83 threads=2 samples=18 elapsed_us=2054 last_read_us=2048 observer_cpu_ns=2050239 voluntary=0 involuntary=0 last_present_us=2955 first_absent_us=3152 lookup_error=0 later=State:	R (running)
+iteration=26631 tid=1172398 return_to_join_us=87 threads=2 samples=24 elapsed_us=2070 last_read_us=2066 observer_cpu_ns=2066900 voluntary=0 involuntary=0 last_present_us=-1 first_absent_us=2162 lookup_error=0 later=unavailable
+iteration=42088 tid=1189084 return_to_join_us=153 threads=2 samples=23 elapsed_us=2027 last_read_us=2023 observer_cpu_ns=2024150 voluntary=0 involuntary=0 last_present_us=2534 first_absent_us=2726 lookup_error=0 later=State:	R (running)
+iteration=42217 tid=1189230 return_to_join_us=108 threads=2 samples=23 elapsed_us=2011 last_read_us=2007 observer_cpu_ns=2008111 voluntary=0 involuntary=0 last_present_us=2115 first_absent_us=2321 lookup_error=0 later=State:	R (running)
+iteration=42760 tid=1189835 return_to_join_us=91 threads=2 samples=3 elapsed_us=2042 last_read_us=2038 observer_cpu_ns=289056 voluntary=0 involuntary=1 last_present_us=2149 first_absent_us=2346 lookup_error=0 later=State:	X (dead)
+iteration=50644 tid=1198227 return_to_join_us=122 threads=2 samples=21 elapsed_us=2029 last_read_us=2023 observer_cpu_ns=2018462 voluntary=0 involuntary=0 last_present_us=3513 first_absent_us=3783 lookup_error=0 later=State:	R (running)
+joined=60000 missed=13

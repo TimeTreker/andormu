@@ -12,6 +12,7 @@
 #include <fstream>
 #include <future>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <thread>
 
 using namespace andormu::edge;
@@ -1480,6 +1481,12 @@ bool single_threaded(ThreadObservation* failure=nullptr,const CommitTrace* cut=n
             std::fprintf(stderr,"task %s %s\n",task.path().filename().c_str(),
                          line.rfind("State:",0)==0 ? line.c_str() : "unavailable");
         }
+        if (cut && cut->planner_exit.tid>0) {
+            const auto visibility = test::follow_task(cut->planner_exit.tid,observed);
+            std::fprintf(stderr,"last_present_us=%lld first_absent_us=%lld lookup_error=%d\n",
+                         static_cast<long long>(visibility.last_present_us),
+                         static_cast<long long>(visibility.first_absent_us),visibility.error);
+        }
     }
     return false;
 }
@@ -1494,7 +1501,12 @@ void check_thread_observation() {
     static_assert(test::decide(1,2,2ms+1ns)==Observation::Timeout);
     std::promise<void> release;
     auto done = release.get_future();
-    std::thread held([&] { done.wait(); });
+    std::promise<pid_t> started;
+    std::thread held([&] {
+        started.set_value(syscall(SYS_gettid));
+        done.wait();
+    });
+    const auto tid = started.get_future().get();
     ThreadObservation missed;
     CHECK(!single_threaded(&missed));
     CHECK(missed.threads>=2 && missed.samples>0 && missed.elapsed_us>=2000);
@@ -1502,9 +1514,14 @@ void check_thread_observation() {
     const auto& observer = missed.observer;
     if (observer.cpu_ns<0) CHECK(observer.voluntary<0 && observer.involuntary<0);
     else CHECK(observer.cpu_ns<(missed.elapsed_us+1)*1000 && observer.voluntary>=0 && observer.involuntary>=0);
+    const auto live = test::follow_task(tid,missed);
+    CHECK(!live.error && live.last_present_us>=missed.elapsed_us && live.first_absent_us<0);
+    CHECK(test::follow_task(0,missed).error==EINVAL);
     release.set_value();
     held.join();
     CHECK(single_threaded());
+    const auto gone = test::follow_task(tid,missed);
+    CHECK(!gone.error && gone.first_absent_us>=live.last_present_us);
 }
 
 // Record ordering across two independent standby Masters. A deliberate

@@ -9,10 +9,12 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <string_view>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace andormu::edge;
@@ -273,7 +275,26 @@ void limits() {
     CHECK(failed(result,Error::WorkerUnavailable));
     CHECK(std::get<Diagnostic>(result).detail=="no confirmed intermediate stream commit");
     no_children();
+
+    // The post-join diagnostics in the test suite must never relax the
+    // single-threaded fork requirement in either service mode.
+    Directory unused, ledger;
+    StreamServiceOptions fresh{{unused.path,"sequence-v1"},0};
+    std::promise<void> release;
+    auto done = release.get_future();
+    std::thread held([&] { done.wait(); });
+    for (const bool guarded : {false,true}) {
+        if (guarded) fresh.guard = StreamGuard{ledger.path};
+        const auto denied = supervise_stream(dag,registry(),layout,first,1,codec,fresh);
+        CHECK(failed(denied,Error::WorkerUnavailable));
+        CHECK(std::get<Diagnostic>(denied).detail=="stream service needs a dedicated single-threaded supervisor");
+        CHECK(std::filesystem::is_empty(unused.path) && std::filesystem::is_empty(ledger.path));
+        no_children();
+    }
+    release.set_value();
+    held.join();
 }
+
 void guarded() {
     Directory state, ledger;
     StreamServiceOptions opts{{state.path,"sequence-v1"},2};
