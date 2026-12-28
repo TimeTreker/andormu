@@ -219,6 +219,33 @@ with TemporaryDirectory() as tmp:
     for group in pressure.summarize(root, data):
         stats = group["absent_fanout"]["a"]
         assert (stats["instances"], stats["ports"], stats["prior_window"]) == (2, 6, 2)
+    # Opposite ABBA series must agree on every reservation and binding.
+    import stream_orders
+    with TemporaryDirectory() as other:
+        second = Path(other)
+        for file in root.glob("*.txt"):
+            (second / file.name).write_bytes(file.read_bytes())
+        inputs = dict(a_binary="1"*64, b_binary="1"*64, a="2"*64, b="2"*64, dag="3"*64,
+                      mock="4"*64, a_processes="5"*64, b_processes="6"*64)
+        batch = dict(data, inputs=inputs, windows_b=3, groups=pressure.summarize(root, data))
+        (root / "results.json").write_text(json.dumps(batch))
+        swapped = dict(inputs, a_processes="6"*64, b_processes="5"*64)
+        (second / "results.json").write_text(json.dumps(dict(batch, inputs=swapped)))
+        outcomes = stream_orders.compare(root, second)["results"]
+        assert len(outcomes) == 6
+        for sample in outcomes:
+            assert sample["totals"]["missing"] == 8 and sample["totals"]["absent"] == 12
+            assert sample["nodes"]["a"]["absent_ports"] == 12
+            assert sample["nodes"]["a"]["missed_slot"] == 4
+        for change in (dict(inputs=inputs), dict(inputs=dict(swapped, a="7"*64)),
+                       dict(cpus=[1, 0]), dict(groups=[]), dict(windows_b=4)):
+            (second / "results.json").write_text(json.dumps(dict(dict(batch, inputs=swapped), **change)))
+            try:
+                stream_orders.compare(root, second)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("changed or misordered schedule series accepted")
     data["runs"][1]["absent_fanout"] = {}
     try:
         pressure.summarize(root, data)

@@ -6,6 +6,7 @@
 #include "../src/thread_reading.hpp"
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <sched.h>
 #include <fstream>
@@ -83,6 +84,15 @@ Result<StreamReport> launch(const Directory& dir,RunId run,Time windows,Mode mod
                             const ProcessLayout& processes=layout) {
     if (!hooks.checkpoint) hooks.checkpoint = StreamCheckpoint{dir.path,revision,run.epoch!=first.epoch};
     return deploy_stream(dag,registry(mode,dir),processes,run,windows,mock_codec(),std::move(hooks));
+}
+
+const StreamReport& expect_report(const char* scenario,int line,const Result<StreamReport>& result) {
+    if (const auto* d = std::get_if<Diagnostic>(&result)) {
+        std::fprintf(stderr,"%s:%d unexpected stream diagnostic %d task=%s detail=%s\n",
+                     scenario,line,static_cast<int>(d->code),d->task.c_str(),d->detail.c_str());
+        std::abort();
+    }
+    return std::get<StreamReport>(result);
 }
 
 std::string ticks(const Directory& dir) {
@@ -252,7 +262,7 @@ void pair_identity(bool timer) {
         return true;
     };
     auto report = deploy_stream(sources,ops,groups,first,1,mock_codec(),hooks);
-    CHECK(std::get<StreamReport>(report).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,report).timing_pass());
     groups.deferred_pair = false;
     groups.timed_pair = false;
     hooks.checkpoint->resume = true;
@@ -318,7 +328,7 @@ void stage_cycle() {
     };
     auto run = [&](RunId id,Time n){return deploy_stream(graph,ops,groups,id,n,mock_codec(),hooks);};
     auto report = run(first,0);
-    CHECK(std::get<StreamReport>(report).requested_stop && observed==1);
+    CHECK(expect_report(__func__,__LINE__,report).requested_stop && observed==1);
     hooks.checkpoint->resume = true;
     hooks.stop = {};
     // A new epoch resets run.version, but not the phase of the restored graph.
@@ -326,7 +336,7 @@ void stage_cycle() {
     CHECK(failed(run(next,3),Error::InvalidBoundary));
     std::swap(groups.checkpoint_stage_cycle_us[0],groups.checkpoint_stage_cycle_us[1]);
     report = run(next,3);
-    CHECK(std::get<StreamReport>(report).timing_pass() && observed==4);
+    CHECK(expect_report(__func__,__LINE__,report).timing_pass() && observed==4);
     auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->next_begin_us==1200000);
 }
@@ -384,7 +394,7 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         };
         auto result = deploy_stream(graph,ops,groups,first,windows,mock_codec(),hooks);
         CHECK(checked);
-        CHECK(std::get<StreamReport>(result).timing_pass());
+        CHECK(expect_report(__func__,__LINE__,result).timing_pass());
         const auto point = inspect_stream_checkpoint(dir.path);
         CHECK(point && point->previous.version==static_cast<std::uint64_t>(windows) &&
               point->next_begin_us==windows*graph.window_us);
@@ -452,8 +462,7 @@ void takeover() {
         return true;
     };
     const auto result = launch(dir,next,1,Mode::Normal,hooks);
-    if (const auto* d = std::get_if<Diagnostic>(&result)) std::cerr << d->detail << '\n';
-    CHECK(std::get<StreamReport>(result).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,result).timing_pass());
     CHECK(ticks(dir)=="0\n1\n2\n3\n");
     dir.previous(prior_boot);
     CHECK(!inspect_stream_checkpoint(dir.path));
@@ -508,7 +517,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         return true;
     };
     auto initial = run_window(first,groups,stop);
-    CHECK(std::get<StreamReport>(initial).requested_stop && offers==1);
+    CHECK(expect_report(__func__,__LINE__,initial).requested_stop && offers==1);
     // A prepared successor is not a request to supersede the current cut.
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
@@ -725,12 +734,12 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     auto explicit_poll = groups;
     explicit_poll.checkpoint_reply_poll_us = groups.checkpoint_poll_us;
     const auto result = run_window(next,explicit_poll,resume);
-    CHECK(std::get<StreamReport>(result).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,result).timing_pass());
     const auto finite = inspect_stream_checkpoint(dir.path);
     CHECK(finite && finite->next_begin_us==2*dag.window_us && ticks(dir)=="0\n1\n2\n3\n");
     const RunId third{3,30,9,1};
     const auto last = run_window(third,groups);
-    CHECK(std::get<StreamReport>(last).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,last).timing_pass());
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
@@ -921,7 +930,7 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concur
         return false;
     };
     const auto result = try_resume(placed ? Mode::CheckMask : Mode::Normal);
-    CHECK(std::get<StreamReport>(result).timing_pass() && calls==3);
+    CHECK(expect_report(__func__,__LINE__,result).timing_pass() && calls==3);
     CHECK(!trace.presync_begin && !trace.reused_directory_sync);
     CHECK(!trace.presync_queued && !trace.presync_joined);
     CHECK(trace.released && trace.verified>=trace.released && trace.restored>=trace.verified &&
@@ -1158,7 +1167,7 @@ void follow(bool replay) {
         CHECK(ticks(dir)=="0\n1\n");
     } else {
         CHECK(ready.version==first.version+2 && confirmations==1);
-        CHECK(std::get<StreamReport>(result).timing_pass());
+        CHECK(expect_report(__func__,__LINE__,result).timing_pass());
         CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
     }
 }
@@ -1197,7 +1206,7 @@ void invalid_notice(bool duplicate,bool direct=false,ReleaseTest test=ReleaseTes
             return true;
         };
         auto result = launch(dir,first,1,Mode::Normal,active,"counter-v1",groups);
-        CHECK(std::get<StreamReport>(result).timing_pass());
+        CHECK(expect_report(__func__,__LINE__,result).timing_pass());
         _exit(0);
     }
     sender.close();
@@ -1234,7 +1243,7 @@ void invalid_notice(bool duplicate,bool direct=false,ReleaseTest test=ReleaseTes
 
 void late_grant() {
     Directory dir;
-    CHECK(std::get<StreamReport>(launch(dir,first,1,Mode::Normal)).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,launch(dir,first,1,Mode::Normal)).timing_pass());
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first);
     StreamHooks hooks;
@@ -1558,7 +1567,7 @@ void coverage_rotation(bool split) {
     for (auto& peer : coverage.slots) peer.channel.close();
     joined(a);
     joined(b);
-    CHECK(std::get<StreamReport>(result).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,result).timing_pass());
     char order[6]{};
     CHECK(read(events[0],order,sizeof(order))==5 && std::string(order)=="12a3b");
     close(events[0]);
@@ -1613,7 +1622,7 @@ void reconcile() {
     StreamHooks hooks;
     hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",false,
         [&](const StreamRecoveryPoint&) { ++calls; return false; }};
-    CHECK(std::get<StreamReport>(launch(dir,first,1,Mode::Normal,hooks)).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,launch(dir,first,1,Mode::Normal,hooks)).timing_pass());
     auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->reconciliation_required && point->previous==first && !calls);
     CHECK(point->identity=="counter-v1" && point->next_begin_us==dag.window_us);
@@ -1630,7 +1639,7 @@ void reconcile() {
         return current.previous==point->previous && current.origin_us==point->origin_us &&
                current.next_begin_us==point->next_begin_us && ticks(dir)=="0\n1\n";
     };
-    CHECK(std::get<StreamReport>(launch(dir,next,1,Mode::Normal,hooks)).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,launch(dir,next,1,Mode::Normal,hooks)).timing_pass());
     CHECK(calls==2 && ticks(dir)=="0\n1\n2\n3\n");
     const RunId third{3,30,9,1};
     // A verifier holding an older observation sees the latest cut and refuses.
@@ -1662,7 +1671,7 @@ void reconcile() {
 
 // An early wake cannot commit an intent past a veto. Exercise
 // the non-tracing path as well as the audited late-observer path above.
-static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
+static void early_hint_veto(bool stop,bool seal=false,bool prelink=false,bool reuse=false) {
     Directory dir;
     auto groups = layout;
     groups.intent_poll_us = 1000;
@@ -1672,6 +1681,7 @@ static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
         groups.checkpoint_reserve_bytes = 4096;
         groups.hint_before_seal = true;
         groups.prelink_intent = prelink;
+        groups.rewrite_primary_intent = reuse;
     }
     StreamHooks hooks;
     unsigned offered = 0, retired = 0;
@@ -1686,11 +1696,19 @@ static void early_hint_veto(bool stop,bool seal=false,bool prelink=false) {
     };
     hooks.stop = [&] { return stop && retired!=0; };
     auto result = launch(dir,first,2,Mode::Normal,hooks,"counter-v1",groups);
-    if (stop) CHECK(std::get<StreamReport>(result).requested_stop);
+    if (stop) CHECK(expect_report(__func__,__LINE__,result).requested_stop);
     else CHECK(failed(result,Error::CallbackFailed));
     CHECK(retired==1 && offered==1 && ticks(dir)=="0\n1\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first && point->next_begin_us==dag.window_us);
+    if (reuse) {
+        // A stopped or vetoed successor left the sealed cut authoritative.
+        // Recover under a new lease and continue without replaying the first two ticks.
+        const auto resumed = launch(dir,next,1,Mode::Normal,{},"counter-v1",groups);
+        CHECK(expect_report(__func__,__LINE__,resumed).timing_pass());
+        CHECK(ticks(dir)=="0\n1\n2\n3\n");
+        return;
+    }
     if (seal) {
         groups.hint_before_collect = true;
         CHECK(failed(launch(dir,next,1,Mode::Normal,{},"counter-v1",groups),Error::InvalidProgram));
@@ -1728,7 +1746,7 @@ static void paired_prewrite(Time windows) {
         }
         return true;
     };
-    CHECK(std::get<StreamReport>(launch(dir,first,windows,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,launch(dir,first,windows,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
     CHECK(!pending && observed==windows);
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous.version==first.version+windows-1);
@@ -1767,7 +1785,7 @@ static void seal_hint_order(bool prelink) {
         }
         return true;
     };
-    CHECK(std::get<StreamReport>(launch(dir,first,2,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
+    CHECK(expect_report(__func__,__LINE__,launch(dir,first,2,Mode::Normal,hooks,"counter-v1",groups)).timing_pass());
     CHECK(ticks(dir)=="0\n1\n2\n3\n");
 }
 
@@ -1778,6 +1796,8 @@ int main(int argc,char** argv) {
         early_hint_veto(true,true);
         early_hint_veto(false,true,true);
         early_hint_veto(true,true,true);
+        early_hint_veto(false,true,false,true);
+        early_hint_veto(true,true,false,true);
         seal_hint_order(false);
         seal_hint_order(true);
         invalid_notice(false,true);

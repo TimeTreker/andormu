@@ -912,6 +912,22 @@ python3 -B benchmarks/stream_profiles.py review/fixed-primary-reuse.jsonl
 python3 -B benchmarks/stream_boundary.py review/follow-primary-reuse.jsonl --slack --timing --sync-threshold-us 2000
 ```
 
+### 双向滚动输入审计
+
+[审计程序](../benchmarks/stream_orders.py)逐条重读两个 `stream_pressure.py --audit-schedule` 目录的原始回执，复核摘要、启动预约、远端端口绑定及发布时限，并校验每组汇总。传入两份布局时另查文件摘要和静态进程归属。该采样不报告动态工作线程身份。要求相同二进制、部署、图、Mock、CPU 序列和窗口数，第二批交换进程布局，分位数按批次保留。归档包含回执摘要及各组计数，不含原始回执行。运行 `python3 -B benchmarks/stream_orders.py 正序目录 反序目录 --layouts A.yaml B.yaml` 可在保存了原始回执的机器上生成该格式。
+
+[短等待对照](../review/rolling-short-orders.json)使用 `5058650`，CPU 12–19，原[100 ms 部署](../applications/autodrive/deployment-window-brief.yaml)和[原布局](../applications/autodrive/processes-disk-rewrite.yaml)。[短等待](../applications/autodrive/processes-receipt-short.yaml)选用 16 µs 窗内调度等待、12 µs 提前量及 12 µs 定时预算。每个竞争档先 ABBA 再 BAAB，每次 20 窗。每侧 6368 个任务，3520 个跨进程输入端口。下表每格为原布局 → 短等待。
+
+| 竞争进程 | IMU 漏槽 | 车辆状态漏槽 | 跨进程缺失端口 | 缺输入任务 | 控制缺输入 |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 13 → 16 | 9 → 4 | 113 → 44 | 253 → 74 | 110 → 27 |
+| 4 | 39 → 45 | 14 → 13 | 108 → 134 | 228 → 338 | 104 → 158 |
+| 8 | 99 → 69 | 24 → 21 | 614 → 535 | 1152 → 1205 | 467 → 518 |
+
+满载的定位缺输入从 478 降至 405，但控制链退化。跨进程统计包括同一生产者的多次使用，缺输入任务也包括本域依赖，两者可能同时向不同方向变化。保留该配置为反例。
+
+ASan + UBSan 首轮并发回归的 `stream_seal` 在读取非预期返回类型时中止。新测试输出场景、行号、任务与原始诊断，并在主动停止、拒绝进入下一窗后分别核对新租约接续的四个序号。Release、CUDA 主机构建、ASan + UBSan 单独复跑该项均通过。初次异常没有原始诊断，继续保留。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
