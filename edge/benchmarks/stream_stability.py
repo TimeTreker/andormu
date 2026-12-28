@@ -1,0 +1,159 @@
+"""Linux SDK-only stability gate. Run under taskset with eight allowed CPUs."""
+import argparse
+from collections import Counter
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+# Totals for the supervisor, Master and both domains. Shared pages count
+# once per mapping process. File space includes the test's commit trace.
+LIMITS = dict(processes=4, threads=24, descriptors=128, rss_kib=131072,
+              virtual_kib=3*1048576+65536, files=8, disk_bytes=1048576)
+
+# Stop on pipe closure even if the driver disappears.
+BURN = """
+import os, select, sys
+os.sched_setaffinity(0, {int(sys.argv[1])})
+print("ready", flush=True)
+while not select.select([sys.stdin], [], [], 0)[0]:
+    sum(range(20000))
+"""
+
+
+def snapshot(pid, root):
+    stats = Counter()
+    pending = [pid]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        proc = Path("/proc") / str(current)
+        for item in (proc / "task").iterdir():
+            pending.extend(map(int, (item / "children").read_text().split()))
+        status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+        if "VmSize" not in status:
+            return None  # exiting
+        stats.update(processes=1, threads=int(status["Threads"]),
+                     descriptors=len(os.listdir(proc / "fd")),
+                     rss_kib=int(status["VmRSS"].split()[0]),
+                     virtual_kib=int(status["VmSize"].split()[0]))
+    for path in root.glob("*/*"):
+        stats.update(files=1, disk_bytes=path.stat().st_blocks*512)
+    return stats
+
+
+def measure(service, load, root, windows, guarded, steady):
+    limits = dict(LIMITS)
+    if guarded:
+        limits["processes"] += 1
+        limits["virtual_kib"] += 65536
+    duration = windows//10
+    start = time.monotonic()
+    peak = Counter()
+    samples = full = races = 0
+    edges = [Counter(), Counter()]
+    while service.poll() is None:
+        if any(p.poll() is not None for p in load):
+            raise RuntimeError("lost competing process")
+        if time.monotonic()-start > duration+30:
+            raise TimeoutError("service did not exit")
+        time.sleep(0.2)
+        try:
+            sample = snapshot(service.pid, root)
+        except (FileNotFoundError, ProcessLookupError):
+            sample = None
+        if sample is None:
+            races += 1
+            continue
+        samples += 1
+        if sample["processes"] == limits["processes"]:
+            full += 1
+            elapsed = time.monotonic()-start
+            if steady and (elapsed < duration/10 or elapsed > 0.9*duration):
+                edge = edges[int(elapsed > 0.9*duration)]
+                edge.update(sample)
+                edge["count"] += 1
+        peak |= sample
+        for name, limit in limits.items():
+            if peak[name] > limit:
+                raise RuntimeError(f"{name} over budget: {peak[name]} > {limit}")
+    if service.returncode or full < 4*duration or not duration-1 <= time.monotonic()-start <= duration+30:
+        raise RuntimeError(f"service exit={service.returncode} full={full} peak={peak}")
+    result = dict(samples=samples, full=full, races=races, peak=peak, limits=limits,
+                  elapsed_s=round(time.monotonic()-start, 3))
+    if steady:
+        if min(edge["count"] for edge in edges) < duration//3:
+            raise RuntimeError("insufficient samples at run boundaries")
+        growth = {}
+        for metric, allowed in dict(rss_kib=8192, descriptors=1, threads=1).items():
+            begin, end = (edge[metric]/edge["count"] for edge in edges)
+            growth[metric] = round(end-begin, 3)
+            if end-begin > allowed:
+                raise RuntimeError(f"{metric} growth over budget: {end-begin} > {allowed}")
+        result.update(mean_growth=growth, edge_samples=[edge["count"] for edge in edges])
+    return result
+
+
+def stop(process):
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("directory", type=Path)
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--guard", action="store_true", help="alternate supervisor and Master loss")
+    profiles.add_argument("--steady-minutes", type=int, help="keep the same Master for 1 to 1440 minutes")
+    args = parser.parse_args()
+    steady = args.steady_minutes
+    if steady is not None and not 1 <= steady <= 1440:
+        parser.error("steady duration must be between 1 and 1440 minutes")
+    windows = 600*steady if steady else 1800 if args.guard else 6000
+    mode = "--steady" if steady else "--guard-soak" if args.guard else "--soak"
+    cpus = sorted(os.sched_getaffinity(0))
+    if len(cpus) != 8:
+        parser.error("use taskset to select eight CPUs")
+    with ExitStack() as stack:
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=args.directory)))
+        load = []
+        for cpu in cpus[:4]:
+            p = stack.enter_context(subprocess.Popen([sys.executable, "-c", BURN, str(cpu)],
+                                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            stack.callback(stop, p)
+            if p.stdout.readline() != b"ready\n":
+                raise RuntimeError("load startup failed")
+            load.append(p)
+        with tempfile.TemporaryFile(mode="w+") as trace:
+            command = [args.executable.resolve(), mode, root]
+            if steady:
+                command.append(str(steady))
+            service = stack.enter_context(subprocess.Popen(command, stdout=trace))
+            stack.callback(stop, service)
+            result = measure(service, load, root, windows, bool(args.guard or steady), steady)
+            trace.seek(0)
+            if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
+                raise RuntimeError("missing service result")
+            rows = [list(map(int, line.split(","))) for line in trace]
+            expected = [] if steady else list(range(50, windows, 50))
+            if [row[0] for row in rows] != expected or any(
+                    grant <= 0 or slack <= 0 for _, grant, slack in rows):
+                raise RuntimeError("incomplete takeover sequence")
+            result.update(cpus=cpus, load_cpus=cpus[:4], windows=windows, tasks=4*windows-1,
+                          supervisor_losses=(len(rows)+1)//2 if args.guard else 0,
+                          restarts=len(rows), max_commit_to_grant_us=max((r[1] for r in rows), default=None),
+                          min_grant_slack_us=min((r[2] for r in rows), default=None))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

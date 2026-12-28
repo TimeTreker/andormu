@@ -67,6 +67,11 @@ if(ANDORMU_EDGE_YAML)
       set_tests_properties(stream_expected stream_service stream_service_faults stream_service_limits
         stream_service_resources
         PROPERTIES TIMEOUT 10)
+      find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+      if(Python3_Interpreter_FOUND)
+        add_test(NAME stream_stability_check COMMAND ${Python3_EXECUTABLE}
+          -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_stability_check.py)
+      endif()
       add_executable(test_acceptance tests/acceptance.cpp)
       target_link_libraries(test_acceptance PRIVATE andormu_edge_dag)
       add_test(NAME acceptance COMMAND test_acceptance)
