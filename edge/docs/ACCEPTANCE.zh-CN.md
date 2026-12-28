@@ -852,6 +852,42 @@ CPU 12–19，12–15 各一个竞争进程。每组 A、B、B、A 四批，每�
 
 额外两批独立无缝验收未通过。[原页更新](../review/recovery-disk-page.jsonl)配短等待，首窗提交 40/64，[首窗漏槽 39，接管通过 6/64](../review/fixed-disk-page-gate.jsonl)。17 次首先在 Master 退出阶段耗尽余量。[相邻集合](../review/recovery-domains-page.jsonl)配调度器等待并取消流式回执定时器，首窗提交 22/64，[首窗漏槽 131，通过 4/64](../review/fixed-domains-page-gate.jsonl)。这两批分别验收，未做交错配对。保持默认调度配置不变。
 
+### 首窗与重启抖动对照里程碑
+
+从 `89faaea` 起完成两项本机 CPU Mock 对照，分别覆盖[接管意图](#热备意图延迟对照)和有限重启。正式归档的 120 次单故障重启均在原 100 ms 预算内激活，最慢 74787 µs，只有 14 次新会话严格计时通过。另有 448 次交错热备尝试和三批共 192 次独立无缝验收。主机共享，外部负载和磁盘背景未锁定。这些数据不能证明生产可用性。
+
+#### 有限服务的三核共享配置
+
+同一份 [DAG](../applications/autodrive/dag.yaml)、Mock 和验收策略。CPU 12–19，固定竞争进程占用 12–15。A 沿用 [原部署](../applications/autodrive/deployment-window-brief.yaml)和[原进程配置](../applications/autodrive/processes-disk-chassis-block.yaml)。B 使用[调度器短轮询](../applications/autodrive/deployment-dispatch-brief.yaml)和[三核共享](../applications/autodrive/processes-disk-three-cpus.yaml)，采集与驾驶共享 CPU 16–18，感知继承启动集合。有限服务在全部就绪后预留 7 ms，原配置为 3 ms。重新激活总预算保持 100 ms。结果指组合效果。
+
+[原始批次](../review/restart-three-cpus.jsonl)按 A、B、B、A 运行，每批各 4 次 Master 和工作进程单故障。每次在预备的新会话内执行 10 窗。延迟单位 µs，P95、P99 先在每次会话内计算，再取会话中位数。
+
+| 配置 | 按时激活 | 首窗漏槽 / 总漏槽 | 已完成 / 计划 | P95 / P99 | 最大启动偏差 | 严格计时 |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 16/16 | 20 / 70 | 12323 / 12672 | 228 / 358.5 | 3488 | 1/16 |
+| B | 16/16 | 8 / 49 | 12524 / 12672 | 146 / 272 | 861 | 3/16 |
+
+两对首窗漏槽分别为 15→7 和 5→1，均发生在首窗内部，零时刻均无漏槽。最差会话 P99 从 628 增至 695 µs。另用 B 做[四竞争进程复测](../review/restart-three-repeat.jsonl)及[八竞争进程压力测试](../review/restart-three-busy.jsonl)，分别 12/12 按时激活，严格计时均 0/12，总漏槽 167 和 300，P99 中位数 348 和 630.5 µs。仅关闭指定配对样本的性能对照，稳定性仍开放。
+
+#### 热备及剩余门槛
+
+[热备交错对照](../review/fixed-three-cpus.jsonl)固定原短等待部署和原页更新，只改变滚动进程允许集合。每组 96 次。三核共享使首窗漏槽从 56 变为 52，零时刻漏槽从 25 变为 18，首窗提交从 61 降到 59，无缝通过从 32 降到 22。[完整 B 组合独立评分](../review/recovery-three-page.jsonl)与[逐次记录](../review/fixed-three-page-gate.jsonl)显示首窗提交 27/64，无缝通过 1/64。保留原调度默认值。优先处理连续漏槽、旧 Master 退出和恢复后的严格计时。
+
+早期试跑有额外工作进程丢失、身份复核失败及激活超过 100 ms 的样本。工具拒绝了不完整批次，未纳入上述正式记录。跳过部分工作线程唤醒的实现使 64 次首窗漏槽从 21 增至 33，已撤回。所有故障都针对测试子进程。未执行硬件复位或物理掉电试验。最终 `build`、`build-cuda`、`build-sanitize` 分别执行 `ctest --test-dir 构建目录 -LE hardware -j4 --output-on-failure`，各 76/76 通过。已按归档摘要复核探针、可执行文件、YAML 与对应的测试脚本。
+
+#### 复核命令
+
+在 Edge 目录执行以下命令。快速重启的工具核对完整批次及原评分。热备命令在有尝试未通过时返回 3，仍会输出统计。
+
+```sh
+python3 -B benchmarks/restart_profiles.py review/restart-three-cpus.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-three-cpus.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-three-page-gate.jsonl \
+  --single applications/autodrive/processes-disk-three-cpus.yaml
+```
+
+复跑沿用[固定竞争负载命令](SERVICE.zh-CN.md#固定竞争负载验收)，替换对应 Deployment 和 Processes 文件。有限对照每批 `--rounds 4`，独立复测 `--rounds 6`。热备交错采用同一探针和 `--alternate-processes`，交换次序各跑一批。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
