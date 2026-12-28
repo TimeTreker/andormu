@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <sys/wait.h>
 #include <thread>
+#include <string_view>
 #include <unistd.h>
 
 using namespace andormu::edge;
@@ -1023,9 +1024,7 @@ void stale_worker() {
     CHECK(!window.prepare(run,owner,graph,plan,program,rotation.polling));
     reject(run,owner,1);
 }
-}  // namespace
-
-int main() {
+void workers() {
     {
         detail::WindowTeam team;
         CHECK(!team.start(dag.graph,true));
@@ -1099,6 +1098,9 @@ int main() {
     receipt_order(true,true);
     receipt_order(true,false,40);
     receipt_order(true,true,40);
+}
+
+void windows() {
     RemoteInput input{"read/2","in","sample/0",42};
     CHECK(!input.published && !input.late());
     input.published = 42;
@@ -1361,4 +1363,16 @@ int main() {
     exercise(Fault::Bind);
     exercise(Fault::Late);
     exercise(Fault::None);
+}
+}  // namespace
+
+int main(int argc,char** argv) {
+    if (argc==1) {
+        workers();
+        windows();
+    } else if (argc==2 && std::string_view(argv[1])=="--workers") {
+        workers();
+    } else if (argc==2 && std::string_view(argv[1])=="--windows") {
+        windows();
+    } else return 1;
 }

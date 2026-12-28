@@ -1024,6 +1024,10 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 [输入回退检查](PROCESSES.zh-CN.md)接收源和消费者名称，框架不含应用节点名称。通过回归用例验证构建和布局反转、同一布局跨版本、拒绝未知或重复节点、按负载识别隐藏回退与源端口增加。Release、CUDA 主机和 ASan/UBSan 构建的 `dag_stream` 均通过。两批实测负样本确认退出 3 且保留回退明细。
 
+### 工作线程与跨窗回归分组
+
+[stream 测试](../tests/stream.cpp)原合并入口在首次消毒器套件 20.13 秒超时，同一二进制独立运行完成，用时 20.27 秒。测试按 `--workers` 和 `--windows` 两个入口分组，保留不传参数的完整执行路径。未改运行时预算或时钟。复测 Release、CUDA 主机构建、ASan/UBSan 各 78/78 非硬件测试通过。两组在消毒器下分别为 10.68 秒和 9.72 秒。此前记录的偶发异常仍保留原记录，本轮未复现。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
