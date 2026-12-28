@@ -3,7 +3,7 @@
 #include "recovery_fixture.hpp"
 #include "../src/durable.hpp"
 #include "../src/stream_cut.hpp"
-#include "../src/thread_reading.hpp"
+#include "thread_observation.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -1408,61 +1408,27 @@ void intent_failure() {
     CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
 }
 
-// The planner is joined before collection. Linux can still count an
-// exited task in /proc briefly after join returns. Bound the observation
-// retry here only, without moving any runtime deadline or commit stamp.
-struct ThreadObservation {
-    int threads = 0, samples = 0;
-    Time elapsed_us = 0, last_read_us = 0;
-    SyncActivity observer{};
-};
-
+using test::ThreadObservation;
 bool single_threaded(ThreadObservation* failure=nullptr,const CommitTrace* cut=nullptr,Time index=-1) {
-    using namespace std::chrono;
-    const auto start = steady_clock::now();
-    const auto limit = start+2ms;
-    detail::ThreadReading before, after;
-    const bool measured = before.sample();
-    auto last_read = start;
-    std::ifstream status("/proc/self/status");
-    std::string line;
-    int count = 0, samples = 0;
-    do {
-        status.clear();
-        status.seekg(0);
-        while (std::getline(status,line) && line.rfind("Threads:",0)!=0) {}
-        CHECK(line.rfind("Threads:",0)==0);
-        count = std::stoi(line.substr(8));
-        CHECK(count>0);
-        ++samples;
-        if (count==1) return true;
-        last_read = steady_clock::now();
-        std::this_thread::yield();
-    } while (steady_clock::now()<limit);
-    // Everything below is diagnostic. The last count, observer scheduling
-    // and later task listing describe different intervals. None may retry
-    // or overturn the missed observation.
-    const bool complete = measured && after.sample();
-    const auto elapsed = steady_clock::now()-start;
-    ThreadObservation observed{count,samples,duration_cast<microseconds>(elapsed).count(),
-                               duration_cast<microseconds>(last_read-start).count()};
-    if (complete) after.record(before,duration_cast<nanoseconds>(elapsed).count(),observed.observer);
+    ThreadObservation observed{};
+    if (test::observe_single_thread(observed)) return true;
     if (failure) *failure = observed;
     else {
         const auto& activity = observed.observer;
         std::fprintf(stderr,"Threads=%d samples=%d elapsed_us=%lld last_read_us=%lld "
                             "observer_cpu_ns=%lld voluntary=%lld involuntary=%lld\n",
-                     count,samples,static_cast<long long>(observed.elapsed_us),
+                     observed.threads,observed.samples,static_cast<long long>(observed.elapsed_us),
                      static_cast<long long>(observed.last_read_us),static_cast<long long>(activity.cpu_ns),
                      static_cast<long long>(activity.voluntary),static_cast<long long>(activity.involuntary));
         if (cut) {
-            const auto at = duration_cast<microseconds>(start.time_since_epoch()).count();
+            const auto at = observed.started_us;
             std::fprintf(stderr,"window=%lld collecting_us=%lld durable_us=%lld observation_us=%lld\n",
                          static_cast<long long>(index),static_cast<long long>(cut->collecting),
                          static_cast<long long>(cut->durable),static_cast<long long>(at));
         }
         for (auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
             std::ifstream info(task.path()/"status");
+            std::string line;
             while (std::getline(info,line) && line.rfind("State:",0)!=0) {}
             std::fprintf(stderr,"task %s %s\n",task.path().filename().c_str(),
                          line.rfind("State:",0)==0 ? line.c_str() : "unavailable");

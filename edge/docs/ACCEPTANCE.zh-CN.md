@@ -1103,6 +1103,12 @@ Release 与 ASan/UBSan 各通过 7 组服务测试。覆盖跨代额度、已用
 
 最终非硬件回归中 Release、ASan/UBSan、启用 CUDA 的主机构建各通过 86/86。关闭 DAG 测试宿主的 SDK 通过 12/12，安装后外部客户端通过 3 组。此前 ASan/UBSan 并发回归有一次 84/85。原有 `stream_coverage` 在第 2 窗（从零计）读取 49 次，2019 µs 内最后读到 Threads=2，随后列举任务时仅见一个。未改 2 ms 判据。该项独立连续通过 3 次，最终全套复测通过。保留这次失败，尚不能据此排除间歇性问题。
 
+### 独立线程退出复现
+
+[探针说明](PROCESSES.zh-CN.md#独立复核线程退出) · [原始结果](../review/thread-exit-probe.txt)
+
+修改前的 ASan/UBSan `stream_coverage` 连续 6 次通过。将原观察逻辑提取为[共享测试函数](../tests/thread_observation.hpp)后，Release 和 ASan/UBSan 的原覆盖测试均通过，保留故意阻塞的反例。独立探针首批各 20000 次，Release 0 次、ASan/UBSan 4 次超时。第二批同一 CPU 范围各 40000 次，各 2 次超时。两批合计 8 次超时均发生在 join 已成功返回之后。该现象不依赖 DAG 或 ASan。历史失败未记录目标线程 ID 和退出时间，不能据此唯一确定当时原因。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

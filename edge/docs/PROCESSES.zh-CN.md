@@ -705,3 +705,14 @@ python3 benchmarks/stream.py build/edge_dag "$app/dag.yaml" "$app/deployment-tim
 两个延迟选项自动开启审计，按整个会话的最大值检查，等于上限允许通过。它们不修改 DAG 的计时策略。启动偏差检查要求所有任务都有启动样本。端到端检查要求至少有一个声明了该约束的实例，且每个声明实例都有样本。没有声明的窗口不需要提供样本。汇总的 `latency_limits` 记录延迟上限，`exceeded` 列出实测超限项，`incomplete` 列出覆盖不足的延迟项。旧程序缺少启动计数时不能执行启动偏差检查。
 
 `timing_pass` 保留运行时原始结论。`checks_pass` 还要求审计无异常、资源和延迟检查全部通过。失败返回 3。数据不全、进程退出码与统计不符或校验失败时返回错误，不输出通过摘要。只保留当前窗口和累计计数。
+
+### 独立复核线程退出
+
+Linux SDK 测试构建可单独编译 `edge_thread_exit`。探针按顺序创建一个短线程，在其返回前记录线程 ID 和时间，完成 join 后使用与 `stream_coverage` 相同的 2 ms 观察函数。没有应用、规划任务、业务工作进程或检查点写入。参数为样本数，范围 1 至 100000。
+
+```bash
+cmake --build build-sanitize --target edge_thread_exit
+taskset -c 13-18 build-sanitize/edge_thread_exit 40000
+```
+
+任何超时都会保留失败记录并返回非零退出码。`return_to_join_us` 包含线程函数即将返回到调用者完成 join 的间隔。`elapsed_us` 从 join 后开始观察到最后一次检查结束。`later` 是随后读取该线程 ID 的状态，不参与判定。即使延后查询显示 R，也不能据此推断 C++ 线程函数还在运行。

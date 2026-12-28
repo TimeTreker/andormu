@@ -1,0 +1,16 @@
+[build]
+joined=20000 missed=0
+[build]
+iteration=28136 tid=852544 return_to_join_us=19 threads=2 samples=148 elapsed_us=2019 last_read_us=2013 observer_cpu_ns=2018427 later=State:	R (running)
+iteration=31852 tid=856444 return_to_join_us=18 threads=2 samples=77 elapsed_us=2021 last_read_us=2018 observer_cpu_ns=2019962 later=State:	R (running)
+joined=40000 missed=2
+[build-sanitize]
+iteration=1144 tid=805285 return_to_join_us=106 threads=2 samples=23 elapsed_us=2025 last_read_us=2020 observer_cpu_ns=2021638 later=State:	R (running)
+iteration=2491 tid=806655 return_to_join_us=123 threads=2 samples=22 elapsed_us=2008 last_read_us=1980 observer_cpu_ns=1984570 later=unavailable
+iteration=2679 tid=806845 return_to_join_us=150 threads=2 samples=24 elapsed_us=2088 last_read_us=2082 observer_cpu_ns=2084760 later=State:	R (running)
+iteration=9534 tid=813771 return_to_join_us=93 threads=2 samples=88 elapsed_us=2021 last_read_us=2019 observer_cpu_ns=2020096 later=State:	R (running)
+joined=20000 missed=4
+[build-sanitize]
+iteration=203 tid=864963 return_to_join_us=78 threads=2 samples=59 elapsed_us=2038 last_read_us=2036 observer_cpu_ns=2036570 later=State:	R (running)
+iteration=25559 tid=891352 return_to_join_us=138 threads=2 samples=23 elapsed_us=2054 last_read_us=2050 observer_cpu_ns=2051442 later=State:	R (running)
+joined=40000 missed=2
