@@ -257,6 +257,7 @@ int main(int argc,char** argv) {
                                     if (p.other_cpu) std::cout << " different_cpu " << p.cpu_skips;
                                     if (h.mailbox_releasing>=0) std::cout << " mailbox " << h.mailbox_releasing;
                                     const auto& timer = h.receipt_timer;
+                                    if (timer.lead_us) std::cout << " timer_lead " << timer.lead_us;
                                     if (timer.budget_us>=0)
                                         std::cout << " timer_wait " << timer.budget_us << ' ' << timer.armed
                                                   << ' ' << timer.expired << ' ' << timer.until

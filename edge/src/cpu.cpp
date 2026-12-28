@@ -673,8 +673,8 @@ struct LocalScheduler::Impl {
                 const auto at = cmd->slot->start;
                 const auto wall = Steady::now();
                 const auto due = release_time(at,wall);
-                // A cap is only an intermediate clock check. An early
-                // hint never arms a second timer or starts polling.
+                // A cap is only an intermediate clock check. A lead
+                // without a spin budget is still just a hint.
                 const auto wake = lead && due-wall<std::chrono::seconds(60)
                                   ? std::max(epoch,due-Micros(lead)) : due;
                 if (at==plan.boundary().at || wall>=wake) {
@@ -683,7 +683,7 @@ struct LocalScheduler::Impl {
                 }
                 // Set and clear under the same lock as pending. The waiter
                 // must recheck pending before parking again, even on timeout.
-                const bool selected = &lane==receipt_lane && !lead;
+                const bool selected = &lane==receipt_lane && (!lead || receipt_timer_spin_us);
                 auto* trace = selected && audit_locks && audit_dispatch && handoffs
                               ? &sample_for(*cmd).timer : nullptr;
                 if (trace) trace->armed = std::max<Time>(0,std::chrono::duration_cast<Micros>(wall-epoch).count());
@@ -691,11 +691,13 @@ struct LocalScheduler::Impl {
                 const bool signaled = lane.ready.wait_until(lock,wake,ready);
                 if (selected && !signaled && (trace || receipt_timer_spin_us)) {
                     const auto expired = now();
-                    if (expired>=at) {
+                    if (expired>=at-lead) {
                         if (trace) trace->expired = expired-plan.boundary().at;
                         // Keep this exact waiter registered while unlocked.
                         // Poll only after the preceding decision, never past
                         // the original release budget or the start limit.
+                        // The early interval gives no execution permission.
+                        // A delayed wake never slides the stop time.
                         const auto limit = at+std::min(receipt_timer_spin_us,cmd->slot->cpu_start_limit()-at);
                         if (expired<limit && lane.decided.load(std::memory_order_relaxed)==hint) {
                             if (trace) trace->until = limit-plan.boundary().at;
@@ -1564,9 +1566,11 @@ struct LocalScheduler::Impl {
                 auto& h = handoffs[cmd.record-report.records.data()];
                 h.receipt_poll.claim_cpu = s.claim_cpu;
                 h.start_limit = cmd.slot->cpu_start_limit()-plan.boundary().at;
-                if (h.receipt_poll.selected && receipt_wake==ReceiptWake::Timer && !receipt_timer_lead_us) {
+                if (h.receipt_poll.selected && receipt_wake==ReceiptWake::Timer &&
+                    (!receipt_timer_lead_us || receipt_timer_spin_us)) {
                     h.receipt_timer = s.timer;
                     h.receipt_timer.budget_us = receipt_timer_spin_us;
+                    h.receipt_timer.lead_us = receipt_timer_lead_us;
                 }
                 if (s.notified<0) continue;
                 h.receipt_notifying = s.notifying.load(std::memory_order_relaxed)-plan.boundary().at;

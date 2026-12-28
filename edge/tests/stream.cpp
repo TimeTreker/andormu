@@ -1197,10 +1197,12 @@ int main() {
                 } else CHECK(sample.mailbox_releasing==-1);
                 CHECK(sample.start_limit>*r.started-frame.begin_us);
                 const auto& timer = sample.receipt_timer;
-                if (p.selected && advanced.receipt_wake==ReceiptWake::Timer && !advanced.receipt_timer_lead_us) {
+                if (p.selected && advanced.receipt_wake==ReceiptWake::Timer &&
+                    (!advanced.receipt_timer_lead_us || advanced.receipt_timer_spin_us)) {
+                    CHECK(timer.lead_us==advanced.receipt_timer_lead_us);
                     CHECK(timer.budget_us==advanced.receipt_timer_spin_us);
                     if (sample.notified==-3) CHECK(timer.armed>=0);
-                    if (timer.expired>=0) CHECK(timer.armed>=0 && timer.expired>=r.planned-frame.begin_us);
+                    if (timer.expired>=0) CHECK(timer.armed>=0 && timer.expired>=r.planned-frame.begin_us-timer.lead_us);
                     if (timer.until>=0) {
                         CHECK(timer.expired>=0 && timer.expired<timer.until && timer.until<=sample.start_limit);
                         CHECK(timer.until<=r.planned-frame.begin_us+timer.budget_us);
@@ -1289,6 +1291,13 @@ int main() {
     const auto hybrid = std::get<StreamReport>(
         deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),combined));
     CHECK(armed && hybrid.completed==14 && hybrid.timing_pass());
+    advanced.receipt_timer_spin_us = 200;
+    advanced.receipt_timer_lead_us = 800;
+    armed = false;
+    const auto early_timer = std::get<StreamReport>(
+        deploy_stream(polling,registry(Fault::None),advanced,{1,2,1,1},2,mock_codec(),combined));
+    CHECK(armed && early_timer.completed==14 && early_timer.timing_pass());
+    advanced.receipt_timer_lead_us = 0;
     advanced.receipt_timer_spin_us = 0;
     advanced.poll_other_cpu = true;
     advanced.receipt_post_spin_us = 8;

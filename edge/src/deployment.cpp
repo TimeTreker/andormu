@@ -350,14 +350,18 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"late mailbox release needs a locked or timed receipt lane"};
     if (layout.receipt_timer_spin_us<0 || layout.receipt_timer_spin_us>1000 ||
         layout.receipt_timer_spin_us>=shortest || (layout.receipt_timer_spin_us &&
-        (layout.receipt_wake!=ReceiptWake::Timer || layout.receipt_timer_lead_us)))
-        return Diagnostic{Error::InvalidProgram,{},"timer spin needs a receipt timer, no lead and 0..1000 us inside the window"};
+        layout.receipt_wake!=ReceiptWake::Timer))
+        return Diagnostic{Error::InvalidProgram,{},"timer spin needs a receipt timer and 0..1000 us inside the window"};
     if (layout.receipt_timer_lead_us<0 || layout.receipt_timer_lead_us>1000 ||
         layout.receipt_timer_lead_us>=shortest || (layout.receipt_timer_lead_us && layout.receipt_wake!=ReceiptWake::Timer))
         return Diagnostic{Error::InvalidProgram,{},"receipt lead needs timer wake and 0..1000 us inside the window"};
     if (layout.receipt_wake==ReceiptWake::Timer && dag.graph.cpu.adaptive_wait &&
         dag.graph.cpu.adaptive_wait->max_polling_workers && !dag.graph.cpu.adaptive_wait->window_release_only)
         return Diagnostic{Error::InvalidProgram,{},"receipt timer conflicts with interior adaptive worker polling"};
+    // Count pre-release and post-release polling against one bounded interval.
+    const auto timer_span = layout.receipt_timer_lead_us+layout.receipt_timer_spin_us;
+    if (timer_span>1000 || timer_span>=shortest)
+        return Diagnostic{Error::InvalidProgram,{},"receipt timer lead plus spin exceeds the window or 1000 us"};
     std::set<std::string> priority_domains;
     for (const auto& lane : priorities) {
         if (!lanes.count(lane) || !priority_domains.insert(layout.processes.at(lane)).second)

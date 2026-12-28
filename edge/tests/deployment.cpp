@@ -263,10 +263,12 @@ int main() {
     CHECK(std::get<ProcessLayout>(parse(wake+timer_spin+"1000")).receipt_timer_spin_us==1000);
     CHECK(!std::get<ProcessLayout>(parse(wake+timer_spin+"0")).receipt_timer_spin_us);
     for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000",
-                     "20\n  receipt_timer_lead_us: 5"})
+                     "20\n  receipt_timer_lead_us: 981", "10\n  receipt_timer_lead_us: 11\n  handoff_advance_us: 99979"})
         CHECK(std::holds_alternative<Diagnostic>(parse(wake+timer_spin+bad)));
     for (auto mode : {"locked","unlocked"})
         CHECK(std::holds_alternative<Diagnostic>(parse(wake+mode+"\n  receipt_timer_spin_us: 1")));
+    const auto bounded = std::get<ProcessLayout>(parse(wake+timer_spin+"20\n  receipt_timer_lead_us: 980"));
+    CHECK(bounded.receipt_timer_spin_us==20 && bounded.receipt_timer_lead_us==980);
     const std::string lead = "timer\n  receipt_timer_lead_us: ";
     CHECK(std::get<ProcessLayout>(parse(wake+lead+"1000")).receipt_timer_lead_us==1000);
     for (auto bad : {"-1","1001","null","[]","0.1","1000\n  handoff_advance_us: 99000"})

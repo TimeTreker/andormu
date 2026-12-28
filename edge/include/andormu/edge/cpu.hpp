@@ -196,6 +196,7 @@ struct OpeningHandoff {
     struct ReceiptTimer {
         Time budget_us = -1, armed = -1, expired = -1;
         Time until = -1, relocking = -1, relocked = -1;
+        Time lead_us = 0;
     } receipt_timer{};
 };
 

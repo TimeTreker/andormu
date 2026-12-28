@@ -1746,7 +1746,14 @@ def check_receipt_timer():
     assert pressure.receipt_timer([8, 1, 22, 28, 29, 30], 20, 60, 31, 35, 31)["until_us"] == 28
     assert pressure.receipt_timer([0, 1, 21, -1, -1, -1], 20, 60, 31, 35, 31)["until_us"] == -1
     assert pressure.receipt_timer([0, 0, -1, -1, -1, -1], 20, 60, 31, 35, -3)["armed_us"] == 0
-    for bad in (row.replace(b"limit 50 ", b""), row.replace(b"limit 50", b"limit 23"),
+    early = row.replace(b"timer_wait 40 4 21", b"timer_lead 8 timer_wait 40 4 15")
+    log = []
+    pressure.parse(early, False, 1, {}, 0, 0, dispatch=True, locks=True, command_log=log)
+    assert log[0][3]["receipt_timer"] == dict(command["receipt_timer"], lead_us=8, expired_us=15)
+    for bad in (early.replace(b"lead 8", b"lead 0"), early.replace(b"lead 8", b"lead 961"),
+                early.replace(b"40 4 15", b"40 4 11"), early.replace(b"40 4 15", b"40 12 15"),
+                early.replace(b"40 4 15", b"0 4 15"), early.replace(b"timer_wait ", b""),
+                row.replace(b"limit 50 ", b""), row.replace(b"limit 50", b"limit 23"),
                 row.replace(b"40 4", b"1001 4"), row.replace(b"40 4", b"40 20"),
                 row.replace(b"4 21 50", b"4 19 50"), row.replace(b"4 21 50", b"4 21 60"),
                 row.replace(b"22 23 19", b"22 22 19"), row.replace(b"22 23 19", b"22 24 19"),

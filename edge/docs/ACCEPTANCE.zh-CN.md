@@ -888,6 +888,12 @@ python3 -B benchmarks/stream_profiles.py review/fixed-three-page-gate.jsonl \
 
 复跑沿用[固定竞争负载命令](SERVICE.zh-CN.md#固定竞争负载验收)，替换对应 Deployment 和 Processes 文件。有限对照每批 `--rounds 4`，独立复测 `--rounds 6`。热备交错采用同一探针和 `--alternate-processes`，交换次序各跑一批。
 
+### 优先源提前唤醒与限时等待
+
+在 `stream_receipt_wake: timer` 下允许同时指定 `receipt_timer_lead_us` 和 `receipt_timer_spin_us`。提前量与预算之和不超过 1000 µs，且小于最短窗口。授权、启动检查、原预约和超时策略保持不变。[配置与记录](PROCESSES.zh-CN.md)说明两项独立语义。Release 的 deployment、stream、dag_stream 覆盖上限、越界、实际运行与篡改记录。
+
+短测用 CPU 12–19、100 ms Mock、[原布局](../applications/autodrive/processes-disk-rewrite.yaml)与只增加 100 µs 提前量的布局。每侧两次各 8 窗，`--audit-locks`。8 个竞争进程时 IMU 漏槽 23 → 26，车辆状态 11 → 12，缺输入任务 353 → 262。两组均有超时，不能按单项收益选用该预算。继续以原预约对照短预算。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

@@ -202,25 +202,31 @@ def different_cpu_poll(sample, skips):
     sample.update(other_cpu=True, cpu_skips=skips)
 
 
-def receipt_timer(fields, offset, limit, sent, claim, signal):
+def receipt_timer(fields, offset, limit, sent, claim, signal, lead=0):
     """Check the worker's timer against the grant and exclusive start limit."""
     budget, armed, expired, until, relocking, relocked = map(int, fields)
-    if (not 0 <= budget <= 1000 or limit is None or not 0 <= sent <= claim or
-            (signal != -3 and signal < 0) or
-            (armed != -1 and not 0 <= armed < offset) or
+    wake = max(0, offset - lead)
+    # An arm before the epoch is represented as 0 even for a clamped wake.
+    before = 0 <= armed < wake or (armed == wake == 0 and offset > 0)
+    if (budget < 0 or lead < 0 or lead + budget > 1000 or (lead and not budget) or
+            limit is None or not 0 <= offset <= sent <= claim or
+            (signal != -3 and signal < 0) or (armed != -1 and not before) or
             (armed == -1 and (signal == -3 or expired != -1)) or
-            (expired != -1 and not offset <= expired <= sent)):
+            (expired != -1 and not wake <= expired <= sent)):
         raise ValueError("invalid receipt timer")
     if until == -1:
         if (relocking, relocked) != (-1, -1) or (expired != -1 and signal == -3):
             raise ValueError("invalid receipt timer fallback")
-    elif (not offset <= expired < until == min(offset + budget, limit) or
+    elif (not wake <= expired < until == min(offset + budget, limit) or
           not expired <= relocking <= relocked <= claim or
           (signal == -3 and relocked < sent) or
           (signal != -3 and (relocking < until or relocked > sent))):
         raise ValueError("invalid receipt timer spin")
-    return dict(budget_us=budget, armed_us=armed, expired_us=expired, until_us=until,
-                relocking_us=relocking, relocked_us=relocked)
+    timer = dict(budget_us=budget, armed_us=armed, expired_us=expired, until_us=until,
+                 relocking_us=relocking, relocked_us=relocked)
+    if lead:
+        timer["lead_us"] = lead
+    return timer
 
 
 def receipt_post(fields, start, finish):
@@ -1136,10 +1142,16 @@ def parse(raw, audit, count, expected, code, elapsed, pooled=None, schedule=Fals
                                     raise ValueError("invalid mailbox release")
                                 commands[key]["mailbox_releasing_us"] = release
                                 events = events[2:]
+                            lead = 0
+                            if events[:1] == ["timer_lead"]:
+                                if events[2:3] != ["timer_wait"] or int(events[1]) <= 0:
+                                    raise ValueError("invalid receipt timer lead")
+                                lead = int(events[1])
+                                events = events[2:]
                             if events[:1] == ["timer_wait"]:
                                 commands[key]["receipt_timer"] = receipt_timer(
                                     events[1:7], planned-begin, commands[key].get("start_limit_us"),
-                                    sent, claim, signal)
+                                    sent, claim, signal, lead)
                                 events = events[7:]
                             if events[:1] == ["post"]:
                                 commands[key]["receipt_post"] = receipt_post(
