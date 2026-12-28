@@ -1,8 +1,11 @@
 #pragma once
 
-#include "cpu.hpp"
-#include "dag.hpp"
-#include "operators.hpp"
+#include "andormu/edge/cpu.hpp"
+#include "andormu/edge/dag.hpp"
+#include "andormu/edge/operators.hpp"
+#ifdef __linux__
+#include "andormu/edge/deployment.hpp"
+#endif
 
 namespace andormu::edge {
 // Mock payload fields contain signed integers in units specified by the profile.
@@ -13,4 +16,7 @@ Result<OperatorRegistry> load_mock_registry(const Dag&,std::istream& profile);
 // Allocate independent output storage for one expanded occurrence before arm.
 // A bound YAML mock is single-use. Non-YAML callbacks are copied unchanged.
 CpuCallback bind_mock(const MockOperators& operators, const std::string& task);
+#ifdef __linux__
+PayloadCodec mock_codec();
+#endif
 }  // namespace andormu::edge

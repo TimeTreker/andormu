@@ -101,7 +101,6 @@ struct PayloadCodec {
     std::function<std::size_t(const std::string&,const std::any&,void*,std::size_t)> encode;
     std::function<std::any(const std::string&,const void*,std::size_t)> decode;
 };
-PayloadCodec mock_codec();
 
 // Logical microseconds on the producer's dispatcher. A control check can
 // overlap the worker finishing and precedes receipt retirement.

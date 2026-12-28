@@ -1,6 +1,6 @@
 #include "andormu/edge/deployment.hpp"
 #include "andormu/edge/validator.hpp"
-#include "dag_yaml.hpp"
+#include "andormu/edge/yaml.hpp"
 #include "exchange.hpp"
 #include "master_window.hpp"
 #include "validated_stamps.hpp"
@@ -31,7 +31,7 @@
 namespace andormu::edge {
 namespace {
 using namespace std::chrono;
-using namespace yaml_detail;
+using namespace yaml;
 constexpr auto lead = 50ms;
 
 Time now_us() {

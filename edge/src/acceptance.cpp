@@ -1,5 +1,5 @@
 #include "andormu/edge/acceptance.hpp"
-#include "dag_yaml.hpp"
+#include "andormu/edge/yaml.hpp"
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
@@ -8,7 +8,7 @@ namespace andormu::edge {
 namespace {
 template<class Levels>
 std::size_t level(const YAML::Node& spec,const char* key,const Levels& names) {
-    const auto value = yaml_detail::name(spec[key]);
+    const auto value = yaml::name(spec[key]);
     const auto it = std::find(names.begin(),names.end(),value);
     if (it==names.end()) throw std::invalid_argument(std::string("unknown ")+key+" level: "+value);
     return static_cast<std::size_t>(it-names.begin());
@@ -16,7 +16,7 @@ std::size_t level(const YAML::Node& spec,const char* key,const Levels& names) {
 }  // namespace
 
 Result<Acceptance> load_acceptance(const Dag& dag,std::istream& in) {
-    using namespace yaml_detail;
+    using namespace yaml;
     try {
         const auto doc = document(in,"Acceptance");
         if (name(doc["name"])+"@"+name(doc["revision"])!=dag.graph.revision)

@@ -1012,6 +1012,10 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 [对照脚本](../benchmarks/stream_orders.py)核验两批原始回执、排程与绑定，并对每个消费者校验归因总数。测试覆盖同一布局交换构建、缺少构建凭据、反序错误与篡改归因。`dag_stream` 通过。一个缺失任务只沿首个缺失端口归因一次，不能据此排除其他端口也缺失。使用方式见[多进程复核](PROCESSES.zh-CN.md)。
 
+### 框架与测试宿主分离
+
+[构建边界](OPERATORS.zh-CN.md)由 `AndormuEdge::sdk` 和独立的 `andormu_edge_mock` 两个目标实现。应用目标可单向依赖 SDK，核心和跨进程交换均不引用测试载荷。Mock 配置加载、绑定、注册和编码沿用原实现。Release 首组 9 项测试通过，涵盖算子、检查点和交换。移出压测配置后另测 CLI 入口并核验核心静态库符号。现有 Mock 客户端需改链接目标，通用客户端可继续链接 `andormu_edge_dag`。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

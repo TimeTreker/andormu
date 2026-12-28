@@ -1,0 +1,10 @@
+# Optional application adapter. Only hosts that use Mock profiles link it.
+add_library(andormu_edge_mock profile.cpp registry.cpp trial.cpp)
+target_include_directories(andormu_edge_mock PUBLIC include)
+target_link_libraries(andormu_edge_mock PUBLIC AndormuEdge::sdk)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_sources(andormu_edge_mock PRIVATE codec.cpp)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(andormu_edge_mock PRIVATE -Wall -Wextra -Wpedantic -Wconversion)
+endif()

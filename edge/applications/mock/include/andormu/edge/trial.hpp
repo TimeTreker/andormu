@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dag.hpp"
+#include "andormu/edge/dag.hpp"
 
 namespace andormu::edge {
 struct TrialLoad {

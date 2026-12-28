@@ -1,12 +1,12 @@
 #include "andormu/edge/trial.hpp"
-#include "dag_yaml.hpp"
+#include "andormu/edge/yaml.hpp"
 #include <limits>
 #include <set>
 #include <stdexcept>
 
 namespace andormu::edge {
 namespace {
-using namespace yaml_detail;
+using namespace yaml;
 constexpr std::size_t mib = 1024*1024;
 
 std::size_t bounded(const YAML::Node& item, const char* key, std::size_t limit) {
@@ -18,7 +18,7 @@ std::size_t bounded(const YAML::Node& item, const char* key, std::size_t limit) 
 }  // namespace
 
 Result<TrialProfile> load_trial(const Dag& dag, const Graph& graph, std::istream& profile) {
-    using namespace yaml_detail;
+    using namespace yaml;
     TrialProfile trial;
     std::string path;
     try {
