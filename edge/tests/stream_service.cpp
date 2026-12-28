@@ -273,6 +273,109 @@ void limits() {
     CHECK(std::get<Diagnostic>(result).detail=="no confirmed intermediate stream commit");
     no_children();
 }
+void guarded() {
+    Directory state, ledger;
+    StreamServiceOptions opts{{state.path,"sequence-v1"},2};
+    opts.guard = StreamGuard{ledger.path};
+    opts.limits = {2,256,128};
+    bool kill_second = false;
+    const auto log = state.path+"/commits";
+    opts.retired = [&](Time index,const DeploymentReport& frame) {
+        const auto id = frame.runtime.domains.begin()->second.slice.run;
+        std::ofstream(log,std::ios::app) << index << ' ' << id.epoch << ' ' << id.version << '\n';
+        kill_second = id==second;
+        return bounded(false);
+    };
+    opts.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
+        return p.previous==first || p.previous==second;
+    };
+    // First lose the supervisor after relaying window zero. Then lose
+    // the second Master between windows. Neither may refill the budget.
+    opts.guard->confirmed = [](const StreamRecoveryPoint& p) {
+        if (p.previous==first) raise(SIGKILL);
+    };
+    opts.stop = [&] {
+        if (kill_second) raise(SIGKILL);
+        return false;
+    };
+    auto launch = [&] {
+        return supervise_stream(dag,registry(Interrupt::None,period,true),layout,first,4,codec,opts);
+    };
+    int before = 0, after = 0;
+    CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&before));
+    auto result = launch();
+    if (const auto* issue = std::get_if<Diagnostic>(&result)) std::cerr << issue->detail << '\n';
+    CHECK(std::holds_alternative<StreamServiceReport>(result));
+    const auto& report = std::get<StreamServiceReport>(result);
+    CHECK(report.restarts==2 && report.supervisor_losses==1);
+    CHECK(report.windows==4 && report.tasks==15 && !report.requested_stop);
+    CHECK(report.last && report.last==inspect_stream_checkpoint(state.path));
+    const RunId final{13,22,32,2};
+    CHECK(report.last->previous==final && report.last->next_begin_us==4*dag.window_us);
+    std::ifstream records(log);
+    std::string contents{std::istreambuf_iterator<char>(records),{}};
+    CHECK(contents=="0 30 1\n1 31 1\n2 32 1\n3 32 2\n");
+    CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&after) && before==after);
+    CHECK(failed(launch(),Error::InvalidBoundary));
+    no_children();
+}
+
+void guard_faults() {
+    for (const auto fault : {"budget","ledger","last","veto","timeout","exit","midwindow","unapproved"}) {
+        Directory state, ledger;
+        StreamServiceOptions opts{{state.path,"sequence-v1"},1};
+        const std::string_view test = fault;
+        opts.guard = StreamGuard{ledger.path};
+        if (test=="timeout") opts.progress_timeout = std::chrono::milliseconds(1000);
+        if (test=="unapproved") opts.retired = [](Time index,const DeploymentReport&) {
+            if (index==1) raise(SIGKILL);
+            return true;
+        };
+        if (test=="veto") opts.retired = [](Time,const DeploymentReport&) { return false; };
+        opts.guard->confirmed = [&](const StreamRecoveryPoint&) {
+            if (test=="timeout") for (;;) pause();
+            if (test=="exit") _exit(0); // no terminal message
+            if (test=="midwindow" || test=="unapproved") return;
+            if (test=="ledger") std::ofstream(ledger.path+"/image") << "damaged";
+            raise(SIGKILL);
+        };
+        auto action = test=="midwindow" ? Interrupt::Master : Interrupt::None;
+        auto result = supervise_stream(dag,registry(action),layout,first,test=="last" ? 1 : 3,codec,opts);
+        const auto* issue = std::get_if<Diagnostic>(&result);
+        CHECK(issue);
+        if (test=="budget") {
+            CHECK(issue->detail=="stream restart budget exhausted");
+            const auto point = inspect_stream_checkpoint(state.path);
+            CHECK(point && point->previous==second && point->next_begin_us==2*dag.window_us);
+        } else if (test=="ledger") {
+            CHECK(issue->code==Error::InvalidBoundary && issue->detail=="stream reservation unavailable");
+            CHECK(std::filesystem::file_size(ledger.path+"/image")==7);
+        } else if (test=="last") CHECK(issue->detail=="no confirmed intermediate stream commit");
+        else if (test=="veto") CHECK(issue->code==Error::CallbackFailed);
+        else if (test=="timeout") CHECK(issue->detail=="stream supervisor progress timeout");
+        else if (test=="exit") CHECK(issue->detail=="unexpected stream supervisor exit");
+        else if (test=="unapproved") {
+            const auto point = inspect_stream_checkpoint(state.path);
+            CHECK(issue->code==Error::InvalidBoundary && point && point->previous.version==2);
+        } else CHECK(issue->code==Error::InvalidBoundary && !inspect_stream_checkpoint(state.path));
+        no_children();
+    }
+    // A busy manager must never reap an unrelated child, even a zombie.
+    Directory state, ledger;
+    StreamServiceOptions options{{state.path,"sequence-v1"},1};
+    options.guard = StreamGuard{ledger.path};
+    const auto child = fork();
+    CHECK(child>=0);
+    if (!child) _exit(7);
+    CHECK(failed(supervise_stream(dag,registry(),layout,first,1,codec,options),Error::WorkerUnavailable));
+    int status = 0;
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==7);
+    options.guard->directory = state.path+"/.";
+    CHECK(failed(supervise_stream(dag,registry(),layout,first,1,codec,options),Error::InvalidBoundary));
+    CHECK(std::filesystem::is_empty(ledger.path) && std::filesystem::is_empty(state.path));
+    no_children();
+}
+
 void resources() {
     Directory dir;
     StreamServiceOptions options{{dir.path,"sequence-v1"},1};
@@ -402,6 +505,10 @@ int main(int argc,char** argv) {
         faults();
     } else if (std::string_view(argv[1])=="--resources") {
         resources();
+    } else if (std::string_view(argv[1])=="--guard") {
+        guarded();
+    } else if (std::string_view(argv[1])=="--guard-faults") {
+        guard_faults();
     } else if (std::string_view(argv[1])=="--limits") {
         limits();
     } else {

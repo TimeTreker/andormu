@@ -13,3 +13,9 @@ A replacement requires all of the following.
 The receipt can only narrow recovery. A lost receipt, an in-flight marker or an ambiguous write never authorizes fallback to an older window. Any business effects require independent fencing and reconciliation. Supervisor loss requires a fresh explicit adoption decision. The service does not persist a cross-invocation retry budget.
 
 The [SDK contract](../docs/STREAM_SERVICE.zh-CN.md) and [standalone tests](../tests/stream_service.cpp) are independent of application deployments. Pre-armed standby promotion, system reboot and GPU recovery remain separate protocols.
+
+## Optional independent manager
+
+With StreamGuard, the caller remains outside the replaceable supervisor. It owns no other children, reserves the next identity and cumulative budget in a separate exclusive durable store before every fork, and validates authenticated relayed receipts. The Master must obtain observer approval before sending progress and waits for the relay before proceeding. Each substitution consumes one shared credit and replaces the supervisor and Master together.
+
+A supervisor SIGKILL is eligible only after its manager reaps the complete descendant tree. No stored PID is used for later fencing. A veto, an unconfirmed or expired cut, storage damage, an intentional timeout kill and a missing terminal exit cannot authorize success. The original explicit adoption rule continues to apply to loss of the outermost manager. Its per-launch reservation is insufficient evidence for unattended cross-invocation recovery.

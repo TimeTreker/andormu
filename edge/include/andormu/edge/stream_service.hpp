@@ -12,6 +12,16 @@ struct StreamServiceLimits {
     std::uint64_t address_space_bytes = 0; // RLIMIT_AS, virtual memory
 };
 
+// Opt-in Linux service manager. The caller must own no other children.
+// A fresh, private directory per invocation holds the identity reservation
+// and cumulative retry budget. Keep it separate from the stream checkpoint.
+struct StreamGuard {
+    std::string directory;
+    // In the child supervisor, after forwarding a verified commit to the
+    // manager and before releasing the Master. For bounded observation only.
+    std::function<void(const StreamRecoveryPoint&)> confirmed{};
+};
+
 // Linux, dedicated single-threaded supervisor. It needs exclusive ownership
 // of child reaping. Operators and callbacks run in forked processes.
 struct StreamServiceOptions {
@@ -21,11 +31,12 @@ struct StreamServiceOptions {
     std::uint64_t max_restarts = 0;
     // Maximum silence between durable commits, including initial startup.
     std::chrono::milliseconds progress_timeout{5000};
-    // Master-local, after sending the durable progress receipt. A veto
-    // terminates the service. Use reconcile for any external effects.
+    // Master-local, after durable commit. In guarded mode approval must
+    // precede the progress receipt. Use reconcile for any external effects.
     std::function<bool(Time,const DeploymentReport&)> retired{};
     std::function<bool()> stop{};
     StreamServiceLimits limits{};
+    std::optional<StreamGuard> guard{};
 };
 
 struct StreamServiceReport {
@@ -33,9 +44,10 @@ struct StreamServiceReport {
     std::uint64_t tasks = 0, restarts = 0;
     bool requested_stop = false;
     std::optional<StreamRecoveryPoint> last{};
+    std::uint64_t supervisor_losses = 0; // included in restarts
 };
 
-// A restart requires SIGKILL of a Master after a confirmed commit, complete
+// A restart requires SIGKILL of a Master or guarded supervisor after a confirmed commit, complete
 // group reclamation and the same still-future checkpoint under the lease.
 // Zero windows runs until stop. A pre-existing stream needs resume + expected.
 Result<StreamServiceReport> supervise_stream(const Dag&,const OperatorRegistry&,const ProcessLayout&,

@@ -61,6 +61,9 @@ if(ANDORMU_EDGE_YAML)
       add_test(NAME stream_service_faults COMMAND test_stream_service --faults)
       add_test(NAME stream_service_limits COMMAND test_stream_service --limits)
       add_test(NAME stream_service_resources COMMAND test_stream_service --resources)
+      add_test(NAME stream_service_guard COMMAND test_stream_service --guard)
+      add_test(NAME stream_service_guard_faults COMMAND test_stream_service --guard-faults)
+      set_tests_properties(stream_service_guard stream_service_guard_faults PROPERTIES TIMEOUT 20)
       set_tests_properties(stream_expected stream_service stream_service_faults stream_service_limits
         stream_service_resources
         PROPERTIES TIMEOUT 10)
