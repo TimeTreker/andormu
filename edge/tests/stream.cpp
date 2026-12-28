@@ -922,6 +922,38 @@ void master_placement() {
     CHECK(failed(invoke(hooks),Error::InvalidProgram));
 }
 
+void scoped_receivers() {
+    auto sources = dag;
+    sources.graph.tasks[1] = {"other","cpu",step,10000,30000,45000,"Count",SourceClock{1,1},{}};
+    sources.operators = {{"sample","source"},{"other","source"}};
+    sources.graph.cpu.adaptive_wait = AdaptiveWait{10,100,1};
+    sources.graph.cpu.adaptive_wait->window_release_only = true;
+    auto selected = layout;
+    selected.stream_start_on_dispatch = {"a","b"};
+    StreamHooks hooks;
+    hooks.audit_worker_queue = true;
+    hooks.retired = [&](Time index,const DeploymentReport& frame) {
+        for (const auto& [id,domain] : frame.runtime.domains) {
+            const auto& prep = frame.openings.at(id).preparation;
+            const bool deferred = index && frame.names.at(id)=="b" && selected.stream_receipt_lane.empty();
+            CHECK(prep.staged_receivers==(deferred ? 1u : 0u));
+            CHECK(!prep.unused_receivers);
+            for (const auto& [key,r] : domain.records)
+                CHECK(r.started && *r.started>=r.planned);
+        }
+        return true;
+    };
+    for (bool timer : {false,true}) {
+        if (timer) {
+            selected.stream_receipt_lane = "cpu";
+            selected.receipt_wake = ReceiptWake::Timer;
+        }
+        const auto result = deploy_stream(sources,registry(Fault::None),selected,{1,2,1,1},2,mock_codec(),hooks);
+        CHECK(std::holds_alternative<StreamReport>(result));
+        CHECK(std::get<StreamReport>(result).completed==12);
+    }
+}
+
 void independent_receipts() {
     auto sources = dag;
     sources.graph.tasks[1] = {"other","cpu",step,0,40000,50000,"Count",SourceClock{1,1},{}};
@@ -1034,6 +1066,7 @@ int main() {
         CHECK(!first && ran==2);
     }
     master_placement();
+    scoped_receivers();
     independent_receipts();
     stale_worker();
     capacity();

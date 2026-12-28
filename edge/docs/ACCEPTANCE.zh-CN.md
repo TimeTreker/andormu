@@ -1004,6 +1004,10 @@ python3 -B benchmarks/stream_profiles.py review/fixed-shared-sensors-gate.jsonl 
   --single applications/autodrive/processes-disk-shared-sensors.yaml
 ```
 
+### 减少开窗时无效的工作线程唤醒
+
+Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启用和禁用回执定时器时执行两个窗口，检查首次开窗、预热接收线程数、所有实例的启动时刻和结果。配置及运行时授权条件见 [Processes](PROCESSES.zh-CN.md)。不提前执行，不复用上一窗的输入，也不放宽截止时间。该项关闭无效唤醒的功能验证，单独测量 GNSS 到定位及控制的缺输入。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

@@ -657,10 +657,18 @@ struct LocalScheduler::Impl {
                (receipt_wake==ReceiptWake::Timer && &lane==receipt_lane && interior_timers_allowed() && !lane.wake_gate);
     }
 
+    // An opening-only hint has no work on a lane first used later in
+    // the window. Such a receiver needs only its first grant, unless
+    // another timer explicitly uses the epoch (including a peer timer).
+    bool needs_arm(const Lane& lane) const {
+        return !lane.simultaneous.empty() || timer_lane(lane) ||
+               (worker_hints() && !lane.slots.empty() && timer_enabled(lane.slots.front()->slot->start));
+    }
+
     void await_command(Lane& lane,Lock& lock,std::size_t& hint) {
         const auto ready = [&]{return lane.pending || lane.closed;};
         const auto* config = waiting;
-        if ((worker_hints() || !lane.simultaneous.empty() || timer_lane(lane)) && !lane.armed)
+        if (!lane.armed && needs_arm(lane))
             lane.ready.wait(lock,[&]{return lane.armed || lane.closed;});
         auto await_interior = [&] {
             const Time lead = lane.has_pair_timer ? 0 : receipt_timer_lead_us;
@@ -1254,7 +1262,7 @@ struct LocalScheduler::Impl {
     void arm_mailboxes() {
         if (!direct) {
             for (auto& [name,lane] : lanes) {
-                if (!worker_hints() && lane.simultaneous.empty() && !timer_lane(lane)) continue;
+                if (!needs_arm(lane)) continue;
                 Lock inbox(lane.mailbox());
                 lane.armed = true;
                 inbox.unlock();
@@ -1615,8 +1623,7 @@ struct LocalScheduler::Impl {
                     if (prepared) {
                         // Hints, timers and shared wakes need a waiting
                         // receiver even before a command uses this inbox.
-                        const bool blocking = !direct && !worker_hints() && !lane.wake_gate &&
-                                              lane.simultaneous.empty() && !timer_lane(lane);
+                        const bool blocking = !direct && !lane.wake_gate && !needs_arm(lane);
                         team->submit(item.first,[this,&lane]{ receive(lane,true); },true,
                                      blocking ? &lane.first : nullptr);
                         if (trace && lane.first) ++trace->staged_receivers;
