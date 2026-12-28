@@ -362,7 +362,8 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
         body_bytes = layout.checkpoint_reserve_bytes-DurableFile::envelope_bytes;
-    if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty()) return false;
+    if (identity.empty() || identity.size()>UINT16_MAX || options.directory.empty() ||
+        (options.expected && !options.resume)) return false;
     signature = configuration(dag,layout);
     if (options.resume) for (const auto& t : dag.graph.tasks)
         nodes_by_process[layout.processes.at(t.lane)].insert(t.path);
@@ -381,6 +382,8 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
         if (!origin || !b.at || origin>INT64_MAX-b.at ||
             (phase && phase!=dag.window_us-layout.handoff_advance_us) ||
             !future({identity,prior,origin,b.at,guarded})) return false;
+        if (options.expected && !(*options.expected==StreamRecoveryPoint{identity,prior,origin,b.at,guarded}))
+            return false;
         b.revision = dag.graph.revision;
         expected_boundary = b.at;
         restore_poll_us = layout.restore_poll_us;
@@ -480,7 +483,8 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
     bool padded = false;
     const auto point = header(r,stored,padded);
     if (!point || (padded && bytes.size()!=body_bytes) || point->identity!=identity || stored!=signature ||
-        point->reconciliation_required!=guarded || !future(*point)) return false;
+        point->reconciliation_required!=guarded || !future(*point) ||
+        (options.expected && !(*options.expected==*point))) return false;
     const auto prior = point->previous;
     if (run.session==prior.session || run.master_boot==prior.master_boot ||
         prior.epoch==UINT64_MAX || run.epoch!=prior.epoch+1) return false;

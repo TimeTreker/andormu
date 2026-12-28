@@ -173,6 +173,10 @@ struct StreamRecoveryPoint {
     RunId previous;
     Time origin_us, next_begin_us;
     bool reconciliation_required;
+    bool operator==(const StreamRecoveryPoint& p) const {
+        return previous==p.previous && origin_us==p.origin_us && next_begin_us==p.next_begin_us &&
+               identity==p.identity && reconciliation_required==p.reconciliation_required;
+    }
 };
 // Read-only hint for a service manager. Does not authorize execution or
 // reserve the cut. Recovery rereads and validates it under exclusive lock.
@@ -192,6 +196,9 @@ struct StreamCheckpoint {
     // Pin the previous checkpoint during publication of a prewritten
     // in-flight marker. Independent of the marker pin above.
     bool defer_checkpoint_reclaim = false;
+    // Optional exact supervisor observation. Recheck under the lease before
+    // reconciliation or restore, including on deployments without a verifier.
+    std::optional<StreamRecoveryPoint> expected{};
 };
 struct StreamStandby {
     RunId previous; // exact active window, supplied by the supervisor
