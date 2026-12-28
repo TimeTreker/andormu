@@ -837,6 +837,21 @@ Release、启用 CUDA 编译的非硬件回归各 75/75。ASan + UBSan 首轮 74
 
 两批意图 P95 分别为 962→399 和 949→360 µs，校验至意图完成 P95 为 1234→904 和 1102→763 µs。仅关闭本机这两批的意图延迟对照。延迟只覆盖已到达该阶段的尝试，包括随后被拒绝的激活。全部首窗失败都有事件明细。首窗漏槽分批为 57→64 和 100→74，方向不一致，不能据此认定调度改善。两组均未达到无缝验收，保留默认替换协议。
 
+### 缩小工作进程范围的代价
+
+CPU 12–19，12–15 各一个竞争进程。每组 A、B、B、A 四批，每批 4 次 Master 和 4 次工作进程单故障。预备重启 10 窗，每配置 12672 个任务。使用 [FAST](../applications/autodrive/acceptance-fast.yaml)，原始批次均通过 100 ms 重新激活。表中的延迟是逐次启动偏差 P99 的中位数，单位 µs。用 `python3 -B benchmarks/restart_profiles.py 文件名` 复算。
+
+| 对照 | 配置 | 重新激活最慢，µs | 启动偏差 | 首窗漏槽 / 总漏槽 | 完成任务 | 严格计时 |
+|---|---|---:|---:|---:|---:|---:|
+| [进程集合](../review/restart-domain-masks.jsonl) | 原配置 | 59723 | 396.5 | 17 / 71 | 12270 | 2/16 |
+| 同组 | 相邻集合 | 62093 | 246.5 | 16 / 140 | 12106 | 2/16 |
+| [等待策略](../review/restart-dispatch-only.jsonl) | 原配置 | 60214 | 298 | 22 / 56 | 12337 | 3/16 |
+| 同组 | 只改自适应等待 | 60810 | 332.5 | 30 / 153 | 11935 | 3/16 |
+
+原配置沿用 [短等待](../applications/autodrive/deployment-window-brief.yaml)和[双侧阻塞](../applications/autodrive/processes-disk-chassis-block.yaml)。[调度器等待](../applications/autodrive/deployment-dispatch-brief.yaml)在各次释放前允许调度线程轮询 90–180 µs，关闭工作线程的自适应轮询。第二组只换此部署。第一组还使用[相邻 CPU 集合](../applications/autodrive/processes-disk-domains.yaml)，有限激活提前量从 3 改为 7 ms。有限服务不执行热备磁盘协议。
+
+额外两批独立无缝验收未通过。[原页更新](../review/recovery-disk-page.jsonl)配短等待，首窗提交 40/64，[首窗漏槽 39，接管通过 6/64](../review/fixed-disk-page-gate.jsonl)。17 次首先在 Master 退出阶段耗尽余量。[相邻集合](../review/recovery-domains-page.jsonl)配调度器等待并取消流式回执定时器，首窗提交 22/64，[首窗漏槽 131，通过 4/64](../review/fixed-domains-page-gate.jsonl)。这两批分别验收，未做交错配对。保持默认调度配置不变。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
