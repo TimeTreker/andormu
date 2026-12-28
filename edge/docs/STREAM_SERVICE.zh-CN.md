@@ -63,3 +63,22 @@ cmake -S . -B build-service -DANDORMU_EDGE_YAML=ON -DANDORMU_EDGE_DAG_HOST=OFF -
 cmake --build build-service --target test_stream_service
 (cd build-service && ctest -R '^stream_(expected|service.*)$' --output-on-failure)
 ```
+
+## 100 ms 连续故障验证
+
+在可写的本机文件系统上指定测试父目录。程序只在父目录内创建专用临时目录，成功后清理。运行约一分钟。此项按实际墙钟执行，单列于常规 CTest 之外。
+
+```bash
+mkdir -p build-service/campaign
+build-service/test_stream_service --campaign build-service/campaign > build-service/recovery.csv
+```
+
+[测试图](../tests/stream_service.cpp)包含两个跨进程节点，每 50 ms 各执行一次。消费者从第 1 拍开始，每次读取生产者的前一拍。载荷低字节可以回绕，检查点保存完整计数。每个节点的预算为 18 ms，相对截止为 32 ms。进程按以下条件返回成功。
+
+- 600 个窗口的原始窗号逐个连续，时轴保持同一原点。生产者 1200 次、消费者 1199 次，每次校验状态，消费者同时校验载荷和采样时刻。
+- 每提交 50 个窗口就终止一次 Master，最后一窗正常结束，共 11 次故障。每次按原时间边界接续，Master 对全部工作进程的激活发送检查均在边界前通过。各域的会话、Master、Epoch 和版本与预定序列相同。
+- 每个提交都通过运行时严格计时和完整性检查，最后恢复点与监督器的提交记录一致。停止后测试进程没有未回收子进程。
+
+CSV 的 window 是接续后的首个窗口，从 0 编号。commit_to_last_grant_us 从上一窗的提交回调内采样到 Master 对最后一个域做激活发送检查，包含注入前记录观测值的开销。grant_slack_us 是该检查到原定激活时刻的剩余时间。两者都不是工作线程完成时间。CSV 只在成功运行后用于统计，须同时核对程序退出码。
+
+该测试为单机功能与短时稳定性验证。没有施加额外的固定竞争负载。时间余量取决于本图的窗内安排，不能据此承诺其他图或设备的最坏时延。参见[监督协议决策](../adr/0007-stream-service.md)。

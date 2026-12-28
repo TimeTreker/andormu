@@ -1,21 +1,36 @@
 #include "andormu/edge/stream_service.hpp"
-#include "recovery_fixture.hpp"
+#include "check.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <sys/prctl.h>
-#include <thread>
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace andormu::edge;
 namespace {
+// Keep this client buildable outside the source tree using installed headers.
+struct Directory {
+    std::string path;
+    explicit Directory(const std::string& parent="/tmp") : path(parent+"/stream-service-XXXXXX") {
+        CHECK(mkdtemp(path.data()));
+    }
+    Directory(const Directory&) = delete;
+    ~Directory() { std::filesystem::remove_all(path); }
+};
+
 // SDK-only fixture. A consumer uses the preceding tick across both a process
 // boundary and a durable window boundary. Each instance has its own state.
 constexpr Time period = 300000;
 const Dag dag{{"sequence@1",{
     {"produce","out",period,0,90000,150000,"Byte",SourceClock{1,1},{}},
     {"consume","in",period,0,90000,150000,"Byte",{},
-        {{{"sample","produce","Byte"},1}},{},1}}},
+        {{{"sample","produce","Byte",0,{},{}},1}},{},1}}},
     {{"produce","next"},{"consume","check"}},2*period};
 const ProcessLayout layout{"sequence@1",{{"out","sender"},{"in","receiver"}},4,64};
 constexpr RunId first{11,20,30,1}, second{12,21,31,1};
@@ -35,10 +50,12 @@ enum class Interrupt { None, Worker, Master };
 struct Sequence final : StatefulOperator, Checkpointable {
     Interrupt interrupt;
     pid_t supervisor;
-    Sequence(Interrupt action,pid_t owner) : interrupt(action),supervisor(owner) {}
-    unsigned char count = 0;
+    Time interval;
+    Sequence(Interrupt action,pid_t owner,Time spacing)
+        : interrupt(action),supervisor(owner),interval(spacing) {}
+    Time count = 0;
     std::any process(const CpuCall& c) override {
-        const auto tick = c.slot.task.release/period;
+        const auto tick = c.slot.task.release/interval;
         ++count;
         if (c.inputs.empty()) {
             if (count!=tick+1) return {};
@@ -53,21 +70,29 @@ struct Sequence final : StatefulOperator, Checkpointable {
                 CHECK(!kill(master,SIGKILL));
                 for (;;) pause();
             }
-        } else if (count!=tick || std::any_cast<unsigned char>(*c.inputs.at("sample"))!=count ||
-                   c.snapshot.origin.sampled!=(tick-1)*period) return {};
-        return count;
+        } else if (count!=tick || std::any_cast<unsigned char>(*c.inputs.at("sample"))!=
+                   static_cast<unsigned char>(count) ||
+                   c.snapshot.origin.sampled!=(tick-1)*interval) return {};
+        return static_cast<unsigned char>(count);
     }
-    std::optional<Bytes> checkpoint() const override { return Bytes{count}; }
+    // Keep the full cursor even when the wire payload wraps at 256.
+    std::optional<Bytes> checkpoint() const override {
+        Bytes bytes(sizeof(count));
+        std::memcpy(bytes.data(),&count,sizeof(count));
+        return bytes;
+    }
     bool restore(const Bytes& b) override {
-        if (count || b.size()!=1) return false;
-        count = b.front();
-        return true;
+        if (count || b.size()!=sizeof(count)) return false;
+        std::memcpy(&count,b.data(),sizeof(count));
+        return count>=0 && count<INT64_MAX;
     }
 };
 
-OperatorRegistry registry(Interrupt action = Interrupt::None) {
+OperatorRegistry registry(Interrupt action = Interrupt::None,Time interval = period) {
     OperatorRegistry r;
-    auto make = [action,owner=getpid()](const PeriodicTask&){return std::make_unique<Sequence>(action,owner);};
+    auto make = [action,owner=getpid(),interval](const PeriodicTask&){
+        return std::make_unique<Sequence>(action,owner,interval);
+    };
     CHECK(!r.add("next",{{},"Byte"},make));
     CHECK(!r.add("check",{{{"sample","Byte"}},"Byte"},make));
     return r;
@@ -234,9 +259,78 @@ void limits() {
     CHECK(std::get<Diagnostic>(result).detail=="no confirmed intermediate stream commit");
     no_children();
 }
+// Optional wall-clock qualification. Keep its 100 ms contract independent
+// of both the functional tests and any application deployment.
+void campaign(const std::string& parent) {
+    using namespace std::chrono;
+    constexpr Time width = 100000, windows = 600, batch = 50;
+    constexpr auto restarts = windows/batch-1;
+    Directory dir(parent);
+    auto graph = dag;
+    graph.window_us = width;
+    for (auto& t : graph.graph.tasks) {
+        t.period = width/2;
+        t.budget = 18000;
+        t.relative_deadline = 32000;
+    }
+    const auto log = dir.path+"/commits";
+    StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
+    options.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
+        return p.previous.version==batch && p.next_begin_us%(batch*width)==0;
+    };
+    options.retired = [&](Time index,const DeploymentReport& frame) {
+        const auto generation = static_cast<std::uint64_t>(index/batch);
+        const RunId expected{first.session+generation,first.master_boot+generation,
+                             first.epoch+generation,1+static_cast<std::uint64_t>(index%batch)};
+        Time last_grant = 0;
+        for (const auto& [id,domain] : frame.runtime.domains) {
+            if (!(domain.slice.run==expected) || !domain.drained || !domain.stopped ||
+                domain.activate_sending_us<=0) return false;
+            last_grant = std::max(last_grant,domain.activate_sending_us);
+        }
+        const auto now = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+        if (frame.runtime.domains.size()!=2 || frame.begin_us!=index*width ||
+            frame.end_us!=frame.begin_us+width || last_grant>now) return false;
+        std::ofstream out(log,std::ios::app);
+        out << index << ' ' << frame.runtime.activation << ' ' << last_grant << ' ' << now << '\n';
+        out.close();
+        if (!out) return false;
+        if ((index+1)%batch==0 && index+1<windows) raise(SIGKILL);
+        return true;
+    };
+    const auto result = supervise_stream(graph,registry(Interrupt::None,width/2),layout,first,
+                                         windows,codec,options);
+    if (const auto* issue = std::get_if<Diagnostic>(&result))
+        std::cerr << issue->task << " " << issue->detail << '\n';
+    CHECK(std::holds_alternative<StreamServiceReport>(result));
+    const auto& report = std::get<StreamServiceReport>(result);
+    CHECK(report.restarts==restarts && report.windows==windows && report.tasks==4*windows-1);
+    CHECK(!report.requested_stop && report.last && report.last==inspect_stream_checkpoint(dir.path));
+    CHECK(report.last->next_begin_us==windows*width);
+    std::ifstream in(log);
+    Time previous = 0;
+    std::cout << "window,commit_to_last_grant_us,grant_slack_us\n";
+    for (Time i=0;i<windows;++i) {
+        Time index,activation,last,observed;
+        CHECK(in >> index >> activation >> last >> observed);
+        CHECK(index==i && activation==report.last->origin_us+i*width);
+        if (i && i%batch==0) {
+            CHECK(previous<last && last<activation);
+            std::cout << i << ',' << last-previous << ',' << activation-last << '\n';
+        }
+        previous = observed;
+    }
+    in >> std::ws;
+    CHECK(in.eof());
+    no_children();
+}
 }  // namespace
 
 int main(int argc,char** argv) {
+    if (argc==3 && std::string_view(argv[1])=="--campaign") {
+        campaign(argv[2]);
+        return 0;
+    }
     CHECK(argc==2);
     if (std::string_view(argv[1])=="--expected") {
         expected(false);
