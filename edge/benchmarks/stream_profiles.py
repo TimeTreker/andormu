@@ -52,14 +52,15 @@ def profile(rows, sync_threshold_us=2000):
     exit_costs = defaultdict(lambda: defaultdict(list))
     successes = Counter()
     committed = passed = traced = 0
-    first = Counter()
+    first, first_misses, opening_misses = Counter(), Counter(), Counter()
     for row in rows:
         if row["result"] == "no_cut":
             if "timing_details" in row:
                 traced += 1
                 nodes = []
                 missed = defaultdict(set)
-                if row.get("failed_version") == 1 and row.get("failed_begin_us") == 0:
+                initial = row.get("failed_version") == 1 and row.get("failed_begin_us") == 0
+                if initial:
                     slots = [e for e in row["timing_details"] if e["constraint"] == "missed_slot"]
                     opening = sum(e["planned_us"] == 0 for e in slots)
                     first.update(traced_failures=1, missed_slots=len(slots), affected=int(bool(slots)),
@@ -67,7 +68,12 @@ def profile(rows, sync_threshold_us=2000):
                 for event in row["timing_details"]:
                     name, _, tick = event["task"].rpartition("/")
                     indexed = name and tick.isdecimal()
-                    nodes.append(name if indexed else event["task"])
+                    node = name if indexed else event["task"]
+                    nodes.append(node)
+                    if initial and event["constraint"] == "missed_slot":
+                        first_misses[node] += 1
+                        if event["planned_us"] == 0:
+                            opening_misses[node] += 1
                     if indexed and event["constraint"] == "missed_slot":
                         missed[name].add(int(tick))
                 for name, ticks in missed.items():
@@ -139,7 +145,8 @@ def profile(rows, sync_threshold_us=2000):
     spikes = {k: dict(observed=len(costs[k]), at_least=sum(v >= sync_threshold_us for v in costs[k]))
               for k in barriers if k in costs}
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
-                first_window=dict(first),
+                first_window=dict(first), first_window_missed_by_node=dict(first_misses),
+                opening_missed_by_node=dict(opening_misses),
                 sync_threshold_us=sync_threshold_us, sync_spikes=spikes,
                 timing_attempts=dict(affected), timing_events=dict(events),
                 exit_by_presync={path: dict(committed=len(values["group_exit_us"]), passed=successes[path],

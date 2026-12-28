@@ -709,6 +709,8 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["passed"], 7)
             self.assertEqual(result[key]["timing_attempts"], {"group/a": 1})
             self.assertEqual(result[key]["timing_events"], {"group/a": 2})
+            self.assertEqual(result[key]["first_window_missed_by_node"], {"group/a": 2})
+            self.assertEqual(result[key]["opening_missed_by_node"], {"group/a": 1})
             self.assertEqual(result[key]["first_window"],
                              dict(traced_failures=1, missed_slots=2, affected=1,
                                   opening_missed=1, opening_affected=1))
@@ -940,6 +942,17 @@ class Takeover(unittest.TestCase):
         self.assertEqual(result["missed_slot_runs"], {
             "source": dict(attempts=2, consecutive_attempts=1, longest=2)})
         self.assertEqual(result["timing_events"], {"source": 8})
+
+    def test_initial_misses(self):
+        from stream_profiles import profile
+        first = dict(result="no_cut", failed_version=1, failed_begin_us=0, timing_details=[
+            dict(task="a/0", constraint="budget", planned_us=0),
+            dict(task="a/1", constraint="missed_slot", planned_us=50),
+            dict(task="b/0", constraint="missed_slot", planned_us=0)])
+        result = profile([first, dict(first, failed_version=2, failed_begin_us=100)])
+        self.assertEqual(result["first_window_missed_by_node"], {"a": 1, "b": 1})
+        self.assertEqual(result["opening_missed_by_node"], {"b": 1})
+        self.assertEqual(result["timing_events"], {"a": 4, "b": 2})
 
     def test_timing_offsets(self):
         header = dict(rounds=4, max_first_start_us=80, mode="paired", sha256={})

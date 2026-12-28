@@ -35,6 +35,14 @@ build/edge_dag stream "$p/dag.yaml" "$p/deployment.yaml" "$p/mock.yaml" "$p/proc
 
 ## 独立恢复试验
 
+### 为什么要单独检查重启后的计时与无缝接管
+
+100 ms 快速重启只回答新会话何时可以运行。示例的 IMU 每 5 ms 采样，车辆状态每 10 ms 采样。100 ms 已相当于 20 个 IMU 周期、10 个车辆状态周期。即使共同激活按时完成，新会话仍可能漏掉采样，导致定位、规划或控制没有可用输入。严格计时检查激活之后的每个实例，包括超时警告和缺输入，单独给出结果。
+
+意图标记在授权执行之前写入并同步，防止下一任 Master 把可能已经产生外部效果的窗口当成尚未开始。复用封存页会改变写入时机和退出时保留的文件。独立无缝试验用另一批故障逐次核对旧组清空、独占租约、有效检查点、算子恢复、标记同步和原时轴上的首个回调，防止只看到某一段变快就断言服务能连续运行。需要连续输出时应检查整条路径。允许停顿并从头恢复的应用可按其容许中断时间选择恢复档位，并另行确定输出时限。
+
+### 运行与判定
+
 在 Edge 目录运行。每批使用新的私有目录，磁盘试验应选择要验证的文件系统。只允许针对本次启动的 CPU Mock 测试进程注入故障。
 
 ```sh
@@ -927,6 +935,31 @@ python3 -B benchmarks/stream_boundary.py review/follow-primary-reuse.jsonl --sla
 满载的定位缺输入从 478 降至 405，但控制链退化。跨进程统计包括同一生产者的多次使用，缺输入任务也包括本域依赖，两者可能同时向不同方向变化。保留该配置为反例。
 
 ASan + UBSan 首轮并发回归的 `stream_seal` 在读取非预期返回类型时中止。新测试输出场景、行号、任务与原始诊断，并在主动停止、拒绝进入下一窗后分别核对新租约接续的四个序号。Release、CUDA 主机构建、ASan + UBSan 单独复跑该项均通过。初次异常没有原始诊断，继续保留。
+
+### 分开核对传感器漏槽与恢复激活
+
+[传感器配置](../applications/autodrive/processes-disk-sensors.yaml)在主组复用基础上，将窗内调度等待设为 40 µs，定时提前 25 µs，短等预算 20 µs。对照[原布局](../applications/autodrive/processes-disk-rewrite.yaml)。固定 CPU 12–19、[100 ms 部署](../applications/autodrive/deployment-window-brief.yaml)。无实时优先级，未隔离桌面和其他后台工作。各档的独立判定分母保持不变。
+
+[滚动正反序](../review/rolling-sensor-orders.json)每侧每档 6368 个任务、3520 个跨进程端口。[复现命令](PROCESSES.zh-CN.md)包含静态进程归属复核。此试验不启用检查点。各格为原布局 → 传感器配置。
+
+| 竞争进程 | IMU 漏槽 | 车辆状态漏槽 | 跨进程缺失 / 迟到 | 缺输入任务 | 控制缺输入 |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 0 → 2 | 0 → 2 | 0 / 0 → 6 / 0 | 0 → 34 | 0 → 22 |
+| 4 | 42 → 34 | 16 → 9 | 227 / 0 → 112 / 1 | 461 → 258 | 193 → 114 |
+| 8 | 59 → 87 | 19 → 18 | 577 / 7 → 581 / 14 | 1063 → 1078 | 427 → 420 |
+
+4 竞争进程下，正反两批的缺输入任务分别为 132 → 85、329 → 173。两批合计降低约 44%，但正序两种高频传感器各增加 1 次漏槽。零竞争与满载退化，保留默认值。
+
+[固定负载磁盘试验](../review/fixed-sensor-orders.jsonl)每侧 128 次，四个竞争进程。旧主退出 P95 从 3166 降到 3051 µs，保存 P95 从 948 升到 5334 µs。首窗 IMU 漏槽 47 → 47，车辆状态 33 → 50，首窗提交 61 → 54，按时接管 1 → 4。分节点计数只纳入首窗的漏槽，不把同一节点触发的其他计时事件算入。
+
+使用[固定负载验收命令](SERVICE.zh-CN.md#固定竞争负载验收)替换为传感器配置。[有限服务重启](../review/restart-sensors.jsonl)12/12 在 100 ms 内激活，最慢 63299 µs。新会话共完成 9056/9504 个任务，漏槽 103 次，首窗占 26 次。严格计时 1/12。有限服务没有启用滚动定时器或磁盘复用。[独立无缝评分](../review/recovery-sensors.jsonl)为 0/64，[逐次记录](../review/fixed-sensors-gate.jsonl)中 47 次未提交首窗，17 次注入后未按时接管，5 次首先在旧主退出阶段用完余量。
+
+```sh
+python3 -B benchmarks/restart_profiles.py review/restart-sensors.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-sensor-orders.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-sensors-gate.jsonl \
+  --single applications/autodrive/processes-disk-sensors.yaml
+```
 
 ## 本机样本
 
