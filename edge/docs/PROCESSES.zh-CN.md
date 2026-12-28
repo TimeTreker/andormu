@@ -559,7 +559,7 @@ Master 始终生成和校验全部执行计划。各工作进程独立计算整�
 
 用 `edge_process_receipts` 的 `--stream-inputs` 代替 `--stream` 可在开始偏差之后追加三列，依次是跨进程绑定数、排空后仍未提交数、已提交但迟到数。对照脚本 `benchmarks/stream_pressure.py` 接受 `--audit-inputs`，检查每个已启动任务的跨进程输入均已及时提交。
 
-[正反序复核](../benchmarks/stream_orders.py)只接受两批等长的 `--audit-schedule` 结果，每批内部为 ABBA。先以相同二进制运行两个进程布局，再交换布局次序。可在 Edge 目录按下例重测[传感器布局](../applications/autodrive/processes-disk-sensors.yaml)。退出 3 表示记录完整但计时未过，仍须保留这一批。复核程序成功只代表回执和对照条件一致。
+[正反序复核](../benchmarks/stream_orders.py)接受两批等长、审计级别相同的 `--audit-schedule` 或 `--audit-bindings` 结果，每批内部为 ABBA。先以相同二进制运行两个进程布局，再交换布局次序。可在 Edge 目录按下例重测[传感器布局](../applications/autodrive/processes-disk-sensors.yaml)。退出 3 表示记录完整但计时未过，仍须保留这一批。复核程序成功只代表回执和对照条件一致。
 
 ```bash
 p=applications/autodrive
@@ -577,6 +577,8 @@ run_sensor_order "$a" "$b" ab && run_sensor_order "$b" "$a" ba &&
 ```
 
 `--layouts` 需要 PyYAML，检查文件摘要和通道到进程的静态分配。读数按进程配置摘要合并。每个配置在每档负载下各跑四次，按任务实例计漏槽与缺输入，按使用端口计跨进程缺失及迟到。每批的任务和端口数可相加，P99 等分位数仍按批次报告。滚动试验没有启用磁盘检查点，磁盘代价需按[故障试验](SERVICE.zh-CN.md#固定竞争负载验收)另外测试。
+
+如需核实跨进程缺失对下游的影响，两批都用 `--audit-bindings`。每个输入缺失任务沿冻结时报告的首个缺失端口追到源实例，包含同进程依赖和跨窗引用。汇总的 `missing_roots[消费者][源节点]` 逐消费者与缺失任务数相等，不能当作源样本数或所有同时缺失端口的数量。跨版本对照需在正序为第一版指定第二版 `--binary-b`，反序同时交换可执行文件和进程布局，复核时追加 `--binaries 第一版路径 第二版路径`。省略此项时只接受同一构建。两个版本与布局同时变化时，只能评价组合效果。
 
 `benchmarks/stream_pressure.py --audit-schedule` 包含端口审计，另核对每个实例的预约启动时刻，以及每个跨进程端口的生产者实例和最晚提交时刻。允许改变排空边界，窗口须连续编号、起点递增，预约必须落在所属窗口内。诊断程序使用 `--stream-schedule`，在三列端口计数之后输出窗口起点、预约启动时刻和逐端口的名称、生产者实例、最晚提交时刻，再输出计时事件。
 

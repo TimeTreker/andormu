@@ -7,13 +7,15 @@ from pathlib import Path
 from stream_pressure import sha, summarize
 
 
-def read_batch(root):
+def read_batch(root, binaries=None):
     data = json.loads((root / "results.json").read_bytes())
     allowed = {"cpus", "windows", "windows_b", "inputs", "runs", "groups", "audit_schedule"}
-    if (set(data) != allowed or data["audit_schedule"] is not True or
+    if data.get("audit_bindings") is True:
+        allowed.update(("audit_timeline", "audit_publication", "audit_receipts", "audit_bindings"))
+    if (set(data) != allowed or any(data[k] is not True for k in allowed if k.startswith("audit_")) or
             type(data["windows"]) is not int or not 1 <= data["windows"] <= 200 or
             data["windows"] != data["windows_b"]):
-        raise ValueError("expected two equal horizons with schedule audit only")
+        raise ValueError("expected equal horizons with schedule or binding audit")
     cpus = data["cpus"]
     if (not 2 <= len(cpus) <= 8 or any(type(i) is not int or i < 0 for i in cpus)
             or len(set(cpus)) != len(cpus)):
@@ -22,9 +24,15 @@ def read_batch(root):
     if (set(inputs) != {"a_binary", "b_binary", "dag", "mock", "a", "b", "a_processes", "b_processes"}
             or any(not isinstance(h, str) or len(h) != 64 or set(h) - set("0123456789abcdef")
                    for h in inputs.values())
-            or inputs["a_binary"] != inputs["b_binary"] or inputs["a"] != inputs["b"]
-            or inputs["a_processes"] == inputs["b_processes"]):
-        raise ValueError("only the two process layouts may differ")
+            or inputs["a"] != inputs["b"]):
+        raise ValueError("invalid comparison inputs")
+    actual = inputs["a_binary"], inputs["b_binary"]
+    if binaries is not None and actual != binaries:
+        raise ValueError("unexpected binary order")
+    if binaries is None and actual[0] != actual[1]:
+        raise ValueError("different builds require explicit binaries")
+    if inputs["a_processes"] == inputs["b_processes"] and actual[0] == actual[1]:
+        raise ValueError("identical trial variants")
     groups, contract = summarize(root, data, with_contract=True)
     if groups != data["groups"]:
         raise ValueError("changed schedule summary")
@@ -47,17 +55,25 @@ def verify_layouts(report, paths):
     report["processes"] = maps[0]
 
 
-def compare(forward, reverse):
+def compare(forward, reverse, binaries=None):
     """Keep percentiles per batch. Add only independent event and task counts."""
     batches = []
     reference = layouts = schedule = None
     totals = defaultdict(Counter)
     per_node = defaultdict(lambda: defaultdict(Counter))
+    roots = defaultdict(lambda: defaultdict(Counter))
+    builds = tuple(sha(p.read_bytes()) for p in binaries) if binaries else None
     for order, root in (("abba", forward), ("baab", reverse)):
-        data, groups, contract = read_batch(root)
+        data, groups, contract = read_batch(root, builds[::-1] if builds and batches else builds)
         h = data["inputs"]
         common = dict(cpus=data["cpus"], windows=data["windows"], dag=h["dag"], mock=h["mock"],
-                      binary=h["a_binary"], deployment=h["a"])
+                      deployment=h["a"])
+        if builds:
+            common["binaries"] = builds
+        else:
+            common["binary"] = h["a_binary"]
+        if data.get("audit_bindings"):
+            common["audit_bindings"] = True
         pair = [h["a_processes"], h["b_processes"]]
         if not batches:
             reference, layouts, schedule = common, pair, contract
@@ -66,7 +82,8 @@ def compare(forward, reverse):
         receipts = [{k: r[k] for k in ("load", "deployment", "exit", "sha256")} for r in data["runs"]]
         batches.append(dict(order=order, layouts=pair, receipts=receipts, groups=groups))
         for group in groups:
-            key = group["load"], pair["ab".index(group["deployment"])]
+            side = group["deployment"]
+            key = group["load"], h[side + "_processes"], h[side + "_binary"]
             stats = group["total"]
             totals[key].update({k: stats[k] for k in ("tasks", "started", "completed", "missing")})
             totals[key].update(stats["remote"])
@@ -76,11 +93,23 @@ def compare(forward, reverse):
                 dest.update({k: values[k] for k in ("tasks", "completed", "missing")})
                 dest["missed_slot"] += values["events"].get("missed_slot", 0)
                 dest["absent_ports"] += group["absent_fanout"].get(node, {}).get("ports", 0)
+                if data.get("audit_bindings"):
+                    # Each missing task reports the first absent port at freeze.
+                    # Attribute it exactly once, including across a window edge.
+                    sources = group["missing_roots"].get(node, {})
+                    if sum(sources.values()) != values["missing"]:
+                        raise ValueError("unexplained missing task")
+                    roots[key][node].update(sources)
     results = []
     for key, counts in totals.items():
         if sum(x["absent_ports"] for x in per_node[key].values()) != counts["absent"]:
             raise ValueError("unexplained missing ports")
-        results.append(dict(load=key[0], layout=key[1], totals=counts, nodes=per_node[key]))
+        row = dict(load=key[0], layout=key[1], totals=counts, nodes=per_node[key])
+        if builds:
+            row["binary"] = key[2]
+        if key in roots:
+            row["missing_roots"] = roots[key]
+        results.append(row)
     return dict(inputs=reference, batches=batches, results=results)
 
 
@@ -89,8 +118,9 @@ if __name__ == "__main__":
     parser.add_argument("forward", type=Path)
     parser.add_argument("reverse", type=Path)
     parser.add_argument("--layouts", nargs=2, type=Path, help="also verify both process YAML maps in forward order")
+    parser.add_argument("--binaries", nargs=2, type=Path, help="pin each tested executable in forward order")
     args = parser.parse_args()
-    result = compare(args.forward, args.reverse)
+    result = compare(args.forward, args.reverse, args.binaries)
     if args.layouts:
         verify_layouts(result, args.layouts)
     print(json.dumps(result, separators=(",", ":")))

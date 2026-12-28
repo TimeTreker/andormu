@@ -2298,6 +2298,40 @@ with TemporaryDirectory() as tmp:
             (root / f"{len(data['runs']):02d}-{load}-{label}.txt").write_bytes(chain)
             data["runs"].append(dict(load=load, deployment=label, **linked))
     import stream_impact
+    # Across builds the binary and process layout must move together, even
+    # when the layout is unchanged. Rebuild every chain from raw receipts.
+    with TemporaryDirectory() as other:
+        second = Path(other)
+        for file in root.glob("*.txt"):
+            (second / file.name).write_bytes(file.read_bytes())
+        binaries = [root / "before", root / "after"]
+        for file in binaries:
+            file.write_bytes(file.name.encode())
+        old, new = (pressure.sha(file.read_bytes()) for file in binaries)
+        inputs = dict(a_binary=old, b_binary=new, a="2"*64, b="2"*64, dag="3"*64,
+                      mock="4"*64, a_processes="5"*64, b_processes="5"*64)
+        batch = dict(data, inputs=inputs, windows_b=2, groups=pressure.summarize(root, data))
+        (root / "results.json").write_text(json.dumps(batch))
+        swapped = dict(inputs, a_binary=new, b_binary=old)
+        reverse = dict(batch, inputs=swapped)
+        (second / "results.json").write_text(json.dumps(reverse))
+        rows = stream_orders.compare(root, second, binaries)["results"]
+        assert len(rows) == 6 and {row["binary"] for row in rows} == {old, new}
+        for row in rows:
+            for consumer in ("b", "c"):
+                assert row["missing_roots"][consumer] == {"a": 4}
+                assert row["nodes"][consumer]["missing"] == 4
+        edited = json.loads(json.dumps(reverse))
+        edited["groups"][0]["missing_roots"]["c"] = {"b": 2}
+        for changes, paths in ((reverse, None), (reverse, binaries[::-1]), (batch, binaries),
+                               (dict(reverse, audit_receipts=False), binaries), (edited, binaries)):
+            (second / "results.json").write_text(json.dumps(changes))
+            try:
+                stream_orders.compare(root, second, paths)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("unverified paired binding series accepted")
     shifted = {1: dict(window=4, domain=1, begin_us=90, accepted_us=8, opened_us=9, checked_us=11),
                2: dict(window=4, domain=2, begin_us=90, accepted_us=15, opened_us=17, checked_us=18)}
     missed = dict(window=4, domain=1, offset_us=10, decision_us=12)
