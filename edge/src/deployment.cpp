@@ -610,6 +610,7 @@ struct StreamIntent {
     detail::StreamCut& cut;
     RunId run;
     CommitTrace* trace;
+    bool final_window = false;
 
     bool publish() const {
         if (!trace) return cut.begin(run);
@@ -650,6 +651,7 @@ class Lookahead final : public detail::SyncPartner {
     const std::string local;
     const Time delay;
     const bool per_window;
+    CommitTrace::PlannerExit* const exit_trace;
     std::mutex mutex;
     std::condition_variable changed;
     std::optional<Frame> pending;
@@ -675,7 +677,24 @@ class Lookahead final : public detail::SyncPartner {
     // Only the owning dispatcher manages the thread handle. A rolling
     // intent and the subsequent plan may use the same new thread.
     void ensure_thread() {
-        if (!thread.joinable()) thread = std::thread(&Lookahead::work,this);
+        if (thread.joinable()) return;
+        if (!exit_trace) {
+            thread = std::thread(&Lookahead::work,this);
+            return;
+        }
+        thread = std::thread([this] {
+            work();
+            exit_trace->returned = now_us();
+            exit_trace->tid = static_cast<pid_t>(syscall(SYS_gettid));
+        });
+    }
+    void join_thread() {
+        const auto joining = exit_trace ? now_us() : 0;
+        thread.join();
+        if (exit_trace) {
+            exit_trace->joined = now_us();
+            exit_trace->joining = joining;
+        }
     }
     void await_frame(std::unique_lock<std::mutex>& lock) {
         if (!pending && (delay || storage_at!=steady_clock::time_point{} ||
@@ -752,6 +771,14 @@ class Lookahead final : public detail::SyncPartner {
                     published = ok;
                     intent.reset();
                     changed.notify_one();
+                    // A finite last window has no successor to prepare.
+                    // Leave now, while workers still have the window to run.
+                    // The guard still checks publication and the dispatcher
+                    // still joins this exact thread before collection.
+                    if (per_window && job.final_window) {
+                        if (exit_trace) exit_trace->final_intent = true;
+                        return;
+                    }
                     continue;
                 }
                 requested = false;
@@ -795,11 +822,13 @@ class Lookahead final : public detail::SyncPartner {
     }
 public:
     Lookahead(const Dag& d,const ProcessLayout& p,StreamPlan& state,detail::Exchange& pool,
-              std::string process={},Time domain=0,bool checkpoint_worker=false)
+              CommitTrace::PlannerExit* trace=nullptr,std::string process={},Time domain=0,
+              bool checkpoint_worker=false)
         : dag(d),layout(p),plan(state),exchange(pool),local(std::move(process)),
           delay(p.planner_delay_us+domain*p.planner_spacing_us),
           per_window(domain ? checkpoint_worker && p.checkpoint_worker_planner_per_window
-                            : state.retain_for_cut && p.checkpoint_planner_per_window) {
+                            : state.retain_for_cut && p.checkpoint_planner_per_window),
+          exit_trace(per_window ? trace : nullptr) {
         if (!per_window) ensure_thread();
     }
     ~Lookahead() {
@@ -863,7 +892,7 @@ public:
             intent_until.store(0,std::memory_order_relaxed);
         }
         changed.notify_one();
-        thread.join();
+        join_thread();
     }
     bool await_staging(detail::StreamCut& cut) {
         // Only an incumbent with a durable intent reaches this job. Drop
@@ -931,7 +960,7 @@ public:
             // The completed frame remains owned here until take(). Join
             // before collection, outside the lock used by the planner.
             lock.unlock();
-            thread.join();
+            join_thread();
         }
         return true;
     }
@@ -1285,7 +1314,7 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         // Join the planner before destroying its private callbacks, polling
         // rotation or operator session, including on stop and channel loss.
         std::unique_ptr<detail::WorkerWindow> successor;
-        Lookahead ahead(dag,layout,plan,exchange,initial.name,static_cast<Time>(owner.domain),
+        Lookahead ahead(dag,layout,plan,exchange,nullptr,initial.name,static_cast<Time>(owner.domain),
                         cut.has_value());
         if (!MasterPlacement::place_dispatcher(layout,initial.name))
             return Diagnostic{Error::WorkerUnavailable,initial.name,"cannot place stream dispatcher"};
@@ -2037,7 +2066,10 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         // persistent planner only when it should inherit the Master mask.
         if (layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master and planner CPUs"};
-        Lookahead ahead(dag,layout,plan,exchange);
+        // Separate storage lives through every join, including failure.
+        // Publish the sample into the caller's trace only after joining.
+        CommitTrace::PlannerExit planner_exit;
+        Lookahead ahead(dag,layout,plan,exchange,hooks.commit_trace ? &planner_exit : nullptr);
         if (hot && (layout.parallel_standby_sync || (layout.standby_sync_during_release && hooks.commit_notices)))
             ahead.prepare_presync(*cut);
         if (place_master && !layout.stream_place_master_planner && !placement_guard.enter())
@@ -2073,7 +2105,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             if (total.windows) {
                 ++run.version;
                 std::optional<StreamIntent> publish;
-                if (overlap) publish.emplace(StreamIntent{*cut,run,handoff});
+                if (overlap) publish.emplace(StreamIntent{*cut,run,handoff,!more});
                 auto next = ahead.take(publish);
                 if (auto* d = std::get_if<Diagnostic>(&next)) return *d;
             }
@@ -2362,6 +2394,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                     if (!more) ahead.stop();
                     if (!ahead.joined())
                         return reject(CutFailure::Staging,"window planner still joinable before collection");
+                    if (trace) trace->planner_exit = std::exchange(planner_exit,{});
                 }
                 // The planner has already staged the successor. A hint
                 // carries no job and cannot publish on a rejected save,

@@ -300,6 +300,13 @@ struct CommitTrace {
     Time hint_sampled = 0;
     Time following_sync_us = -1; // included in stage_intent_sync_us when paired
     bool reused_intent = false; // anonymous marker staged during the preceding window
+    // Per-window Master planner only. Work can return before join begins.
+    // All timestamps are absolute steady-clock microseconds. Zero if absent.
+    struct PlannerExit {
+        pid_t tid = 0;
+        Time returned = 0, joining = 0, joined = 0;
+        bool final_intent = false; // returned immediately after publishing the last marker
+    } planner_exit{};
 };
 // Borrowed by the primary for one launch. Slot zero follows the first
 // version, slot one the second. Use two independent standby processes.

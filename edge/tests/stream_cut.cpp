@@ -382,6 +382,14 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         hooks.commit_trace = &trace;
         bool checked = false;
         hooks.retired = [&](Time index,const DeploymentReport& frame) {
+            const auto& exit = trace.planner_exit;
+            // Persistent planners and an unstaged final window have no
+            // per-window join. A preceding window's stamp must not leak.
+            if (mixed || index+1==windows)
+                CHECK(!exit.tid && !exit.returned && !exit.joining && !exit.joined && !exit.final_intent);
+            else CHECK(exit.tid>0 && exit.returned>0 && exit.returned<=exit.joined &&
+                       exit.joining>0 && exit.joining<=exit.joined && exit.joined<=trace.collecting &&
+                       !exit.final_intent);
             if (index+1<windows) {
                 CHECK(trace.successor_prepared && trace.successor_prepared<=trace.stage_started);
                 CHECK(trace.stage_started>=frame.runtime.activation+groups.checkpoint_stage_us);
@@ -1379,7 +1387,7 @@ void cancel_reservation(bool warmed) {
 
 // An intent failure after the preceding cut must deny the second preview
 // and every activation, even if the group has already reported Ready.
-void intent_failure() {
+void intent_failure(bool final=false) {
     Directory dir;
     int offers = 0;
     StreamHooks hooks;
@@ -1395,9 +1403,12 @@ void intent_failure() {
         return std::filesystem::create_directory(dir.path+"/pending");
     };
     auto groups = layout;
-    groups.intent_poll_us = 1000;
-    groups.unlock_intent_notify = true;
-    const auto result = launch(dir,first,3,Mode::Normal,hooks,"counter-v1",groups);
+    if (final) groups.checkpoint_planner_per_window = true;
+    else {
+        groups.intent_poll_us = 1000;
+        groups.unlock_intent_notify = true;
+    }
+    const auto result = launch(dir,first,final ? 2 : 3,Mode::Normal,hooks,"counter-v1",groups);
     CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
     CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);
     CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
@@ -1425,6 +1436,10 @@ bool single_threaded(ThreadObservation* failure=nullptr,const CommitTrace* cut=n
             std::fprintf(stderr,"window=%lld collecting_us=%lld durable_us=%lld observation_us=%lld\n",
                          static_cast<long long>(index),static_cast<long long>(cut->collecting),
                          static_cast<long long>(cut->durable),static_cast<long long>(at));
+            const auto& exit = cut->planner_exit;
+            std::fprintf(stderr,"planner_tid=%d returned_us=%lld joining_us=%lld joined_us=%lld final_intent=%d\n",
+                         exit.tid,static_cast<long long>(exit.returned),static_cast<long long>(exit.joining),
+                         static_cast<long long>(exit.joined),exit.final_intent);
         }
         for (auto& task : std::filesystem::directory_iterator("/proc/self/task")) {
             std::ifstream info(task.path()/"status");
@@ -1455,7 +1470,7 @@ void check_thread_observation() {
 
 // Record ordering across two independent standby Masters. A deliberate
 // primary stop must drain both groups without executing a fourth window.
-void coverage_rotation(bool split) {
+void coverage_rotation(bool split,bool tracing=true) {
     Directory dir;
     auto groups = layout;
     const auto offset = dag.window_us-1;
@@ -1503,11 +1518,23 @@ void coverage_rotation(bool split) {
     StreamHooks hooks;
     hooks.coverage = &coverage;
     CommitTrace trace;
-    hooks.commit_trace = &trace;
+    if (tracing) hooks.commit_trace = &trace;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         // No planning thread, including the final marker publisher,
         // may still be running in this single-threaded test Master.
-        CHECK(single_threaded(nullptr,&trace,index));
+        CHECK(single_threaded(nullptr,hooks.commit_trace,index));
+        if (!tracing) return true;
+        const auto& exit = trace.planner_exit;
+        CHECK(exit.tid>0 && exit.tid!=getpid() && exit.returned>0 && exit.returned<=exit.joined);
+        CHECK(exit.joining>0 && exit.joining<=exit.joined && exit.joined<=trace.collecting);
+        CHECK(exit.final_intent==(index==2));
+        if (index==2) {
+            CHECK(trace.intent_durable && trace.intent_durable<=exit.returned);
+            CHECK(exit.returned<=exit.joining);
+            std::cout << "split=" << split << " final_return_to_join_start_us=" << exit.joining-exit.returned
+                      << " join_us=" << exit.joined-exit.joining
+                      << " joined_to_collection_us=" << trace.collecting-exit.joined << '\n';
+        }
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
         if (index<2) {
@@ -1786,6 +1813,11 @@ int main(int argc,char** argv) {
         hot_standby(0,0,false,true);
         invalid_notice(true,true,ReleaseTest::Refuse);
         invalid_notice(true,true,ReleaseTest::Throw);
+        return 0;
+    }
+    if (argc==2 && std::string_view(argv[1])=="--planner-exit") {
+        intent_failure(true);
+        coverage_rotation(false,false);
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--coverage") {

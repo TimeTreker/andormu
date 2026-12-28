@@ -1109,6 +1109,14 @@ Release 与 ASan/UBSan 各通过 7 组服务测试。覆盖跨代额度、已用
 
 修改前的 ASan/UBSan `stream_coverage` 连续 6 次通过。将原观察逻辑提取为[共享测试函数](../tests/thread_observation.hpp)后，Release 和 ASan/UBSan 的原覆盖测试均通过，保留故意阻塞的反例。独立探针首批各 20000 次，Release 0 次、ASan/UBSan 4 次超时。第二批同一 CPU 范围各 40000 次，各 2 次超时。两批合计 8 次超时均发生在 join 已成功返回之后。该现象不依赖 DAG 或 ASan。历史失败未记录目标线程 ID 和退出时间，不能据此唯一确定当时原因。
 
+### 末窗规划线程提前退出
+
+[生命周期](PROCESSES.zh-CN.md#独立复核线程退出) · [对照、异常和复测数据](../review/stream-planner-exit.txt)
+
+Release、ASan/UBSan、启用 CUDA 的主机非硬件回归各 87/87。关闭应用宿主的独立 SDK 通过 12/12，安装后客户端通过 3 组。新增 `stream_planner_exit` 覆盖关闭跟踪及末窗发布失败。原 2 ms 线程数检查和 25 s 外层时限未变。
+
+保留两次单独试验失败。首轮 ASan 对照在中间窗 1 失去观察机会。规划函数已返回，join 结束后 31 µs 才开始收集。观察开始距 join 完成 3637 µs，377 µs 时唯一读数为两个线程，观察总耗时 4770 µs，CPU 396063 ns，有一次非自愿切换。未能证明当时的额外任务属于哪一线程。另一次六轮复测中首轮在 `advanced_boundary` 错过恢复边界，后五轮通过。该用例的独立诊断中，反例矩阵占用 88138 至 239490 µs。原失败没有对应分段数据，需隔离复核。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
