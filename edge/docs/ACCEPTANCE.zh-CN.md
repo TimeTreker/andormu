@@ -1069,6 +1069,12 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 关闭 Mock 宿主时单独构建并安装 SDK，8/8 项独立测试通过。另将客户端源码和通用断言头移到树外，以 `find_package(AndormuEdge)` 重建，四组功能测试全部通过。三种完整主机构建 Release、CUDA 主机及 ASan/UBSan 各通过 82/82 非硬件测试。试验时其他 CPU 上有构建和回归任务，未施加约定的固定负载。本轮通过限于通用双进程短时验证，不能外推为目标设备、真实业务或长稳的保证。
 
+### 通用服务资源准入
+
+[SDK 限额](STREAM_SERVICE.zh-CN.md#资源准入) · [资源用例](../tests/stream_service.cpp)
+
+Release 与 ASan/UBSan 各通过 5 组服务测试。覆盖准入失败时目录仍为空、原调用者限制不变、继承更低软限制、首次和替换后的 Master 与两个工作进程均无法分配 128 号描述符。持续负载下的采样峰值另验。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

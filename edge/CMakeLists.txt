@@ -60,7 +60,9 @@ if(ANDORMU_EDGE_YAML)
       add_test(NAME stream_service COMMAND test_stream_service --service)
       add_test(NAME stream_service_faults COMMAND test_stream_service --faults)
       add_test(NAME stream_service_limits COMMAND test_stream_service --limits)
+      add_test(NAME stream_service_resources COMMAND test_stream_service --resources)
       set_tests_properties(stream_expected stream_service stream_service_faults stream_service_limits
+        stream_service_resources
         PROPERTIES TIMEOUT 10)
       add_executable(test_acceptance tests/acceptance.cpp)
       target_link_libraries(test_acceptance PRIVATE andormu_edge_dag)

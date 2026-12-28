@@ -5,10 +5,12 @@
 #include <cerrno>
 #include <csignal>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <string_view>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -88,9 +90,21 @@ struct Sequence final : StatefulOperator, Checkpointable {
     }
 };
 
-OperatorRegistry registry(Interrupt action = Interrupt::None,Time interval = period) {
+constexpr std::uint64_t memory_cap = 1024ull*1024*1024;
+bool bounded(bool memory) {
+    rlimit files{}, space{};
+    if (getrlimit(RLIMIT_NOFILE,&files) || files.rlim_cur!=128 || files.rlim_max!=128) return false;
+    if (memory && (getrlimit(RLIMIT_AS,&space) || space.rlim_cur!=memory_cap ||
+                   space.rlim_max!=memory_cap)) return false;
+    // Linux rejects an allocation starting at or above the descriptor limit.
+    return fcntl(STDERR_FILENO,F_DUPFD,128)==-1 && errno==EINVAL;
+}
+
+OperatorRegistry registry(Interrupt action = Interrupt::None,Time interval = period,
+                          bool check_files = false,bool check_memory = false) {
     OperatorRegistry r;
-    auto make = [action,owner=getpid(),interval](const PeriodicTask&){
+    auto make = [action,owner=getpid(),interval,check_files,check_memory](const PeriodicTask&){
+        if (check_files) CHECK(bounded(check_memory));
         return std::make_unique<Sequence>(action,owner,interval);
     };
     CHECK(!r.add("next",{{},"Byte"},make));
@@ -259,12 +273,59 @@ void limits() {
     CHECK(std::get<Diagnostic>(result).detail=="no confirmed intermediate stream commit");
     no_children();
 }
+void resources() {
+    Directory dir;
+    StreamServiceOptions options{{dir.path,"sequence-v1"},1};
+    rlimit before{}, after{};
+    CHECK(!getrlimit(RLIMIT_NOFILE,&before));
+    auto launch = [&] {
+        return supervise_stream(dag,registry(Interrupt::None,period,true),layout,first,2,codec,options);
+    };
+    for (auto limit : {StreamServiceLimits{1,256}, StreamServiceLimits{2,255},
+                       StreamServiceLimits{2,256,1}, StreamServiceLimits{2,256,128,1}}) {
+        options.limits = limit;
+        CHECK(failed(launch(),Error::Capacity));
+        CHECK(std::filesystem::is_empty(dir.path));
+        no_children();
+    }
+    // A higher requested budget may never raise an inherited soft limit.
+    const auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        Directory other;
+        options.checkpoint.directory = other.path;
+        const rlimit lowered{128,before.rlim_max};
+        CHECK(!setrlimit(RLIMIT_NOFILE,&lowered));
+        options.limits = {2,256,256};
+        CHECK(std::holds_alternative<StreamServiceReport>(launch()));
+        CHECK(!getrlimit(RLIMIT_NOFILE,&after) && after.rlim_cur==128 &&
+              after.rlim_max==before.rlim_max);
+        std::filesystem::remove_all(other.path);
+        _exit(0);
+    }
+    int status = 0;
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    options.limits = {2,256,128};
+    options.retired = [](Time index,const DeploymentReport&) {
+        CHECK(bounded(false));
+        if (!index) raise(SIGKILL);
+        return true;
+    };
+    auto result = launch();
+    CHECK(std::holds_alternative<StreamServiceReport>(result));
+    CHECK(std::get<StreamServiceReport>(result).restarts==1);
+    CHECK(!getrlimit(RLIMIT_NOFILE,&after));
+    CHECK(before.rlim_cur==after.rlim_cur && before.rlim_max==after.rlim_max);
+    no_children();
+}
+
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
-void campaign(const std::string& parent) {
+void campaign(const std::string& parent,bool soak) {
     using namespace std::chrono;
-    constexpr Time width = 100000, windows = 600, batch = 50;
-    constexpr auto restarts = windows/batch-1;
+    constexpr Time width = 100000, batch = 50;
+    const Time windows = soak ? 6000 : 600;
+    const auto restarts = static_cast<std::uint64_t>(windows/batch-1);
     Directory dir(parent);
     auto graph = dag;
     graph.window_us = width;
@@ -275,10 +336,12 @@ void campaign(const std::string& parent) {
     }
     const auto log = dir.path+"/commits";
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
+    if (soak) options.limits = {2,256,128,memory_cap};
     options.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
         return p.previous.version==batch && p.next_begin_us%(batch*width)==0;
     };
     options.retired = [&](Time index,const DeploymentReport& frame) {
+        if (soak && !bounded(true)) return false;
         const auto generation = static_cast<std::uint64_t>(index/batch);
         const RunId expected{first.session+generation,first.master_boot+generation,
                              first.epoch+generation,1+static_cast<std::uint64_t>(index%batch)};
@@ -298,7 +361,7 @@ void campaign(const std::string& parent) {
         if ((index+1)%batch==0 && index+1<windows) raise(SIGKILL);
         return true;
     };
-    const auto result = supervise_stream(graph,registry(Interrupt::None,width/2),layout,first,
+    const auto result = supervise_stream(graph,registry(Interrupt::None,width/2,soak,soak),layout,first,
                                          windows,codec,options);
     if (const auto* issue = std::get_if<Diagnostic>(&result))
         std::cerr << issue->task << " " << issue->detail << '\n';
@@ -327,8 +390,8 @@ void campaign(const std::string& parent) {
 }  // namespace
 
 int main(int argc,char** argv) {
-    if (argc==3 && std::string_view(argv[1])=="--campaign") {
-        campaign(argv[2]);
+    if (argc==3 && (std::string_view(argv[1])=="--campaign" || std::string_view(argv[1])=="--soak")) {
+        campaign(argv[2],std::string_view(argv[1])=="--soak");
         return 0;
     }
     CHECK(argc==2);
@@ -337,6 +400,8 @@ int main(int argc,char** argv) {
         expected(true);
     } else if (std::string_view(argv[1])=="--faults") {
         faults();
+    } else if (std::string_view(argv[1])=="--resources") {
+        resources();
     } else if (std::string_view(argv[1])=="--limits") {
         limits();
     } else {

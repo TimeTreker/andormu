@@ -3,6 +3,15 @@
 #include "deployment.hpp"
 
 namespace andormu::edge {
+// Zero leaves the existing bound unchanged. Process limits apply separately
+// to each Master and its workers. They never raise inherited limits.
+struct StreamServiceLimits {
+    std::size_t workers = 0;
+    std::size_t pool_payload_bytes = 0; // configured slots * slot_bytes, excludes metadata
+    std::uint64_t open_files = 0;       // RLIMIT_NOFILE
+    std::uint64_t address_space_bytes = 0; // RLIMIT_AS, virtual memory
+};
+
 // Linux, dedicated single-threaded supervisor. It needs exclusive ownership
 // of child reaping. Operators and callbacks run in forked processes.
 struct StreamServiceOptions {
@@ -16,6 +25,7 @@ struct StreamServiceOptions {
     // terminates the service. Use reconcile for any external effects.
     std::function<bool(Time,const DeploymentReport&)> retired{};
     std::function<bool()> stop{};
+    StreamServiceLimits limits{};
 };
 
 struct StreamServiceReport {

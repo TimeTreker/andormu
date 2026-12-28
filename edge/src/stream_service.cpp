@@ -1,10 +1,16 @@
 #include "andormu/edge/stream_service.hpp"
 #include "durable.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include <dirent.h>
+#include <set>
+#include <string_view>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -17,6 +23,55 @@ using ipc::wire::Writer;
 
 Diagnostic unavailable(const char* why) {
     return {Error::WorkerUnavailable,{},why};
+}
+
+// Reject oversized layouts before opening any service state.
+bool admitted(const ProcessLayout& layout,const StreamServiceLimits& limits) {
+    if (limits.pool_payload_bytes && layout.slots &&
+        layout.slot_bytes>limits.pool_payload_bytes/layout.slots) return false;
+    if (limits.workers) {
+        std::set<std::string_view> workers;
+        for (const auto& [lane,name] : layout.processes)
+            if (workers.insert(name).second && workers.size()>limits.workers) return false;
+    }
+    return true;
+}
+
+// setrlimit does not revoke existing mappings or descriptors. Reject
+// inherited state which already exceeds the requested envelope.
+bool fits(int resource,rlim_t cap) {
+    if (resource==RLIMIT_AS) {
+        auto* stat = std::fopen("/proc/self/statm","r");
+        if (!stat) return false;
+        unsigned long long pages = 0;
+        const bool ok = std::fscanf(stat,"%llu",&pages)==1;
+        std::fclose(stat);
+        const auto size = sysconf(_SC_PAGESIZE);
+        return ok && size>0 && pages<=cap/static_cast<unsigned long long>(size);
+    }
+    auto* files = opendir("/proc/self/fd");
+    if (!files) return false;
+    bool ok = true;
+    errno = 0;
+    while (auto* entry = readdir(files)) {
+        if (entry->d_name[0]=='.') continue;
+        const auto fd = std::strtoull(entry->d_name,nullptr,10);
+        if (fd!=static_cast<unsigned>(dirfd(files)) && fd>=cap) ok = false;
+    }
+    ok = ok && !errno;
+    closedir(files);
+    return ok;
+}
+
+bool constrain(int resource,std::uint64_t requested) {
+    if (!requested) return true;
+    rlimit current{};
+    if (getrlimit(resource,&current)) return false;
+    const auto cap = std::min<std::uint64_t>(current.rlim_cur,requested);
+    if (!cap || cap==RLIM_INFINITY || !fits(resource,cap)) return false;
+    const rlimit limit{static_cast<rlim_t>(cap),static_cast<rlim_t>(cap)};
+    return !setrlimit(resource,&limit) && !getrlimit(resource,&current) &&
+           current.rlim_cur==cap && current.rlim_max==cap;
 }
 
 // Do not fork from a multithreaded process or race a child exit handler.
@@ -123,7 +178,10 @@ int master(ipc::Channel& channel,pid_t parent,const Dag& dag,const OperatorRegis
         if (!w.valid || channel.send_packet(w.bytes)!=ipc::Status::Ok) return false;
         return !options.retired || options.retired(index,frame);
     };
-    auto outcome = deploy_stream(dag,registry,layout,run,windows,codec,std::move(hooks),timeout);
+    Result<StreamReport> outcome = Diagnostic{Error::Capacity,{},"stream process limit unavailable"};
+    if (constrain(RLIMIT_NOFILE,options.limits.open_files) &&
+        constrain(RLIMIT_AS,options.limits.address_space_bytes))
+        outcome = deploy_stream(dag,registry,layout,run,windows,codec,std::move(hooks),timeout);
     Writer w;
     if (const auto* issue = std::get_if<Diagnostic>(&outcome)) {
         w.put(static_cast<unsigned>(Notice::Failed),1);
@@ -263,6 +321,8 @@ Result<StreamServiceReport> supervise_stream(const Dag& dag,const OperatorRegist
         budget>UINT64_MAX-run.session || budget>UINT64_MAX-run.master_boot ||
         budget>UINT64_MAX-run.epoch)
         return Diagnostic{Error::InvalidProgram,{},"invalid stream service arguments or identity range"};
+    if (!admitted(layout,options.limits))
+        return Diagnostic{Error::Capacity,{},"stream layout exceeds service limits"};
     int prior = 0;
     if (!dedicated() || prctl(PR_GET_CHILD_SUBREAPER,&prior) ||
         (!prior && prctl(PR_SET_CHILD_SUBREAPER,1)))
