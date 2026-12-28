@@ -691,6 +691,9 @@ class Takeover(unittest.TestCase):
             self.assertEqual(result[key]["passed"], 7)
             self.assertEqual(result[key]["timing_attempts"], {"group/a": 1})
             self.assertEqual(result[key]["timing_events"], {"group/a": 2})
+            self.assertEqual(result[key]["first_window"],
+                             dict(traced_failures=1, missed_slots=2, affected=1,
+                                  opening_missed=1, opening_affected=1))
             self.assertEqual(result[key]["missed_slot_runs"], {
                 "group/a": dict(attempts=1, consecutive_attempts=1, longest=2)})
             self.assertEqual(result[key]["latency"]["save_us"]["n"], 7)
@@ -1501,6 +1504,12 @@ class Takeover(unittest.TestCase):
         report, = summarize(map(json.dumps, (header, row, totals)), timing=True, exits=True,
                             sync_threshold_us=60, trace_slack=True)
         costs, = report["standby_intent_latency"]
+        from stream_profiles import profile
+        latency = profile([row])["latency"]
+        self.assertEqual(latency["verify_to_durable_us"]["median"],
+                         row["verify_us"] + row["restore_us"] + row["intent_us"])
+        self.assertEqual(latency["intent_rewrite_sync_us"]["median"], 80)
+        self.assertNotIn("intent_directory_us", latency)
         self.assertIn("file", costs)
         self.assertNotIn("directory", costs)
         self.assertNotIn("rename", costs)

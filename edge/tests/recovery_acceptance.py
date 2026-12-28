@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 bench = Path(__file__).resolve().parents[1] / "benchmarks"
 sys.path.insert(0, str(bench))
 from recovery_acceptance import fresh, seamless, verdict
+from restart_profiles import compare, counts
 from stream_takeover import parse, validate_trace
 
 
@@ -139,6 +140,20 @@ with TemporaryDirectory() as tmp:
             if prepared:
                 retry = json.loads((state / "006-running.json").read_bytes())
                 assert retry["prepared"] and retry["master"] == row["losses"][0]["prepared_master"]
+        # Re-score the same complete evidence with a FAST limit. No new
+        # injection is needed to exercise the offline consistency checks.
+        head = dict(manifest, recovery="fast")
+        score = fresh(dict(restart_limit_us=100000), [master, worker], 1)
+        total = dict(kind="recovery_summary", recovery="fast", **score)
+        batch = [head, master, worker, total]
+        report, = compare(map(json.dumps, batch))
+        assert report["score"] == score and report["totals"]["started"] == 24
+        reject(compare, map(json.dumps, batch[:-1]))
+        reject(compare, map(json.dumps, batch + batch))
+        reject(compare, map(json.dumps, [head, master, worker, dict(total, within_budget=3)]))
+        reject(compare, map(json.dumps, [head, worker, master, total]))
+        for bad in (dict(opening_missed=1), dict(started=13), dict(p99_us=-1)):
+            reject(counts, dict(worker["summary"], start_delay=dict(delay, **bad)))
         assert subprocess.run(cmd, capture_output=True, timeout=4).returncode == 1
 
     # The healthy path must retire its unused spare without naming its

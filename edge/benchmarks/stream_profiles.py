@@ -52,12 +52,18 @@ def profile(rows, sync_threshold_us=2000):
     exit_costs = defaultdict(lambda: defaultdict(list))
     successes = Counter()
     committed = passed = traced = 0
+    first = Counter()
     for row in rows:
         if row["result"] == "no_cut":
             if "timing_details" in row:
                 traced += 1
                 nodes = []
                 missed = defaultdict(set)
+                if row.get("failed_version") == 1 and row.get("failed_begin_us") == 0:
+                    slots = [e for e in row["timing_details"] if e["constraint"] == "missed_slot"]
+                    opening = sum(e["planned_us"] == 0 for e in slots)
+                    first.update(traced_failures=1, missed_slots=len(slots), affected=int(bool(slots)),
+                                 opening_missed=opening, opening_affected=int(bool(opening)))
                 for event in row["timing_details"]:
                     name, _, tick = event["task"].rpartition("/")
                     indexed = name and tick.isdecimal()
@@ -74,6 +80,10 @@ def profile(rows, sync_threshold_us=2000):
         for field in ("collect_us", "save_us", "file_sync_us", "intent_us"):
             if row[field] >= 0:
                 costs[field].append(row[field])
+        if min(row.get(k, -1) for k in ("verify_us", "restore_us", "intent_us")) >= 0:
+            # Compare the same completed path even if a page sync moves
+            # from before release into verification under the lease.
+            costs["verify_to_durable_us"].append(row["verify_us"] + row["restore_us"] + row["intent_us"])
         if row.get("restore_us", -1) >= 0:
             costs["restore_us"].append(row["restore_us"])
         if "standby_restore" in row:
@@ -128,6 +138,7 @@ def profile(rows, sync_threshold_us=2000):
     spikes = {k: dict(observed=len(costs[k]), at_least=sum(v >= sync_threshold_us for v in costs[k]))
               for k in barriers if k in costs}
     return dict(attempts=len(rows), committed=committed, passed=passed, traced_no_cut=traced,
+                first_window=dict(first),
                 sync_threshold_us=sync_threshold_us, sync_spikes=spikes,
                 timing_attempts=dict(affected), timing_events=dict(events),
                 exit_by_presync={path: dict(committed=len(values["group_exit_us"]), passed=successes[path],
