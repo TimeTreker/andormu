@@ -477,58 +477,15 @@ void takeover() {
     CHECK(failed(launch(dir,{3,30,9,1},1,Mode::Normal),Error::InvalidBoundary));
 }
 
-void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=false) {
-    Directory dir;
-    auto groups = layout;
-    groups.handoff_advance_us = 150000;
-    groups.earliest_start_limit = true;
-    groups.stream_tiebreak_lanes = {"writer","reader"};
-    groups.stream_receipt_lane = "writer";
-    groups.receipt_poll_us = 40;
-    if (guarded) {
-        groups.receipt_wake = ReceiptWake::Timer;
-        groups.receipt_timer_lead_us = 80;
-    }
-    groups.interior_poll_us = 80;
-    groups.interior_poll_lanes = {"writer"};
-    groups.checkpoint_reserve_bytes = reserve;
-    groups.checkpoint_direct_4k = direct;
-    groups.checkpoint_precreate = guarded && !direct;
-    if (direct) {
-        const int fd = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC|O_DIRECT,0600);
-        if (fd<0) {
-            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
-            return;
-        }
-        CHECK(!close(fd));
-    }
-    if (guarded) groups.checkpoint_poll_us = 700;
-    groups.checkpoint_planner_per_window = guarded;
-    if (!guarded) groups.intent_poll_us = 300;
-    ++groups.slots;
-    const auto boundary = dag.window_us-groups.handoff_advance_us;
-    auto run_window = [&](RunId id,const ProcessLayout& config,StreamHooks hooks={}) {
-        if (guarded) hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",!(id==first),
-            [](const StreamRecoveryPoint& actual) { return actual.reconciliation_required; }};
-        return launch(dir,id,id==first ? 0 : 1,Mode::Normal,hooks,"counter-v1",config);
-    };
-    StreamHooks stop;
-    int retired = 0, offers = 0;
-    stop.offer = [&](RunId run,const ipc::Packet& packet) {
-        CHECK(run==first && !packet.empty() && !retired);
-        ++offers;
-    };
-    stop.stop = [&] { return retired==1; };
-    stop.retired = [&](Time index,const DeploymentReport& frame) {
-        CHECK(!index && frame.begin_us==0 && frame.end_us==boundary);
-        ++retired;
-        return true;
-    };
-    auto initial = run_window(first,groups,stop);
-    CHECK(expect_report(__func__,__LINE__,initial).requested_stop && offers==1);
-    // A prepared successor is not a request to supersede the current cut.
-    const auto point = inspect_stream_checkpoint(dir.path);
-    CHECK(point && point->previous==first && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
+// Each negative matrix needs a fresh, real recovery boundary. Running
+// both serially can spend most of the available interval on rejections.
+enum class BoundaryChecks { Checkpoint, Dispatch };
+
+template<class Run>
+void reject_checkpoint_changes(const Directory& dir,const ProcessLayout& groups,bool guarded,
+                               const Run& run_window) {
+    const auto reserve = groups.checkpoint_reserve_bytes;
+    const auto direct = groups.checkpoint_direct_4k;
     // A checksummed but malformed padded cut is not an activation grant.
     auto image = detail::DurableFile::open(dir.path,false);
     CHECK(image);
@@ -536,7 +493,6 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     valid.bytes = image->load();
     const auto expected = reserve ? reserve-detail::DurableFile::envelope_bytes :
                                     detail::DurableFile::window_bytes;
-    CHECK(point->reconciliation_required==guarded);
     ipc::wire::Reader wire{valid.bytes};
     const auto tag = std::string(guarded ? "cpu-cut-reconciled-" : "cpu-cut-");
     const int probe = openat(image->directory_fd(),".",O_TMPFILE|O_WRONLY|O_CLOEXEC,0600);
@@ -592,6 +548,47 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     changed.intent_poll_us = 0;
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
+    changed.restore_reply_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.restore_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_reply_poll_us = guarded ? 0 : 100;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_poll_us = 1;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_stage_us = 50000;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_reserve_us = 50000;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.standby_presync = !groups.standby_presync;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    changed = groups;
+    changed.checkpoint_precreate = !groups.checkpoint_precreate;
+    CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
+    changed = groups;
+    if (reserve==4096) {
+        changed.checkpoint_sealed_4k = true;
+        CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
+        changed = groups;
+        changed.checkpoint_direct_4k = !direct;
+        changed.checkpoint_precreate = false;
+        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+        changed = groups;
+        changed.checkpoint_direct_4k = false;
+    }
+    changed.checkpoint_reserve_bytes = reserve ? 0 : 4096;
+    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+}
+
+template<class Run>
+void reject_dispatch_changes(const ProcessLayout& groups,bool guarded,const Run& run_window) {
+    auto changed = groups;
     changed.stream_prepare_order = {"two","one"};
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
     changed = groups;
@@ -695,43 +692,78 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
         changed.receipt_wake = ReceiptWake::Locked;
     }
     CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.restore_reply_poll_us = 1;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.restore_poll_us = 1;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.checkpoint_reply_poll_us = guarded ? 0 : 100;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.checkpoint_poll_us = 1;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.checkpoint_stage_us = 50000;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.checkpoint_reserve_us = 50000;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.standby_presync = !groups.standby_presync;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-    changed = groups;
-    changed.checkpoint_precreate = !groups.checkpoint_precreate;
-    CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
-    changed = groups;
-    if (reserve==4096) {
-        changed.checkpoint_sealed_4k = true;
-        CHECK(failed(run_window(next,changed),direct ? Error::InvalidProgram : Error::InvalidBoundary));
-        changed = groups;
-        changed.checkpoint_direct_4k = !direct;
-        changed.checkpoint_precreate = false;
-        CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
-        changed = groups;
-        changed.checkpoint_direct_4k = false;
+}
+
+void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=false,
+                       BoundaryChecks checks=BoundaryChecks::Checkpoint) {
+    Directory dir;
+    auto groups = layout;
+    groups.handoff_advance_us = 150000;
+    groups.earliest_start_limit = true;
+    groups.stream_tiebreak_lanes = {"writer","reader"};
+    groups.stream_receipt_lane = "writer";
+    groups.receipt_poll_us = 40;
+    if (guarded) {
+        groups.receipt_wake = ReceiptWake::Timer;
+        groups.receipt_timer_lead_us = 80;
     }
-    changed.checkpoint_reserve_bytes = reserve ? 0 : 4096;
-    CHECK(failed(run_window(next,changed),Error::InvalidBoundary));
+    groups.interior_poll_us = 80;
+    groups.interior_poll_lanes = {"writer"};
+    groups.checkpoint_reserve_bytes = reserve;
+    groups.checkpoint_direct_4k = direct;
+    groups.checkpoint_precreate = guarded && !direct;
+    if (direct) {
+        const int fd = open(dir.path.c_str(),O_TMPFILE|O_WRONLY|O_CLOEXEC|O_DIRECT,0600);
+        if (fd<0) {
+            CHECK(errno==EOPNOTSUPP || errno==EINVAL || errno==EISDIR);
+            return;
+        }
+        CHECK(!close(fd));
+    }
+    if (guarded) groups.checkpoint_poll_us = 700;
+    groups.checkpoint_planner_per_window = guarded;
+    if (!guarded) groups.intent_poll_us = 300;
+    ++groups.slots;
+    const auto boundary = dag.window_us-groups.handoff_advance_us;
+    auto run_window = [&](RunId id,const ProcessLayout& config,StreamHooks hooks={}) {
+        if (guarded) hooks.checkpoint = StreamCheckpoint{dir.path,"counter-v1",!(id==first),
+            [](const StreamRecoveryPoint& actual) { return actual.reconciliation_required; }};
+        return launch(dir,id,id==first ? 0 : 1,Mode::Normal,hooks,"counter-v1",config);
+    };
+    StreamHooks stop;
+    int retired = 0, offers = 0;
+    stop.offer = [&](RunId run,const ipc::Packet& packet) {
+        CHECK(run==first && !packet.empty() && !retired);
+        ++offers;
+    };
+    stop.stop = [&] { return retired==1; };
+    stop.retired = [&](Time index,const DeploymentReport& frame) {
+        CHECK(!index && frame.begin_us==0 && frame.end_us==boundary);
+        ++retired;
+        return true;
+    };
+    auto initial = run_window(first,groups,stop);
+    CHECK(expect_report(__func__,__LINE__,initial).requested_stop && offers==1);
+    // A prepared successor is not a request to supersede the current cut.
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==first && point->next_begin_us==boundary && ticks(dir)=="0\n1\n");
+    CHECK(point->reconciliation_required==guarded);
+    auto margin = [&] {
+        using namespace std::chrono;
+        return point->origin_us+boundary-duration_cast<microseconds>(
+            steady_clock::now().time_since_epoch()).count();
+    };
+    const auto before = margin();
+    if (checks==BoundaryChecks::Checkpoint) reject_checkpoint_changes(dir,groups,guarded,run_window);
+    else reject_dispatch_changes(groups,guarded,run_window);
+    CHECK(inspect_stream_checkpoint(dir.path)==point);
+    const auto after = margin();
+    std::cerr << "matrix=" << (checks==BoundaryChecks::Checkpoint ? "checkpoint" : "dispatch")
+              << " reserve=" << reserve << " guarded=" << guarded
+              << " initial_margin_us=" << before << " remaining_us=" << after << '\n';
+    // An expired checkpoint could make an invalid layout look rejected.
+    // Both matrices must still complete a real resume on the original clock.
+    CHECK(after>0);
     StreamHooks resume;
     resume.retired = [&](Time index,const DeploymentReport& frame) {
         CHECK(index==1 && frame.begin_us==boundary && frame.end_us==2*dag.window_us);
@@ -1453,6 +1485,13 @@ bool single_threaded(ThreadObservation* failure=nullptr,const CommitTrace* cut=n
 }
 
 void check_thread_observation() {
+    using namespace std::chrono_literals;
+    using test::Observation;
+    static_assert(test::decide(2,1,377us)==Observation::Reread);
+    static_assert(test::decide(2,2,500us)==Observation::Yield);
+    static_assert(test::decide(2,1,2ms)==Observation::Timeout);
+    static_assert(test::decide(1,2,2ms)==Observation::Accept);
+    static_assert(test::decide(1,2,2ms+1ns)==Observation::Timeout);
     std::promise<void> release;
     auto done = release.get_future();
     std::thread held([&] { done.wait(); });
@@ -1533,7 +1572,7 @@ void coverage_rotation(bool split,bool tracing=true) {
             CHECK(exit.returned<=exit.joining);
             std::cout << "split=" << split << " final_return_to_join_start_us=" << exit.joining-exit.returned
                       << " join_us=" << exit.joined-exit.joining
-                      << " joined_to_collection_us=" << trace.collecting-exit.joined << '\n';
+                      << " joined_to_collection_us=" << trace.collecting-exit.joined << std::endl;
         }
         // The final task releases at half a window. An early drain must
         // interrupt the planner even when planner_delay_us is zero.
@@ -1813,6 +1852,14 @@ int main(int argc,char** argv) {
         hot_standby(0,0,false,true);
         invalid_notice(true,true,ReleaseTest::Refuse);
         invalid_notice(true,true,ReleaseTest::Throw);
+        return 0;
+    }
+    if (argc==2 && std::string_view(argv[1])=="--dispatch-boundary") {
+        constexpr auto checks = BoundaryChecks::Dispatch;
+        advanced_boundary(0,false,false,checks);
+        advanced_boundary(4096,false,false,checks);
+        advanced_boundary(4096,true,true,checks);
+        advanced_boundary(8192,true,false,checks);
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--planner-exit") {

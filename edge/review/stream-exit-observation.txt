@@ -1,0 +1,76 @@
+[ASan/UBSan standalone empty threads, prior observer with yield, immediate reread, immediate reread, prior observer with yield]
+The timing decision in this preliminary comparison predates the strict read completion check.
+iteration=1024 tid=946790 return_to_join_us=80 threads=2 samples=62 elapsed_us=2025 last_read_us=2023 observer_cpu_ns=2024196 later=State:	R (running)
+iteration=6277 tid=952671 return_to_join_us=126 threads=2 samples=22 elapsed_us=2030 last_read_us=2024 observer_cpu_ns=2025145 later=State:	R (running)
+iteration=18765 tid=965946 return_to_join_us=126 threads=2 samples=24 elapsed_us=2050 last_read_us=2046 observer_cpu_ns=2047389 later=State:	R (running)
+joined=20000 missed=3
+joined=20000 missed=0
+iteration=15739 tid=1003220 return_to_join_us=152 threads=2 samples=23 elapsed_us=2027 last_read_us=2022 observer_cpu_ns=2021807 later=State:	R (running)
+joined=20000 missed=1
+iteration=6461 tid=1014480 return_to_join_us=75 threads=2 samples=16 elapsed_us=2040 last_read_us=2035 observer_cpu_ns=2035109 later=State:	R (running)
+joined=20000 missed=1
+[build split recovery matrices]
+17: matrix=dispatch reserve=0 guarded=0 initial_margin_us=346645 remaining_us=341835
+17: matrix=dispatch reserve=4096 guarded=0 initial_margin_us=347912 remaining_us=346568
+17: matrix=dispatch reserve=4096 guarded=1 initial_margin_us=348170 remaining_us=342740
+15: matrix=checkpoint reserve=0 guarded=0 initial_margin_us=348022 remaining_us=342598
+17: matrix=dispatch reserve=8192 guarded=1 initial_margin_us=348187 remaining_us=346096
+16: matrix=checkpoint reserve=4096 guarded=0 initial_margin_us=348519 remaining_us=346346
+16: matrix=checkpoint reserve=4096 guarded=1 initial_margin_us=348681 remaining_us=347473
+16: matrix=checkpoint reserve=8192 guarded=1 initial_margin_us=348316 remaining_us=344826
+[build-sanitize split recovery matrices]
+17: matrix=dispatch reserve=0 guarded=0 initial_margin_us=335533 remaining_us=188644
+17: matrix=dispatch reserve=4096 guarded=0 initial_margin_us=334440 remaining_us=283652
+17: matrix=dispatch reserve=4096 guarded=1 initial_margin_us=337435 remaining_us=183704
+15: matrix=checkpoint reserve=0 guarded=0 initial_margin_us=339644 remaining_us=263969
+17: matrix=dispatch reserve=8192 guarded=1 initial_margin_us=334674 remaining_us=211707
+16: matrix=checkpoint reserve=4096 guarded=0 initial_margin_us=333594 remaining_us=226993
+16: matrix=checkpoint reserve=4096 guarded=1 initial_margin_us=334538 remaining_us=232564
+16: matrix=checkpoint reserve=8192 guarded=1 initial_margin_us=332379 remaining_us=227557
+[build-cuda split recovery matrices]
+17: matrix=dispatch reserve=0 guarded=0 initial_margin_us=348431 remaining_us=344979
+17: matrix=dispatch reserve=4096 guarded=0 initial_margin_us=348769 remaining_us=347158
+17: matrix=dispatch reserve=4096 guarded=1 initial_margin_us=347934 remaining_us=344283
+15: matrix=checkpoint reserve=0 guarded=0 initial_margin_us=347775 remaining_us=345223
+17: matrix=dispatch reserve=8192 guarded=1 initial_margin_us=348134 remaining_us=343452
+16: matrix=checkpoint reserve=4096 guarded=0 initial_margin_us=348199 remaining_us=344320
+16: matrix=checkpoint reserve=4096 guarded=1 initial_margin_us=346845 remaining_us=342818
+16: matrix=checkpoint reserve=8192 guarded=1 initial_margin_us=347245 remaining_us=343756
+[ASan/UBSan stream_coverage isolated, repetition, exit code, local finish time]
+1 0 14:45:45
+2 0 14:46:08
+3 0 14:46:31
+4 0 14:46:54
+5 0 14:47:17
+6 0 14:47:40
+[ASan/UBSan concurrent stream_coverage first suite, clean exit from the planner did not imply a single task]
+53/88 Test #16: stream_coverage ..................***Failed    7.36 sec
+Threads=2 samples=29 elapsed_us=2037 last_read_us=2033 observer_cpu_ns=2034339 voluntary=0 involuntary=0
+window=1 collecting_us=1135837417898 durable_us=1135837418546 observation_us=1135837418638
+planner_tid=1051159 returned_us=1135837417194 joining_us=1135837417200 joined_us=1135837417887 final_intent=0
+task 1050756 State:	R (running)
+task 1051159 State:	R (running)
+split=0 final_return_to_join_start_us=996048 join_us=8 joined_to_collection_us=12
+edge/tests/stream_cut.cpp:1564 failed: single_threaded(nullptr,hooks.commit_trace,index)
+split=0 final_return_to_join_start_us=996048 join_us=8 joined_to_collection_us=12
+edge/tests/stream_cut.cpp:1543 failed: !second && r.version==3
+split=0 final_return_to_join_start_us=996048 join_us=8 joined_to_collection_us=12
+edge/tests/stream_cut.cpp:1547 failed: failed(result,second ? Error::WorkerUnavailable : Error::InvalidBoundary)
+[build final-tests, ctest -LE hardware -j3]
+100% tests passed out of 88
+Total Test time (real) =  81.22 sec
+[build rerun, ctest -LE hardware -j3]
+100% tests passed out of 88
+Total Test time (real) =  79.64 sec
+[build-sanitize final-tests, ctest -LE hardware -j3]
+99% tests passed, 1 tests failed out of 88
+Total Test time (real) = 101.65 sec
+[build-sanitize rerun, ctest -LE hardware -j3]
+100% tests passed out of 88
+Total Test time (real) = 106.96 sec
+[build-cuda final-tests, ctest -LE hardware -j3]
+100% tests passed out of 88
+Total Test time (real) =  80.27 sec
+[build-cuda rerun, ctest -LE hardware -j3]
+100% tests passed out of 88
+Total Test time (real) =  79.29 sec

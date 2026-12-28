@@ -134,6 +134,7 @@ def candidate(a, b, output):
     mandatory = {"rolling", "dag_rolling", "operators", "deployment", "exchange", "service",
                  "release", "dag_deploy", "deployment_launch_report", "stream", "dag_stream", "stream_cut",
                  "runtime", "runtime_timing", "fault_campaign", "stream_coverage", "stream_restore_reply",
+                 "stream_dispatch_boundary", "stream_planner_exit",
                  "stream_takeover_check"}
     if not mandatory <= tests:
         raise ValueError("incomplete test inventory")

@@ -19,10 +19,23 @@ struct ThreadObservation {
     Time started_us = 0;
 };
 
+// Decide using the completion time of the read. A descheduled observer
+// must not accept a single-thread sample obtained after the deadline.
+enum class Observation { Accept, Reread, Yield, Timeout };
+inline constexpr auto observation_limit = std::chrono::milliseconds(2);
+
+constexpr Observation decide(int threads,int samples,std::chrono::steady_clock::duration elapsed) {
+    if (elapsed>observation_limit) return Observation::Timeout;
+    if (threads==1) return Observation::Accept;
+    if (elapsed==observation_limit) return Observation::Timeout;
+    // One immediate reread before giving up the rest of the time slice.
+    return samples==1 ? Observation::Reread : Observation::Yield;
+}
+
 inline bool observe_single_thread(ThreadObservation& observed) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
-    const auto limit = start+2ms;
+    const auto limit = start+observation_limit;
     detail::ThreadReading before, after;
     const bool measured = before.sample();
     auto last_read = start;
@@ -37,13 +50,13 @@ inline bool observe_single_thread(ThreadObservation& observed) {
         count = std::stoi(line.substr(8));
         CHECK(count>0);
         ++samples;
-        if (count==1) return true;
         last_read = steady_clock::now();
-        std::this_thread::yield();
+        const auto action = decide(count,samples,last_read-start);
+        if (action==Observation::Accept) return true;
+        if (action==Observation::Timeout) break;
+        if (action==Observation::Yield) std::this_thread::yield();
     } while (steady_clock::now()<limit);
-    // Everything below is diagnostic. The last count, observer scheduling
-    // and later task listing describe different intervals. None may retry
-    // or overturn the missed observation.
+    // No diagnostic below may retry or overturn a missed observation.
     const bool complete = measured && after.sample();
     const auto elapsed = steady_clock::now()-start;
     observed = {count,samples,duration_cast<microseconds>(elapsed).count(),
