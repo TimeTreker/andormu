@@ -120,7 +120,8 @@ def profile(rows, sync_threshold_us=2000):
             costs["stage_us"].append(stage["stage_us"])
             if "reserve_offset_us" in stage:
                 costs["prewrite_to_reserve_us"].append(stage["reserve_offset_us"])
-            costs["prewrite_sync_us"].append(stage["intent_sync_us"])
+            if stage.get("intent_stage") != "reuse_4k":
+                costs["prewrite_sync_us"].append(stage["intent_sync_us"])
             costs["wait_to_collect_us"].append(wait)
             costs["request_to_durable_us"].append(wait + row["collect_us"] + row["save_us"])
         saves = row.get("barriers", {}).get("save", [])

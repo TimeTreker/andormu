@@ -446,12 +446,14 @@ void direct_intent() {
     }
 }
 
-void takeover_rewrite() {
+void intent_rewrite(bool incumbent) {
     using detail::DurableFile;
     ipc::wire::Writer cut;
     cut.string("cpu-cut-3");
     cut.bytes.resize(DurableFile::direct_bytes-DurableFile::envelope_bytes,17);
-    const auto active = DurableFile::page_marker(next);
+    auto successor = next;
+    if (incumbent) successor.epoch = anchor.epoch;
+    const auto active = DurableFile::page_marker(successor);
     enum class Case { Success, Changed, Replaced, Oversize, Short, Sync };
     for (auto test : {Case::Success,Case::Changed,Case::Replaced,Case::Oversize,Case::Short,Case::Sync}) {
 #ifndef EDGE_TEST_IO_ERRORS
@@ -461,14 +463,25 @@ void takeover_rewrite() {
         auto old = DurableFile::open(dir.path,true);
         auto prior = cut;
         if (test==Case::Oversize) prior.bytes.push_back(1);
-        CHECK(old && old->save(prior));
-        auto standby = DurableFile::standby(dir.path);
-        CHECK(standby && standby->load_for_rewrite(next).empty() && !standby->promote());
-        old.reset();
-        CHECK(standby->promote());
-        detail::SyncTimes::Span synced;
-        CHECK(standby->load_for_rewrite(next,{},&synced)==prior.bytes && synced.begin);
-        CHECK(standby->load_for_rewrite(next).empty());
+        std::unique_ptr<DurableFile> standby;
+        if (incumbent) {
+            CHECK(old && old->save(DurableFile::page_marker(anchor)));
+            CHECK(!old->stage_marker_reuse({},nullptr) && old->stage_marker_reuse(successor,nullptr));
+            CHECK(!old->stage_marker_reuse(successor,nullptr) && !old->reserve_marker(anchor,true));
+            CHECK(!old->reserve_window(false,nullptr) && old->reserve_marker(anchor));
+            CHECK(!old->save(active) && old->save_window(prior));
+            CHECK(!old->stage_marker_reuse(successor,nullptr));
+            standby = std::move(old);
+        } else {
+            CHECK(old && old->save(prior));
+            standby = DurableFile::standby(dir.path);
+            CHECK(standby && standby->load_for_rewrite(next).empty() && !standby->promote());
+            old.reset();
+            CHECK(standby->promote());
+            detail::SyncTimes::Span synced;
+            CHECK(standby->load_for_rewrite(next,{},&synced)==prior.bytes && synced.begin);
+            CHECK(standby->load_for_rewrite(next).empty());
+        }
         CHECK(!standby->save(DurableFile::page_marker(anchor)) && standby->load()==prior.bytes);
         const auto path = dir.path+"/image";
         struct stat before{},after{};
@@ -890,7 +903,8 @@ int main() {
     direct_intent();
     precreated_window();
     paired_markers();
-    takeover_rewrite();
+    intent_rewrite(false);
+    intent_rewrite(true);
     sealed_window();
     linked_intent();
     failed_reclaim();

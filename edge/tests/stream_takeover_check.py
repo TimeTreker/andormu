@@ -451,6 +451,24 @@ class Takeover(unittest.TestCase):
         sealed = ("image_bytes 1 333 4096 4096 4046 8 8\n"
                   "save_sync_us 1 5 76 -1 -1\nseal_sync_us 1 84 164 80 5000 1 0\n")
         base = trace.replace("200 70 80", "200 70 0")
+        reused = (base.replace("30 0 80", "30 80 0").replace("520 100 280", "520 0 0")
+                  + "intent_stage 1 reuse_4k -1\n" + sealed
+                  + "marker_sync_us 2 30 110 -1 -1\nmarker_rewrite_us 2\n")
+        captured = dict(parse("no_cut", 3, 80), index=0, exit=3)
+        validate_trace(captured, reused, "follow")
+        validate_handoffs(captured, reused, "follow")
+        phases, = report(captured)["save_latency"]
+        self.assertNotIn("intent_directory", phases)
+        self.assertEqual(phases["intent_rewrite"], latency_stats([80], 70))
+        margins = intent_slack(captured["handoffs"][0], captured["barriers"]["marker"][0])
+        self.assertEqual(margins["rewrite_end"], -20)
+        for bad in (reused.replace("reuse_4k", "single"), reused.replace("520 0", "520 1"),
+                    reused.replace("marker_rewrite_us 2", ""), reused + "marker_rewrite_us 2\n",
+                    reused.replace("30 110 -1 -1", "30 110 0 0"), reused.replace("30 110", "-1 -1")):
+            probe = dict(parse("no_cut", 3, 80), index=0, exit=3)
+            validate_trace(probe, bad, "follow")
+            with self.assertRaises(ValueError):
+                validate_handoffs(probe, bad, "follow")
         for delay in (146, 150, 154):
             captured = dict(parse("no_cut", 3, 80), index=0, exit=3)
             validate_trace(captured, base, "follow")

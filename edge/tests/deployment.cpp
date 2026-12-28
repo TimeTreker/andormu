@@ -546,6 +546,10 @@ int main() {
     CHECK(!std::get<ProcessLayout>(sealed).paired_intent_prewrite);
     CHECK(!std::get<ProcessLayout>(sealed).direct_intent_prewrite);
     CHECK(std::get<ProcessLayout>(parse(prewrite+"direct_4k")).direct_intent_prewrite);
+    CHECK(!std::get<ProcessLayout>(sealed).rewrite_primary_intent);
+    CHECK(std::get<ProcessLayout>(parse(prewrite+"reuse_4k")).rewrite_primary_intent);
+    CHECK(std::holds_alternative<Diagnostic>(parse(prewrite+"reuse_4k\n  intent_link: reserve")));
+    CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  intent_prewrite: reuse_4k")));
     CHECK(std::holds_alternative<Diagnostic>(parse("{x: [io,cpu]}\n  intent_prewrite: direct_4k")));
     CHECK(std::get<ProcessLayout>(parse(prewrite+"paired")).paired_intent_prewrite);
     CHECK(!std::get<ProcessLayout>(parse(prewrite+"single")).paired_intent_prewrite);

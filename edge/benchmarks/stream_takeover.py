@@ -805,6 +805,11 @@ def validate_handoffs(result, stderr, mode):
                 spans[kind].append(dict(version=version, file_begin_us=a, file_end_us=b,
                                         directory_begin_us=c, directory_end_us=d))
     for line in stderr.splitlines():
+        if line.split()[:1] == ["marker_rewrite_us"]:
+            v, = map(int, line.split()[1:])
+            if not 2 <= v <= len(spans.get("marker", [])) + 1 or "rewrite" in spans["marker"][v-2]:
+                raise ValueError("invalid marker rewrite version")
+            spans["marker"][v-2]["rewrite"] = True
         if line.split()[:1] == ["body_write_us"]:
             v, begin, end = map(int, line.split()[1:])
             if not 1 <= v <= len(spans.get("save", [])) or "body" in spans["save"][v-1]:
@@ -853,6 +858,16 @@ def check_barriers(result, count):
             # Durations truncate the difference. Subtracting two timestamps
             # truncated independently can yield one additional microsecond.
             skipped = marker and a == b == -1 and file == 0
+            rewrite = "rewrite" in span
+            reuse = result["storage"][i].get("intent_stage") == "reuse_4k"
+            if marker and reuse and not isinstance(spans["save"][i], dict):
+                raise ValueError("invalid preceding checkpoint")
+            if rewrite != (marker and reuse and "seal" in spans["save"][i]):
+                raise ValueError("marker rewrite needs a matching sealed page")
+            if rewrite:
+                if (span["rewrite"] is not True or skipped or (c, d, directory) != (-1, -1, 0)
+                        or "body" in span or "seal" in span):
+                    raise ValueError("inconsistent marker rewrite")
             if "body" in span:
                 body = span["body"]
                 if ("seal" not in span or not isinstance(body, dict) or set(body) != {"begin_us", "end_us"}
@@ -868,9 +883,11 @@ def check_barriers(result, count):
                     raise ValueError("invalid page seal")
                 c, d, directory = seal["begin_us"], seal["end_us"], seal["elapsed_us"]
                 check_activity(seal["activity"], directory)
+            file_limit = total if rewrite else c
             if (version != i + 1 + marker or (not target and source.get("version") != i + 2) or
-                    not 0 <= c <= d <= total or directory < 0 or d-c not in (directory, directory+1) or
-                    not (skipped or (0 <= a <= b <= c and file >= 0 and b-a in (file, file+1)))):
+                    (not rewrite and (not 0 <= c <= d <= total or directory < 0 or
+                                      d-c not in (directory, directory+1))) or
+                    not (skipped or (0 <= a <= b <= file_limit and file >= 0 and b-a in (file, file+1)))):
                 raise ValueError("inconsistent sync barrier")
             if activity:
                 sample = activity[kind][i]
@@ -878,7 +895,7 @@ def check_barriers(result, count):
                         type(sample["version"]) is not int or sample["version"] != version):
                     raise ValueError("inconsistent sync thread version")
                 check_activity(sample["file"], -1 if skipped else file)
-                check_activity(sample["directory"], -1 if "seal" in span else directory)
+                check_activity(sample["directory"], -1 if rewrite or "seal" in span else directory)
 
 
 def check_images(images, count, sealed):
@@ -956,7 +973,9 @@ def check_storage(result, mode):
             raise ValueError("partial intent staging trace")
         if "intent_stage" in row:
             kind, extra = row["intent_stage"], row["following_sync_us"]
-            if (kind not in ("single", "paired", "reused") or type(extra) is not int or
+            if (kind not in ("single", "paired", "reused", "reuse_4k") or type(extra) is not int or
+                    (kind == "reuse_4k") != (rows[0]["intent_stage"] == "reuse_4k") or
+                    (kind == "reuse_4k" and row["intent_sync_us"]) or
                     (not 0 <= extra <= row["intent_sync_us"] if kind == "paired" else extra != -1) or
                     (kind == "reused") != pending or (pending and row["intent_sync_us"]) or
                     (kind != "single" and row["window_sync_us"])):
@@ -970,6 +989,8 @@ def check_storage(result, mode):
             if (type(offset) is not int or
                     not row["intent_sync_us"] <= offset <= row["stage_us"] - row["window_sync_us"]):
                 raise ValueError("invalid reservation offset")
+    if rows[0].get("intent_stage") == "reuse_4k" and ("barriers" not in result or "images" not in result):
+        raise ValueError("missing incumbent page evidence")
     sealed = set()
     if "barriers" in result:
         check_barriers(result, expected)

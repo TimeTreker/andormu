@@ -1001,6 +1001,9 @@ void dispatcher_preview(bool only=false) {
     changed.direct_intent_prewrite = true;
     CHECK(!accepts(changed));
     changed.direct_intent_prewrite = false;
+    changed.rewrite_primary_intent = true;
+    CHECK(!accepts(changed));
+    changed.rewrite_primary_intent = false;
     changed.stream_receipt_lanes.insert("reader");
     CHECK(!accepts(changed));
     changed = selected;
@@ -1036,7 +1039,7 @@ void dispatcher_preview(bool only=false) {
     CHECK(accepts(selected));
 }
 
-void prepared_marker(bool paired,bool direct=false) {
+void prepared_marker(bool paired,bool direct=false,bool reuse=false) {
     Directory dir;
     if (direct) {
         const int fd = open(dir.path.c_str(),O_TMPFILE|O_DIRECT|O_WRONLY|O_CLOEXEC,0600);
@@ -1051,6 +1054,7 @@ void prepared_marker(bool paired,bool direct=false) {
     groups.checkpoint_reserve_bytes = 4096;
     groups.paired_intent_prewrite = paired;
     groups.direct_intent_prewrite = direct;
+    groups.rewrite_primary_intent = reuse;
     const auto codec = mock_codec();
     detail::Exchange pool({},groups,codec,first);
     detail::StreamCut primary;
@@ -1075,7 +1079,8 @@ void prepared_marker(bool paired,bool direct=false) {
         }
         detail::SyncTimes times;
         CHECK(primary.begin(successor,&times));
-        CHECK(times.directory_span.begin && times.directory_span.end>=times.directory_span.begin);
+        if (reuse) CHECK(times.file_span.begin && !times.directory_span.begin && !times.renaming);
+        else CHECK(times.directory_span.begin && times.directory_span.end>=times.directory_span.begin);
         run = successor;
     }
 }
@@ -1827,6 +1832,7 @@ int main(int argc,char** argv) {
     dispatcher_preview(true);
     prepared_marker(false);
     prepared_marker(false,true);
+    prepared_marker(false,false,true);
     prepared_marker(true);
     expired_promotion();
     follow(false);

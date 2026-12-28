@@ -140,7 +140,7 @@ struct ExitTrace {
         // offset runs forward from stage start and includes any planner wait.
         Time start, end, requested, intent_sync, window_sync, reserve_offset;
         Time following_sync;
-        bool reused;
+        bool reused, reuse_page;
     };
     Storage storage[capacity]{};
     CommitTrace::Image images[capacity]{};
@@ -155,6 +155,8 @@ struct ExitTrace {
             std::cerr << label << ' ' << version << ' ' << file_begin << ' ' << file_end
                       << ' ' << directory_begin << ' ' << directory_end << '\n';
             std::cerr << label << "_thread " << version << ' ' << file << ' ' << directory << '\n';
+            if (directory_begin<0 && seal_begin<0)
+                std::cerr << "marker_rewrite_us " << version << '\n';
             if (body_begin>=0)
                 std::cerr << "body_write_us " << version << ' ' << body_begin << ' ' << body_end << '\n';
             if (seal_begin>=0)
@@ -173,6 +175,10 @@ struct ExitTrace {
                     b.seal_begin-start,b.seal_end-start,seal_us,b.seal_activity,b.body_begin-start,b.body_end-start};
         }
         CHECK(!b.seal_end && !seal_us);
+        if (marker && !b.directory_begin) {
+            CHECK(start && !b.directory_end && start<=b.file_begin && b.file_begin<=b.file_end && b.file_end<=end);
+            return {b.file_begin-start,b.file_end-start,-1,-1,b.file_activity,{}};
+        }
         CHECK(start && start<=b.directory_begin && b.directory_begin<=b.directory_end &&
               b.directory_end<=end);
         CHECK((marker && !b.file_begin && !b.file_end) ||
@@ -222,7 +228,8 @@ struct ExitTrace {
             std::cerr << "storage_us " << i+1 << ' ' << s.start << ' ' << s.end << ' '
                       << s.requested << ' ' << s.intent_sync << ' ' << s.window_sync << ' '
                       << s.reserve_offset << '\n';
-            const auto policy = s.reused ? "reused" : s.following_sync>=0 ? "paired" : "single";
+            const auto policy = s.reuse_page ? "reuse_4k" :
+                                s.reused ? "reused" : s.following_sync>=0 ? "paired" : "single";
             std::cerr << "intent_stage " << i+1 << ' ' << policy << ' ' << s.following_sync << '\n';
         }
         for (Time v=2; v<=last; ++v) {
@@ -413,7 +420,7 @@ int main(int argc,char** argv) {
                 sample->storage[index] = {c.collecting-c.stage_started,c.collecting-c.stage_finished,
                                            c.collecting-c.stage_requested,c.stage_intent_sync_us,
                                            c.stage_window_sync_us,c.stage_reserving-c.stage_started,
-                                           c.following_sync_us,c.reused_intent};
+                                           c.following_sync_us,c.reused_intent,layout.rewrite_primary_intent};
                 sample->images[index] = c.image;
                 sample->stored = index+1;
             }

@@ -138,6 +138,8 @@ def crossed_barrier(row, stage):
     for key, name in (("file_begin", "before_file"), ("file_end", "file_sync")):
         if remaining <= span[key + "_us"]:
             return stage + "_" + name
+    if span.get("rewrite"):
+        return stage + "_after_file"
     phase = "seal" if "seal" in span else "directory"
     start = span["seal"]["begin_us"] if "seal" in span else span["directory_begin_us"]
     end = span["seal"]["end_us"] if "seal" in span else span["directory_end_us"]
@@ -186,6 +188,11 @@ def pair_outcome(a, b):
     return ("both" if b else "a_only") if a else ("b_only" if b else "neither")
 
 
+def primary_rewrite(row, version):
+    markers = row.get("barriers", {}).get("marker", [])
+    return version <= len(markers) and markers[version-1].get("rewrite", False)
+
+
 def compare_handoffs(pairs, depth, a, b, threshold):
     """Compare the same two primary saves, never a target cut or a standby."""
     for version in range(1, depth):
@@ -201,10 +208,14 @@ def compare_handoffs(pairs, depth, a, b, threshold):
                           durable_overdue=h["prior_durable_slack_us"] <= 0,
                           grant_overdue=h["grant_slack_us"] <= 0)
             if "intent_directory_sync_us" in h:
-                sample["directory"] = h["intent_directory_sync_us"] >= threshold
+                if primary_rewrite(row, version):
+                    sample["rewrite"] = h["intent_file_sync_us"] >= threshold
+                else:
+                    sample["directory"] = h["intent_directory_sync_us"] >= threshold
             if "storage" in row:
                 phase = row["storage"][version-1]
-                sample["prewrite"] = phase["intent_sync_us"] >= threshold
+                if phase.get("intent_stage") != "reuse_4k":
+                    sample["prewrite"] = phase["intent_sync_us"] >= threshold
                 sample["wait"] = phase["wait_to_collect_us"] >= threshold
             samples.append(sample)
         left, right = samples
@@ -257,6 +268,12 @@ def intent_slack(h, marker):
         raise ValueError("missing primary marker timing")
     start, ready = h["intent_begin_us"], h["ready_us"]
     begin, end = marker["directory_begin_us"], marker["directory_end_us"]
+    barrier = "directory"
+    if marker.get("rewrite"):
+        if (begin, end) != (-1, -1) or any(type(marker.get(k)) is not int for k in ("file_begin_us", "file_end_us")):
+            raise ValueError("invalid primary rewrite timing")
+        begin, end = marker["file_begin_us"], marker["file_end_us"]
+        barrier = "rewrite"
     slack, guard = h["prior_durable_slack_us"], h["guard_us"]
     done = start + h["intent_us"]
     if (marker["version"] != h["version"] or not 0 <= begin <= end <= h["intent_us"] or
@@ -266,16 +283,18 @@ def intent_slack(h, marker):
     preparing = observed + h["observer_to_prepare_us"]
     points = dict(durable=0, observed=observed, preparing=preparing,
                   prepare_sent=preparing+h["prepare_us"], queued=start-wait, intent_begin=start,
-                  directory_begin=start+begin, directory_end=start+end,
                   intent_end=done, ready=ready, both=max(done, ready), guard=guard)
+    points[barrier + "_begin"] = start + begin
+    points[barrier + "_end"] = start + end
     return {name: slack - elapsed for name, elapsed in points.items()}
 
 
 def primary_margins(rows):
     """Follow the intent branch first. Ready can expire in parallel with it."""
     crossings, branches = Counter(), Counter()
+    barrier = "rewrite" if "rewrite_begin" in rows[0] else "directory"
     path = ("durable", "observed", "preparing", "prepare_sent", "queued", "intent_begin",
-            "directory_begin", "directory_end", "intent_end", "both", "guard")
+            barrier + "_begin", barrier + "_end", "intent_end", "both", "guard")
     for row in rows:
         crossings[next((k for k in path if row[k] <= 0), "positive")] += 1
         late = [k for k in ("intent_end", "ready") if row[k] <= 0]
@@ -299,7 +318,9 @@ def prewrite_sample(row, version, target):
                   stage_end_slack_us=available + lead,
                   request_slack_us=available + phase["wait_to_collect_us"],
                   pending_us=max(0, phase["wait_to_collect_us"]-lead),
-                  intent_sync_us=phase["intent_sync_us"], window_sync_us=phase["window_sync_us"])
+                  window_sync_us=phase["window_sync_us"])
+    if phase.get("intent_stage") != "reuse_4k":
+        sample["intent_sync_us"] = phase["intent_sync_us"]
     if "reserve_offset_us" in phase:
         sample["reserve_offset_us"] = phase["reserve_offset_us"]
         sample["reservation_us"] = phase["stage_us"] - phase["reserve_offset_us"]
@@ -850,7 +871,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     for h, marker in zip(row.get("handoffs", []), row.get("barriers", {}).get("marker", [])):
                         if "queue_to_intent_us" in h:
                             margins = intent_slack(h, marker)
-                            primary_intents[group[:2] + (h["version"],)].append(margins)
+                            primary_intents[group[:2] + (h["version"], marker.get("rewrite", False))].append(margins)
                     path = slack_path(row)
                     points = None
                     if "directory_begin_us" in row.get("standby_intent", {}):
@@ -921,7 +942,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                             if (any(type(t) is not int or t < 0 for t in marker)
                                     or sum(marker[:2]) > marker[2]):
                                 raise ValueError("inconsistent marker sync costs")
-                            costs["intent_directory"].append(marker[1])
+                            rewrite = primary_rewrite(row, version)
+                            barrier = "intent_rewrite" if rewrite else "intent_directory"
+                            costs[barrier].append(marker[0 if rewrite else 1])
                             costs["intent_queue"].append(intent_queue(h))
                             if "intent_wake" in h:
                                 costs["intent_queue_" + h["intent_wake"]].append(h["queue_to_intent_us"])
@@ -963,8 +986,9 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                                             costs["file_end_to_hint"].append(offset - file_end)
                                             costs["hint_to_seal_sync"].append(seal - offset)
                                 span = row["barriers"]["marker"][version-1]
-                                left = max(0, start + span["directory_end_us"] - ready)
-                                costs["intent_directory_after_ready"].append(min(left, marker[1]))
+                                end = span["file_end_us" if rewrite else "directory_end_us"]
+                                left = max(0, start + end - ready)
+                                costs[barrier + "_after_ready"].append(min(left, marker[0 if rewrite else 1]))
                     if "barriers" in row and "seal" in row["barriers"]["save"][version-1]:
                         span = row["barriers"]["save"][version-1]
                         if "body" in span:
@@ -988,14 +1012,18 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                         if "intent_stage" in phase:
                             kind = phase["intent_stage"]
                             entry = intent_stages[(*group, kind)]
-                            entry["staging_sync"].append(phase["intent_sync_us"])
+                            if kind != "reuse_4k":
+                                entry["staging_sync"].append(phase["intent_sync_us"])
                             if kind == "paired":
                                 entry["following_sync"].append(phase["following_sync_us"])
                             entry["file"].append(file)
                             if "stage_end_to_file_us" in prep:
                                 entry["stage_end_to_file"].append(prep["stage_end_to_file_us"])
                             if h is not None and "intent_directory_sync_us" in h:
-                                entry["directory"].append(h["intent_directory_sync_us"])
+                                if primary_rewrite(row, version):
+                                    entry["rewrite"].append(h["intent_file_sync_us"])
+                                else:
+                                    entry["directory"].append(h["intent_directory_sync_us"])
                         # Include the wait for the planner *on this window*.
                         # A later prewrite may shorten save by blocking collection.
                         wait = row["storage"][version-1]["wait_to_collect_us"]
@@ -1011,11 +1039,17 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                             if "intent_directory_sync_us" in h:
                                 # Join the work paid in this window to the next publication.
                                 # A reused page has no new anonymous sync here.
-                                bucket = "at_least" if prep["intent_sync_us"] >= sync_threshold_us else "below"
+                                bucket = "reuse_4k"
+                                if "intent_sync_us" in prep:
+                                    bucket = "at_least" if prep["intent_sync_us"] >= sync_threshold_us else "below"
                                 joined = handoff_sync[group[:3] + (bucket,)]
-                                joined["prewrite"].append(prep["intent_sync_us"])
+                                if "intent_sync_us" in prep:
+                                    joined["prewrite"].append(prep["intent_sync_us"])
                                 joined["file"].append(file)
-                                joined["directory"].append(h["intent_directory_sync_us"])
+                                if primary_rewrite(row, version):
+                                    joined["rewrite"].append(h["intent_file_sync_us"])
+                                else:
+                                    joined["directory"].append(h["intent_directory_sync_us"])
                             guard = h["guard_us"]
                             costs["request_to_guard"].append(wait + collect + elapsed + guard)
             if (row["passed"] != (stage == "resumed") or
@@ -1124,7 +1158,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
             if primary_intents:
                 report["primary_intent_slack"] = [
                     dict(side=side, layout=layout, version=version, **primary_margins(rows))
-                    for (side, layout, version), rows in sorted(primary_intents.items())]
+                    for (side, layout, version, _), rows in sorted(primary_intents.items())]
             report["slack"] = []
             for (side, layout, version), rows in sorted(paths.items()):
                 reached = [path for path, _, _ in rows if path]

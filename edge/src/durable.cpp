@@ -215,7 +215,7 @@ bool DurableFile::stage_next_intent(const ipc::wire::Writer& next,std::size_t bo
 }
 
 bool DurableFile::reserve_window(bool defer_marker_reclaim,StageTimes* times,bool precreate) {
-    if (precreate && direct_4k_) return false;
+    if (reuse_on_seal_ || (precreate && direct_4k_)) return false;
     if (stage_!=Stage::Intent || !owned() || window_>=0) return false;
     if (times) times->window = {};
     if (prepared_<0) {
@@ -310,7 +310,20 @@ bool DurableFile::stage_marker_pair(RunId next,StageTimes* times,bool allow_foll
     return true;
 }
 
+bool DurableFile::stage_marker_reuse(RunId next,StageTimes* times) {
+    if (times) *times = {};
+    if (!next.valid() || !release_retired() || prepared_>=0 || following_>=0 ||
+        rewrite_.fd>=0 || window_>=0) return false;
+    prepared_record_ = page_marker(next).bytes;
+    reserved_bytes_ = direct_bytes-overhead;
+    direct_4k_ = false;
+    reuse_on_seal_ = true;
+    stage_ = Stage::Intent;
+    return true;
+}
+
 bool DurableFile::reserve_marker(RunId run,bool prelink) {
+    if (reuse_on_seal_ && prelink) return false;
     if (!run.valid() || run.version==UINT64_MAX || stage_!=Stage::Intent || !owned() ||
         direct_4k_ || window_>=0 || reserved_bytes_!=direct_bytes-overhead) return false;
     auto next = run;
@@ -376,7 +389,14 @@ bool DurableFile::seal_window(const ipc::wire::Writer& record,SyncTimes* times,c
     if (times) times->blocks_after = allocated_blocks(window_);
     const int fd = window_;
     window_ = -1;
-    if (::close(fd)) return false;
+    if (reuse_on_seal_) {
+        // The checkpoint remains authoritative through the observer and
+        // every other admission check. Only save(exact successor) consumes
+        // this pin, rechecking the named inode and the complete sealed bytes.
+        rewrite_.fd = fd;
+        rewrite_.before = std::move(bytes);
+        reuse_on_seal_ = false;
+    } else if (::close(fd)) return false;
     stage_ = Stage::Idle;
     marker_window_ = false;
     failed_ = false;
@@ -559,6 +579,9 @@ bool DurableFile::save_window(const ipc::wire::Writer& record,SyncTimes* times,c
         if (::close(fd)) { failed_ = true; return false; }
     }
     if (!publish(record,window_,false,times)) return false;
+    // A large checkpoint has no page pin. Its next intent goes through
+    // normal synchronous publication with a directory barrier.
+    reuse_on_seal_ = false;
     marker_window_ = false;
     stage_ = Stage::Idle;
     return true;
@@ -667,7 +690,7 @@ bool DurableFile::rewrite_marker(const ipc::wire::Writer& record,SyncTimes* time
     if (!owned() || read_only_ || !record.valid || record.bytes!=prepared_record_) return false;
     failed_ = true;
     // No directory mutation here. Recheck both the original bytes and
-    // the still-linked inode after all operators have acknowledged restore.
+    // the still-linked inode after restore or incumbent admission.
     ipc::Packet prior(direct_bytes);
     const auto marker = envelope(boot_,record);
     struct stat held{};

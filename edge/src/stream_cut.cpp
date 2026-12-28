@@ -261,6 +261,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.checkpoint_sealed_4k) h.add("checkpoint-sealed-4k");
     if (layout.prelink_intent) h.add("prelink-sealed-intent");
     if (layout.paired_intent_prewrite) h.add("paired-sealed-intent-prewrite");
+    if (layout.rewrite_primary_intent) h.add("primary-intent-reuse-4k");
     if (layout.direct_intent_prewrite) h.add("direct-sealed-intent-prewrite");
     if (layout.standby_rewrite_4k) h.add("standby-intent-rewrite-4k");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
@@ -356,6 +357,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     prelink_intent = layout.prelink_intent;
     paired_intent_prewrite = layout.paired_intent_prewrite;
     direct_intent_prewrite = layout.direct_intent_prewrite;
+    rewrite_primary_intent = layout.rewrite_primary_intent;
     defer_marker_reclaim = options.defer_marker_reclaim;
     defer_checkpoint_reclaim = options.defer_checkpoint_reclaim;
     if (layout.checkpoint_reserve_bytes)
@@ -671,9 +673,10 @@ bool StreamCut::stage_next_intent(RunId run,StageTimes* times,bool allow_followi
     // Keep the exact writer through the drain. In particular, do not
     // allocate and zero another page between Prepare and directory sync.
     auto marker = intent(run,sealed);
-    const bool staged = paired_intent_prewrite
-        ? file->stage_marker_pair(run,times,allow_following)
-        : file->stage_next_intent(marker,body_bytes,times,direct_4k,direct_intent_prewrite);
+    bool staged;
+    if (rewrite_primary_intent) staged = file->stage_marker_reuse(run,times);
+    else if (paired_intent_prewrite) staged = file->stage_marker_pair(run,times,allow_following);
+    else staged = file->stage_next_intent(marker,body_bytes,times,direct_4k,direct_intent_prewrite);
     if (staged) prepared_intent.emplace(run,std::move(marker));
     return staged;
 }

@@ -104,6 +104,9 @@ public:
     // Incumbent only. Keep at most one extra anonymous, synced marker.
     // The argument identifies the immediate successor, never a grant.
     bool stage_marker_pair(RunId next,StageTimes*,bool allow_following=true);
+    // Bind the next in-flight marker without opening a temporary inode.
+    // Only a successful single-page seal can supply the pin for a rewrite.
+    bool stage_marker_reuse(RunId next,StageTimes*);
     bool reserved() const { return window_>=0; }
     // Synchronous planner hint only. Never store it, run it on a buffered
     // fallback, or acknowledge durability before the seal barrier.
@@ -148,7 +151,7 @@ private:
                           RewritePage* hold=nullptr) const;
     bool pin_image(int& slot);
     bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
-    bool marker_window_ = false, pending_intent_ = false;
+    bool marker_window_ = false, pending_intent_ = false, reuse_on_seal_ = false;
     bool same_pending(int fd) const;
     bool verify_pending_intent(const ipc::wire::Writer&) const;
     bool stage(const ipc::wire::Writer&,std::chrono::nanoseconds* elapsed=nullptr,bool direct_intent=false);

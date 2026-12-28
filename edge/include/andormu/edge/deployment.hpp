@@ -88,6 +88,7 @@ struct ProcessLayout {
     bool standby_rewrite_4k = false; // replace the leased cut in place only after hot restore
     // Optional inherited mask per child process, including its dispatcher and planners.
     std::map<std::string,std::set<int>> process_cpus{};
+    bool rewrite_primary_intent = false; // retain the sealed page for the incumbent's next intent
     std::set<std::string> receipt_lanes() const {
         if (stream_receipt_lane.empty()) return stream_receipt_lanes;
         return {stream_receipt_lane};

@@ -894,6 +894,24 @@ python3 -B benchmarks/stream_profiles.py review/fixed-three-page-gate.jsonl \
 
 短测用 CPU 12–19、100 ms Mock、[原布局](../applications/autodrive/processes-disk-rewrite.yaml)与只增加 100 µs 提前量的布局。每侧两次各 8 窗，`--audit-locks`。8 个竞争进程时 IMU 漏槽 23 → 26，车辆状态 11 → 12，缺输入任务 353 → 262。两组均有超时，不能按单项收益选用该预算。继续以原预约对照短预算。
 
+### 主组复用封存页的退出代价
+
+[实验配置](../applications/autodrive/processes-disk-reuse.yaml)仅将[原配置](../applications/autodrive/processes-disk-rewrite.yaml)的 `intent_prewrite` 从 `direct_4k` 改为 `reuse_4k`。热备首次恢复仍用 `standby_intent: rewrite_4k`。测试覆盖组合约束、签名、跨两窗续跑、错误身份和内容、短写、同步失败、大记录替换和损坏记录。Release 的 durable、deployment、stream_cut、stream_takeover_check 通过。
+
+[两批交错采样](../review/fixed-primary-reuse.jsonl)固定 CPU 12–19，四个竞争进程占用 12–15。100 ms CPU Mock，首个回调偏差上限 1000 µs。正反序各 128 次，每侧合计 128 次。仅在已提交样本上计算微秒分位数。每行保留原始分母。
+
+| 主组 | 首窗提交 | 无缝通过 | 旧主退出中位 / P95 | 整组退出 P95 | 保存 P95 | 从请求至持久化 P95 |
+|---|---:|---:|---:|---:|---:|---:|
+| 匿名预写 | 53/128 | 3/128 | 2140 / 3615 | 4020 | 1035 | 3696 |
+| 原页复用 | 48/128 | 6/128 | 1724.5 / 2948 | 3303 | 16196 | 16567 |
+
+两批旧主退出 P95 分别为 3273 → 2832 和 3615 → 4388 µs。首窗漏槽合计 148 → 171，保存有尖峰。另做[无额外竞争的第三窗接管](../review/follow-primary-reuse.jsonl)，24 次中 4 次到达目标，2 次按时接管，共记录 23 次正常推进的原页标记同步。该项验证实际滚动路径，不与首窗合并。两个命令均返回计时未过的 3。
+
+```sh
+python3 -B benchmarks/stream_profiles.py review/fixed-primary-reuse.jsonl
+python3 -B benchmarks/stream_boundary.py review/follow-primary-reuse.jsonl --slack --timing --sync-threshold-us 2000
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
