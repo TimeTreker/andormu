@@ -125,6 +125,9 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     // context. Do not silently narrow its mask or inherit RT priority.
     const bool placed_dispatchers = dag.graph.cpu.dispatcher || layout.stream_master_cpu ||
                                     (!layout.stream_master_cpus.empty() && !layout.stream_master_only);
+    if (!layout.process_cpus.empty() && (layout.stream_master_cpu ||
+        (!layout.stream_master_cpus.empty() && !layout.stream_master_only)))
+        return Diagnostic{Error::InvalidProgram,{},"process CPU sets require independent dispatcher placement"};
     if (layout.stream_place_master_planner && !layout.stream_master_only)
         return Diagnostic{Error::InvalidProgram,{},"planner placement requires a Master-only CPU set"};
     if (layout.stream_master_only && (layout.stream_master_cpus.empty() || layout.stream_share_master_cpus ||
@@ -247,6 +250,25 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
     }
     if (lanes.size()!=layout.processes.size() || names.empty() || names.size()>16)
         return Diagnostic{Error::InvalidProgram,{},"unknown lane or process count outside 1..16"};
+    for (const auto& [process,cpus] : layout.process_cpus) {
+        if (!names.count(process) || cpus.empty() ||
+            *cpus.begin()<0 || *cpus.rbegin()>=CPU_SETSIZE)
+            return Diagnostic{Error::InvalidProgram,process,"invalid process CPU set"};
+        const auto& dispatcher = dag.graph.cpu.dispatcher;
+        const auto restore = layout.restore_wait_cpus.find(process);
+        if ((dispatcher && dispatcher->cpu && !cpus.count(*dispatcher->cpu)) ||
+            (restore!=layout.restore_wait_cpus.end() && !cpus.count(restore->second)))
+            return Diagnostic{Error::InvalidProgram,process,"dispatcher or restore CPU outside process set"};
+        for (const auto& [lane,owner] : layout.processes) {
+            if (owner!=process) continue;
+            const auto worker = dag.graph.cpu.workers.find(lane);
+            const auto mask = layout.stream_lane_cpus.find(lane);
+            if ((worker!=dag.graph.cpu.workers.end() && worker->second.cpu && !cpus.count(*worker->second.cpu)) ||
+                (mask!=layout.stream_lane_cpus.end() &&
+                 !std::includes(cpus.begin(),cpus.end(),mask->second.begin(),mask->second.end())))
+                return Diagnostic{Error::InvalidProgram,lane,"worker CPU outside process set"};
+        }
+    }
     for (const auto* subset : {&layout.stream_separate_dispatchers,&layout.stream_shared_dispatchers})
         for (const auto& process : *subset)
             if (!names.count(process))
@@ -1077,6 +1099,29 @@ public:
     MasterPlacement& operator=(const MasterPlacement&) = delete;
     ~MasterPlacement() { restore(); }
 
+    static std::optional<Diagnostic> check_children(const ProcessLayout& layout) {
+        if (layout.process_cpus.empty()) return {};
+        cpu_set_t allowed{};
+        if (!current(allowed))
+            return Diagnostic{Error::WorkerUnavailable,{},"cannot read launcher CPU set"};
+        for (const auto& [process,cpus] : layout.process_cpus)
+            for (int cpu : cpus) if (!CPU_ISSET(cpu,&allowed))
+                return Diagnostic{Error::WorkerUnavailable,process,"process CPU outside launcher set"};
+        return {};
+    }
+
+    static bool place_child(const ProcessLayout& layout,const std::string& process) {
+        auto it = layout.process_cpus.find(process);
+        if (it==layout.process_cpus.end()) return true;
+        cpu_set_t allowed{}, wanted{};
+        if (!current(allowed)) return false;
+        for (int cpu : it->second) {
+            if (!CPU_ISSET(cpu,&allowed)) return false;
+            CPU_SET(cpu,&wanted);
+        }
+        return apply(wanted);
+    }
+
     bool available(const ProcessLayout& layout) {
         selected = mask(layout);
         cpu_set_t intersection{};
@@ -1376,7 +1421,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
                             "stream_master_cpus","stream_separate_dispatchers",
                             "stream_notify_after_ready","stream_start_on_dispatch","stream_dispatcher_placement","stream_shared_dispatchers",
-                            "stream_exclude_dispatcher_lanes","stream_lane_cpus",
+                            "stream_exclude_dispatcher_lanes","stream_lane_cpus","process_cpus",
                             "stream_receipt_lane","stream_receipt_lanes","receipt_poll_us","receipt_poll_start","receipt_post_spin_us","receipt_park_spin_us",
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
@@ -1591,19 +1636,22 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                     return Diagnostic{Error::InvalidProgram,process,"invalid CPU or duplicate restore process"};
             }
         }
-        if (auto masks = doc["spec"]["stream_lane_cpus"]) {
+        for (const auto key : {"stream_lane_cpus","process_cpus"}) {
+            const auto masks = doc["spec"][key];
+            if (!masks) continue;
+            auto& destination = std::string_view(key)=="process_cpus" ? layout.process_cpus : layout.stream_lane_cpus;
             if (!masks.IsMap() || !masks.size() || masks.size()>dag.graph.tasks.size())
-                return Diagnostic{Error::InvalidProgram,{},"expected nonempty stream lane CPU map"};
+                return Diagnostic{Error::InvalidProgram,{},"expected nonempty CPU map"};
             for (const auto& item : masks) {
-                const auto lane = name(item.first);
+                const auto target = name(item.first);
                 const auto cpus = item.second;
-                auto [it,added] = layout.stream_lane_cpus.try_emplace(lane);
+                auto [it,added] = destination.try_emplace(target);
                 if (!added || !cpus.IsSequence() || !cpus.size() || cpus.size()>CPU_SETSIZE)
-                    return Diagnostic{Error::InvalidProgram,lane,"expected unique lane and nonempty CPU list"};
+                    return Diagnostic{Error::InvalidProgram,target,"expected unique name and nonempty CPU list"};
                 for (const auto& value : cpus) {
-                    const auto cpu = integer(value,"stream_lane_cpus",0);
+                    const auto cpu = integer(value,key,0);
                     if (cpu>=CPU_SETSIZE || !it->second.insert(static_cast<int>(cpu)).second)
-                        return Diagnostic{Error::InvalidProgram,lane,"invalid or repeated lane CPU"};
+                        return Diagnostic{Error::InvalidProgram,target,"invalid or repeated CPU"};
                 }
             }
         }
@@ -1711,6 +1759,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         timeout<=finite_lead || timeout.count()>INT_MAX)
         return Diagnostic{Error::InvalidProgram,{},"deployment arguments"};
     if (auto d = placement(dag,layout)) return *d;
+    if (auto d = MasterPlacement::check_children(layout)) return *d;
     if (auto d = registry.check(dag)) return *d;
     detail::Routes routes;
     launch.expanding = now_us();
@@ -1748,6 +1797,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
             if (!pid) {
                 a.close();
                 domains.clear();
+                if (!MasterPlacement::place_child(layout,slice.name)) _exit(1);
                 try { _exit(worker(std::move(b),parent,run,owner,slice,registry,timeout,dag,
                                    exchange.get(),phases.data())); }
                 catch (...) { _exit(1); }
@@ -1791,6 +1841,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
         timeout<=lead || timeout.count()>INT_MAX)
         return Diagnostic{Error::InvalidProgram,{},"stream arguments"};
     if (auto d = placement(dag,layout)) return *d;
+    if (auto d = MasterPlacement::check_children(layout)) return *d;
     // Reject unreachable worker masks before staging a checkpoint or
     // invoking any operator. Each parked thread verifies its own mask too.
     if (!layout.stream_lane_cpus.empty() || !layout.restore_wait_cpus.empty()) {
@@ -1893,6 +1944,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             if (!pid) {
                 a.close();
                 links.clear();
+                if (!MasterPlacement::place_child(layout,slice.name)) _exit(1);
                 if (hooks.commit_notices) hooks.commit_notices->close();
                 if (hooks.coverage)
                     for (auto& peer : hooks.coverage->slots) peer.channel.close();

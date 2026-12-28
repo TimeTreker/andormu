@@ -80,6 +80,15 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
             h.add(cpu);
         }
     }
+    if (!layout.process_cpus.empty()) {
+        h.add("process-cpus");
+        h.add(layout.process_cpus.size());
+        for (const auto& [process,cpus] : layout.process_cpus) {
+            h.add(process);
+            h.add(cpus.size());
+            for (int cpu : cpus) h.add(cpu);
+        }
+    }
     if (!layout.stream_lane_cpus.empty()) {
         h.add("stream-lane-cpus");
         h.add(layout.stream_lane_cpus.size());

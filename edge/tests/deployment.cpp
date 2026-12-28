@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <sstream>
+#include <sched.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -22,10 +23,16 @@ enum class Fault { None, Startup, Exit, Hang };
 class Sensor final : public StatefulOperator {
     Fault fault;
     int fd;
+    int expected_cpu;
 public:
-    Sensor(Fault f,int dest) : fault(f),fd(dest) {}
+    Sensor(Fault f,int dest,int cpu) : fault(f),fd(dest),expected_cpu(cpu) {}
     bool start() override { return fault!=Fault::Startup; }
     std::any process(const CpuCall&) override {
+        if (expected_cpu>=0) {
+            cpu_set_t observed{};
+            CHECK(!sched_getaffinity(0,sizeof(observed),&observed));
+            CHECK(CPU_COUNT(&observed)==1 && CPU_ISSET(expected_cpu,&observed));
+        }
         if (write(fd,"x",1)!=1) _exit(2);
         if (fault==Fault::Exit) _exit(3);
         if (fault==Fault::Hang) for (;;) pause();
@@ -36,13 +43,28 @@ public:
 void launch(Fault fault) {
     int fds[2];
     CHECK(pipe(fds)==0);
+    cpu_set_t inherited{};
+    CHECK(!sched_getaffinity(0,sizeof(inherited),&inherited));
+    const int cpu = fault==Fault::None ? sched_getcpu() : -1;
     OperatorRegistry r;
     CHECK(!r.add("read",{{},"Reading"},[&](const PeriodicTask& t) {
-        return std::make_unique<Sensor>(t.path=="sensor"?fault:Fault::None,fds[1]);
+        return std::make_unique<Sensor>(t.path=="sensor"?fault:Fault::None,fds[1],t.path=="sensor"?cpu:-1);
     }));
-    const auto layout = std::get<ProcessLayout>(parse("{sensors: [io], clock: [cpu]}"));
+    auto layout = std::get<ProcessLayout>(parse("{sensors: [io], clock: [cpu]}"));
+    if (fault==Fault::None) {
+        CHECK(cpu>=0);
+        for (int i=0;i<CPU_SETSIZE;++i) if (!CPU_ISSET(i,&inherited)) {
+            layout.process_cpus["sensors"] = {i};
+            auto unavailable = deploy(dag,r,layout,{9,2,1,1},2,500ms);
+            CHECK(std::get<Diagnostic>(unavailable).code==Error::WorkerUnavailable);
+            break;
+        }
+        layout.process_cpus["sensors"] = {cpu};
+    }
     auto result = deploy(dag,r,layout,{10+static_cast<unsigned>(fault),2,1,1},2,500ms);
     auto& report = std::get<DeploymentReport>(result);
+    cpu_set_t after{};
+    CHECK(!sched_getaffinity(0,sizeof(after),&after) && CPU_EQUAL(&inherited,&after));
     close(fds[1]);
     char buf[8];
     auto n = read(fds[0],buf,sizeof(buf));
@@ -76,6 +98,12 @@ void launch(Fault fault) {
 
 int main() {
     const std::string one = "{x: [io,cpu]}";
+    const auto process_masks = one+"\n  process_cpus: ";
+    CHECK(std::get<ProcessLayout>(parse(process_masks+"{x: [1,2]}")).process_cpus.at("x").size()==2);
+    for (auto bad : {"{}", "{other: [1]}", "{x: []}", "{x: [1,1]}", "{x: [1], x: [2]}",
+                     "{x: [-1]}", "{x: [1024]}", "{x: [1]}\n  stream_master_cpu: 3",
+                     "{x: [1]}\n  stream_lane_cpus: {io: [2]}", "{x: [1]}\n  restore_wait_cpus: {x: 2}"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(process_masks+bad)));
     CHECK(std::get<ProcessLayout>(parse(one)).finite_activation_lead_ms==50);
     const auto key = one+"\n  finite_activation_lead_ms: ";
     CHECK(std::get<ProcessLayout>(parse(key+"1")).finite_activation_lead_ms==1);

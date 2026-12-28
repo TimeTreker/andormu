@@ -85,6 +85,8 @@ struct ProcessLayout {
     bool parallel_standby_sync = false; // reuse the idle standby planner for one directory barrier
     bool standby_sync_during_release = false; // direct standby planner syncs while supervisor reaps
     std::map<std::string,int> restore_wait_cpus{}; // process -> CPU only while waiting for hot state
+    // Optional inherited mask per child process, including its dispatcher and planners.
+    std::map<std::string,std::set<int>> process_cpus{};
     std::set<std::string> receipt_lanes() const {
         if (stream_receipt_lane.empty()) return stream_receipt_lanes;
         return {stream_receipt_lane};

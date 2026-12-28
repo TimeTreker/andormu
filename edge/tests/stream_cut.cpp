@@ -349,14 +349,15 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
         groups.checkpoint_worker_planner_per_window = planner;
         const int cpu = sched_getcpu();
         CHECK(cpu>=0);
-        groups.stream_lane_cpus["writer"] = {cpu};
+        if (mixed) groups.process_cpus["one"] = {cpu};
+        else groups.stream_lane_cpus["writer"] = {cpu};
         if (renew && planner) {
             groups.stream_master_only = true;
             groups.stream_master_cpus = {cpu};
         }
         auto factory = [mixed,renew,planner,cpu](const PeriodicTask& t) {
             return std::make_unique<BindingProbe>(!mixed || t.path=="a",!mixed,renew,planner,
-                                                  t.lane=="writer" ? cpu : -1);
+                                                  (mixed || t.lane=="writer") ? cpu : -1);
         };
         CHECK(!ops.add("source",{{},"Value"},factory));
         CHECK(!ops.add("sink",{{{"in","Value"}},"Copy"},factory));
@@ -993,6 +994,9 @@ void dispatcher_preview(bool only=false) {
     CHECK(!accepts(changed));
     changed = selected;
     if (only) {
+        changed.process_cpus["one"] = selected.stream_master_cpus;
+        CHECK(!accepts(changed));
+        changed = selected;
         changed.stream_place_master_planner = true;
         CHECK(!accepts(changed));
         changed = selected;

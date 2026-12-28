@@ -949,6 +949,8 @@ if (hooks.supervise && hooks.terminal && !stopping && !dispatch_issue) continue;
 
 **重启后的启动偏差（T468）。** `--service-events` 和 `--service-prepared` 只在收齐终态后计算 `start_delay`。零时刻漏槽包含在首窗漏槽中，首窗包含在总数中。没开始执行的回调没有偏差样本，丢输入等其他拒绝单独保留在未完成数中。
 
+**工作进程的可选 CPU 集合（T469）。** 在 `Processes.spec.process_cpus` 给进程设置允许集合。派生前校验，子进程在算子创建前缩小集合并核对结果。新建线程继承相同约束。越界、相互冲突的配置或回读失败阻止激活。未配置的进程不受影响。
+
 **剩余预算（T28）。** [手动时钟](../tests/timing_events.cpp)在 10 微秒预约中要求至少 4 微秒，时刻 6 接受，时刻 7 拒绝并触发停止。[Master](../tests/runtime_timing.cpp)拒绝阈值 10 和时刻 7 启动的成功回执，接受阈值 7 的在途事件及未启动回执。
 
 **CPU 容量（T29）。** [并发与亲和性测试](../tests/cpu_schedule.cpp)覆盖重叠、首尾相接、同核冲突和启动余量不足。阻塞首个回调直到第二项被拒，只有实际回执释放名额，第三项继续。[跨进程测试](../tests/dag_trial.py)给第 1 次源任务注入 80 ms 延迟，独立下游通道的同时请求以 capacity 拒绝，第 2 次恢复。报告拒绝与计数不符的证据。
