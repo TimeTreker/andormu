@@ -961,6 +961,49 @@ python3 -B benchmarks/stream_profiles.py review/fixed-sensors-gate.jsonl \
   --single applications/autodrive/processes-disk-sensors.yaml
 ```
 
+### 满载传感器与旧主退出验证里程碑
+
+从 `3780cf4` 继续，完成两项主机验证。第一，在同一满载对照的正反次序中，IMU 和车辆状态的漏槽都减少。第二，验证旧主复用封存页在拒绝接续、内容变化、短写、同步失败时不能授权执行，能在合法接续时保留版本与时轴。硬件、长稳、严格计时及独立无缝验收仍开放。
+
+#### 满载改善的适用范围
+
+[共享配置](../applications/autodrive/processes-disk-shared-sensors.yaml)将 capture 和 driving 的 CPU 集合限制在 16–19，二者与 Master 共享，perception 保留 12–19。在采集域内预约时刻和启动上限都相同的任务中优先处理 GNSS，采用 16 µs 窗内调度等待、12 µs 提前量及 12 µs 短等。磁盘路径同时启用主组封存页复用。对照仍用[原布局](../applications/autodrive/processes-disk-rewrite.yaml)。该试验比较组合，不能归因于其中某个选项。保持 DAG、[部署](../applications/autodrive/deployment-window-brief.yaml)、数据源和时限不变。
+
+[正反序回执摘要](../review/rolling-shared-orders.json)中，每档每侧 6368 个任务、3520 个跨进程输入端口。每格为原布局 → 共享配置。
+
+| 竞争进程 | IMU 漏槽 | 车辆状态漏槽 | 全图漏槽 | 跨进程缺失 / 迟到 | 缺输入任务 | 控制缺输入 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 8 → 33 | 4 → 52 | 24 → 94 | 109 / 0 → 133 / 0 | 228 → 448 | 96 → 208 |
+| 4 | 42 → 52 | 18 → 19 | 90 → 118 | 196 / 1 → 195 / 4 | 457 → 381 | 215 → 155 |
+| 8 | 79 → 54 | 19 → 6 | 179 → 126 | 437 / 8 → 436 / 4 | 896 → 871 | 364 → 378 |
+
+8 个竞争进程下两批 IMU 分别为 39 → 23、40 → 31，车辆状态 14 → 2、5 → 4。缺输入任务正序 591 → 398，反序 305 → 473。IMU 对应的缺失端口从 81 降至 58，GNSS 从 260 升至 280。空闲时退化明显，满载下控制缺输入仍增加。默认配置不变。
+
+#### 固定负载下的热备和独立验收
+
+四个竞争进程固定在 CPU 12–15。[两批磁盘对照](../review/fixed-shared-orders.jsonl)交换布局次序，每侧 96 次。首窗 IMU 漏槽从 16 增至 42，车辆状态从 15 增至 23，首窗提交 60 → 44。已提交样本的 Master 退出中位数从 1988 降至 1759 µs，P95 从 2760 升至 2929 µs，保存 P95 从 961 升至 6403 µs。按时接管 3 → 5 次。[只改主组意图的对照](#主组复用封存页的退出代价)有不同的尾部表现，不能按中位数选择发布配置。
+
+下列每批独立评分。首窗未提交时探针无法执行退出注入。所有请求均保留在批次通过率分母，只有整批全部通过才算合格。
+
+| 配置 | 首窗未提交 | 注入次数 | 旧主退出时越界 | 无缝通过 |
+|---|---:|---:|---:|---:|
+| [只改主组意图](../review/recovery-primary-reuse.jsonl) · [记录](../review/fixed-primary-reuse-gate.jsonl) | 42 | 22 | 6 | 0/64 |
+| [传感器配置](../review/recovery-sensors.jsonl) · [记录](../review/fixed-sensors-gate.jsonl) | 47 | 17 | 5 | 0/64 |
+| [共享配置](../review/recovery-shared-sensors.jsonl) · [记录](../review/fixed-shared-sensors-gate.jsonl) | 42 | 22 | 12 | 2/64 |
+
+[共享配置下的有限服务](../review/restart-shared-sensors.jsonl)12/12 在 100 ms 内重新激活，最慢 84184 µs，恢复后 9127/9504 个任务完成，漏槽 71 次，严格计时 0/12。与[传感器配置](#分开核对传感器漏槽与恢复激活)合计 24 次单故障均按时激活，严格计时合计 1/24。两批分别判定。
+
+Release、ASan + UBSan、启用 CUDA 编译的主机回归最终各通过 76/76。未运行硬件用例。首次 ASan + UBSan 的 stream_seal 异常仍未能复现。追加首窗分节点统计后，在三种构建中复跑 stream_takeover_check 通过。原始滚动回执与摘要、归属表、热备结果与独立验收摘要均已复核。
+
+```sh
+python3 -B benchmarks/restart_profiles.py review/restart-shared-sensors.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-shared-orders.jsonl
+python3 -B benchmarks/stream_profiles.py review/fixed-primary-reuse-gate.jsonl \
+  --single applications/autodrive/processes-disk-reuse.yaml
+python3 -B benchmarks/stream_profiles.py review/fixed-shared-sensors-gate.jsonl \
+  --single applications/autodrive/processes-disk-shared-sensors.yaml
+```
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。
