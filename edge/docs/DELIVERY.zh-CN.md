@@ -1,5 +1,16 @@
 # Edge 交付清单
 
+## 当前结论
+
+| 交付范围 | 状态 | 本轮判据 |
+|---|---|---|
+| 通用 DAG 框架的主机 SDK | 已验证 | [外部应用](OPERATORS.zh-CN.md#独立构建与线程部署)只依赖安装包。相同代码、相同图切换一条或两条 lane，实际线程 ID 和跨窗结果均符合配置。 |
+| 自动驾驶 Mock 应用的 GNSS 与轻载性能 | 未通过 | [正反序对照](../review/gnss/README.zh-CN.md)要求满载两条下游路径归因缺失下降，且每档源端口缺失、下游全部缺失和未完成计数均不增加。这个比较用于筛选配置，严格计时仍单独考核。 |
+| 服务恢复 | 部分通过 | 原有单故障快速重启有主机证据。恢复后严格计时、连续故障和原时轴磁盘接管仍按[分级验收](ACCEPTANCE.zh-CN.md)分别验证。 |
+| 生产发布 | 未通过 | 在目标机完成约定负载的长稳、故障、独立见证和物理掉电验证，核验发布和回退材料。 |
+
+框架功能、示例负载和目标机能力分开结案。以下记录按交付顺序保存历史证据。
+
 基线 `0ccae3f`。按序推进。每次交付在本页更新实现、证据和未通过的检查。只有整项验收条件都有对应证据时才标为完成。主机功能、时限、目标硬件三类证据分别记录。当前生产状态为**未通过**，见[采集线程与目录同步](../review/STREAM_DISPATCH_SEPARATION.zh-CN.md)、[登记轮询起点与跨窗激活](../review/STREAM_REGISTER_FIRST.zh-CN.md)、[按域等待 Load 与旧主退出](../review/STREAM_LOAD_SCOPE.zh-CN.md)、[跨窗准备与 Load 等待](../review/STREAM_PREPARE_POLL.zh-CN.md)、[按域共享与等待](../review/STREAM_DISPATCHER_SUBSET.zh-CN.md)、[共享调度集合与控制输入](../review/STREAM_SHARED_CPU.zh-CN.md)、[首次派发唤醒与跨进程激活](../review/STREAM_FIRST_DISPATCH.zh-CN.md)、[常驻工作线程通知与就绪等待](../review/STREAM_READY_WORK.zh-CN.md)、[调度线程 CPU 集合与跨进程就绪等待](../review/STREAM_SPLIT.zh-CN.md)、[主进程阻塞等待与旧主回收](../review/STREAM_REGISTER.zh-CN.md)、[准备顺序和父进程等待](../review/STREAM_PREPARE.zh-CN.md)、[定时等待与旧主回收](../review/STREAM_TIMER_SPIN.zh-CN.md)、[显式通知、同刻排队和旧主回收](../review/STREAM_SIGNALED.zh-CN.md)、[Load 等待、车辆状态回执与旧组退出](../review/STREAM_LOADED.zh-CN.md)、[主进程等待 Ready 与备组目录同步余量](../review/STREAM_READY_POLL.zh-CN.md)、[主进程和域调度线程分开运行](../review/STREAM_SEPARATE.zh-CN.md)、[最后一个停止确认、登记与控制缺输入](../review/STREAM_STOP.zh-CN.md)、[三域激活、车辆状态发布与热备接管](../review/STREAM_LOAD.zh-CN.md)、[等待前短轮询与 GNSS 激活](../review/STREAM_RECEIPT_PARK.zh-CN.md)、[双标记预写和接管](../review/STREAM_PAIRED_INTENT.zh-CN.md)、[同刻等待与车辆状态发布](../review/STREAM_COINCIDENT.zh-CN.md)、[退出采样与第 4 窗](../review/STREAM_RETIRING_HINT.zh-CN.md)、[其他源的邮箱释放与回执](../review/STREAM_PEER_RELEASE.zh-CN.md)、[规划提示上限和目录同步](../review/STREAM_PLANNER_PARK.zh-CN.md)、[同刻预约和控制缺输入](../review/STREAM_PEER.zh-CN.md)、[提前链接和旧主退出](../review/STREAM_PRELINK.zh-CN.md)、[定时等待与邮箱释放](../review/STREAM_TIMER_MATCHED.zh-CN.md)、[封存前唤醒规划线程](../review/STREAM_HINT_SEAL.zh-CN.md)、[邮箱释放与通知](../review/STREAM_MAILBOX_RELEASE.zh-CN.md)、[规划提示起点](../review/STREAM_HINT_START.zh-CN.md)、[投递重试与解锁](../review/STREAM_POST.zh-CN.md)、[恢复确认与目录同步](../review/STREAM_RESTORE_POLL.zh-CN.md)、[异 CPU 轮询与监督前等待](../review/STREAM_PLACEMENT.zh-CN.md)、[规划通知、正文和逐域授权](../review/STREAM_PLANNER_NOTIFY.zh-CN.md)、[领取与发布](../review/STREAM_CLAIM.zh-CN.md)、[第四窗与首域授权](../review/STREAM_WIDER_PREWRITE.zh-CN.md)、[定时与回执轮询](../review/STREAM_TIMER_POLL.zh-CN.md)、[单项预约](../review/STREAM_SINGLE_RELEASE.zh-CN.md)、[规划等待与激活](../review/STREAM_PLANNER_PAUSE.zh-CN.md)、[双定时与回执通知](../review/STREAM_DUAL_TIMER.zh-CN.md)、[第四窗预写与接管](../review/STREAM_STAGE_CYCLE.zh-CN.md)、[同刻通知与派发迟醒](../review/STREAM_DEFERRED_WAKE.zh-CN.md)、[定时预写前回收](../review/STREAM_RETIRED_PIN.zh-CN.md)、[工作线程提前提示](../review/STREAM_EARLY_WAKE.zh-CN.md)、[规划线程交接](../review/STREAM_PLANNER_HANDOFF.zh-CN.md)、[独立通知与定时等待](../review/STREAM_MAILBOX_WAKE.zh-CN.md)、[同目标预写对照](../review/STREAM_MATCHED_STORAGE.zh-CN.md)、[三进程对照](../review/STREAM_PERCEPTION_OWNER.zh-CN.md)、[按通道唤醒](../review/STREAM_FOCUSED_DISPATCH.zh-CN.md)、[规划预唤醒](../review/STREAM_INTENT_POLL.zh-CN.md)、[车辆状态独立进程](../review/STREAM_CHASSIS_PROCESS.zh-CN.md)、[预定位与直接链接](../review/STREAM_CARRY_LINK.zh-CN.md)、[回执排队](../review/STREAM_RECEIPT_LOCKS.zh-CN.md)、[备组接管余量](../review/STREAM_STANDBY_INTENT.zh-CN.md)、[回执分项对照](../review/STREAM_RECEIPT_ISOLATION.zh-CN.md)、[Ready 后的目录同步](../review/STREAM_READY_SYNC.zh-CN.md)、[规划等待](../review/STREAM_PLANNER.zh-CN.md)、[车辆状态回执](../review/STREAM_RECEIPT_LATENCY.zh-CN.md)、[预写时刻](../review/STREAM_STAGING.zh-CN.md)、[联合唤醒](../review/STREAM_PAIR.zh-CN.md)、[传感器与激活](../review/STREAM_SENSORS.zh-CN.md)、[单页封存](../review/STREAM_SEAL.zh-CN.md)、[磁盘预建与备组同步](../review/STREAM_PRESYNC.zh-CN.md)和[综合复测](../review/STREAM_CLOSE.zh-CN.md)。
 
 | 顺序 | 范围 | 关闭条件 | 进度 |
@@ -1111,7 +1122,13 @@ T483 · [分负载核对输入回退](ACCEPTANCE.zh-CN.md#分负载核对输入�
 
 T484 · [工作线程与跨窗回归分组](ACCEPTANCE.zh-CN.md#工作线程与跨窗回归分组)。隔离测试进程开销，保留所有断言以及每项 20 秒上限。三种主机构建各通过 78/78。
 
+T485 · [应用输入归因与框架验收边界](ACCEPTANCE.zh-CN.md#应用输入归因与框架验收边界)。本轮关闭主机 SDK 和同线程、跨线程部署验证。GNSS 输入、轻载与重载性能继续开放。未通过的应用配置仅在评审目录保存。
+
 ## 剩余工作
+
+当前停止调整固定绑核范围和换窗提前量。两种基线的复测均出现回退，未形成可上线的推荐配置。性能调查下一步按同一预约分出全域激活迟到、单域派发迟到、工作线程迟到和定位自身未完成，在隔离环境复测同一负载。只有找到可重现的原因且通过上表对照，才切换应用配置。SDK 线程部署已验证，无需等待此项重新结案。
+
+### 历史待办快照
 
 [T478 复测](ACCEPTANCE.zh-CN.md#满载传感器与旧主退出验证里程碑)后，优先追踪 GNSS 一次缺失对定位和控制的影响，在轻载、半载、满载复测同一策略。磁盘路径要同时降低正文同步尖峰和退出 P95，保留旧组清空、独占租约与执行前标记同步。快速重启 24/24 按时，严格计时 1/24。三批独立无缝接管分别为 0/64、0/64、2/64。首次消毒器回归异常尚待复现。生产验收继续开放。
 
