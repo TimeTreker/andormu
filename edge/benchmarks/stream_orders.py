@@ -14,7 +14,7 @@ def read_batch(root, binaries=None):
         allowed.update(("audit_timeline", "audit_publication", "audit_receipts", "audit_bindings"))
     if (set(data) != allowed or any(data[k] is not True for k in allowed if k.startswith("audit_")) or
             type(data["windows"]) is not int or not 1 <= data["windows"] <= 200 or
-            data["windows"] != data["windows_b"]):
+            type(data["windows_b"]) is not int or data["windows"] != data["windows_b"]):
         raise ValueError("expected equal horizons with schedule or binding audit")
     cpus = data["cpus"]
     if (not 2 <= len(cpus) <= 8 or any(type(i) is not int or i < 0 for i in cpus)
@@ -113,14 +113,56 @@ def compare(forward, reverse, binaries=None):
     return dict(inputs=reference, batches=batches, results=results)
 
 
+def check_loss(report, source, consumers):
+    """Compare absolute counts for the same verified reservations at each load."""
+    if (not report["inputs"].get("audit_bindings") or not consumers or
+            len(set([source, *consumers])) != len(consumers) + 1):
+        raise ValueError("loss check needs binding audit and distinct source and consumers")
+    layouts = report["batches"][0]["layouts"]
+    builds = report["inputs"].get("binaries", [None, None])
+    sides = list(zip(layouts, builds))
+    trials = defaultdict(dict)
+    for row in report["results"]:
+        side = sides.index((row["layout"], row.get("binary")))
+        trials[row["load"]][side] = row
+
+    regressions = []
+    for load, pair in sorted(trials.items()):
+        for node in (source, *consumers):
+            if any(node not in pair[i]["nodes"] for i in (0, 1)):
+                raise ValueError("unknown loss check node: " + node)
+            before, after = (pair[i]["nodes"][node] for i in (0, 1))
+            if before["tasks"] != after["tasks"]:
+                raise ValueError("loss check task count mismatch")
+            metrics = {"uncompleted": [s["tasks"] - s["completed"] for s in (before, after)]}
+            if node == source:
+                metrics["absent_ports"] = [s["absent_ports"] for s in (before, after)]
+            else:
+                metrics["missing"] = [s["missing"] for s in (before, after)]
+                metrics["from_source"] = [pair[i]["missing_roots"][node].get(source, 0)
+                                          for i in (0, 1)]
+            for metric, (a, b) in metrics.items():
+                if b > a:
+                    regressions.append(dict(load=load, node=node, metric=metric, before=a, after=b))
+    return dict(source=source, consumers=consumers, regressions=regressions)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("forward", type=Path)
     parser.add_argument("reverse", type=Path)
     parser.add_argument("--layouts", nargs=2, type=Path, help="also verify both process YAML maps in forward order")
     parser.add_argument("--binaries", nargs=2, type=Path, help="pin each tested executable in forward order")
+    parser.add_argument("--check-loss", nargs="+", metavar="NODE",
+                        help="source followed by consumers, exit 3 on a regression at any load")
     args = parser.parse_args()
+    if args.check_loss and (not args.layouts or len(args.check_loss) < 2):
+        parser.error("--check-loss needs --layouts, a source and at least one consumer")
     result = compare(args.forward, args.reverse, args.binaries)
     if args.layouts:
         verify_layouts(result, args.layouts)
+    if args.check_loss:
+        result["loss_check"] = check_loss(result, args.check_loss[0], args.check_loss[1:])
     print(json.dumps(result, separators=(",", ":")))
+    if args.check_loss and result["loss_check"]["regressions"]:
+        raise SystemExit(3)

@@ -1020,6 +1020,10 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 仅构建通用 DAG 目标，安装后移动前缀，再从源码树外经 `find_package` 构建[独立应用](OPERATORS.zh-CN.md#独立构建与线程部署)。最终链接使用安装后的两个 Edge 静态库和 yaml-cpp，安装目录不含 Mock 与 Trial 头文件。两种部署的[同一测试](../applications/counter/verify.cmake)连续 5/5 通过，每次分别执行三窗并比较回调线程 ID 与输出。将倍增算子改成未注册名称会在无输出时拒绝。此项关闭 C++17 主机应用接入与线程部署验证。多进程性能、动态插件装载和目标设备时限不在本项结论内。
 
+### 分负载核对输入回退
+
+[输入回退检查](PROCESSES.zh-CN.md)接收源和消费者名称，框架不含应用节点名称。通过回归用例验证构建和布局反转、同一布局跨版本、拒绝未知或重复节点、按负载识别隐藏回退与源端口增加。Release、CUDA 主机和 ASan/UBSan 构建的 `dag_stream` 均通过。两批实测负样本确认退出 3 且保留回退明细。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

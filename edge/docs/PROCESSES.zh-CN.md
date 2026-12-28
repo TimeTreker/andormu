@@ -580,6 +580,19 @@ run_sensor_order "$a" "$b" ab && run_sensor_order "$b" "$a" ba &&
 
 如需核实跨进程缺失对下游的影响，两批都用 `--audit-bindings`。每个输入缺失任务沿冻结时报告的首个缺失端口追到源实例，包含同进程依赖和跨窗引用。汇总的 `missing_roots[消费者][源节点]` 逐消费者与缺失任务数相等，不能当作源样本数或所有同时缺失端口的数量。跨版本对照需在正序为第一版指定第二版 `--binary-b`，反序同时交换可执行文件和进程布局，复核时追加 `--binaries 第一版路径 第二版路径`。省略此项时只接受同一构建。两个版本与布局同时变化时，只能评价组合效果。
 
+[应用级输入回退检查](../benchmarks/stream_orders.py)要求两批都启用 `--audit-bindings`。复核命令需指定 `--layouts` 和 `--check-loss 源节点 消费者...`。按正序中的 A 为基线，B 为候选，在相同负载分别对照以下计数。
+
+- 源节点未完成数，以及引用该源的缺失远端口数。
+- 每个指定消费者的未完成数、全部缺输入任务数、沿首缺端口追到指定源的缺输入任务数。
+
+任一计数上升都会保留 JSON 报告并退出 3，明细在 `loss_check.regressions`。不允许不同负载或消费者的改善抵消回退。该检查只回答在这批对照中是否发生回退，不判断统计显著性。即使没有回退，也须另查是否实际改善并单独验收严格计时。
+
+```bash
+python3 -B benchmarks/stream_orders.py "$out/ab" "$out/ba" \\
+  --layouts "$a" "$b" --binaries "$old" "$new" \\
+  --check-loss gnss localization control > "$out/loss.json"
+```
+
 `benchmarks/stream_pressure.py --audit-schedule` 包含端口审计，另核对每个实例的预约启动时刻，以及每个跨进程端口的生产者实例和最晚提交时刻。允许改变排空边界，窗口须连续编号、起点递增，预约必须落在所属窗口内。诊断程序使用 `--stream-schedule`，在三列端口计数之后输出窗口起点、预约启动时刻和逐端口的名称、生产者实例、最晚提交时刻，再输出计时事件。
 
 `--audit-timeline` 也核对上述预约和绑定。对应的 `edge_process_receipts --stream-timeline` 在预约时刻后追加完成时刻，在每个端口最晚提交时刻后追加实际发布时刻，均为同一逻辑时钟的微秒数，缺失为 −1。未启动且错槽时，完成列记录工作线程发现过期的时刻。若派发前已过期则没有工作线程回执。原有输出格式保持不变。

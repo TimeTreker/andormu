@@ -2315,12 +2315,38 @@ with TemporaryDirectory() as tmp:
         swapped = dict(inputs, a_binary=new, b_binary=old)
         reverse = dict(batch, inputs=swapped)
         (second / "results.json").write_text(json.dumps(reverse))
-        rows = stream_orders.compare(root, second, binaries)["results"]
+        paired = stream_orders.compare(root, second, binaries)
+        rows = paired["results"]
         assert len(rows) == 6 and {row["binary"] for row in rows} == {old, new}
         for row in rows:
             for consumer in ("b", "c"):
                 assert row["missing_roots"][consumer] == {"a": 4}
                 assert row["nodes"][consumer]["missing"] == 4
+        assert not stream_orders.check_loss(paired, "a", ["b", "c"])["regressions"]
+        for names in ([], ["absent"], ["a"], ["b", "b"]):
+            try:
+                stream_orders.check_loss(paired, "a", names)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("invalid loss check accepted")
+        # A different failure can hide missing input. Check completion too.
+        trial = json.loads(json.dumps(paired))
+        for row in trial["results"]:
+            row["nodes"]["c"]["tasks"] += 1
+            row["nodes"]["c"]["completed"] += 1
+        after = next(x for x in trial["results"] if x["load"] == 0 and x["binary"] == new)
+        after["missing_roots"]["c"]["a"] -= 1
+        after["nodes"]["c"]["missing"] -= 1
+        after["nodes"]["c"]["completed"] -= 1
+        regressions = stream_orders.check_loss(trial, "a", ["b", "c"])["regressions"]
+        assert len(regressions) == 1 and regressions[0]["metric"] == "uncompleted"
+        assert regressions[0]["node"] == "c" and regressions[0]["load"] == 0
+        after["nodes"]["c"]["completed"] += 1
+        after["nodes"]["b"]["absent_ports"] += 1
+        after["nodes"]["a"]["absent_ports"] += 1
+        assert [item["metric"] for item in stream_orders.check_loss(
+            trial, "a", ["c"])["regressions"]] == ["absent_ports"]
         edited = json.loads(json.dumps(reverse))
         edited["groups"][0]["missing_roots"]["c"] = {"b": 2}
         for changes, paths in ((reverse, None), (reverse, binaries[::-1]), (batch, binaries),
