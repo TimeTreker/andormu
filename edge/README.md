@@ -38,6 +38,8 @@ Append `--progress` to the qualification command for live retirement and failure
 
 Use [the C++17 SDK](docs/OPERATORS.zh-CN.md#独立构建与线程部署) to register your own operators and link `AndormuEdge::sdk`. The [counter application](applications/counter) runs the same DAG with [one worker](applications/counter/shared.yaml) or [two workers](applications/counter/split.yaml). Only the deployment changes. The [Mock adapter](applications/mock) and autonomous driving profiles are separate consumers of the runtime.
 
+The [Linux CPU service supervisor](docs/STREAM_SERVICE.zh-CN.md) runs registered stateful operators across Master replacements. The [SDK-only recovery test](tests/stream_service.cpp) checks cross-process state and input continuity without the Mock host.
+
 ## Build and run
 
 Use `--events` on `edge_dag qualify` for live JSONL timing warnings and errors on stderr. The [CPU timing observer](docs/CPU_EXEC.zh-CN.md) can flag an overdue callback while it is still running. The scheduler drains the callback and discards its expired output.

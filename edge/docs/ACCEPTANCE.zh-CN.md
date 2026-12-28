@@ -1050,6 +1050,10 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 [SDK 独立测试](../tests/stream_service.cpp) 使用两个进程和相差一拍的输入，在有对账器及无对账器两种模式下分别改变恢复点的八个字段。错误观察、首次启动携带恢复点和已经被替代的恢复点均被拒绝。正确恢复时检查节点计数和跨窗载荷的采样时刻。Release 的 `stream_expected` 通过。接口与信任边界见[算子恢复](OPERATORS.zh-CN.md#固定监督器确认的恢复点)。
 
+### 有状态服务连续接续
+
+[监督器](STREAM_SERVICE.zh-CN.md)在 Linux 专用进程中管理多进程 CPU DAG。使用两条独立进程通道、每窗 600 ms、每拍 300 ms 的测试图，分别验证原始边界和提前 10 ms 的内部边界。每组主动终止两个测试 Master，五个绝对窗号各出现一次，累计 19 个任务，最后的租约记录、版本及下个边界匹配，未遗留可等待子进程。两项 Release 测试通过。本项没有使用应用配置，不能推断 100 ms 应用接管时延。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

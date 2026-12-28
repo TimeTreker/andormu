@@ -1,4 +1,7 @@
-#include "andormu/edge/deployment.hpp"
+#include "andormu/edge/stream_service.hpp"
+#include <sys/prctl.h>
+#include <csignal>
+#include <cerrno>
 #include "recovery_fixture.hpp"
 
 #include <string_view>
@@ -92,10 +95,50 @@ void expected(bool guarded) {
     const auto after = inspect_stream_checkpoint(d.path);
     CHECK(after && after->previous==second && after->next_begin_us==2*dag.window_us);
 }
+void service(bool shifted) {
+    Directory d;
+    auto processes = layout;
+    if (shifted) processes.handoff_advance_us = 10000;
+    StreamServiceOptions opts{{d.path,"sequence-v1"},2};
+    opts.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
+        return p.previous.epoch==30 || p.previous.epoch==31;
+    };
+    const auto log = d.path+"/windows";
+    opts.retired = [&](Time index,const DeploymentReport& frame) {
+        const auto id = frame.runtime.domains.begin()->second.slice.run;
+        std::ofstream(log,std::ios::app) << index << ' ' << id.epoch << ' ' << id.version << '\n';
+        if (index==0 || index==2) raise(SIGKILL);
+        return true;
+    };
+    int before = 0, after = 0;
+    CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&before));
+    auto result = supervise_stream(dag,registry(),processes,first,5,codec,opts);
+    if (const auto* error = std::get_if<Diagnostic>(&result))
+        std::cerr << error->task << " " << error->detail << '\n';
+    CHECK(std::holds_alternative<StreamServiceReport>(result));
+    auto& report = std::get<StreamServiceReport>(result);
+    CHECK(report.windows==5 && report.restarts==2 && report.tasks==19 && !report.requested_stop);
+    CHECK(report.last && report.last==inspect_stream_checkpoint(d.path));
+    const RunId final{13,22,32,2};
+    CHECK(report.last->previous==final && report.last->next_begin_us==5*dag.window_us);
+    // Absolute window indices survive version resets in replacement Masters.
+    std::ifstream records(log);
+    std::string contents{std::istreambuf_iterator<char>(records),{}};
+    CHECK(contents=="0 30 1\n1 31 1\n2 31 2\n3 32 1\n4 32 2\n");
+    CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&after) && before==after);
+    int status;
+    CHECK(waitpid(-1,&status,WNOHANG)==-1 && errno==ECHILD);
+}
 }  // namespace
 
 int main(int argc,char** argv) {
-    CHECK(argc==2 && std::string_view(argv[1])=="--expected");
-    expected(false);
-    expected(true);
+    CHECK(argc==2);
+    if (std::string_view(argv[1])=="--expected") {
+        expected(false);
+        expected(true);
+    } else {
+        CHECK(std::string_view(argv[1])=="--service");
+        service(false);
+        service(true);
+    }
 }
