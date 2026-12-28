@@ -137,16 +137,25 @@ def check_standby_intent(result, gap):
     if "standby_intent" not in result:
         return
     marker = result["standby_intent"]
-    if (not isinstance(marker, dict) or set(marker) != {*INTENT_OFFSETS, "directory_activity"} or
-            any(type(marker[k]) is not int for k in INTENT_OFFSETS) or
+    rewrite = isinstance(marker, dict) and marker.get("mode") == "rewrite_4k"
+    offsets = INTENT_OFFSETS[:3] if rewrite else INTENT_OFFSETS
+    if (not isinstance(marker, dict) or set(marker) != {*offsets, "mode" if rewrite else "directory_activity"} or
+            any(type(marker[k]) is not int for k in offsets) or
             any(type(result.get(k)) is not int for k in
                 ("verify_us", "restore_us", "release_slack_us", "intent_us"))):
         raise ValueError("invalid standby intent offsets")
-    a, b, close, rename, renamed, start, end = (marker[k] for k in INTENT_OFFSETS)
-    if (not ((a == b == -1) or 0 <= a <= b <= close) or
-            not 0 <= close <= rename <= renamed <= start <= end <= result["intent_us"] or
+    a, b, close = (marker[k] for k in INTENT_OFFSETS[:3])
+    if (not 0 <= close <= result["intent_us"] or
             min(result["verify_us"], result["restore_us"]) < 0 or
             gap + result["verify_us"] + result["restore_us"] >= result["release_slack_us"]):
+        raise ValueError("inconsistent standby intent interval")
+    if rewrite:
+        if not 0 <= a <= b <= close:
+            raise ValueError("inconsistent standby rewrite barrier")
+        return
+    rename, renamed, start, end = (marker[k] for k in INTENT_OFFSETS[3:])
+    if (not ((a == b == -1) or 0 <= a <= b <= close) or
+            not close <= rename <= renamed <= start <= end <= result["intent_us"]):
         raise ValueError("inconsistent standby intent interval")
     check_activity(marker["directory_activity"], end - start)
 
@@ -521,6 +530,10 @@ def validate_trace(result, stderr, mode):
                                                  events=int(fields[3]), incomplete=int(fields[4]))
             else:
                 raise ValueError("invalid standby rejection")
+        if fields and fields[0] == "standby_rewrite_us":
+            if "standby_intent" in result or len(fields) != 4:
+                raise ValueError("invalid standby rewrite fields")
+            result["standby_intent"] = dict(zip(INTENT_OFFSETS[:3], map(int, fields[1:])), mode="rewrite_4k")
         if fields and fields[0] == "standby_intent_us":
             if "standby_intent" in result or len(fields) != len(INTENT_OFFSETS) + 4:
                 raise ValueError("invalid standby intent fields")

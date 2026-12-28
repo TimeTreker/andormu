@@ -98,6 +98,12 @@ void launch(Fault fault) {
 
 int main() {
     const std::string one = "{x: [io,cpu]}";
+    const auto rewrite = one+"\n  checkpoint_reserve_bytes: 4096\n  checkpoint_io: sealed_4k\n  standby_intent: ";
+    CHECK(std::get<ProcessLayout>(parse(rewrite+"rewrite_4k")).standby_rewrite_4k);
+    CHECK(!std::get<ProcessLayout>(parse(rewrite+"replace")).standby_rewrite_4k);
+    for (auto bad : {rewrite+"unrecognized",one+"\n  standby_intent: rewrite_4k",
+                     rewrite+"rewrite_4k\n  standby_directory_sync: on_commit\n  standby_image_sync: on_commit"})
+        CHECK(std::holds_alternative<Diagnostic>(parse(bad)));
     const auto process_masks = one+"\n  process_cpus: ";
     CHECK(std::get<ProcessLayout>(parse(process_masks+"{x: [1,2]}")).process_cpus.at("x").size()==2);
     for (auto bad : {"{}", "{other: [1]}", "{x: []}", "{x: [1,1]}", "{x: [1], x: [2]}",

@@ -117,6 +117,9 @@ public:
     // Consume at most one pinned page barrier. A missing or changed image
     // still needs fdatasync on the descriptor opened under the lease.
     ipc::Packet load_promoted_page(ipc::Packet scratch = {},SyncTimes::Span* image=nullptr);
+    // Opt-in hot takeover only. Pin the fully synced, leased image through
+    // restore. Only the exact next in-flight marker may replace this cut.
+    ipc::Packet load_for_rewrite(RunId,ipc::Packet scratch = {},SyncTimes::Span* image=nullptr);
     bool promote(PromotionTimes* = nullptr);
     ~DurableFile();
     DurableFile(const DurableFile&) = delete;
@@ -135,7 +138,14 @@ private:
     static std::unique_ptr<DurableFile> acquire(const std::string& directory,Access access,
                                               std::optional<std::uint64_t> volume);
     bool qualified() const;
-    ipc::Packet load_impl(std::size_t,const std::string&,ipc::Packet,bool,int synced_pin,SyncTimes::Span*) const;
+    bool rewrite_marker(const ipc::wire::Writer&,SyncTimes*);
+    bool promoted_ = false;
+    struct RewritePage {
+        int fd = -1;
+        ipc::Packet before;
+    } rewrite_;
+    ipc::Packet load_impl(std::size_t,const std::string&,ipc::Packet,bool,int synced_pin,SyncTimes::Span*,
+                          RewritePage* hold=nullptr) const;
     bool pin_image(int& slot);
     bool seal_window(const ipc::wire::Writer&,SyncTimes*,const SealHint&);
     bool marker_window_ = false, pending_intent_ = false;

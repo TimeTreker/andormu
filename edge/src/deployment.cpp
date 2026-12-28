@@ -192,6 +192,8 @@ std::optional<Diagnostic> placement(const Dag& dag,const ProcessLayout& layout) 
         return Diagnostic{Error::InvalidProgram,{},"during_release requires serial commit barriers"};
     if (layout.parallel_standby_sync && !layout.standby_image_presync)
         return Diagnostic{Error::InvalidProgram,{},"parallel standby sync requires image presync"};
+    if (layout.standby_rewrite_4k && (!layout.checkpoint_sealed_4k || layout.standby_image_presync))
+        return Diagnostic{Error::InvalidProgram,{},"standby rewrite requires sealed_4k and image sync on promotion"};
     if (layout.standby_image_presync && !(layout.standby_presync && layout.checkpoint_sealed_4k))
         return Diagnostic{Error::InvalidProgram,{},"standby image presync requires sealed_4k and directory presync"};
     if (layout.direct_intent_prewrite && (!layout.checkpoint_sealed_4k || layout.paired_intent_prewrite))
@@ -1415,7 +1417,7 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "checkpoint_stage_cycle_us","checkpoint_reserve_bytes","checkpoint_poll_us","checkpoint_planner","checkpoint_lanes",
                             "checkpoint_worker_planner","checkpoint_reply_poll_us",
                             "restore_poll_us","restore_reply_poll_us","restore_wait_cpus","checkpoint_io","interior_poll_us",
-                            "standby_directory_sync","standby_image_sync","standby_sync_order",
+                            "standby_directory_sync","standby_image_sync","standby_sync_order","standby_intent",
                             "stream_prepare_poll_us","stream_prepare_lead_us","stream_prepare_poll_processes",
                             "stream_load_poll_us","stream_load_poll_processes","stream_stop_poll_us","stream_master_cpu","stream_ready_poll_us",
                             "stream_ready_poll_start","stream_register_poll_us","stream_register_poll_start",
@@ -1426,6 +1428,12 @@ Result<ProcessLayout> load_processes(const Dag& dag,std::istream& in) {
                             "receipt_mailbox_release","peer_mailbox_release","stream_peer_timer_lane","intent_link","intent_prewrite",
                             "interior_poll_lanes","interior_poll_scope","intent_poll_us","intent_poll_mode","intent_wake","intent_poll_start",
                             "stream_receipt_wake","receipt_timer_lead_us","receipt_timer_spin_us","stream_wake_pair_mode"});
+        if (auto intent = doc["spec"]["standby_intent"]) {
+            const auto policy = name(intent);
+            if (policy!="replace" && policy!="rewrite_4k")
+                return Diagnostic{Error::InvalidProgram,{},"unknown standby_intent"};
+            layout.standby_rewrite_4k = policy=="rewrite_4k";
+        }
         if (auto sync = doc["spec"]["standby_directory_sync"]) {
             const auto policy = name(sync);
             if (policy!="on_commit" && policy!="on_promotion")

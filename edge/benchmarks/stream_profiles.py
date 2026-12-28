@@ -117,11 +117,13 @@ def profile(rows, sync_threshold_us=2000):
         if saves and "seal" in saves[-1]:
             costs["seal_sync_us"].append(saves[-1]["seal"]["elapsed_us"])
         intent = row.get("standby_intent")
-        if intent and intent["directory_begin_us"] >= 0 and intent["directory_end_us"] >= 0:
+        if intent and intent.get("mode") == "rewrite_4k":
+            costs["intent_rewrite_sync_us"].append(intent["file_end_us"] - intent["file_begin_us"])
+        elif intent and intent["directory_begin_us"] >= 0 and intent["directory_end_us"] >= 0:
             costs["intent_directory_us"].append(intent["directory_end_us"] - intent["directory_begin_us"])
     # Count spikes at the last committed cut, including rejected promotions.
     # Report the denominator per barrier. Directory sync may never be reached.
-    barriers = ("prewrite_sync_us", "file_sync_us", "seal_sync_us", "intent_directory_us",
+    barriers = ("prewrite_sync_us", "file_sync_us", "seal_sync_us", "intent_directory_us", "intent_rewrite_sync_us",
                 "presync_image_us", "presync_directory_us", "load_image_us")
     spikes = {k: dict(observed=len(costs[k]), at_least=sum(v >= sync_threshold_us for v in costs[k]))
               for k in barriers if k in costs}

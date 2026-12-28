@@ -262,6 +262,7 @@ std::uint64_t configuration(const Dag& dag,const ProcessLayout& layout) {
     if (layout.prelink_intent) h.add("prelink-sealed-intent");
     if (layout.paired_intent_prewrite) h.add("paired-sealed-intent-prewrite");
     if (layout.direct_intent_prewrite) h.add("direct-sealed-intent-prewrite");
+    if (layout.standby_rewrite_4k) h.add("standby-intent-rewrite-4k");
     if (layout.standby_presync) h.add("standby-directory-on-commit");
     if (layout.standby_image_presync) h.add("standby-image-on-commit");
     if (layout.parallel_standby_sync) h.add("standby-parallel-barriers");
@@ -351,6 +352,7 @@ bool StreamCut::open(const StreamCheckpoint& options,const Dag& dag,const Proces
     precreate = layout.checkpoint_precreate;
     sealed = layout.checkpoint_sealed_4k;
     presync_page = layout.standby_image_presync;
+    rewrite_page = layout.standby_rewrite_4k;
     prelink_intent = layout.prelink_intent;
     paired_intent_prewrite = layout.paired_intent_prewrite;
     direct_intent_prewrite = layout.direct_intent_prewrite;
@@ -460,8 +462,12 @@ bool StreamCut::recover(const StreamCheckpoint& options,const Dag& dag,const Pro
                         TakeoverTrace* trace) {
     SyncTimes::Span image;
     auto* timing = trace ? &image : nullptr;
-    const auto bytes = hot && presync_page ? file->load_promoted_page(std::move(load_buffer),timing)
-                                          : file->load(DurableFile::limit,{},std::move(load_buffer),sealed,timing);
+    auto load = [&] {
+        if (hot && rewrite_page) return file->load_for_rewrite(run,std::move(load_buffer),timing);
+        if (hot && presync_page) return file->load_promoted_page(std::move(load_buffer),timing);
+        return file->load(DurableFile::limit,{},std::move(load_buffer),sealed,timing);
+    };
+    const auto bytes = load();
     if (trace && !bytes.empty()) {
         trace->load_image_begin = image.begin;
         trace->load_image_end = image.end;
@@ -651,7 +657,7 @@ static ipc::wire::Writer intent(RunId run,bool sealed) {
 bool StreamCut::stage_intent(RunId run) {
     if (!standby || prepared_intent) return false;
     prepared_intent.emplace(run,intent(run,sealed));
-    if (!file->prewrite(prepared_intent->second,direct_intent_prewrite)) return false;
+    if (!rewrite_page && !file->prewrite(prepared_intent->second,direct_intent_prewrite)) return false;
     for (const auto& process : nodes_by_process) frames.try_emplace(process.first,run);
     // Fault in private pages after fork, before Ready. Never read the image
     // before promotion. Larger records still use the normal bounded resize.
@@ -681,7 +687,7 @@ bool StreamCut::begin(RunId run,SyncTimes* times) {
     // Destroy the previous restore point before any new work is permitted.
     // An interrupted, potentially effectful window must never be replayed.
     // Consume a staged marker once, after seal or promotion. DurableFile
-    // still compares every byte and enforces ownership and directory sync.
+    // still compares every byte and enforces ownership and the applicable barrier.
     if (prepared_intent) {
         if (standby || !(prepared_intent->first==run) ||
             !file->save(prepared_intent->second,times,defer_checkpoint_reclaim)) return false;

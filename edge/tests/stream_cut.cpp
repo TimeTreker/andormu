@@ -734,7 +734,7 @@ void advanced_boundary(std::size_t reserve=0,bool guarded=false,bool direct=fals
     CHECK(ticks(dir)=="0\n1\n2\n3\n4\n5\n");
 }
 
-void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concurrent=false,bool placed=false) {
+void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concurrent=false,bool placed=false,bool rewrite=false) {
     Directory dir;
     auto groups = layout;
     if (placed) {
@@ -750,6 +750,11 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concur
         groups.standby_image_presync = true;
         groups.parallel_standby_sync = reply.has_value();
         groups.standby_sync_during_release = concurrent;
+        groups.checkpoint_sealed_4k = true;
+        groups.checkpoint_reserve_bytes = 4096;
+    }
+    if (rewrite) {
+        groups.standby_rewrite_4k = true;
         groups.checkpoint_sealed_4k = true;
         groups.checkpoint_reserve_bytes = 4096;
     }
@@ -937,7 +942,10 @@ void hot_standby(Time restore_poll_us=0,std::optional<Time> reply={},bool concur
     const auto& marker = trace.intent;
     CHECK((!marker.file_begin && !marker.file_end) ||
           (marker.file_begin>=trace.restored && marker.file_end>=marker.file_begin));
-    CHECK(marker.closing>=std::max(trace.restored,marker.file_end) &&
+    if (rewrite) {
+        CHECK(marker.file_begin && marker.file_end<=marker.closing && marker.closing<=trace.durable);
+        CHECK(!marker.renaming && !marker.renamed && !marker.directory_begin && !marker.directory_end);
+    } else CHECK(marker.closing>=std::max(trace.restored,marker.file_end) &&
           marker.closing<=marker.renaming && marker.renaming<=marker.renamed &&
           marker.renamed<=marker.directory_begin && marker.directory_begin<=marker.directory_end &&
           marker.directory_end<=trace.durable);
@@ -987,6 +995,9 @@ void dispatcher_preview(bool only=false) {
     changed.stream_receipt_lane.clear();
     changed.stream_receipt_lanes = {"writer"};
     CHECK(accepts(changed));
+    changed.standby_rewrite_4k = true;
+    CHECK(!accepts(changed));
+    changed.standby_rewrite_4k = false;
     changed.direct_intent_prewrite = true;
     CHECK(!accepts(changed));
     changed.direct_intent_prewrite = false;
@@ -1774,6 +1785,7 @@ int main(int argc,char** argv) {
         return 0;
     }
     if (argc==2 && std::string_view(argv[1])=="--restore-reply") {
+        hot_standby(0,{},false,false,true);
         hot_standby(0,1000);
         hot_standby(1000,0);
         return 0;

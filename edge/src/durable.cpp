@@ -52,7 +52,7 @@ bool transfer(int fd,std::uint8_t* bytes,std::size_t size,bool writing) {
 bool transfer(int fd,ipc::Packet& bytes,bool writing) {
     return transfer(fd,bytes.data(),bytes.size(),writing);
 }
-// The staged inode is always private. Never retry an unaligned suffix
+// Never retry an unaligned suffix
 // or publish after a short direct write. A full write still needs sync.
 bool direct_page(int fd,const ipc::Packet* bytes=nullptr) {
     alignas(DurableFile::direct_bytes) std::uint8_t page[DurableFile::direct_bytes]{};
@@ -463,6 +463,7 @@ bool DurableFile::promote(PromotionTimes* times) {
         times->synced = reuse ? times->syncing : now();
     }
     standby_path_.clear();
+    promoted_ = true;
     failed_ = false;
     return true;
 }
@@ -507,6 +508,7 @@ std::unique_ptr<DurableFile> DurableFile::acquire(const std::string& directory,A
 }
 
 DurableFile::~DurableFile() {
+    if (rewrite_.fd>=0) ::close(rewrite_.fd);
     if (synchronized_image_>=0) ::close(synchronized_image_);
     if (retired_checkpoint_>=0) ::close(retired_checkpoint_);
     if (retired_>=0) ::close(retired_);
@@ -521,6 +523,7 @@ bool DurableFile::owned() const { return !failed_ && standby_path_.empty() && ow
 bool DurableFile::save(const ipc::wire::Writer& record,SyncTimes* times,bool defer_checkpoint_reclaim) {
     if (stage_!=Stage::Idle || (following_>=0 && prepared_record_.empty()) ||
         (!prepared_record_.empty() && record.bytes!=prepared_record_)) return false;
+    if (rewrite_.fd>=0) return rewrite_marker(record,times);
     // Only an exact, prewritten intent can displace a pinned checkpoint.
     // A standby cannot publish until it has promoted under lease.
     if (defer_checkpoint_reclaim && prepared_>=0 &&
@@ -642,6 +645,64 @@ ipc::Packet DurableFile::load(std::size_t bound,const std::string& previous_boot
     return load_impl(bound,previous_boot,std::move(bytes),sync_image,-1,image);
 }
 
+ipc::Packet DurableFile::load_for_rewrite(RunId run,ipc::Packet bytes,SyncTimes::Span* image) {
+    if (!owned() || !promoted_ || page_synced_ || !run.valid() || stage_!=Stage::Idle ||
+        !prepared_record_.empty() || rewrite_.fd>=0) return {};
+    promoted_ = false;
+    // Reusing a page precludes borrowing a previous image barrier. Sync and
+    // verify under this lease, then keep the inode pinned until publication.
+    auto payload = load_impl(limit,{},std::move(bytes),true,-1,image,&rewrite_);
+    if (payload.empty() || payload.front()!=0) {
+        failed_ = true;
+        return {};
+    }
+    // A non-page cut has no retained fd. save() will publish the same
+    // marker through a fresh file and directory barrier in that case.
+    prepared_record_ = page_marker(run).bytes;
+    return payload;
+}
+
+bool DurableFile::rewrite_marker(const ipc::wire::Writer& record,SyncTimes* times) {
+    if (times) *times = {};
+    if (!owned() || read_only_ || !record.valid || record.bytes!=prepared_record_) return false;
+    failed_ = true;
+    // No directory mutation here. Recheck both the original bytes and
+    // the still-linked inode after all operators have acknowledged restore.
+    ipc::Packet prior(direct_bytes);
+    const auto marker = envelope(boot_,record);
+    struct stat held{};
+    if (!qualified() || !regular(rewrite_.fd,held) || held.st_size!=static_cast<off_t>(direct_bytes) ||
+        lseek(rewrite_.fd,0,SEEK_SET)!=0 || !transfer(rewrite_.fd,prior,false) || prior!=rewrite_.before)
+        return false;
+    auto current = [&](int fd) {
+        struct stat opened{},named{};
+        return regular(fd,opened) && opened.st_size==held.st_size &&
+               opened.st_dev==held.st_dev && opened.st_ino==held.st_ino &&
+               !fstatat(dir_,"image",&named,AT_SYMLINK_NOFOLLOW) &&
+               named.st_dev==held.st_dev && named.st_ino==held.st_ino;
+    };
+    const int fd = openat(dir_,"image",O_WRONLY|O_DIRECT|flags);
+    if (fd<0) return false;
+    // A failed or torn transfer never grants execution. Do not rename a
+    // fallback over uncertain bytes. The next owner must validate the cut.
+    const bool ok = current(fd) && direct_page(fd,&marker) &&
+                    sync_file(fd,times ? &times->file : nullptr,true,times ? &times->file_span : nullptr) &&
+                    current(fd);
+    if (times) {
+        using namespace std::chrono;
+        times->closing = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+        times->written_bytes = direct_bytes;
+    }
+    if (::close(fd) || !ok) return false;
+    const int pin = rewrite_.fd;
+    rewrite_.fd = -1;
+    if (::close(pin)) return false;
+    prepared_record_.clear();
+    rewrite_.before.clear();
+    failed_ = false;
+    return true;
+}
+
 ipc::Packet DurableFile::load_promoted_page(ipc::Packet bytes,SyncTimes::Span* image) {
     if (image) *image = {};
     if (!owned() || read_only_) return {};
@@ -658,7 +719,8 @@ ipc::Packet DurableFile::load_promoted_page(ipc::Packet bytes,SyncTimes::Span* i
 }
 
 ipc::Packet DurableFile::load_impl(std::size_t bound,const std::string& previous_boot,
-                                  ipc::Packet bytes,bool sync_image,int synced_pin,SyncTimes::Span* image) const {
+                                  ipc::Packet bytes,bool sync_image,int synced_pin,SyncTimes::Span* image,
+                                  RewritePage* hold) const {
     if (image) *image = {};
     if (!owned() || bound>limit || previous_boot==boot_ ||
         (!previous_boot.empty() && previous_boot.size()!=36)) return {};
@@ -687,7 +749,10 @@ ipc::Packet DurableFile::load_impl(std::size_t bound,const std::string& previous
     std::chrono::nanoseconds elapsed;
     const bool ok = (!sync_image || synced || sync_file(fd,image ? &elapsed : nullptr,true,image)) &&
                     transfer(fd,bytes,false);
-    if (::close(fd) || !ok) return {};
+    // Keep the exact descriptor used for sync and checksum verification.
+    // On any parse failure the poisoned owner closes the pin at destruction.
+    if (ok && hold && bytes.size()==direct_bytes) hold->fd = fd;
+    else if (::close(fd) || !ok) return {};
     ipc::wire::Reader r{bytes};
     const auto& expected = previous_boot.empty() ? boot_ : previous_boot;
     if (r.get(4)!=magic || r.string()!=expected) return {};
@@ -699,6 +764,7 @@ ipc::Packet DurableFile::load_impl(std::size_t bound,const std::string& previous
     r.pos += size;
     const auto hash = checksum(bytes,r.pos);
     if (r.get()!=hash || !r.done()) return {};
+    if (hold && hold->fd>=0) hold->before = bytes;
     bytes.resize(begin+size);
     bytes.erase(bytes.begin(),bytes.begin()+begin);
     return bytes;

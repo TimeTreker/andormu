@@ -118,6 +118,8 @@ def crossed_barrier(row, stage):
                              ("closing", "before_close"), ("renaming", "close"),
                              ("renamed", "rename"), ("directory_begin", "before_directory"),
                              ("directory_end", "directory_sync")):
+            if stamp == "renaming" and row["standby_intent"].get("mode") == "rewrite_4k":
+                return "standby_intent_after_rewrite"
             if remaining <= row["standby_intent"][stamp + "_us"]:
                 return "standby_intent_" + phase
         return "standby_intent_after_directory"
@@ -658,7 +660,7 @@ def exit_sample(row):
     # returns and directory sync are endpoints on the original clock.
     # Missing promotion or worker samples must not imply zero latency.
     released = row["release_slack_us"]
-    if marker := row.get("standby_intent"):
+    if (marker := row.get("standby_intent")) and "directory_begin_us" in marker:
         restored = released - row["promotion"]["release_gap_us"] - row["verify_us"] - row["restore_us"]
         begin = restored - marker["directory_begin_us"]
         end = restored - marker["directory_end_us"]
@@ -680,7 +682,7 @@ def exit_sample(row):
             sample[prefix + "_after_master_us"] = current
             slack = released + row["worker_reap_us"] - current
             sample[prefix + "_slack_us"] = slack
-            if marker:
+            if "directory_begin_slack_us" in sample:
                 sample[prefix + "_to_directory_us"] = slack - sample["directory_begin_slack_us"]
             if stops := row.get("worker_stops"):
                 # The inventory is indexed by domain, independent of the
@@ -851,7 +853,7 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                             primary_intents[group[:2] + (h["version"],)].append(margins)
                     path = slack_path(row)
                     points = None
-                    if "standby_intent" in row:
+                    if "directory_begin_us" in row.get("standby_intent", {}):
                         # These points are inside the intent already charged
                         # in elapsed_stats. Keep them out of the main path.
                         marker = row["standby_intent"]
@@ -881,15 +883,21 @@ def summarize(lines, *, timing=False, sync_threshold_us=None, trace_slack=False,
                     costs["before_close"].append(marker["closing_us"])
                     if marker["file_begin_us"] >= 0:
                         costs["file"].append(marker["file_end_us"] - marker["file_begin_us"])
-                    costs["close"].append(marker["renaming_us"] - marker["closing_us"])
-                    costs["rename"].append(marker["renamed_us"] - marker["renaming_us"])
-                    costs["directory"].append(marker["directory_end_us"] - marker["directory_begin_us"])
+                    rewrite = marker.get("mode") == "rewrite_4k"
+                    if rewrite:
+                        costs["rewrite_to_sync"].append(marker["file_begin_us"])
+                        costs["after_rewrite_sync"].append(row["intent_us"] - marker["file_end_us"])
+                    else:
+                        costs["close"].append(marker["renaming_us"] - marker["closing_us"])
+                        costs["rename"].append(marker["renamed_us"] - marker["renaming_us"])
+                        costs["directory"].append(marker["directory_end_us"] - marker["directory_begin_us"])
                     if "standby_grant" in row:
                         grant = row["standby_grant"]
                         costs["after_intent"].append(grant["after_intent_us"])
                         costs["guard_to_check"].append(grant["guard_to_check_us"])
-                        costs["directory_end_to_check"].append(
-                            row["intent_us"] - marker["directory_end_us"] +
+                        barrier = "file_end" if rewrite else "directory_end"
+                        costs[barrier + "_to_check"].append(
+                            row["intent_us"] - marker[barrier + "_us"] +
                             grant["after_intent_us"] + grant["guard_to_check_us"])
                 for version, target, file, directory in checkpoint_sync(row, tags.get("cut_mode", mode)):
                     group = (row.get("side", "single"), row.get("layout", "a"), version, target)

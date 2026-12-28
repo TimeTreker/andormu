@@ -764,11 +764,18 @@ int main(int argc,char** argv) {
             if (trace.durable) {
                 const auto& m = trace.intent;
                 CHECK(trace.restored && m.closing>=trace.restored && m.directory_end<=trace.durable);
-                std::cerr << "standby_intent_us";
-                for (auto stamp : {m.file_begin,m.file_end,m.closing,m.renaming,m.renamed,
-                                   m.directory_begin,m.directory_end})
-                    std::cerr << ' ' << elapsed(trace.restored,stamp);
-                std::cerr << ' ' << m.directory_activity << '\n';
+                if (!m.directory_end) {
+                    CHECK(layout.standby_rewrite_4k && m.file_begin && m.file_end &&
+                          !m.renaming && !m.renamed && !m.directory_begin);
+                    std::cerr << "standby_rewrite_us " << m.file_begin-trace.restored << ' '
+                              << m.file_end-trace.restored << ' ' << m.closing-trace.restored << '\n';
+                } else {
+                    std::cerr << "standby_intent_us";
+                    for (auto stamp : {m.file_begin,m.file_end,m.closing,m.renaming,m.renamed,
+                                       m.directory_begin,m.directory_end})
+                        std::cerr << ' ' << elapsed(trace.restored,stamp);
+                    std::cerr << ' ' << m.directory_activity << '\n';
+                }
                 if (trace.first_check) {
                     CHECK(trace.durable<=trace.guard_ready && trace.guard_ready<=trace.first_check);
                     std::cerr << "standby_grant_us " << trace.guard_ready-trace.durable << ' '

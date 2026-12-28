@@ -1492,6 +1492,23 @@ class Takeover(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_trace(parse(self.sample, 0, 80), log + "standby_reject activation 1", "hot")
 
+    def test_standby_rewrite(self):
+        trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
+        row = dict(parse(self.sample, 0, 80), index=0, exit=0)
+        validate_trace(row, trace + "standby_rewrite_us 5 85 105\n", "hot")
+        header = dict(rounds=1, max_first_start_us=80, mode="hot", sha256={})
+        totals = dict(counts=dict(resumed=1), passed=1, checks_pass=True)
+        report, = summarize(map(json.dumps, (header, row, totals)), timing=True, exits=True,
+                            sync_threshold_us=60, trace_slack=True)
+        costs, = report["standby_intent_latency"]
+        self.assertIn("file", costs)
+        self.assertNotIn("directory", costs)
+        self.assertNotIn("rename", costs)
+        for bad in ("-1 -1 105", "8 7 105", "5 85 80", "5 85 10000", "5 85",
+                    "5 85 105\nstandby_intent_us -1 -1 10 20 30 35 105 11034 2 1"):
+            with self.assertRaises(ValueError):
+                validate_trace(parse(self.sample, 0, 80), trace + "standby_rewrite_us " + bad, "hot")
+
     def test_standby_intent(self):
         trace = "reap_us 90 1100 310\npromotion_us -1 5 10 20 140 25\n"
         marker = "standby_intent_us -1 -1 10 20 30 35 105 11034 2 1\n"

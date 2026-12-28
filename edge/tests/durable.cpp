@@ -446,6 +446,67 @@ void direct_intent() {
     }
 }
 
+void takeover_rewrite() {
+    using detail::DurableFile;
+    ipc::wire::Writer cut;
+    cut.string("cpu-cut-3");
+    cut.bytes.resize(DurableFile::direct_bytes-DurableFile::envelope_bytes,17);
+    const auto active = DurableFile::page_marker(next);
+    enum class Case { Success, Changed, Replaced, Oversize, Short, Sync };
+    for (auto test : {Case::Success,Case::Changed,Case::Replaced,Case::Oversize,Case::Short,Case::Sync}) {
+#ifndef EDGE_TEST_IO_ERRORS
+        if (test==Case::Short || test==Case::Sync) continue;
+#endif
+        Directory dir;
+        auto old = DurableFile::open(dir.path,true);
+        auto prior = cut;
+        if (test==Case::Oversize) prior.bytes.push_back(1);
+        CHECK(old && old->save(prior));
+        auto standby = DurableFile::standby(dir.path);
+        CHECK(standby && standby->load_for_rewrite(next).empty() && !standby->promote());
+        old.reset();
+        CHECK(standby->promote());
+        detail::SyncTimes::Span synced;
+        CHECK(standby->load_for_rewrite(next,{},&synced)==prior.bytes && synced.begin);
+        CHECK(standby->load_for_rewrite(next).empty());
+        CHECK(!standby->save(DurableFile::page_marker(anchor)) && standby->load()==prior.bytes);
+        const auto path = dir.path+"/image";
+        struct stat before{},after{};
+        CHECK(!stat(path.c_str(),&before));
+        if (test==Case::Changed) {
+            std::fstream file(path,std::ios::binary|std::ios::in|std::ios::out);
+            CHECK(file.seekp(600).put('x'));
+        } else if (test==Case::Replaced) {
+            CHECK(!rename(path.c_str(),(dir.path+"/old").c_str()));
+            CHECK(std::filesystem::copy_file(dir.path+"/old",path));
+        }
+#ifdef EDGE_TEST_IO_ERRORS
+        if (test==Case::Short) armed = Fault::ShortPage;
+        if (test==Case::Sync) armed = Fault::FileSync;
+#endif
+        detail::SyncTimes t;
+        const bool saved = standby->save(active,&t);
+#ifdef EDGE_TEST_IO_ERRORS
+        CHECK(armed==Fault::None);
+#endif
+        if (test!=Case::Success && test!=Case::Oversize) {
+            CHECK(!saved && !standby->owned() && !standby->save(active));
+            standby.reset();
+            auto inspect = DurableFile::inspect(dir.path);
+            CHECK(inspect);
+            if (test==Case::Replaced || test==Case::Short) CHECK(inspect->load()==prior.bytes);
+            if (test==Case::Changed) CHECK(inspect->load().empty());
+            if (test==Case::Sync) CHECK(inspect->load()==active.bytes);
+            continue;
+        }
+        CHECK(saved && standby->load()==active.bytes && !stat(path.c_str(),&after));
+        CHECK(t.file_span.begin && t.file_span.end<=t.closing);
+        if (test==Case::Success) {
+            CHECK(before.st_ino==after.st_ino && !t.renaming && !t.directory_span.begin);
+        } else CHECK(before.st_ino!=after.st_ino && t.renaming && t.directory_span.begin);
+    }
+}
+
 void sealed_window() {
     using detail::DurableFile;
     constexpr auto size = DurableFile::direct_bytes-DurableFile::envelope_bytes;
@@ -829,6 +890,7 @@ int main() {
     direct_intent();
     precreated_window();
     paired_markers();
+    takeover_rewrite();
     sealed_window();
     linked_intent();
     failed_reclaim();

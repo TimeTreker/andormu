@@ -41,7 +41,7 @@ class StreamCut {
     // One expected marker, built before publication for both owner paths.
     std::optional<std::pair<RunId,ipc::wire::Writer>> prepared_intent;
     bool standby = false;
-    bool presync_page = false;
+    bool presync_page = false, rewrite_page = false;
     // An exact wire prefix per carried generation. Build once while the
     // primary runs, then compare against the leased image in canonical order.
     struct Carry {
