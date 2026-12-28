@@ -1016,6 +1016,10 @@ Release 的 stream、deployment、cpu_schedule 均通过。新用例分别在启
 
 [构建边界](OPERATORS.zh-CN.md)由 `AndormuEdge::sdk` 和独立的 `andormu_edge_mock` 两个目标实现。应用目标可单向依赖 SDK，核心和跨进程交换均不引用测试载荷。Mock 配置加载、绑定、注册和编码沿用原实现。Release 首组 9 项测试通过，涵盖算子、检查点和交换。移出压测配置后另测 CLI 入口并核验核心静态库符号。现有 Mock 客户端需改链接目标，通用客户端可继续链接 `andormu_edge_dag`。
 
+### 独立应用与线程部署里程碑
+
+仅构建通用 DAG 目标，安装后移动前缀，再从源码树外经 `find_package` 构建[独立应用](OPERATORS.zh-CN.md#独立构建与线程部署)。最终链接使用安装后的两个 Edge 静态库和 yaml-cpp，安装目录不含 Mock 与 Trial 头文件。两种部署的[同一测试](../applications/counter/verify.cmake)连续 5/5 通过，每次分别执行三窗并比较回调线程 ID 与输出。将倍增算子改成未注册名称会在无输出时拒绝。此项关闭 C++17 主机应用接入与线程部署验证。多进程性能、动态插件装载和目标设备时限不在本项结论内。
+
 ## 本机样本
 
 Release，CPU 12–19，原 100 ms 自动驾驶 Mock，未固定背景负载。单次 [20 窗计时](../review/acceptance-timing.jsonl) 完成 1,443/1,592，15 条丢弃事件，134 个任务缺输入，共 149 个未完成，standard 允许 1 个，严格和 standard 均未过。[独立恢复记录](../review/acceptance-recovery.jsonl) 中 standard 两轮 4/4 达标（101,972–153,563 µs），恢复后严格计时 1/4。fast 另两轮 0/4 达标（132,593–152,402 µs），严格计时 2/4。两组均为单次进程故障。

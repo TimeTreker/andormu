@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+  project(edge_counter LANGUAGES CXX)
+  find_package(AndormuEdge CONFIG REQUIRED)
+  include(CTest)
+endif()
+add_executable(edge_counter main.cpp)
+target_link_libraries(edge_counter PRIVATE AndormuEdge::sdk)
+if(BUILD_TESTING)
+  add_test(NAME sdk_placement COMMAND ${CMAKE_COMMAND}
+    -Dapp=$<TARGET_FILE:edge_counter> -P ${CMAKE_CURRENT_SOURCE_DIR}/verify.cmake)
+  set_tests_properties(sdk_placement PROPERTIES TIMEOUT 10)
+endif()

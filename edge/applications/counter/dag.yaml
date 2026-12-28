@@ -1,0 +1,22 @@
+apiVersion: andormu.edge/v1
+kind: DAG
+name: counter
+revision: 1
+spec:
+  nodes:
+    source:
+      operator: counter.next
+      source: true
+      period: 100000
+      budget: 35000
+      deadline: 40000
+      output: Reading.v1
+    scale:
+      operator: counter.double
+      period: 100000
+      phase: 45000
+      budget: 35000
+      deadline: 45000
+      inputs:
+        sample: {from: source, type: Reading.v1, max_age: 90000}
+      output: Result.v1

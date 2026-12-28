@@ -1,0 +1,9 @@
+apiVersion: andormu.edge/v1
+kind: Deployment
+name: counter
+revision: 1
+spec:
+  clock_epoch: 1
+  calibration: 1
+  window_us: 100000
+  lanes: {source: pipeline, scale: transform}

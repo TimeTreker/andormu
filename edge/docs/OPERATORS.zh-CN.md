@@ -2,6 +2,44 @@
 
 [接口](../include/andormu/edge/operators.hpp) · [可编译示例和故障测试](../tests/operators.cpp) · [Mock 适配器](../applications/mock/registry.cpp)
 
+## 独立构建与线程部署
+
+[计数应用](../applications/counter/main.cpp)通过 SDK 注册计数器和倍增器。两次运行使用同一可执行文件和[拓扑](../applications/counter/dag.yaml)。[共享部署](../applications/counter/shared.yaml)把两个节点放在同一条 lane 上。[分开部署](../applications/counter/split.yaml)只改第二个节点的 lane。每个窗口都从回调取得两个实际线程 ID，核对三个窗口的输出为 2、4、6。
+
+```mermaid
+flowchart TB
+    app["应用 · 数据类型和算子工厂"] --> sdk["C++ SDK · OperatorRegistry"]
+    graph["DAG · 端口和依赖"] --> runtime["运行时 · 验证、调度和生命周期"]
+    sdk --> runtime
+    layout["Deployment · 节点到 lane"] --> runtime
+    runtime --> shared["共享部署 · 一个执行线程"]
+    runtime --> split["分开部署 · 两个执行线程"]
+    shared --> single["线程 A · 计数 → 倍增"]
+    split --> source["线程 A · 计数"]
+    source -->|只读输入| sink["线程 B · 倍增"]
+```
+
+同一进程内，每条活动 CPU lane 对应一个执行线程。共用 lane 的节点串行执行。分开后可以并行执行已就绪的任务，生产者与消费者之间仍遵守依赖。线程数不包括规划和调度线程。绑定 CPU 是独立选项。生命周期回调不保证在执行线程上运行。更改部署后重新验证并启动会话。多进程时再通过 [Processes](PROCESSES.zh-CN.md) 将整条 lane 分配到进程，跨进程的应用要提供载荷编解码器。
+
+在 Edge 目录执行下列命令。构建机与应用编译环境均须能找到 yaml-cpp 的 CMake 包。安装内容为核心运行库与 DAG SDK，CUDA 和见证服务客户端另行构建。
+
+```bash
+out=$(mktemp -d)
+cmake -S . -B "$out/sdk" -DANDORMU_EDGE_YAML=ON -DANDORMU_EDGE_DAG_HOST=OFF -DBUILD_TESTING=OFF
+cmake --build "$out/sdk" --target andormu_edge_dag
+cmake --install "$out/sdk" --prefix "$out/prefix"
+cp -R applications/counter "$out/app"
+cmake -S "$out/app" -B "$out/client" -DCMAKE_PREFIX_PATH="$out/prefix"
+cmake --build "$out/client"
+(cd "$out/client" && ctest --output-on-failure)
+"$out/client/edge_counter" "$out/app/dag.yaml" "$out/app/shared.yaml"
+"$out/client/edge_counter" "$out/app/dag.yaml" "$out/app/split.yaml"
+```
+
+外部工程通过 [CMake](../applications/counter/CMakeLists.txt) 的 `find_package(AndormuEdge CONFIG REQUIRED)` 找到安装包。应用与 SDK 使用兼容的 C++17 工具链和标准库。这里使用显式注册，未实现动态库热装卸。
+
+## 注册与运行
+
 宿主程序链接 `AndormuEdge::sdk`（`andormu_edge_dag`），用 `load_dag` 读取拓扑与部署，用 `OperatorRegistry::add` 登记算子名称、端口类型、输出类型和工厂。YAML 的 `operator` 只用于查找。运行时不从配置加载动态库或执行命令。
 
 ```cpp

@@ -34,6 +34,10 @@ python3 tools/qualification_report.py --html build/report.html build/steady.json
 
 Append `--progress` to the qualification command for live retirement and failure counts on stderr. Add `--profile` before it to select [CPU and memory work](applications/autodrive/load.yaml), [additional CUDA work](applications/autodrive/cuda-load.yaml) or [sensor faults](applications/autodrive/faults.yaml). Pass multiple traces to the report tool for side-by-side measurements.
 
+## Application SDK
+
+Use [the C++17 SDK](docs/OPERATORS.zh-CN.md#独立构建与线程部署) to register your own operators and link `AndormuEdge::sdk`. The [counter application](applications/counter) runs the same DAG with [one worker](applications/counter/shared.yaml) or [two workers](applications/counter/split.yaml). Only the deployment changes. The [Mock adapter](applications/mock) and autonomous driving profiles are separate consumers of the runtime.
+
 ## Build and run
 
 Use `--events` on `edge_dag qualify` for live JSONL timing warnings and errors on stderr. The [CPU timing observer](docs/CPU_EXEC.zh-CN.md) can flag an overdue callback while it is still running. The scheduler drains the callback and discards its expired output.

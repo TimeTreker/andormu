@@ -1,0 +1,10 @@
+function(check_placement layout workers)
+  execute_process(COMMAND "${app}" "${CMAKE_CURRENT_LIST_DIR}/dag.yaml"
+    "${CMAKE_CURRENT_LIST_DIR}/${layout}.yaml" RESULT_VARIABLE rc OUTPUT_VARIABLE actual)
+  set(expected "2 workers=${workers}\n4 workers=${workers}\n6 workers=${workers}\n")
+  if(NOT rc STREQUAL "0" OR NOT actual STREQUAL expected)
+    message(FATAL_ERROR "${layout} returned ${rc} with output ${actual}")
+  endif()
+endfunction()
+check_placement(shared 1)
+check_placement(split 2)
