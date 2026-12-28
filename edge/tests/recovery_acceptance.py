@@ -131,6 +131,9 @@ with TemporaryDirectory() as tmp:
         for row, role in ((master, "master"), (worker, "worker")):
             assert row["losses"][0]["role"] == role and len(set(row["sessions"])) == 2
             assert row["summary"]["tasks"] == 12 and row["restarts"] == 1
+            delay = row["summary"]["start_delay"]
+            assert delay["started"] == 12 and 0 <= delay["p95_us"] == delay["p99_us"] == delay["max_us"]
+            assert delay["opening_missed"] == delay["first_window_missed"] == delay["missed_slots"] == 0
             state = dest / f"0-{role}"
             assert (state / "head").is_file()
             if prepared:

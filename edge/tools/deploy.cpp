@@ -11,6 +11,7 @@
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace andormu::edge;
 namespace {
@@ -197,9 +198,23 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
     }
     std::size_t count = 0, completed = 0, events = 0;
     const TimingEvent* sample = nullptr;
+    const bool service = events_enabled && !startup;
+    // Compute only after drain. Misses have no start time and must stay
+    // visible alongside the distribution of callbacks that did start.
+    std::vector<Time> delays;
+    std::size_t missed = 0, first_window_missed = 0, opening_missed = 0;
     for (const auto& [id,d] : r.runtime.domains) {
         count += d.records.size();
-        for (const auto& item : d.records) completed += item.second.outcome==CpuOutcome::Completed;
+        for (const auto& [task,p] : d.records) {
+            completed += p.outcome==CpuOutcome::Completed;
+            if (!service) continue;
+            if (p.started) delays.push_back(*p.started-p.planned);
+            if (p.issue==Error::MissedSlot) {
+                ++missed;
+                first_window_missed += p.planned<dag.window_us;
+                opening_missed += p.planned==0;
+            }
+        }
         for (const auto& item : d.timing) {
             events += item.second.size();
             // Stable domain/task traversal, not a cross-process time ordering.
@@ -224,6 +239,19 @@ int deploy_command(const Dag& dag,int argc,char** argv) {
                   << ",\"partitioned\":" << l.partitioned << ",\"spawning\":" << l.spawning
                   << ",\"spawned\":" << l.spawned << ",\"inspected\":" << r.runtime.inspected_us
                   << ",\"ready\":" << l.ready << "}";
+    }
+    if (service) {
+        std::sort(delays.begin(),delays.end());
+        std::cout << ",\"start_delay\":{\"started\":" << delays.size()
+                  << ",\"missed_slots\":" << missed << ",\"first_window_missed\":" << first_window_missed
+                  << ",\"opening_missed\":" << opening_missed;
+        if (!delays.empty()) {
+            // Nearest rank, with no interpolation across distinct slots.
+            std::cout << ",\"p95_us\":" << delays[delays.size()-1-delays.size()/20]
+                      << ",\"p99_us\":" << delays[delays.size()-1-delays.size()/100]
+                      << ",\"max_us\":" << delays.back();
+        }
+        std::cout << "}";
     }
     if (events_enabled && sample) {
         std::cout << ",\"timing_sample\":{\"task\":\"" << sample->task

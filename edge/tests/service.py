@@ -247,6 +247,14 @@ with TemporaryDirectory() as tmp:
     event = json.loads(run.stdout)
     summary = json.loads((state / "master-0.jsonl").read_text().splitlines()[-1])
     assert event["state"] == "timing_failed" and summary["timing_events"] > 0
+    delay = summary["start_delay"]
+    assert 0 <= delay["opening_missed"] <= delay["first_window_missed"] <= delay["missed_slots"]
+    assert delay["started"] + delay["missed_slots"] == summary["tasks"]
+    assert delay["missed_slots"] <= summary["timing_events"]
+    if delay["started"]:
+        assert 0 <= delay["p95_us"] <= delay["p99_us"] <= delay["max_us"]
+    else:
+        assert not {"p95_us", "p99_us", "max_us"}.intersection(delay)
     sample = event["timing_sample"]
     assert sample == summary["timing_sample"] and sample["observed_us"] >= sample["limit_us"]
     assert sample["task"].startswith(("a/", "b/")) and sample["constraint"] in ("budget", "missed_slot")
