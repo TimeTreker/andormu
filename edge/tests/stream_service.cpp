@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
@@ -291,7 +292,8 @@ void guarded() {
     };
     // First lose the supervisor after relaying window zero. Then lose
     // the second Master between windows. Neither may refill the budget.
-    opts.guard->confirmed = [](const StreamRecoveryPoint& p) {
+    opts.guard->confirmed = [&](const StreamRecoveryPoint& p) {
+        CHECK(!inspect_stream_reservation(ledger.path));
         if (p.previous==first) raise(SIGKILL);
     };
     opts.stop = [&] {
@@ -316,11 +318,63 @@ void guarded() {
     std::string contents{std::istreambuf_iterator<char>(records),{}};
     CHECK(contents=="0 30 1\n1 31 1\n2 32 1\n3 32 2\n");
     CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&after) && before==after);
+    const auto closed = inspect_stream_reservation(ledger.path);
+    const RunId reserved{13,22,32,1};
+    CHECK(closed && closed->state==StreamReservation::State::Completed &&
+          closed->reserved==reserved && closed->point==report.last &&
+          closed->checkpoint_directory==state.path && closed->identity=="sequence-v1" &&
+          closed->requested_windows==4 && closed->windows==4 && closed->tasks==15 &&
+          closed->max_restarts==2 && closed->restarts==2 && closed->supervisor_losses==1);
     CHECK(failed(launch(),Error::InvalidBoundary));
     no_children();
 }
 
+// Exercise the outer trust boundary too. The test parent holds the exact
+// manager child until waitpid and adopts all descendants for cleanup.
+void manager_loss() {
+    no_children();
+    int prior = 0;
+    CHECK(!prctl(PR_GET_CHILD_SUBREAPER,&prior) && !prctl(PR_SET_CHILD_SUBREAPER,1));
+    Directory state, ledger;
+    StreamServiceOptions opts{{state.path,"sequence-v1"},1};
+    opts.guard = StreamGuard{ledger.path};
+    int ready[2];
+    CHECK(!pipe(ready));
+    const auto child = fork();
+    CHECK(child>=0);
+    if (!child) {
+        close(ready[0]);
+        opts.guard->confirmed = [&](const StreamRecoveryPoint&) {
+            CHECK(write(ready[1],"x",1)==1);
+            for (;;) pause();
+        };
+        supervise_stream(dag,registry(),layout,first,3,codec,opts);
+        _exit(1);
+    }
+    close(ready[1]);
+    char token = 0;
+    CHECK(read(ready[0],&token,1)==1 && token=='x');
+    close(ready[0]);
+    CHECK(!kill(child,SIGKILL));
+    int status = 0;
+    CHECK(waitpid(child,&status,0)==child && WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL);
+    int reaped = 0;
+    while (waitpid(-1,&status,0)>0) ++reaped;
+    CHECK(errno==ECHILD && reaped==4); // supervisor, Master and two domains
+    CHECK(!prctl(PR_SET_CHILD_SUBREAPER,prior));
+    const auto reservation = inspect_stream_reservation(ledger.path);
+    CHECK(reservation && reservation->state==StreamReservation::State::Active &&
+          reservation->reserved==first && !reservation->restarts && !reservation->windows &&
+          !reservation->point);
+    const auto point = inspect_stream_checkpoint(state.path);
+    CHECK(point && point->previous==first);
+    CHECK(failed(supervise_stream(dag,registry(),layout,first,3,codec,opts),Error::InvalidBoundary));
+    CHECK(inspect_stream_checkpoint(state.path)==point);
+    no_children();
+}
+
 void guard_faults() {
+    manager_loss();
     for (const auto fault : {"budget","ledger","last","veto","timeout","exit","midwindow","unapproved"}) {
         Directory state, ledger;
         StreamServiceOptions opts{{state.path,"sequence-v1"},1};
@@ -343,7 +397,11 @@ void guard_faults() {
         auto result = supervise_stream(dag,registry(action),layout,first,test=="last" ? 1 : 3,codec,opts);
         const auto* issue = std::get_if<Diagnostic>(&result);
         CHECK(issue);
+        const auto record = inspect_stream_reservation(ledger.path);
+        if (test=="ledger") CHECK(!record);
+        else CHECK(record && record->state==StreamReservation::State::Failed);
         if (test=="budget") {
+            CHECK(record->restarts==1 && record->max_restarts==1 && record->supervisor_losses==2);
             CHECK(issue->detail=="stream restart budget exhausted");
             const auto point = inspect_stream_checkpoint(state.path);
             CHECK(point && point->previous==second && point->next_begin_us==2*dag.window_us);
@@ -357,6 +415,7 @@ void guard_faults() {
         else if (test=="unapproved") {
             const auto point = inspect_stream_checkpoint(state.path);
             CHECK(issue->code==Error::InvalidBoundary && point && point->previous.version==2);
+            CHECK(record->point && record->point->previous.version==1);
         } else CHECK(issue->code==Error::InvalidBoundary && !inspect_stream_checkpoint(state.path));
         no_children();
     }
@@ -424,11 +483,13 @@ void resources() {
 
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
-void campaign(const std::string& parent,bool soak) {
+void campaign(const std::string& parent,std::string_view mode,Time minutes) {
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
-    const Time windows = soak ? 6000 : 600;
-    const auto restarts = static_cast<std::uint64_t>(windows/batch-1);
+    const bool guarded = mode=="--guard-soak" || minutes;
+    const bool soak = guarded || mode=="--soak";
+    const Time windows = minutes ? minutes*600 : guarded ? 1800 : soak ? 6000 : 600;
+    const auto restarts = minutes ? 0 : static_cast<std::uint64_t>(windows/batch-1);
     Directory dir(parent);
     auto graph = dag;
     graph.window_us = width;
@@ -440,14 +501,28 @@ void campaign(const std::string& parent,bool soak) {
     const auto log = dir.path+"/commits";
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
     if (soak) options.limits = {2,256,128,memory_cap};
+    bool terminate_master = false;
+    std::optional<Directory> ledger;
+    if (guarded) {
+        options.guard = StreamGuard{ledger.emplace(parent).path};
+        options.guard->confirmed = [minutes](const StreamRecoveryPoint& p) {
+            if (!minutes && p.previous.version==batch && (p.previous.epoch-first.epoch)%2==0)
+                raise(SIGKILL);
+        };
+        options.stop = [&] {
+            if (terminate_master) raise(SIGKILL);
+            return false;
+        };
+    }
     options.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
         return p.previous.version==batch && p.next_begin_us%(batch*width)==0;
     };
+    Time observed_windows = 0, origin = 0;
     options.retired = [&](Time index,const DeploymentReport& frame) {
         if (soak && !bounded(true)) return false;
-        const auto generation = static_cast<std::uint64_t>(index/batch);
+        const auto generation = minutes ? 0 : static_cast<std::uint64_t>(index/batch);
         const RunId expected{first.session+generation,first.master_boot+generation,
-                             first.epoch+generation,1+static_cast<std::uint64_t>(index%batch)};
+                             first.epoch+generation,1+static_cast<std::uint64_t>(minutes ? index : index%batch)};
         Time last_grant = 0;
         for (const auto& [id,domain] : frame.runtime.domains) {
             if (!(domain.slice.run==expected) || !domain.drained || !domain.stopped ||
@@ -457,11 +532,20 @@ void campaign(const std::string& parent,bool soak) {
         const auto now = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
         if (frame.runtime.domains.size()!=2 || frame.begin_us!=index*width ||
             frame.end_us!=frame.begin_us+width || last_grant>now) return false;
+        // A single long-lived Master keeps only its cursor. No growing
+        // test log, and no process replacement to hide resource growth.
+        if (minutes) {
+            if (!index) origin = frame.runtime.activation;
+            return index==observed_windows++ && frame.runtime.activation==origin+index*width;
+        }
         std::ofstream out(log,std::ios::app);
         out << index << ' ' << frame.runtime.activation << ' ' << last_grant << ' ' << now << '\n';
         out.close();
         if (!out) return false;
-        if ((index+1)%batch==0 && index+1<windows) raise(SIGKILL);
+        if ((index+1)%batch==0 && index+1<windows) {
+            if (!guarded) raise(SIGKILL);
+            terminate_master = generation%2==1;
+        }
         return true;
     };
     const auto result = supervise_stream(graph,registry(Interrupt::None,width/2,soak,soak),layout,first,
@@ -471,11 +555,23 @@ void campaign(const std::string& parent,bool soak) {
     CHECK(std::holds_alternative<StreamServiceReport>(result));
     const auto& report = std::get<StreamServiceReport>(result);
     CHECK(report.restarts==restarts && report.windows==windows && report.tasks==4*windows-1);
+    CHECK(report.supervisor_losses==(guarded ? (restarts+1)/2 : 0));
     CHECK(!report.requested_stop && report.last && report.last==inspect_stream_checkpoint(dir.path));
     CHECK(report.last->next_begin_us==windows*width);
+    if (guarded) {
+        const auto closed = inspect_stream_reservation(ledger->path);
+        CHECK(closed && closed->state==StreamReservation::State::Completed &&
+              closed->windows==windows && closed->tasks==report.tasks && closed->restarts==restarts &&
+              closed->supervisor_losses==report.supervisor_losses && closed->point==report.last);
+    }
+    std::cout << "window,commit_to_last_grant_us,grant_slack_us\n";
+    if (minutes) {
+        CHECK(report.last->previous.version==static_cast<std::uint64_t>(windows));
+        no_children();
+        return;
+    }
     std::ifstream in(log);
     Time previous = 0;
-    std::cout << "window,commit_to_last_grant_us,grant_slack_us\n";
     for (Time i=0;i<windows;++i) {
         Time index,activation,last,observed;
         CHECK(in >> index >> activation >> last >> observed);
@@ -493,8 +589,19 @@ void campaign(const std::string& parent,bool soak) {
 }  // namespace
 
 int main(int argc,char** argv) {
-    if (argc==3 && (std::string_view(argv[1])=="--campaign" || std::string_view(argv[1])=="--soak")) {
-        campaign(argv[2],std::string_view(argv[1])=="--soak");
+    if (argc==4 && std::string_view(argv[1])=="--steady") {
+        const std::string_view value(argv[3]);
+        Time minutes = 0;
+        const auto end = value.data()+value.size();
+        const auto parsed = std::from_chars(value.data(),end,minutes);
+        CHECK(parsed.ec==std::errc{} && parsed.ptr==end && minutes>=1 && minutes<=1440);
+        campaign(argv[2],"--steady",minutes);
+        return 0;
+    }
+    if (argc==3) {
+        const std::string_view mode = argv[1];
+        CHECK(mode=="--campaign" || mode=="--soak" || mode=="--guard-soak");
+        campaign(argv[2],mode,0);
         return 0;
     }
     CHECK(argc==2);

@@ -47,6 +47,25 @@ struct StreamServiceReport {
     std::uint64_t supervisor_losses = 0; // included in restarts
 };
 
+// Read-only evidence for an external service manager. Active records are
+// launch reservations, not window receipts or authorization to resume.
+struct StreamReservation {
+    enum class State { Active, Completed, Failed };
+    State state;
+    std::string checkpoint_directory, identity;
+    std::uint64_t max_restarts, restarts, supervisor_losses;
+    RunId reserved; // first identity authorized for the latest attempt
+    Time requested_windows, windows;
+    std::uint64_t tasks;
+    bool requested_stop;
+    // Last observed commit, or the expected starting point before progress.
+    std::optional<StreamRecoveryPoint> point{};
+};
+
+// Returns no evidence while the manager holds the lease, on another boot,
+// or when the reservation cannot be verified.
+std::optional<StreamReservation> inspect_stream_reservation(const std::string& directory);
+
 // A restart requires SIGKILL of a Master or guarded supervisor after a confirmed commit, complete
 // group reclamation and the same still-future checkpoint under the lease.
 // Zero windows runs until stop. A pre-existing stream needs resume + expected.

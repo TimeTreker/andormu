@@ -309,7 +309,7 @@ class Reservations {
     std::unique_ptr<detail::DurableFile> file;
     ipc::Packet reserved;
 public:
-    enum State { Active, Completed, Failed };
+    using State = StreamReservation::State;
 
     bool open(const StreamGuard& guard,const StreamCheckpoint& checkpoint) {
         struct stat log{}, cut{};
@@ -327,7 +327,7 @@ public:
         if (!file || (!reserved.empty() && !intact())) return false;
         Writer w(detail::DurableFile::limit);
         w.string("stream-reservation-1");
-        w.put(state,1);
+        w.put(static_cast<unsigned>(state),1);
         w.string(options.checkpoint.directory);
         w.string(options.checkpoint.identity);
         w.put(options.max_restarts);
@@ -470,7 +470,7 @@ Result<StreamServiceReport> supervise(const Service& service,RunId run,Time wind
         return Diagnostic{Error::InvalidBoundary,{},"stream guard needs a fresh reservation directory"};
     auto finish = [&](Result<StreamServiceReport> result) -> Result<StreamServiceReport> {
         const bool ok = std::holds_alternative<StreamServiceReport>(result);
-        if (options.guard && !ledger.write(ok ? Reservations::Completed : Reservations::Failed,
+        if (options.guard && !ledger.write(ok ? Reservations::State::Completed : Reservations::State::Failed,
                                             options,run,windows,total))
             return Diagnostic{Error::InvalidBoundary,{},"stream reservation finalization failed"};
         return result;
@@ -478,7 +478,7 @@ Result<StreamServiceReport> supervise(const Service& service,RunId run,Time wind
     for (;;) {
         const auto remaining = windows ? windows-total.windows : 0;
         Attempt attempt{run,remaining,service.dag.window_us,service.layout.handoff_advance_us,cp,total};
-        if (options.guard && !ledger.write(Reservations::Active,options,run,windows,total))
+        if (options.guard && !ledger.write(Reservations::State::Active,options,run,windows,total))
             return Diagnostic{Error::InvalidBoundary,{},"stream reservation unavailable"};
         const auto issue = options.guard ? service.watch(attempt) : service.execute(attempt,nullptr);
         if (issue) return finish(*issue);
@@ -501,6 +501,43 @@ Result<StreamServiceReport> supervise(const Service& service,RunId run,Time wind
     }
 }
 }  // namespace
+
+std::optional<StreamReservation> inspect_stream_reservation(const std::string& directory) {
+    auto file = detail::DurableFile::inspect(directory);
+    if (!file) return {};
+    const auto bytes = file->load();
+    ipc::wire::Reader r{bytes};
+    if (r.string()!="stream-reservation-1") return {};
+    using State = StreamReservation::State;
+    StreamReservation v{};
+    v.state = static_cast<State>(r.get(1));
+    v.checkpoint_directory = r.string();
+    v.identity = r.string();
+    v.max_restarts = r.get();
+    v.restarts = r.get();
+    v.supervisor_losses = r.get();
+    v.reserved = detail::get_run(r);
+    v.requested_windows = r.time();
+    v.windows = r.time();
+    v.tasks = r.get();
+    const auto stopped = r.get(1), present = r.get(1);
+    if (v.state>State::Failed || stopped>1 || present>1 || !v.reserved.valid() ||
+        v.restarts>v.max_restarts || (v.requested_windows && v.windows>v.requested_windows) ||
+        (v.windows && !present) || bool(v.tasks)!=bool(v.windows) ||
+        (v.state!=State::Failed && v.supervisor_losses>v.restarts) ||
+        (v.state==State::Completed && !stopped &&
+         (!v.requested_windows || v.windows!=v.requested_windows))) return {};
+    v.requested_stop = stopped;
+    if (present) {
+        const auto previous = detail::get_run(r);
+        const auto origin = r.time(), next = r.time();
+        const auto guarded = r.get(1);
+        if (!previous.valid() || !origin || !next || origin>INT64_MAX-next || guarded>1) return {};
+        v.point = StreamRecoveryPoint{v.identity,previous,origin,next,bool(guarded)};
+    }
+    if (!r.done()) return {};
+    return v;
+}
 
 Result<StreamServiceReport> supervise_stream(const Dag& dag,const OperatorRegistry& registry,
                                              const ProcessLayout& layout,RunId run,Time windows,
