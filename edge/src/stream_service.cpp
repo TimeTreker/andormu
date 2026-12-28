@@ -49,9 +49,13 @@ public:
         grouped = setpgid(pid,pid)==0;
         return grouped && channel.send_packet({1})==ipc::Status::Ok;
     }
+    Diagnostic cancel(const char* reason) {
+        return unavailable(finish(true) ? reason : "stream group cleanup unconfirmed");
+    }
     // Keep the leader waitable until the last group signal. Only reap
     // members of this group, including workers adopted by the subreaper.
     std::optional<int> finish(bool abort) {
+        bool timed_out = false;
         const auto until = steady_clock::now()+grace;
         for (;;) {
             siginfo_t info{};
@@ -61,11 +65,13 @@ public:
             }
             if (info.si_pid==pid || abort) break;
             if (steady_clock::now()>=until) {
-                abort = true;
+                timed_out = true;
                 break;
             }
             std::this_thread::sleep_for(100us);
         }
+        // Retain the leader until the group signal, even if it already
+        // exited. Workers may still hold the old lease on a failed start.
         if (kill(grouped ? -pid : pid,SIGKILL) && errno!=ESRCH) return {};
         const auto target = grouped ? -pid : pid;
         const auto deadline = steady_clock::now()+grace;
@@ -82,7 +88,7 @@ public:
             if (steady_clock::now()>=deadline) return {};
             if (child==0) std::this_thread::sleep_for(100us);
         }
-        return abort ? std::nullopt : leader;
+        return timed_out ? std::nullopt : leader;
     }
 };
 
@@ -208,15 +214,15 @@ Result<StreamServiceReport> supervise(const Dag& dag,const OperatorRegistry& reg
         }
         Group group(pid,timeout);
         sender.close();
-        if (!group.start(receiver)) return unavailable("cannot isolate stream Master");
+        if (!group.start(receiver)) return group.cancel("cannot isolate stream Master");
         Attempt attempt{run,remaining,dag.window_us,layout.handoff_advance_us,cp,total};
         ipc::Packet packet;
         while (!attempt.complete && !attempt.error) {
             const auto status = receiver.receive_packet(pid,packet,options.progress_timeout);
             if (status==ipc::Status::Lost) break;
-            if (status==ipc::Status::Timeout) return unavailable("stream service progress timeout");
+            if (status==ipc::Status::Timeout) return group.cancel("stream service progress timeout");
             if (status!=ipc::Status::Ok || !attempt.accept(packet))
-                return unavailable("invalid stream service receipt");
+                return group.cancel("invalid stream service receipt");
         }
         const auto status = group.finish(false);
         if (!status) return unavailable("stream group cleanup unconfirmed");
@@ -265,7 +271,8 @@ Result<StreamServiceReport> supervise_stream(const Dag& dag,const OperatorRegist
     try {
         result = supervise(dag,registry,layout,run,windows,codec,options,timeout);
     } catch (...) {
-        if (!prior) prctl(PR_SET_CHILD_SUBREAPER,0);
+        if (!prior && prctl(PR_SET_CHILD_SUBREAPER,0))
+            return unavailable("cannot restore supervisor subreaper state");
         return unavailable("stream service supervision failed");
     }
     if (!prior && prctl(PR_SET_CHILD_SUBREAPER,0))

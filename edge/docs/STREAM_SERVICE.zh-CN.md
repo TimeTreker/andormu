@@ -43,3 +43,23 @@ flowchart TD
 ```
 
 在途标记、未知提交、清理不完整、超过时限或最后一个窗口之后缺少正常终态，均不能根据更早的回执推断成功。故障时返回 Diagnostic，任何重新启动前仍须核对磁盘实际状态。该路径针对同一次 Linux 启动，受可用窗间余量约束。磁盘无缝热备、GPU 故障恢复和跨启动恢复另行验收。
+
+## 失败与退出验收
+
+| 触发条件 | 必须观察到的结果 |
+|---|---|
+| 第二窗执行中失去工作进程或 Master | 拒绝恢复，状态目录不能再给出第一窗的可用恢复点 |
+| 业务对账不通过 | 不运行接替窗，保留原检查点与对账要求 |
+| 观察者返回 false | 返回原始回调错误和原因，不消耗重启机会 |
+| 观察者阻塞且进度超时 | 终止本次进程组并确认清理，清理无法证明时单独报告 |
+| 最后一窗已提交但缺少正常退出 | 返回服务错误，不伪造完成或启动额外的窗口 |
+| 重启额度耗尽 | 保留最后确认的检查点。新调用须明确采用该点并传入新身份 |
+| 持续运行时 stop 请求停止 | 正常排空，报告本次实际窗口数，不重复计算旧提交 |
+
+测试覆盖身份区间溢出、恢复点缺失和退出后的孤儿回收。每组都用独立目录与新进程，SIGKILL 只针对测试子进程。可在启用 YAML、关闭测试宿主的 Linux SDK 构建中运行。
+
+```bash
+cmake -S . -B build-service -DANDORMU_EDGE_YAML=ON -DANDORMU_EDGE_DAG_HOST=OFF -DBUILD_TESTING=ON
+cmake --build build-service --target test_stream_service
+(cd build-service && ctest -R '^stream_(expected|service.*)$' --output-on-failure)
+```

@@ -1,10 +1,11 @@
 #include "andormu/edge/stream_service.hpp"
-#include <sys/prctl.h>
-#include <csignal>
-#include <cerrno>
 #include "recovery_fixture.hpp"
 
+#include <cerrno>
+#include <csignal>
 #include <string_view>
+#include <sys/prctl.h>
+#include <thread>
 
 using namespace andormu::edge;
 namespace {
@@ -29,13 +30,29 @@ const PayloadCodec codec{
         return *static_cast<const unsigned char*>(p);
     }};
 
+enum class Interrupt { None, Worker, Master };
+
 struct Sequence final : StatefulOperator, Checkpointable {
+    Interrupt interrupt;
+    pid_t supervisor;
+    Sequence(Interrupt action,pid_t owner) : interrupt(action),supervisor(owner) {}
     unsigned char count = 0;
     std::any process(const CpuCall& c) override {
         const auto tick = c.slot.task.release/period;
         ++count;
         if (c.inputs.empty()) {
             if (count!=tick+1) return {};
+            if (tick==2 && interrupt!=Interrupt::None) {
+                if (interrupt==Interrupt::Worker) {
+                    raise(SIGKILL);
+                    return {};
+                }
+                // Only the private test group's leader can be the Master.
+                const auto master = getppid();
+                CHECK(master>1 && master!=supervisor && master==getpgrp());
+                CHECK(!kill(master,SIGKILL));
+                for (;;) pause();
+            }
         } else if (count!=tick || std::any_cast<unsigned char>(*c.inputs.at("sample"))!=count ||
                    c.snapshot.origin.sampled!=(tick-1)*period) return {};
         return count;
@@ -48,9 +65,9 @@ struct Sequence final : StatefulOperator, Checkpointable {
     }
 };
 
-OperatorRegistry registry() {
+OperatorRegistry registry(Interrupt action = Interrupt::None) {
     OperatorRegistry r;
-    auto make = [](const PeriodicTask&){return std::make_unique<Sequence>();};
+    auto make = [action,owner=getpid()](const PeriodicTask&){return std::make_unique<Sequence>(action,owner);};
     CHECK(!r.add("next",{{},"Byte"},make));
     CHECK(!r.add("check",{{{"sample","Byte"}},"Byte"},make));
     return r;
@@ -129,6 +146,94 @@ void service(bool shifted) {
     int status;
     CHECK(waitpid(-1,&status,WNOHANG)==-1 && errno==ECHILD);
 }
+void no_children() {
+    int status;
+    CHECK(waitpid(-1,&status,WNOHANG)==-1 && errno==ECHILD);
+}
+
+void faults() {
+    // Neither a worker loss nor a Master crash in window two permits
+    // falling back to the first commit while the next intent is visible.
+    for (auto action : {Interrupt::Worker,Interrupt::Master}) {
+        Directory dir;
+        StreamServiceOptions options{{dir.path,"sequence-v1"},2};
+        auto result = supervise_stream(dag,registry(action),layout,first,3,codec,options);
+        CHECK(failed(result,action==Interrupt::Worker ? Error::WorkerUnavailable : Error::InvalidBoundary));
+        CHECK(!inspect_stream_checkpoint(dir.path));
+        no_children();
+    }
+    {
+        Directory dir;
+        StreamServiceOptions options{{dir.path,"sequence-v1"},2};
+        options.checkpoint.reconcile = [](const StreamRecoveryPoint&){ return false; };
+        options.retired = [](Time,const DeploymentReport&){raise(SIGKILL); return true;};
+        CHECK(failed(supervise_stream(dag,registry(),layout,first,3,codec,options),Error::InvalidBoundary));
+        const auto point = inspect_stream_checkpoint(dir.path);
+        CHECK(point && point->previous==first && point->reconciliation_required);
+        no_children();
+    }
+    {
+        Directory dir;
+        StreamServiceOptions options{{dir.path,"sequence-v1"},2};
+        options.retired = [](Time,const DeploymentReport&){ return false; };
+        auto result = supervise_stream(dag,registry(),layout,first,2,codec,options);
+        CHECK(failed(result,Error::CallbackFailed));
+        CHECK(std::get<Diagnostic>(result).detail=="stream observer failed");
+        no_children();
+    }
+    {
+        Directory dir;
+        StreamServiceOptions options{{dir.path,"sequence-v1"},2};
+        options.progress_timeout = std::chrono::milliseconds(1000);
+        options.retired = [](Time,const DeploymentReport&) -> bool { for (;;) pause(); };
+        auto result = supervise_stream(dag,registry(),layout,first,2,codec,options);
+        CHECK(failed(result,Error::WorkerUnavailable));
+        CHECK(std::get<Diagnostic>(result).detail=="stream service progress timeout");
+        const auto point = inspect_stream_checkpoint(dir.path);
+        CHECK(point && point->previous==first);
+        no_children();
+    }
+}
+
+void limits() {
+    Directory dir;
+    StreamServiceOptions options{{dir.path,"sequence-v1"},1};
+    for (RunId bad : {RunId{UINT64_MAX,1,1,1},RunId{1,UINT64_MAX,1,1},RunId{1,1,UINT64_MAX,1}})
+        CHECK(failed(supervise_stream(dag,registry(),layout,bad,2,codec,options),Error::InvalidProgram));
+    options.checkpoint.resume = true;
+    CHECK(failed(supervise_stream(dag,registry(),layout,first,2,codec,options),Error::InvalidProgram));
+    options.checkpoint.resume = false;
+    CHECK(std::filesystem::is_empty(dir.path));
+    options.retired = [](Time,const DeploymentReport&){ raise(SIGKILL); return true; };
+    auto result = supervise_stream(dag,registry(),layout,first,4,codec,options);
+    CHECK(failed(result,Error::WorkerUnavailable));
+    CHECK(std::get<Diagnostic>(result).detail=="stream restart budget exhausted");
+    const auto point = inspect_stream_checkpoint(dir.path);
+    CHECK(point && point->previous==second && point->next_begin_us==2*dag.window_us);
+    no_children();
+
+    // Explicit adoption is a new service invocation. Only its own windows
+    // count. Keep the original absolute timeline and exercise graceful stop.
+    options.checkpoint.resume = true;
+    options.checkpoint.expected = point;
+    options.retired = [](Time index,const DeploymentReport&) { return index==2 || index==3; };
+    options.stop = [n=0]() mutable { return ++n>2; };
+    const RunId third{13,22,32,1};
+    result = supervise_stream(dag,registry(),layout,third,0,codec,options);
+    CHECK(std::holds_alternative<StreamServiceReport>(result));
+    const auto& stopped = std::get<StreamServiceReport>(result);
+    CHECK(stopped.requested_stop && stopped.windows==2 && stopped.tasks==8 && stopped.restarts==0);
+    CHECK(stopped.last && stopped.last->next_begin_us==4*dag.window_us);
+    no_children();
+
+    Directory last;
+    StreamServiceOptions final{{last.path,"sequence-v1"},1};
+    final.retired = [](Time,const DeploymentReport&){ raise(SIGKILL); return true; };
+    result = supervise_stream(dag,registry(),layout,first,1,codec,final);
+    CHECK(failed(result,Error::WorkerUnavailable));
+    CHECK(std::get<Diagnostic>(result).detail=="no confirmed intermediate stream commit");
+    no_children();
+}
 }  // namespace
 
 int main(int argc,char** argv) {
@@ -136,6 +241,10 @@ int main(int argc,char** argv) {
     if (std::string_view(argv[1])=="--expected") {
         expected(false);
         expected(true);
+    } else if (std::string_view(argv[1])=="--faults") {
+        faults();
+    } else if (std::string_view(argv[1])=="--limits") {
+        limits();
     } else {
         CHECK(std::string_view(argv[1])=="--service");
         service(false);
