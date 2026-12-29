@@ -1,0 +1,32 @@
+{
+  "revision": "e85fcc0dca458c3a1e99e92d63b91a3762e59b5b",
+  "inputs_sha256": {
+    "stream_stability.py": "2b18ded314e899bd8237bd7b9fafe1d0e4bbc29e37064bb78b4ecb0c9ec3dc35",
+    "test_stream_service": "de4ad74d71bcd0b735749182fe8c168be74ae0dc683fdc8641b54d6983a8fa67"
+  },
+  "command": "/usr/bin/taskset -c 23-30 /usr/bin/python3 -B stream_stability.py ./test_stream_service state --steady-minutes 1440",
+  "build": {
+    "type": "Release",
+    "ANDORMU_EDGE_YAML": "ON",
+    "ANDORMU_EDGE_DAG_HOST": "OFF",
+    "ANDORMU_EDGE_CUDA": "OFF"
+  },
+  "started": "2026-12-28T14:32:51+08:00",
+  "finished": "2026-12-29T09:38:19+08:00",
+  "wall_seconds": 68728,
+  "exit_code": 1,
+  "service_exit": 1,
+  "full": 338842,
+  "peak": {
+    "virtual_kib": 347300,
+    "disk_bytes": 45056,
+    "rss_kib": 21932,
+    "descriptors": 49,
+    "threads": 10,
+    "processes": 5,
+    "files": 5
+  },
+  "diagnostic": "stream timing failed before cut",
+  "driver_error": "RuntimeError: service exit=1 full=338842 peak=Counter({'virtual_kib': 347300, 'disk_bytes': 45056, 'rss_kib': 21932, 'descriptors': 49, 'threads': 10, 'processes': 5, 'files': 5})",
+  "result": null
+}
