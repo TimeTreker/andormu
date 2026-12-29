@@ -274,6 +274,47 @@ void delayed_rejection() {
     }
 }
 
+// Both paths can report the same missed entry with in_flight=false.
+// Exercise the long-running service's logical offset through the real wire.
+void late_dispatch(bool worker_claimed) {
+    constexpr Time begin = 29971200000, at = begin+39866;
+    Graph g{"late",{fixtures::source("job","lane",0,18000,begin+32000)}};
+    g.tasks.front().release = begin;
+    g.boundary = {begin,{},{{"lane",begin}},g.revision};
+    const auto compiled = compile(g);
+    CHECK(std::holds_alternative<Plan>(compiled));
+    const auto& plan = std::get<Plan>(compiled);
+    const auto& slot = plan.slots().front();
+    CpuRecord r;
+    r.task = "job";
+    r.lane = "lane";
+    r.decision = worker_claimed ? begin : at;
+    if (worker_claimed) r.finished = at;
+    r.issue = Diagnostic{Error::MissedSlot,r.task,{}};
+    detail::TimingFlags sent;
+    std::vector<TimingEvent> events;
+    detail::observe_timing(slot,r,{},sent,at+100,false,events);
+    CHECK(events.size()==1 && !events.front().in_flight);
+    CHECK(events.front().constraint==TimingLimit::Start && events.front().limit==begin+18000);
+    CHECK(events.front().observed==at && events.front().observed-events.front().limit==21866);
+
+    const Slice id{run,owner,fingerprint(plan)};
+    constexpr Time activation = 1000000;
+    Message alert{id,Kind::Timing,1,activation+40000};
+    alert.timing = events.front();
+    const auto timing = decode(encode(alert));
+    detail::ReceiptState state(plan);
+    DomainReport domain;
+    domain.ready = true;
+    CHECK(timing && state.observe(*timing,activation,domain)==Status::Ok);
+    Progress p{"job","lane",slot.sequence,begin,{},r.finished,CpuOutcome::Rejected,{},Error::MissedSlot};
+    const auto receipt = decode(encode({id,Kind::Progress,1,activation+40000,0,p}));
+    CHECK(receipt && receipt->progress && state.matches_timing(*receipt->progress,domain));
+    CHECK(state.apply(*receipt,activation,domain)==Status::Ok);
+    const auto& stored = domain.records.at("job");
+    CHECK(!stored.started && stored.finished==r.finished && bool(stored.finished)==worker_claimed);
+}
+
 void entry_limit() {
     Graph g{"entry",{fixtures::source("job","lane",0,10,30)}};
     g.tasks.front().min_execution_us = 4;
@@ -300,6 +341,8 @@ void entry_limit() {
 
 int main() {
     delayed_rejection();
+    late_dispatch(false);
+    late_dispatch(true);
     entry_limit();
     late_input(false);
     late_input(true);

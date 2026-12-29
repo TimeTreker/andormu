@@ -1898,7 +1898,12 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
     text += " domain="+std::to_string(domain)+" planned_us="+std::to_string(sample->planned);
     if (sample->started) text += " started_us="+std::to_string(*sample->started);
     if (sample->finished) text += " finished_us="+std::to_string(*sample->finished);
+    const auto sent = frame.runtime.domains.at(domain).activate_sending_us;
+    if (sent && frame.runtime.activation)
+        text += " activate_lead_us="+std::to_string(frame.runtime.activation-sent);
     if (sample->issue) text += " issue="+std::to_string(static_cast<unsigned>(*sample->issue));
+    if (sample->issue==Error::MissedSlot)
+        text += sample->finished ? " missed_at=worker" : " missed_at=dispatcher";
     if (event) {
         text += " constraint=";
         text += timing_names.at(static_cast<std::size_t>(event->constraint));

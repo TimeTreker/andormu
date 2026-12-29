@@ -1,0 +1,38 @@
+{
+  "revision": "5e8783aabd72e5cbea772aebaa385201133cfe84",
+  "inputs_sha256": {
+    "stream_stability.py": "2b18ded314e899bd8237bd7b9fafe1d0e4bbc29e37064bb78b4ecb0c9ec3dc35",
+    "test_stream_service": "87577caaad7d308b22e8879cac8826a5acd48cdb67aeac59d5b47a127fe25105"
+  },
+  "command": "/usr/bin/taskset -c 23-30 /usr/bin/python3 -B stream_stability.py ./test_stream_service state --steady-minutes 1440",
+  "build": {
+    "type": "Release",
+    "ANDORMU_EDGE_YAML": "ON",
+    "ANDORMU_EDGE_DAG_HOST": "OFF",
+    "ANDORMU_EDGE_CUDA": "OFF"
+  },
+  "started": "2026-12-29T09:44:37+08:00",
+  "finished": "2026-12-29T18:04:09+08:00",
+  "wall_seconds": 29972,
+  "exit_code": 1,
+  "service_exit": 1,
+  "full": 147506,
+  "peak": {
+    "virtual_kib": 347416,
+    "disk_bytes": 45056,
+    "rss_kib": 21400,
+    "descriptors": 49,
+    "threads": 10,
+    "processes": 5,
+    "files": 5
+  },
+  "diagnostic": "consume/599424 stream timing failed before cut window=299712 epoch=30 version=299713 begin_us=29971200000 domain=1 planned_us=29971200000 issue=28 constraint=missed_slot limit_us=29971218000 observed_us=29971239866 in_flight=0",
+  "confirmation": {
+    "confirmed_windows": 299712,
+    "confirmed_tasks": 1198847,
+    "restarts": 0,
+    "supervisor_losses": 0
+  },
+  "driver_error": "RuntimeError: service exit=1 full=147506 peak=Counter({'virtual_kib': 347416, 'disk_bytes': 45056, 'rss_kib': 21400, 'descriptors': 49, 'threads': 10, 'processes': 5, 'files': 5})",
+  "result": null
+}

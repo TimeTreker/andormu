@@ -30,6 +30,8 @@ Result<StreamServiceReport> serve(const Dag& dag, const OperatorRegistry& regist
 
 `Diagnostic.task` 为该次任务完整 ID。两级转发若不能在单个包内同时容纳 ID 和计时摘要，则省略 ID 并注明 `task_omitted=1`。可用时报告域号、计划和实际执行时间、终态错误编号及首条计时事件的约束名、阈值、实测值和观测时是否仍在执行。时间单位为微秒，年龄和偏差为时长，其余沿用逻辑时钟。开启 `StreamHooks::rejected_timing` 的直接部署调用者仍可查看完整报告。
 
+若已记录激活发送时间，`activate_lead_us` 等于该窗目标激活时刻减去 Master 尝试向该域发送指令的时刻。负数表示尝试发送时已经过了激活时刻。正数不能证明域已及时收到指令。`missed_slot` 的分类依据最终回执，无开始和结束时刻的 `missed_at=dispatcher` 表示派发前错槽。有结束时刻但未实际开始的 `missed_at=worker` 表示工作线程领取时已过期。两种情况都可能出现 `in_flight=0`。
+
 长稳程序退出失败时，还会在可读取已封存失败账本的情况下打印本次调用已确认的窗数、任务数、重启和监督器丢失次数。该记录只用于诊断，不能凭此接续。未确认的在途执行保持封锁。
 
 ## 接续条件

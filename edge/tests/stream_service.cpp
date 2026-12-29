@@ -206,6 +206,8 @@ void timing_failure(bool guarded) {
     CHECK(issue.task=="produce/2");
     CHECK(issue.detail.find("window=1 epoch=30 version=2 begin_us=600000 ")!=std::string::npos);
     CHECK(issue.detail.find(" planned_us=600000 ")!=std::string::npos);
+    CHECK(issue.detail.find(" activate_lead_us=")!=std::string::npos);
+    CHECK(issue.detail.find(" missed_at=")==std::string::npos);
     CHECK(issue.detail.find(" constraint=budget limit_us=690000 observed_us=")!=std::string::npos);
     CHECK(!inspect_stream_checkpoint(state.path));
     if (guarded) {
