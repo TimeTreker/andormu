@@ -50,7 +50,7 @@ const PayloadCodec codec{
         return *static_cast<const unsigned char*>(p);
     }};
 
-enum class Interrupt { None, Worker, Master };
+enum class Interrupt { None, Worker, Master, Budget };
 
 struct Sequence final : StatefulOperator, Checkpointable {
     Interrupt interrupt;
@@ -64,7 +64,9 @@ struct Sequence final : StatefulOperator, Checkpointable {
         ++count;
         if (c.inputs.empty()) {
             if (count!=tick+1) return {};
-            if (tick==2 && interrupt!=Interrupt::None) {
+            if (tick==2 && interrupt==Interrupt::Budget) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(115));
+            } else if (tick==2 && interrupt!=Interrupt::None) {
                 if (interrupt==Interrupt::Worker) {
                     raise(SIGKILL);
                     return {};
@@ -193,7 +195,31 @@ void no_children() {
     CHECK(waitpid(-1,&status,WNOHANG)==-1 && errno==ECHILD);
 }
 
+void timing_failure(bool guarded) {
+    Directory state, ledger;
+    StreamServiceOptions options{{state.path,"sequence-v1"},2};
+    if (guarded) options.guard = StreamGuard{ledger.path};
+    const auto result = supervise_stream(dag,registry(Interrupt::Budget),layout,first,3,codec,options);
+    CHECK(failed(result,Error::CallbackFailed));
+    const auto& issue = std::get<Diagnostic>(result);
+    std::cerr << issue.task << ' ' << issue.detail << '\n';
+    CHECK(issue.task=="produce/2");
+    CHECK(issue.detail.find("window=1 epoch=30 version=2 begin_us=600000 ")!=std::string::npos);
+    CHECK(issue.detail.find(" planned_us=600000 ")!=std::string::npos);
+    CHECK(issue.detail.find(" constraint=budget limit_us=690000 observed_us=")!=std::string::npos);
+    CHECK(!inspect_stream_checkpoint(state.path));
+    if (guarded) {
+        const auto closed = inspect_stream_reservation(ledger.path);
+        CHECK(closed && closed->state==StreamReservation::State::Failed &&
+              closed->windows==1 && closed->tasks==3 && !closed->restarts &&
+              closed->point && closed->point->previous==first);
+    }
+    no_children();
+}
+
 void faults() {
+    timing_failure(false);
+    timing_failure(true);
     // Neither a worker loss nor a Master crash in window two permits
     // falling back to the first commit while the next intent is visible.
     for (auto action : {Interrupt::Worker,Interrupt::Master}) {
@@ -571,8 +597,15 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
     };
     const auto result = supervise_stream(graph,registry(Interrupt::None,width/2,soak,soak),layout,first,
                                          windows,codec,options);
-    if (const auto* issue = std::get_if<Diagnostic>(&result))
+    if (const auto* issue = std::get_if<Diagnostic>(&result)) {
         std::cerr << issue->task << " " << issue->detail << '\n';
+        if (guarded) {
+            const auto closed = inspect_stream_reservation(ledger->path);
+            if (closed && closed->state==StreamReservation::State::Failed)
+                std::cerr << "confirmed_windows=" << closed->windows << " confirmed_tasks=" << closed->tasks
+                          << " restarts=" << closed->restarts << " supervisor_losses=" << closed->supervisor_losses << '\n';
+        }
+    }
     CHECK(std::holds_alternative<StreamServiceReport>(result));
     const auto& report = std::get<StreamServiceReport>(result);
     CHECK(report.restarts==restarts && report.windows==windows && report.tasks==4*windows-1);

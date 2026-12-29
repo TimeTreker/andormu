@@ -154,8 +154,21 @@ bool send_error(ipc::Channel& channel,const Diagnostic& issue) {
     Writer w;
     w.put(static_cast<unsigned>(Notice::Failed),1);
     w.put(static_cast<unsigned>(issue.code));
-    for (const auto* s : {&issue.task,&issue.detail})
-        w.blob(reinterpret_cast<const std::uint8_t*>(s->data()),s->size());
+    // An occurrence ID that fit a worker receipt might not fit alongside
+    // a detailed diagnostic. Keep the error and never truncate an identity.
+    const auto available = ipc::max_packet-w.bytes.size()-2*sizeof(std::uint64_t);
+    if (issue.detail.size()>available) return false;
+    const bool omit = issue.task.size()>available-issue.detail.size();
+    auto blob = [&](const std::string& s) {
+        w.blob(reinterpret_cast<const std::uint8_t*>(s.data()),s.size());
+    };
+    if (omit) {
+        w.blob(nullptr,0);
+        blob(issue.detail+" task_omitted=1");
+    } else {
+        blob(issue.task);
+        blob(issue.detail);
+    }
     return w.valid && channel.send_packet(w.bytes)==ipc::Status::Ok;
 }
 

@@ -1,0 +1,64 @@
+[installed SDK, unguarded and guarded service budget rejection, --faults, exit 0]
+produce/2 stream timing failed before cut window=1 epoch=30 version=2 begin_us=600000 domain=2 planned_us=600000 started_us=600142 finished_us=715215 constraint=budget limit_us=690000 observed_us=690065 in_flight=1
+produce/2 stream timing failed before cut window=1 epoch=30 version=2 begin_us=600000 domain=2 planned_us=600000 started_us=600112 finished_us=715194 constraint=budget limit_us=690000 observed_us=690075 in_flight=1
+[temporary injected test, 100 ms graph, --steady-minutes 1, expected exit 1]
+Only in this negative client, replace registry(Interrupt::None,width/2,soak,soak) by registry(Interrupt::Budget,width/2,soak,soak).
+produce/2 stream timing failed before cut window=1 epoch=30 version=2 begin_us=100000 domain=2 planned_us=100000 started_us=100343 finished_us=215455 issue=9 constraint=budget limit_us=118000 observed_us=118124 in_flight=1
+confirmed_windows=1 confirmed_tasks=3 restarts=0 supervisor_losses=0
+RuntimeError: service exit=1 full=1 peak=Counter({'virtual_kib': 347340, 'rss_kib': 19452, 'disk_bytes': 8192, 'descriptors': 49, 'threads': 10, 'processes': 5, 'files': 4})
+[unmodified SDK test, --steady-minutes 1, exit 0]
+{
+  "cpus": [
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+  ],
+  "edge_samples": [
+    29,
+    30
+  ],
+  "elapsed_s": 60.152,
+  "full": 296,
+  "limits": {
+    "descriptors": 128,
+    "disk_bytes": 1048576,
+    "files": 8,
+    "processes": 5,
+    "rss_kib": 131072,
+    "threads": 24,
+    "virtual_kib": 3276800
+  },
+  "load_cpus": [
+    23,
+    24,
+    25,
+    26
+  ],
+  "max_commit_to_grant_us": null,
+  "mean_growth": {
+    "descriptors": -0.825,
+    "rss_kib": 40.552,
+    "threads": 0.0
+  },
+  "min_grant_slack_us": null,
+  "peak": {
+    "descriptors": 49,
+    "disk_bytes": 24576,
+    "files": 4,
+    "processes": 5,
+    "rss_kib": 19736,
+    "threads": 10,
+    "virtual_kib": 347340
+  },
+  "races": 1,
+  "restarts": 0,
+  "samples": 296,
+  "supervisor_losses": 0,
+  "tasks": 2399,
+  "windows": 600
+}

@@ -1873,6 +1873,41 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};
     }
 }
+// Preserve one representative occurrence through both service relays.
+// Prefer a measured violation over a downstream cancellation, then the
+// earliest planned occurrence. This ordering does not establish causality.
+static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,Time index,RunId run) {
+    const ipc::Progress* sample = nullptr;
+    const TimingEvent* event = nullptr;
+    std::uint64_t domain = 0;
+    for (const auto& [id,d] : frame.runtime.domains) {
+        for (const auto& [task,record] : d.records) {
+            const auto it = d.timing.find(task);
+            const auto* candidate = it==d.timing.end() || it->second.empty() ? nullptr : &it->second.front();
+            if (!candidate && (event || record.outcome==CpuOutcome::Completed)) continue;
+            if (sample && bool(event)==bool(candidate) && sample->planned<=record.planned) continue;
+            sample = &record;
+            event = candidate;
+            domain = id;
+        }
+    }
+    auto& text = issue.detail;
+    text += " window="+std::to_string(index)+" epoch="+std::to_string(run.epoch)+
+            " version="+std::to_string(run.version)+" begin_us="+std::to_string(frame.begin_us);
+    if (!sample) return;
+    text += " domain="+std::to_string(domain)+" planned_us="+std::to_string(sample->planned);
+    if (sample->started) text += " started_us="+std::to_string(*sample->started);
+    if (sample->finished) text += " finished_us="+std::to_string(*sample->finished);
+    if (sample->issue) text += " issue="+std::to_string(static_cast<unsigned>(*sample->issue));
+    if (event) {
+        text += " constraint=";
+        text += timing_names.at(static_cast<std::size_t>(event->constraint));
+        text += " limit_us="+std::to_string(event->limit)+" observed_us="+std::to_string(event->observed)+
+                " in_flight="+std::to_string(event->in_flight);
+    }
+    issue.task = sample->task;
+}
+
 static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement_guard,
                                        const Dag& dag,const OperatorRegistry& registry,
                                        const ProcessLayout& layout,RunId run,Time windows,
@@ -2363,9 +2398,12 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                     }
                     // The planner still reads frame.names and frame.children.
                     // Move only the drained report, never the shared membership.
-                    if (reason==CutFailure::Timing && hooks.rejected_timing)
-                        hooks.rejected_timing->emplace(std::move(frame.runtime));
-                    return Diagnostic{Error::CallbackFailed,{},message};
+                    Diagnostic issue{Error::CallbackFailed,{},message};
+                    if (reason==CutFailure::Timing) {
+                        describe_rejection(issue,frame,base+total.windows-1,run);
+                        if (hooks.rejected_timing) hooks.rejected_timing->emplace(std::move(frame.runtime));
+                    }
+                    return issue;
                 };
                 if (!total.timing_pass())
                     return reject(CutFailure::Timing,"stream timing failed before cut");
