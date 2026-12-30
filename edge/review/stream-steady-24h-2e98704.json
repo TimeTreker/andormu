@@ -1,0 +1,51 @@
+{
+  "revision": "2e98704efb66185a401f55b14138a3301c323c73",
+  "inputs_sha256": {
+    "stream_stability.py": "411ed93918b9ea8c6138c467c310bf2aa58a46418f282ced57ff51a70a3a5fa2",
+    "test_stream_service": "9ac5f042500b3367630e71af9c7d2e9d17defe081388a93a4232dceb1f84bbe1",
+    "run.sh": "1679ac5075f4f83147f899b91ad9db2016d82a113bf77f8380c2c0338374a38d"
+  },
+  "command": "/usr/bin/taskset -c 23-30 /usr/bin/python3 -B stream_stability.py ./test_stream_service state --steady-minutes 1440 --fair-slice-us 100 --timer-slack-ns 1",
+  "build": {
+    "type": "Release",
+    "ANDORMU_EDGE_YAML": "ON",
+    "ANDORMU_EDGE_DAG_HOST": "OFF",
+    "ANDORMU_EDGE_CUDA": "OFF"
+  },
+  "started": "2026-12-30T11:07:56+08:00",
+  "finished": "2026-12-30T15:21:05+08:00",
+  "wall_seconds": 15189,
+  "exit_code": 1,
+  "result": null,
+  "service_exit": 1,
+  "full": 74711,
+  "peak": {
+    "virtual_kib": 348284,
+    "disk_bytes": 45056,
+    "rss_kib": 21632,
+    "descriptors": 49,
+    "threads": 10,
+    "processes": 5,
+    "files": 5
+  },
+  "stderr": [
+    "produce/303765 stream timing failed before cut window=151882 epoch=30 version=151883 begin_us=15188200000 domain=2 planned_us=15188250000 activate_lead_us=23151 previous_cut_us=24886 after_cut_us=175 prepare_lead_us=24055 ready_lead_us=23571 joined_lead_us=23179 issue=28 missed_at=dispatcher constraint=missed_slot limit_us=15188268000 observed_us=15188272801 in_flight=0",
+    "confirmed_windows=151882 confirmed_tasks=607527 restarts=0 supervisor_losses=0",
+    "<edge>/tests/stream_service.cpp:720 failed: std::holds_alternative<StreamServiceReport>(result)",
+    "Traceback (most recent call last):",
+    "  File \"<run>/stream_stability.py\", line 208, in <module>",
+    "    main()",
+    "    ~~~~^^",
+    "  File \"<run>/stream_stability.py\", line 187, in main",
+    "    result = measure(service, load, root, windows, bool(args.guard or steady), steady)",
+    "  File \"<run>/stream_stability.py\", line 102, in measure",
+    "    raise RuntimeError(f\"service exit={service.returncode} full={full} peak={peak}\")",
+    "RuntimeError: service exit=1 full=74711 peak=Counter({'virtual_kib': 348284, 'disk_bytes': 45056, 'rss_kib': 21632, 'descriptors': 49, 'threads': 10, 'processes': 5, 'files': 5})"
+  ],
+  "confirmation": {
+    "confirmed_windows": 151882,
+    "confirmed_tasks": 607527,
+    "restarts": 0,
+    "supervisor_losses": 0
+  }
+}
