@@ -1,0 +1,348 @@
+{
+  "base": "0dc35e6 + T506",
+  "kernel": "7.0.0-48-generic",
+  "build": "Release SDK, YAML=ON DAG_HOST=OFF CUDA=OFF",
+  "order": "Default, 100us interior polling, 100us interior polling, default. 60s each with dispatch audit, 100us SCHED_OTHER slice, 1ns dispatcher slack, guarded disk checkpoints, CPUs 23-30 and competitors on 23-26.",
+  "binaries": {
+    "benchmarks/stream_stability.py": "64dae284c3bd7c66d294c6a52a1aa07b2e1361901b76c20f889db49013fc9d64",
+    "sdk/test_stream_service": "659583b95d7c49855e090e7a5b2d575728aabc0f749775e680fb83eff8a527b4"
+  },
+  "measurements": [
+    {
+      "run": "audit0",
+      "end": "2026-12-30T15:35:43+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.13,
+        "fair_slice_us": 100,
+        "full": 295,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.73,
+          "rss_kib": 35.448,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 14730,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 19684,
+          "threads": 10,
+          "virtual_kib": 348324
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 1,
+            "max_us": 1567,
+            "p50_us": 181,
+            "p95_us": 402,
+            "p999_us": 984,
+            "p99_us": 553
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 4,
+            "max_us": 1370,
+            "p50_us": 225,
+            "p95_us": 462,
+            "p999_us": 1363,
+            "p99_us": 603
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    },
+    {
+      "run": "audit1",
+      "end": "2026-12-30T15:36:44+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.151,
+        "fair_slice_us": 100,
+        "full": 295,
+        "interior_poll_us": 100,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.505,
+          "rss_kib": 26.345,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 17579,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20136,
+          "threads": 10,
+          "virtual_kib": 348324
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 5,
+            "max_us": 1208,
+            "p50_us": 102,
+            "p95_us": 323,
+            "p999_us": 1127,
+            "p99_us": 941
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 6,
+            "max_us": 1066,
+            "p50_us": 210,
+            "p95_us": 486,
+            "p999_us": 1038,
+            "p99_us": 975
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    },
+    {
+      "run": "audit2",
+      "end": "2026-12-30T15:37:44+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.152,
+        "fair_slice_us": 100,
+        "full": 295,
+        "interior_poll_us": 100,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.024,
+          "rss_kib": 24.552,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 39096,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20084,
+          "threads": 10,
+          "virtual_kib": 348324
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 2,
+            "max_us": 1617,
+            "p50_us": 101,
+            "p95_us": 356,
+            "p999_us": 1595,
+            "p99_us": 629
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 0,
+            "max_us": 886,
+            "p50_us": 230,
+            "p95_us": 486,
+            "p999_us": 809,
+            "p99_us": 686
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    },
+    {
+      "run": "audit3",
+      "end": "2026-12-30T15:38:45+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.139,
+        "fair_slice_us": 100,
+        "full": 295,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.056,
+          "rss_kib": 28.69,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 35168,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20248,
+          "threads": 10,
+          "virtual_kib": 348324
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 1,
+            "max_us": 1745,
+            "p50_us": 194,
+            "p95_us": 392,
+            "p999_us": 784,
+            "p99_us": 713
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 0,
+            "max_us": 854,
+            "p50_us": 232,
+            "p95_us": 460,
+            "p999_us": 805,
+            "p99_us": 724
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    }
+  ]
+}

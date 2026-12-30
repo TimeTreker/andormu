@@ -203,6 +203,7 @@ void timing_failure(bool guarded) {
     Directory state, ledger;
     StreamServiceOptions options{{state.path,"sequence-v1"},2};
     if (guarded) options.guard = StreamGuard{ledger.path};
+    options.audit_dispatch = guarded;
     const auto result = supervise_stream(dag,registry(Interrupt::Budget),layout,first,3,codec,options);
     CHECK(failed(result,Error::CallbackFailed));
     const auto& issue = std::get<Diagnostic>(result);
@@ -219,6 +220,13 @@ void timing_failure(bool guarded) {
     CHECK(stamp(" prepare_lead_us=")>=stamp(" ready_lead_us="));
     CHECK(stamp(" ready_lead_us=")>=stamp(" joined_lead_us="));
     CHECK(stamp(" joined_lead_us=")>=stamp(" activate_lead_us="));
+    CHECK((issue.detail.find(" received_us=")!=std::string::npos)==guarded);
+    CHECK((issue.detail.find(" checking_us=")!=std::string::npos)==guarded);
+    if (guarded) {
+        CHECK(stamp(" checking_us=")<=stamp(" checked_us="));
+        CHECK(stamp(" checked_us=")<=stamp(" decision_us="));
+        CHECK(stamp(" decision_us=")<=stamp(" dispatched_us="));
+    }
     CHECK(issue.detail.find(" missed_at=")==std::string::npos);
     CHECK(issue.detail.find(" constraint=budget limit_us=690000 observed_us=")!=std::string::npos);
     CHECK(!inspect_stream_checkpoint(state.path));
@@ -234,6 +242,29 @@ void timing_failure(bool guarded) {
 void faults() {
     timing_failure(false);
     timing_failure(true);
+    {
+        Directory state, ledger;
+        StreamServiceOptions options{{state.path,"sequence-v1"},0};
+        options.guard = StreamGuard{ledger.path};
+        options.audit_dispatch = true;
+        // Three ticks per window puts produce/2 in the interior.
+        auto graph = dag;
+        graph.window_us = 3*period;
+        auto groups = layout;
+        groups.slots = 6; // cover both three-tick windows
+        const auto result = supervise_stream(graph,registry(Interrupt::Budget),groups,first,1,codec,options);
+        if (const auto* d = std::get_if<Diagnostic>(&result)) std::cerr << d->task << ' ' << d->detail << '\n';
+        CHECK(failed(result,Error::CallbackFailed));
+        const auto& issue = std::get<Diagnostic>(result);
+        CHECK(issue.task=="produce/2" && issue.detail.find(" window=0 ")!=std::string::npos);
+        CHECK(issue.detail.find(" wait=")!=std::string::npos);
+        CHECK(issue.detail.find(" wait_return_us=")!=std::string::npos);
+        constexpr std::string_view field = " decision_us=";
+        const auto pos = issue.detail.find(field);
+        CHECK(pos!=std::string::npos && std::stoll(issue.detail.substr(pos+field.size()))>=2*period);
+        CHECK(!inspect_stream_checkpoint(state.path));
+        no_children();
+    }
     {
         // The planner was joined in the second window. A synchronous
         // final marker must never report that earlier join's timestamp.
@@ -632,7 +663,8 @@ void check_latency() {
 
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
-void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0) {
+void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0,
+              bool audit=false,int poll=0) {
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -651,7 +683,10 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
         t.relative_deadline = 32000;
     }
     const auto log = dir.path+"/commits";
+    auto groups = layout;
+    groups.interior_poll_us = poll;
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
+    options.audit_dispatch = audit;
     if (soak) options.limits = {2,256,128,memory_cap};
     bool terminate_master = false;
     std::optional<Directory> ledger;
@@ -681,6 +716,8 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
         const auto generation = minutes ? 0 : static_cast<std::uint64_t>(index/batch);
         const RunId expected{first.session+generation,first.master_boot+generation,
                              first.epoch+generation,1+static_cast<std::uint64_t>(minutes ? index : index%batch)};
+        if (audit && (frame.openings.size()!=2 || frame.handoffs.size()!=std::size_t(index ? 4 : 3)))
+            return false;
         Time last_grant = 0;
         for (const auto& [id,domain] : frame.runtime.domains) {
             if (!(domain.slice.run==expected) || !domain.drained || !domain.stopped ||
@@ -706,7 +743,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
         }
         return true;
     };
-    const auto result = supervise_stream(graph,registry(Interrupt::None,width/2,soak,soak),layout,first,
+    const auto result = supervise_stream(graph,registry(Interrupt::None,width/2,soak,soak),groups,first,
                                          windows,codec,options);
     if (const auto* issue = std::get_if<Diagnostic>(&result)) {
         std::cerr << issue->task << " " << issue->detail << '\n';
@@ -757,7 +794,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || argc==8) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -766,12 +803,15 @@ int main(int argc,char** argv) {
             return n;
         };
         const int minutes = number(argv[3]);
-        const int slice = argc==6 ? number(argv[4]) : 0;
-        const int slack = argc==6 ? number(argv[5]) : 0;
+        const int slice = argc>=6 ? number(argv[4]) : 0;
+        const int slack = argc>=6 ? number(argv[5]) : 0;
+        const int audit = argc==8 ? number(argv[6]) : 0;
+        const int poll = argc==8 ? number(argv[7]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
-        campaign(argv[2],"--steady",minutes,slice,slack);
+        CHECK((audit==0 || audit==1) && poll>=0 && poll<=1000);
+        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll);
         return 0;
     }
     if (argc==3) {

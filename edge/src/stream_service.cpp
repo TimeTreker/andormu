@@ -181,6 +181,7 @@ int master(ipc::Channel& channel,pid_t parent,const Dag& dag,const OperatorRegis
         start!=ipc::Packet{1} || getpgrp()!=getpid()) return 1;
     StreamHooks hooks;
     hooks.checkpoint = options.checkpoint;
+    hooks.audit_dispatch = options.audit_dispatch;
     hooks.stop = options.stop;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         if (frame.runtime.domains.empty()) return false;

@@ -37,6 +37,7 @@ struct StreamServiceOptions {
     std::function<bool()> stop{};
     StreamServiceLimits limits{};
     std::optional<StreamGuard> guard{};
+    bool audit_dispatch = false; // per-window opening and handoff observations, including interior slots
 };
 
 struct StreamServiceReport {

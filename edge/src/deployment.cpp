@@ -1919,6 +1919,37 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
                 " ready_lead_us="+std::to_string(frame.runtime.activation-ready)+
                 " joined_lead_us="+std::to_string(frame.runtime.activation-handoff_times.joined);
     }
+    // Use the same occurrence as the reported violation. All dispatch
+    // times below are relative to this window, including interior releases.
+    const auto opening = frame.openings.find(domain);
+    if (opening!=frame.openings.end()) {
+        const auto& o = opening->second;
+        const auto epoch = frame.runtime.activation;
+        if (o.activate_received) text += " received_us="+std::to_string(o.activate_received-epoch);
+        if (o.returned) text += " opening_return_us="+std::to_string(o.returned-epoch);
+    }
+    const auto found = frame.handoffs.find(sample->task);
+    if (found!=frame.handoffs.end()) {
+        const auto& h = found->second;
+        using Kind = OpeningHandoff::Wait::Kind;
+        if (h.wait.kind!=Kind::None) {
+            text += " wait=";
+            text += h.wait.kind==Kind::Timeout ? "timeout" : h.wait.kind==Kind::Wake ? "wake" : "poll";
+            text += " wait_begin_us="+std::to_string(h.wait.begin)+
+                    " wait_until_us="+std::to_string(h.wait.until)+
+                    " wait_return_us="+std::to_string(h.wait.returned);
+        }
+        if (h.checking>=0 && h.checked>=h.checking) {
+            text += " checking_us="+std::to_string(h.checking)+
+                    " checked_us="+std::to_string(h.checked);
+            if (h.supervision.cpu_ns>=0)
+                text += " check_cpu_ns="+std::to_string(h.supervision.cpu_ns)+
+                        " check_voluntary="+std::to_string(h.supervision.voluntary)+
+                        " check_involuntary="+std::to_string(h.supervision.involuntary);
+        }
+        if (h.decision>=0) text += " decision_us="+std::to_string(h.decision);
+        if (h.dispatched>=0) text += " dispatched_us="+std::to_string(h.dispatched);
+    }
     if (sample->issue) text += " issue="+std::to_string(static_cast<unsigned>(*sample->issue));
     if (sample->issue==Error::MissedSlot)
         text += sample->finished ? " missed_at=worker" : " missed_at=dispatcher";
