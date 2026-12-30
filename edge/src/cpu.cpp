@@ -233,6 +233,7 @@ struct LocalScheduler::Impl {
     bool audit_activity = false, audit_dispatch = false, audit_locks = false;
     OpeningHandoff::Activity last_supervision{};
     OpeningHandoff::Wait prior_wait{};
+    std::function<Time()> queue_sample;
     DispatcherActivity activity = DispatcherActivity::Handoff;
     ReceiptSample& sample_for(const Command& cmd) { return samples[&cmd-commands.data()]; }
     std::vector<TimingEvent> events;
@@ -305,17 +306,27 @@ struct LocalScheduler::Impl {
         // Do not move the release, arm another worker or extend check_at.
         const bool interior = &wait==&dispatch_wait && at>plan.boundary().at;
         using Kind = OpeningHandoff::Wait::Kind;
-        auto record_wait = [&](Kind kind,Steady::time_point until) {
-            if (interior && audit_dispatch)
-                prior_wait = {kind,std::chrono::duration_cast<Micros>(wall-epoch).count(),
-                              std::chrono::duration_cast<Micros>(until-epoch).count(),
-                              std::chrono::duration_cast<Micros>(Steady::now()-epoch).count()};
+        const bool trace_wait = interior && audit_dispatch;
+        const int before_cpu = trace_wait ? current_cpu() : -1;
+        auto record_wait = [&](Kind kind,Steady::time_point until,Time queued=-1) {
+            if (!trace_wait) return;
+            prior_wait = {kind,std::chrono::duration_cast<Micros>(wall-epoch).count(),
+                          std::chrono::duration_cast<Micros>(until-epoch).count(),
+                          std::chrono::duration_cast<Micros>(Steady::now()-epoch).count(),
+                          before_cpu,current_cpu()};
+            if (queued>=0) {
+                const auto after = queue_sample();
+                if (after>=queued) prior_wait.queue_ns = after-queued;
+            }
         };
         const auto target = due-Micros(std::max(floor,lead_for(wait,at)));
         const auto wake = std::min(target,check_at);
         if (wall<wake) {
             if (samples) activity = DispatcherActivity::Timer;
             bool timeout;
+            // No procfs reads in a spin interval or outside an explicit
+            // queue audit. Keep the deadline fixed before taking samples.
+            const auto queued = trace_wait && queue_sample ? queue_sample() : -1;
             const bool audit = audit_locks && audit_dispatch && handoffs && in_flight;
             auto sleep = [&] {
                 if (audit) dispatch_interval.park = {};
@@ -334,7 +345,7 @@ struct LocalScheduler::Impl {
             if (audit)
                 measure_opening(dispatch_interval.begin,dispatch_interval.end,dispatch_interval.activity,sleep);
             else sleep();
-            record_wait(timeout ? Kind::Timeout : Kind::Wake,wake);
+            record_wait(timeout ? Kind::Timeout : Kind::Wake,wake,queued);
             if (timeout && wake==target) {
                 if (trace) {
                     trace->timer = timestamp(wake);
@@ -464,6 +475,7 @@ struct LocalScheduler::Impl {
                 }
             }
             audit_dispatch = rotation->audit_dispatch;
+            if (audit_dispatch) queue_sample = rotation->queue_sample;
             audit_activity = rotation->audit_activity || audit_dispatch;
             if (handoffs && ordered.size()>rotation->handoff_capacity &&
                 (audit_dispatch || ordered[rotation->handoff_capacity]->start==plan.boundary().at))

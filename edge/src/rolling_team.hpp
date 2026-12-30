@@ -24,6 +24,7 @@ struct Rotation {
     bool earliest_start_limit = false;
     OpeningTrace* opening = nullptr; // dispatcher only, shared after drain
     OpeningHandoff* handoffs = nullptr;
+    std::function<Time()> queue_sample{}; // original dispatcher, never a planner or lane
     std::size_t handoff_capacity = 0;
     bool audit_activity = false;
     bool audit_dispatch = false, audit_locks = false;

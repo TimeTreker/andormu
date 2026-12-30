@@ -155,12 +155,13 @@ def main():
     parser.add_argument("--timer-slack-ns", type=int, help="steady dispatcher timer slack")
     parser.add_argument("--audit-dispatch", action="store_true", help="trace steady control checks and dispatch waits")
     parser.add_argument("--interior-poll-us", type=int, help="steady dispatcher polling before interior releases")
+    parser.add_argument("--control-cpus", type=int, help="share the last N CPUs between Master and dispatchers")
     args = parser.parse_args()
     steady = args.steady_minutes
     if steady is not None and not 1 <= steady <= 1440:
         parser.error("steady duration must be between 1 and 1440 minutes")
     if (args.fair_slice_us is not None or args.timer_slack_ns is not None or
-            args.audit_dispatch or args.interior_poll_us is not None) and not steady:
+            args.audit_dispatch or args.interior_poll_us is not None or args.control_cpus is not None) and not steady:
         parser.error("scheduler settings require --steady-minutes")
     if args.fair_slice_us is not None and not 100 <= args.fair_slice_us <= 100000:
         parser.error("fair slice must be between 100 and 100000 microseconds")
@@ -168,6 +169,8 @@ def main():
         parser.error("timer slack must be between 1 and 1000000 nanoseconds")
     if args.interior_poll_us is not None and not 1 <= args.interior_poll_us <= 1000:
         parser.error("interior poll must be between 1 and 1000 microseconds")
+    if args.control_cpus is not None and not 1 <= args.control_cpus <= 4:
+        parser.error("control CPU count must be between 1 and 4")
     windows = 600*steady if steady else 1800 if args.guard else 6000
     mode = "--steady" if steady else "--guard-soak" if args.guard else "--soak"
     cpus = sorted(os.sched_getaffinity(0))
@@ -187,8 +190,10 @@ def main():
             command = [args.executable.resolve(), mode, root]
             if steady:
                 command.extend(map(str, (steady, args.fair_slice_us or 0, args.timer_slack_ns or 0)))
-                if args.audit_dispatch or args.interior_poll_us:
+                if args.audit_dispatch or args.interior_poll_us or args.control_cpus:
                     command.extend(map(str, (int(args.audit_dispatch), args.interior_poll_us or 0)))
+                if args.control_cpus:
+                    command.append(str(args.control_cpus))
             service = stack.enter_context(subprocess.Popen(command, stdout=trace))
             stack.callback(stop, service)
             result = measure(service, load, root, windows, bool(args.guard or steady), steady)
@@ -197,7 +202,8 @@ def main():
             if steady:
                 result.update(read_latency(trace, windows), fair_slice_us=args.fair_slice_us,
                               timer_slack_ns=args.timer_slack_ns, audit_dispatch=args.audit_dispatch,
-                              interior_poll_us=args.interior_poll_us)
+                              interior_poll_us=args.interior_poll_us,
+                              control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None)
             else:
                 if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
                     raise RuntimeError("missing service result")

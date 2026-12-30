@@ -34,7 +34,7 @@ Result<StreamServiceReport> serve(const Dag& dag, const OperatorRegistry& regist
 
 并行准备的连续窗出现计时拒绝时，`previous_cut_us` 记录上窗采集与保存合计，`after_cut_us` 记录保存完成至下一窗准备开始的间隔，含观察者和监督确认。以下余量均以本窗目标时刻减去事件时刻。依次用 `prepare_lead_us`、`ready_lead_us`、`joined_lead_us` 表示准备开始、最后一个 Ready 到达和 Master 确认持久化屏障完成。后两者之差也包含线程调度等开销，不能作为磁盘同步耗时。
 
-需要进一步区分授权后延迟时，设置 `StreamServiceOptions::audit_dispatch = true`。每次启动 Master 都传给同名的 `StreamHooks` 选项。当前窗按释放数分配有界记录，观察者可以检查 `frame.openings` 和 `frame.handoffs`。诊断默认关闭，采集会增加时钟读取、线程统计和内存开销，升级后应重新编译客户端。
+需要进一步区分授权后延迟时，设置 `StreamServiceOptions::audit_dispatch = true`。每次启动 Master 都传给同名的 `StreamHooks` 选项。服务同时开启 `audit_worker_queue`，由工作进程中的调度线程在启动时打开自己的 `/proc/thread-self/schedstat`，本线程持有一个额外的文件描述符。低层 `deploy_stream` 需显式同时指定两个选项才采样窗内就绪队列。当前窗按释放数分配有界记录，观察者可以检查 `frame.openings` 和 `frame.handoffs`。诊断默认关闭，采集会增加时钟读取、线程统计和内存开销，升级后应重新编译客户端。
 
 审计开启时，拒绝消息从同一域和同一任务的记录提取下列字段，时间相对当前窗起点，以微秒计。负的 `received_us` 表示域提前收到了激活。只在有相应观测时输出。
 
@@ -42,6 +42,7 @@ Result<StreamServiceReport> serve(const Dag& dag, const OperatorRegistry& regist
 |---|---|
 |`received_us`、`opening_return_us`|激活接收和窗口起点定时等待超时返回|
 |`wait`、`wait_begin_us`、`wait_until_us`、`wait_return_us`|上次派发决定之后最后一次窗内等待的类型、开始、目标和返回。返回包含重新取得调度锁。目标可能是监督检查时刻|
+|`wait_begin_cpu`、`wait_end_cpu`、`wait_queue_ns`|等待前后所在的逻辑 CPU 与该线程两次读取 Linux `schedstat` 之间的就绪队列累计等待增量。CPU 编号只代表采样时刻，队列时间包含重新加锁期间的调度等待，无法推算纯锁等待。计数不可读、回退或本次为轮询时省略队列时间|
 |`checking_us`、`checked_us`|最近一次监督检查的起止，含解锁和重新加锁。可用时附带线程 CPU 纳秒及主动、非主动切换次数|
 |`decision_us`、`dispatched_us`|调度器决定和实际派发。派发前拒绝没有后者|
 
@@ -178,6 +179,8 @@ taskset -c 12-19 "${run[@]}" --steady-minutes 3 > steady.json
 通用 SDK 长稳程序可在 `--steady-minutes` 下追加 `--fair-slice-us 100 --timer-slack-ns 1` 做对照。时间片作用于调度线程和各工作线程，定时器容差只配置调度线程。两项独立可选，报告中未指定的值为 `null`。进程数、竞争负载、时限和资源门槛均保持不变。参数与兼容性见[普通调度线程的时间片](CPU_EXEC.zh-CN.md#普通调度线程的时间片)。
 
 在相同的无重启模式下，`--audit-dispatch` 启用上述诊断并检查每个窗口的记录数量。`--interior-poll-us N` 直接使用部署参数 `interior_poll_us`，范围 1 到 1000 微秒。仅调度器在窗内释放时刻之前轮询，遇到监督检查或中断仍需返回，任务不能提前执行。两项均默认关闭。
+
+`--control-cpus N` 仅用于该八 CPU 长稳试验，可选 1 到 4。驱动仍在升序前四个 CPU 上持续施加负载，Master 和两个域调度器通过现有 `stream_master_cpus` 共享模式使用最后 N 个 CPU。工作线程仍能在全部八个 CPU 上运行。各 CPU 都允许系统其他工作，不申请独占，也不改变调度优先级。Master 在每次提交时检查 CPU 集合，开启派发诊断后还检查每次已记录的窗内等待前后所在的 CPU。该选项未设置时不改变亲和性。报告用 `control_cpus` 列出选定的编号，未指定时为 `null`。比较不同放置方式时应分别报告结果。
 
 无重启模式由唯一 Master 在提交回调中统计启动延迟，单位为微秒。每个实例用实际开始时刻减去计划时刻。计划在窗口起点的计入 `opening`，其余计入 `interior`。两个固定直方图各有 18000 个计数格，覆盖测试预算内所有可能的合法延迟。服务退出并通过末点检查后，父进程按向上取整的样本秩输出 P50、P95、P99、P99.9、最大值和至少 1 ms 的次数。`min_activate_lead_us` 是所有域及窗口中最小的激活发送余量。驱动要求两个样本数分别为 2N−1 和 2N，缺项、乱序或分位数与慢启动计数矛盾均拒绝。这里 N 是总窗口数。启动延迟与激活余量只作诊断，不替代原有计时和资源判定。程序和驱动需使用同版本。
 

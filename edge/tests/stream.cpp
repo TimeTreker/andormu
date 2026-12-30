@@ -1206,10 +1206,13 @@ void windows() {
                 using Kind = OpeningHandoff::Wait::Kind;
                 if (w.kind==Kind::None) {
                     CHECK(w.begin==-1 && w.until==-1 && w.returned==-1);
+                    CHECK(w.begin_cpu==-1 && w.end_cpu==-1 && w.queue_ns==-1);
                 } else {
                     CHECK(r.planned>frame.begin_us);
                     CHECK(0<=w.begin && w.begin<=w.until && w.until<=r.planned-frame.begin_us);
                     CHECK(w.begin<=w.returned && w.returned<=sample.checking);
+                    CHECK(w.begin_cpu>=0 && w.end_cpu>=0);
+                    if (w.kind==Kind::Poll || !extended.audit_worker_queue) CHECK(w.queue_ns==-1);
                     if (w.kind==Kind::Timeout) CHECK(w.until<=w.returned);
                     waited = true;
                 }

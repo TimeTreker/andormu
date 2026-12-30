@@ -12,6 +12,7 @@
 #include <fstream>
 #include <future>
 #include <new>
+#include <sched.h>
 #include <sstream>
 #include <string_view>
 #include <sys/mman.h>
@@ -259,6 +260,8 @@ void faults() {
         CHECK(issue.task=="produce/2" && issue.detail.find(" window=0 ")!=std::string::npos);
         CHECK(issue.detail.find(" wait=")!=std::string::npos);
         CHECK(issue.detail.find(" wait_return_us=")!=std::string::npos);
+        CHECK(issue.detail.find(" wait_begin_cpu=")!=std::string::npos);
+        CHECK(issue.detail.find(" wait_end_cpu=")!=std::string::npos);
         constexpr std::string_view field = " decision_us=";
         const auto pos = issue.detail.find(field);
         CHECK(pos!=std::string::npos && std::stoll(issue.detail.substr(pos+field.size()))>=2*period);
@@ -664,7 +667,7 @@ void check_latency() {
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
 void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0,
-              bool audit=false,int poll=0) {
+              bool audit=false,int poll=0,int control=0) {
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -685,6 +688,14 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
     const auto log = dir.path+"/commits";
     auto groups = layout;
     groups.interior_poll_us = poll;
+    if (control) {
+        cpu_set_t allowed;
+        CHECK(!sched_getaffinity(0,sizeof(allowed),&allowed) && CPU_COUNT(&allowed)==8);
+        for (int cpu=CPU_SETSIZE-1;cpu>=0 && int(groups.stream_master_cpus.size())<control;--cpu)
+            if (CPU_ISSET(static_cast<std::size_t>(cpu),&allowed)) groups.stream_master_cpus.insert(cpu);
+        CHECK(int(groups.stream_master_cpus.size())==control);
+        groups.stream_share_master_cpus = true;
+    }
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
     options.audit_dispatch = audit;
     if (soak) options.limits = {2,256,128,memory_cap};
@@ -716,6 +727,17 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
         const auto generation = minutes ? 0 : static_cast<std::uint64_t>(index/batch);
         const RunId expected{first.session+generation,first.master_boot+generation,
                              first.epoch+generation,1+static_cast<std::uint64_t>(minutes ? index : index%batch)};
+        if (control) {
+            cpu_set_t actual;
+            if (sched_getaffinity(0,sizeof(actual),&actual) || CPU_COUNT(&actual)!=control) return false;
+            for (int cpu : groups.stream_master_cpus)
+                if (!CPU_ISSET(static_cast<std::size_t>(cpu),&actual)) return false;
+            for (const auto& [id,h] : frame.handoffs) {
+                if (h.wait.kind==OpeningHandoff::Wait::Kind::None) continue;
+                if (!groups.stream_master_cpus.count(h.wait.begin_cpu) ||
+                    !groups.stream_master_cpus.count(h.wait.end_cpu)) return false;
+            }
+        }
         if (audit && (frame.openings.size()!=2 || frame.handoffs.size()!=std::size_t(index ? 4 : 3)))
             return false;
         Time last_grant = 0;
@@ -794,7 +816,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || argc==8) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || argc==8 || argc==9) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -805,13 +827,15 @@ int main(int argc,char** argv) {
         const int minutes = number(argv[3]);
         const int slice = argc>=6 ? number(argv[4]) : 0;
         const int slack = argc>=6 ? number(argv[5]) : 0;
-        const int audit = argc==8 ? number(argv[6]) : 0;
-        const int poll = argc==8 ? number(argv[7]) : 0;
+        const int audit = argc>=8 ? number(argv[6]) : 0;
+        const int poll = argc>=8 ? number(argv[7]) : 0;
+        const int control = argc==9 ? number(argv[8]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
         CHECK((audit==0 || audit==1) && poll>=0 && poll<=1000);
-        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll);
+        CHECK(control>=0 && control<=4);
+        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll,control);
         return 0;
     }
     if (argc==3) {

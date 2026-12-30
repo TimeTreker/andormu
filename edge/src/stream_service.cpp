@@ -182,6 +182,7 @@ int master(ipc::Channel& channel,pid_t parent,const Dag& dag,const OperatorRegis
     StreamHooks hooks;
     hooks.checkpoint = options.checkpoint;
     hooks.audit_dispatch = options.audit_dispatch;
+    hooks.audit_worker_queue = options.audit_dispatch;
     hooks.stop = options.stop;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
         if (frame.runtime.domains.empty()) return false;

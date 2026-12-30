@@ -137,6 +137,8 @@ struct OpeningHandoff {
         enum class Kind { None, Timeout, Wake, Poll };
         Kind kind = Kind::None;
         Time begin = -1, until = -1, returned = -1;
+        int begin_cpu = -1, end_cpu = -1; // point samples, not an affinity guarantee
+        Time queue_ns = -1; // dispatcher schedstat delta, includes mutex reacquisition
     };
     Wait wait{};
     Time interior_floor_us = 0; // selected timer lead, not observed CPU time

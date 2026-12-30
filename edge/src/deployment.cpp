@@ -1225,7 +1225,10 @@ int stream_worker(ipc::Channel channel,pid_t parent,RunId run,Owner owner,Slice&
         std::optional<detail::ThreadQueue> queue;
         if (audit_worker_queue) queue.emplace();
         detail::CpuRotation rotation;
-        if (queue) rotation.queue = &*queue;
+        if (queue) {
+            rotation.queue = &*queue;
+            if (audit_dispatch) rotation.polling.queue_sample = [&queue] { return queue->sample(); };
+        }
         rotation.control_check = exchange.control_check();
         rotation.load_notice = load_notice;
         rotation.audit_bindings = plan.bindings;
@@ -1938,6 +1941,10 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
             text += " wait_begin_us="+std::to_string(h.wait.begin)+
                     " wait_until_us="+std::to_string(h.wait.until)+
                     " wait_return_us="+std::to_string(h.wait.returned);
+            if (h.wait.begin_cpu>=0 && h.wait.end_cpu>=0)
+                text += " wait_begin_cpu="+std::to_string(h.wait.begin_cpu)+
+                        " wait_end_cpu="+std::to_string(h.wait.end_cpu);
+            if (h.wait.queue_ns>=0) text += " wait_queue_ns="+std::to_string(h.wait.queue_ns);
         }
         if (h.checking>=0 && h.checked>=h.checking) {
             text += " checking_us="+std::to_string(h.checking)+
