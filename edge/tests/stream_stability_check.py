@@ -1,5 +1,6 @@
 """Exercise the resource gate with a simulated clock and /proc samples."""
 from collections import Counter
+from io import StringIO
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -31,6 +32,21 @@ class Stability(unittest.TestCase):
         clock.sleep = advance
         with patch.object(gate, "time", clock), patch.object(gate, "snapshot", snapshot):
             return gate.measure(service, load, None, 600, True, True)
+
+    def test_start_latency(self):
+        trace = ("phase,count,p50_us,p95_us,p99_us,p999_us,max_us,ge_1ms\n"
+                 "opening,1199,20,200,790,1100,1400,2\n"
+                 "interior,1200,10,20,30,40,200,0\n"
+                 "min_activate_lead_us,-15\n")
+        result = gate.read_latency(StringIO(trace), 600)
+        self.assertEqual(result["min_activate_lead_us"], -15)
+        self.assertEqual(result["start_latency"]["opening"]["p999_us"], 1100)
+        for bad in (trace.replace("1199", "1198"), trace.replace("interior", "opening"),
+                    trace.replace("790", "1201"), trace.replace("1400", "18000"),
+                    trace.replace("1400,2", "1400,0"), trace.replace("20,200", "-1,200"),
+                    trace.split("min_activate")[0], trace+"unexpected\n"):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                gate.read_latency(StringIO(bad), 600)
 
     def test_flat(self):
         result = self.simulate()

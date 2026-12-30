@@ -101,6 +101,29 @@ def measure(service, load, root, windows, guarded, steady):
     return result
 
 
+def read_latency(trace, windows):
+    fields = ("count", "p50_us", "p95_us", "p99_us", "p999_us", "max_us", "ge_1ms")
+    if trace.readline().strip() != "phase," + ",".join(fields):
+        raise RuntimeError("missing steady latency header")
+    phases = {}
+    for phase, expected in (("opening", 2*windows-1), ("interior", 2*windows)):
+        row = trace.readline().strip().split(",")
+        if len(row) != 1+len(fields) or row[0] != phase:
+            raise RuntimeError("missing steady latency phase")
+        count, *quantiles, slow = map(int, row[1:])
+        if (count != expected or not 0 <= slow <= count or quantiles != sorted(quantiles)
+                or quantiles[0] < 0 or quantiles[-1] >= 18000):
+            raise RuntimeError("invalid steady latency statistics")
+        for rank, value in zip((500, 950, 990, 999, 1000), quantiles):
+            if (value >= 1000) != (rank*count > (count-slow)*1000):
+                raise RuntimeError("inconsistent steady latency tail")
+        phases[phase] = dict(zip(fields, (count, *quantiles, slow)))
+    row = trace.readline().strip().split(",")
+    if len(row) != 2 or row[0] != "min_activate_lead_us" or trace.read():
+        raise RuntimeError("invalid steady latency footer")
+    return dict(start_latency=phases, min_activate_lead_us=int(row[1]))
+
+
 def stop(process):
     if process.poll() is None:
         process.kill()
@@ -141,13 +164,16 @@ def main():
             stack.callback(stop, service)
             result = measure(service, load, root, windows, bool(args.guard or steady), steady)
             trace.seek(0)
-            if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
-                raise RuntimeError("missing service result")
-            rows = [list(map(int, line.split(","))) for line in trace]
-            expected = [] if steady else list(range(50, windows, 50))
-            if [row[0] for row in rows] != expected or any(
-                    grant <= 0 or slack <= 0 for _, grant, slack in rows):
-                raise RuntimeError("incomplete takeover sequence")
+            rows = []
+            if steady:
+                result.update(read_latency(trace, windows))
+            else:
+                if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
+                    raise RuntimeError("missing service result")
+                rows = [list(map(int, line.split(","))) for line in trace]
+                if [row[0] for row in rows] != list(range(50, windows, 50)) or any(
+                        grant <= 0 or slack <= 0 for _, grant, slack in rows):
+                    raise RuntimeError("incomplete takeover sequence")
             result.update(cpus=cpus, load_cpus=cpus[:4], windows=windows, tasks=4*windows-1,
                           supervisor_losses=(len(rows)+1)//2 if args.guard else 0,
                           restarts=len(rows), max_commit_to_grant_us=max((r[1] for r in rows), default=None),

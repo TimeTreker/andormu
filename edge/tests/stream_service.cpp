@@ -2,6 +2,7 @@
 #include "check.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <charconv>
 #include <csignal>
@@ -10,7 +11,10 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <new>
+#include <sstream>
 #include <string_view>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -530,6 +534,78 @@ void resources() {
     no_children();
 }
 
+// One writer (the zero-restart Master). The parent reads only after the
+// whole group has exited. No per-window log, allocation or percentile sort.
+struct StartLatency {
+    static constexpr Time budget = 18000;
+    std::array<std::uint32_t,budget> opening{}, interior{};
+    Time min_lead = INT64_MAX;
+
+    bool observe(const DeploymentReport& frame) {
+        for (const auto& [id,domain] : frame.runtime.domains) {
+            min_lead = std::min(min_lead,frame.runtime.activation-domain.activate_sending_us);
+            for (const auto& [task,r] : domain.records) {
+                if (!r.started || *r.started<r.planned || *r.started-r.planned>=budget) return false;
+                auto& bins = r.planned==frame.begin_us ? opening : interior;
+                ++bins[*r.started-r.planned];
+            }
+        }
+        return true;
+    }
+
+    void write(std::ostream& out,Time windows) const {
+        auto row = [&](const char* name,const auto& bins,Time count) {
+            out << name << ',' << count;
+            Time total = 0, slow = 0;
+            const int ranks[] = {500,950,990,999,1000};
+            std::size_t next = 0;
+            for (std::size_t us=0;us<bins.size();++us) {
+                total += bins[us];
+                if (us>=1000) slow += bins[us];
+                while (next<std::size(ranks) && total*1000>=count*ranks[next]) {
+                    out << ',' << us;
+                    ++next;
+                }
+            }
+            CHECK(total==count && next==std::size(ranks));
+            out << ',' << slow << '\n';
+        };
+        out << "phase,count,p50_us,p95_us,p99_us,p999_us,max_us,ge_1ms\n";
+        row("opening",opening,2*windows-1);
+        row("interior",interior,2*windows);
+        out << "min_activate_lead_us," << min_lead << '\n';
+    }
+};
+
+void check_latency() {
+    StartLatency latency;
+    DeploymentReport frame;
+    frame.runtime.activation = 123;
+    auto& domain = frame.runtime.domains[1];
+    domain.activate_sending_us = 130;
+    auto& r = domain.records["job"];
+    r.planned = frame.begin_us = 29971200000;
+    CHECK(!latency.observe(frame));
+    r.started = r.planned-1;
+    CHECK(!latency.observe(frame));
+    r.started = r.planned+StartLatency::budget;
+    CHECK(!latency.observe(frame));
+    r.started = r.planned+17999;
+    CHECK(latency.observe(frame));
+    r.planned += 50000;
+    r.started = r.planned+1000;
+    CHECK(latency.observe(frame));
+    latency.opening[0] = 1727998;
+    latency.interior[999] = 863999;
+    latency.interior[1000] += 864000;
+    std::ostringstream out;
+    latency.write(out,864000);
+    CHECK(out.str()=="phase,count,p50_us,p95_us,p99_us,p999_us,max_us,ge_1ms\n"
+                     "opening,1727999,0,0,0,0,17999,1\n"
+                     "interior,1728000,1000,1000,1000,1000,1000,864001\n"
+                     "min_activate_lead_us,-7\n");
+}
+
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
 void campaign(const std::string& parent,std::string_view mode,Time minutes) {
@@ -544,7 +620,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
     graph.window_us = width;
     for (auto& t : graph.graph.tasks) {
         t.period = width/2;
-        t.budget = 18000;
+        t.budget = StartLatency::budget;
         t.relative_deadline = 32000;
     }
     const auto log = dir.path+"/commits";
@@ -566,6 +642,12 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
     options.checkpoint.reconcile = [](const StreamRecoveryPoint& p) {
         return p.previous.version==batch && p.next_begin_us%(batch*width)==0;
     };
+    StartLatency* latency = nullptr;
+    if (minutes) {
+        auto* memory = mmap(nullptr,sizeof(StartLatency),PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);
+        CHECK(memory!=MAP_FAILED);
+        latency = new(memory) StartLatency{};
+    }
     Time observed_windows = 0, origin = 0;
     options.retired = [&](Time index,const DeploymentReport& frame) {
         if (soak && !bounded(true)) return false;
@@ -581,11 +663,11 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
         const auto now = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
         if (frame.runtime.domains.size()!=2 || frame.begin_us!=index*width ||
             frame.end_us!=frame.begin_us+width || last_grant>now) return false;
-        // A single long-lived Master keeps only its cursor. No growing
-        // test log, and no process replacement to hide resource growth.
+        // A single long-lived Master keeps a cursor and fixed histograms.
         if (minutes) {
             if (!index) origin = frame.runtime.activation;
-            return index==observed_windows++ && frame.runtime.activation==origin+index*width;
+            return index==observed_windows++ && frame.runtime.activation==origin+index*width &&
+                   latency->observe(frame);
         }
         std::ofstream out(log,std::ios::app);
         out << index << ' ' << frame.runtime.activation << ' ' << last_grant << ' ' << now << '\n';
@@ -620,12 +702,15 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
               closed->windows==windows && closed->tasks==report.tasks && closed->restarts==restarts &&
               closed->supervisor_losses==report.supervisor_losses && closed->point==report.last);
     }
-    std::cout << "window,commit_to_last_grant_us,grant_slack_us\n";
     if (minutes) {
         CHECK(report.last->previous.version==static_cast<std::uint64_t>(windows));
         no_children();
+        latency->write(std::cout,windows);
+        latency->~StartLatency();
+        CHECK(!munmap(latency,sizeof(StartLatency)));
         return;
     }
+    std::cout << "window,commit_to_last_grant_us,grant_slack_us\n";
     std::ifstream in(log);
     Time previous = 0;
     for (Time i=0;i<windows;++i) {
@@ -667,6 +752,7 @@ int main(int argc,char** argv) {
     } else if (std::string_view(argv[1])=="--faults") {
         faults();
     } else if (std::string_view(argv[1])=="--resources") {
+        check_latency();
         resources();
     } else if (std::string_view(argv[1])=="--guard") {
         guarded();
