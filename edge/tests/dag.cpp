@@ -76,6 +76,20 @@ int main(int argc, char** argv) {
     CHECK(target.cpu.dispatcher->cpu==0 && target.cpu.dispatcher->policy==CpuPolicy::Fifo);
     CHECK(validate(target,std::get<Plan>(compiled))->code==Error::PlanMismatch);
     CHECK(fingerprint(std::get<Plan>(compile(target)))!=fingerprint(std::get<Plan>(compiled)));
+    const auto& lane = dag.graph.tasks.front().lane;
+    auto sliced = std::get<Dag>(with_cpu("{dispatcher: {fair_slice_us: 100}, workers: {"+
+                                         lane+": {fair_slice_us: 250}}}"));
+    auto sliced_graph = std::get<Graph>(expand(sliced.graph,{0,3*dag.window_us}));
+    CHECK(sliced_graph.cpu.dispatcher->fair_slice_us==100);
+    CHECK(sliced_graph.cpu.workers.at(lane).fair_slice_us==250);
+    const auto sliced_plan = std::get<Plan>(compile(sliced_graph));
+    sliced_graph.cpu.dispatcher->fair_slice_us = 200;
+    CHECK(validate(sliced_graph,sliced_plan)->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(sliced_graph)))!=fingerprint(sliced_plan));
+    for (const auto* bad : {"fair_slice_us: 99","fair_slice_us: 100001","fair_slice_us: 4294967297",
+                            "fair_slice_us: 100, policy: fifo, priority: 2",
+                            "fair_slice_us: 100, policy: rr, priority: 1"})
+        CHECK(failed(with_cpu("{dispatcher: {"+std::string(bad)+"}}"),Error::InvalidGraph));
     auto waiting = std::get<Dag>(with_cpu(
         "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4}}"));
     auto limited = std::get<Dag>(with_cpu("{admission: {max_in_flight: 8, reserve_cpus: 2}}"));

@@ -1,6 +1,7 @@
 #include "andormu/edge/cpu.hpp"
 #include "andormu/edge/validator.hpp"
 #include "check.hpp"
+#include "../src/cpu_schedule.hpp"
 #include "fixtures.hpp"
 
 #include <pthread.h>
@@ -102,6 +103,7 @@ int main() {
     auto original = affinity();
     const auto slack = prctl(PR_GET_TIMERSLACK,0UL,0UL,0UL,0UL);
     const auto caller = std::this_thread::get_id();
+    const auto original_slice = detail::fair_slice_ns();
     int first = -1, last = -1, excluded = -1;
     for (int i=0; i<CPU_SETSIZE; ++i) {
         if (CPU_ISSET(static_cast<std::size_t>(i),&original)) {
@@ -123,6 +125,8 @@ int main() {
     program.callbacks["input"] = [&](const CpuCall&) {
         CHECK(armed);
         check_thread(last);
+        if (const auto slice = graph.cpu.workers.at("io").fair_slice_us)
+            CHECK(detail::fair_slice_ns()==*slice*1000);
         called = true;
         return 1;
     };
@@ -130,6 +134,8 @@ int main() {
     hooks.arm = [&] {
         CHECK(caller!=std::this_thread::get_id());
         check_thread(first);
+        if (const auto slice = graph.cpu.dispatcher->fair_slice_us)
+            CHECK(detail::fair_slice_ns()==*slice*1000);
         CHECK(prctl(PR_GET_TIMERSLACK,0UL,0UL,0UL,0UL)==1);
         armed = true;
         return std::chrono::steady_clock::now();
@@ -140,12 +146,27 @@ int main() {
         auto result = scheduler.run(clock==CpuClock::Manual ? CpuHooks{} : hooks);
         auto restored = affinity();
         CHECK(CPU_EQUAL(&original,&restored));
+        CHECK(detail::fair_slice_ns()==original_slice);
         CHECK(prctl(PR_GET_TIMERSLACK,0UL,0UL,0UL,0UL)==slack);
         return result;
     };
     CHECK(std::holds_alternative<CpuReport>(run()) && armed && called);
     CHECK(failed(run(CpuClock::Manual),Error::InvalidProgram) && !armed && !called);
     const auto valid = graph.cpu;
+    graph.cpu.dispatcher->fair_slice_us = 100;
+    graph.cpu.workers.at("io").fair_slice_us = 200;
+    const bool supported = std::async(std::launch::async,[] {
+        return detail::set_fair_slice(100) && detail::fair_slice_ns()==100000 &&
+               detail::set_fair_slice(200) && detail::fair_slice_ns()==200000;
+    }).get();
+    auto result = run();
+    if (supported) CHECK(std::holds_alternative<CpuReport>(result) && armed && called);
+    else CHECK(failed(result,Error::WorkerUnavailable) && !armed && !called);
+    if (excluded>=0) {
+        graph.cpu.workers.at("io").cpu = excluded;
+        CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
+    }
+    graph.cpu = valid;
     if (CPU_COUNT(&original)<1024) {
         graph.cpu = {};
         graph.cpu.admission = CpuAdmission{1,CPU_COUNT(&original)};

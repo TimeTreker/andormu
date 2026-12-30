@@ -1,6 +1,7 @@
 #pragma once
 
 #include "andormu/edge/graph.hpp"
+#include <future>
 #include <thread>
 #include <system_error>
 #ifdef __linux__
@@ -10,6 +11,10 @@
 #endif
 
 namespace andormu::edge::detail {
+// These operations always address the calling thread, never a saved TID.
+bool set_fair_slice(int us) noexcept;
+int fair_slice_ns() noexcept;
+
 inline std::optional<Diagnostic> check_cpu_headroom(const CpuAdmission& limits) {
 #ifdef __linux__
     cpu_set_t mask{};
@@ -63,11 +68,36 @@ inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,
         return fail("verify scheduling policy",rc);
     if (mode!=policy || applied.sched_priority!=params.priority)
         return Diagnostic{Error::WorkerUnavailable,name,"CPU scheduling policy mismatch"};
+    if (params.fair_slice_us && (worker || !set_fair_slice(*params.fair_slice_us)))
+        return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested SCHED_OTHER slice"};
     return {};
 #else
     (void)params; (void)worker;
     return Diagnostic{Error::WorkerUnavailable,name,"CPU schedule requires Linux"};
 #endif
+}
+
+// Linux's slice API addresses a kernel thread ID. Configure in the new
+// thread itself, acknowledge before entering the normal worker barrier,
+// and keep the legacy startup path untouched when no slice is requested.
+template<class Work>
+std::optional<Diagnostic> start_sliced_worker(std::thread& worker,ThreadSchedule params,
+                                              std::string name,Work work) {
+    std::promise<std::optional<Diagnostic>> ready;
+    auto result = ready.get_future();
+    worker = std::thread([params,name=std::move(name),ready=std::move(ready),work=std::move(work)]() mutable {
+        try {
+            auto issue = configure_thread(params,name);
+            const bool failed = issue.has_value();
+            ready.set_value(std::move(issue));
+            if (failed) return;
+        } catch (...) {
+            ready.set_exception(std::current_exception());
+            return;
+        }
+        work();
+    });
+    return result.get();
 }
 
 inline std::optional<Diagnostic> configure_dispatcher(const CpuSchedule& cpu) {

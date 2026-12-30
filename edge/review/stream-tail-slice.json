@@ -1,0 +1,340 @@
+{
+  "base": "8bb82c8 + T503",
+  "kernel": "7.0.0-48-generic",
+  "build": "Release SDK, YAML=ON DAG_HOST=OFF CUDA=OFF",
+  "order": "Default, slice+slack, slice+slack, default. 60s each, 100ms graph, disk checkpoints, guarded, 4 CPU competitors on CPUs 23-26. Same binary and driver throughout.",
+  "binaries": {
+    "pre-overlap": "5e41e5e0b3051e3fab8048583d0728c7f6af635cf4f2b5325dd578f445be1136",
+    "pre-driver.py": "411ed93918b9ea8c6138c467c310bf2aa58a46418f282ced57ff51a70a3a5fa2"
+  },
+  "measurements": [
+    {
+      "run": "ab0",
+      "end": "2026-12-30T10:42:16+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.175,
+        "fair_slice_us": null,
+        "full": 296,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.559,
+          "rss_kib": 64.602,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 20383,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20412,
+          "threads": 10,
+          "virtual_kib": 348160
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 296,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 44,
+            "max_us": 4621,
+            "p50_us": 137,
+            "p95_us": 628,
+            "p999_us": 4025,
+            "p99_us": 2594
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 70,
+            "max_us": 5445,
+            "p50_us": 159,
+            "p95_us": 1364,
+            "p999_us": 4072,
+            "p99_us": 2693
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": null,
+        "windows": 600
+      }
+    },
+    {
+      "run": "ab1",
+      "end": "2026-12-30T10:43:16+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          29
+        ],
+        "elapsed_s": 60.033,
+        "fair_slice_us": 100,
+        "full": 295,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.276,
+          "rss_kib": 37.379,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 1488,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20244,
+          "threads": 10,
+          "virtual_kib": 348160
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 5,
+            "max_us": 1333,
+            "p50_us": 85,
+            "p95_us": 276,
+            "p999_us": 1311,
+            "p99_us": 437
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 13,
+            "max_us": 1654,
+            "p50_us": 101,
+            "p95_us": 334,
+            "p999_us": 1420,
+            "p99_us": 1208
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    },
+    {
+      "run": "ab2",
+      "end": "2026-12-30T10:44:17+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          30
+        ],
+        "elapsed_s": 60.179,
+        "fair_slice_us": 100,
+        "full": 295,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.562,
+          "rss_kib": 48.552,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 22783,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 19932,
+          "threads": 10,
+          "virtual_kib": 348160
+        },
+        "races": 2,
+        "restarts": 0,
+        "samples": 295,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 3,
+            "max_us": 1447,
+            "p50_us": 82,
+            "p95_us": 275,
+            "p999_us": 1433,
+            "p99_us": 428
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 4,
+            "max_us": 1438,
+            "p50_us": 104,
+            "p95_us": 343,
+            "p999_us": 1428,
+            "p99_us": 445
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": 1,
+        "windows": 600
+      }
+    },
+    {
+      "run": "ab3",
+      "end": "2026-12-30T10:45:17+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          29,
+          29
+        ],
+        "elapsed_s": 60.049,
+        "fair_slice_us": null,
+        "full": 294,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.103,
+          "rss_kib": 64.552,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 21423,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 19948,
+          "threads": 10,
+          "virtual_kib": 348160
+        },
+        "races": 2,
+        "restarts": 0,
+        "samples": 294,
+        "start_latency": {
+          "interior": {
+            "count": 1200,
+            "ge_1ms": 13,
+            "max_us": 5666,
+            "p50_us": 131,
+            "p95_us": 332,
+            "p999_us": 4891,
+            "p99_us": 1447
+          },
+          "opening": {
+            "count": 1199,
+            "ge_1ms": 22,
+            "max_us": 2683,
+            "p50_us": 149,
+            "p95_us": 501,
+            "p999_us": 2658,
+            "p99_us": 1677
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 2399,
+        "timer_slack_ns": null,
+        "windows": 600
+      }
+    }
+  ]
+}

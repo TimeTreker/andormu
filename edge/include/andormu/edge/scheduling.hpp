@@ -14,13 +14,16 @@ struct ThreadSchedule {
     std::optional<int> cpu{};
     CpuPolicy policy = CpuPolicy::Other;
     int priority = 0;
+    std::optional<int> fair_slice_us{}; // Linux SCHED_OTHER, verified on the target thread
 
     bool valid() const {
         return (!cpu || (*cpu>=0 && *cpu<1024)) && policy<=CpuPolicy::RoundRobin &&
-            (policy==CpuPolicy::Other ? priority==0 : priority>0 && priority<=99);
+            (policy==CpuPolicy::Other ? priority==0 : priority>0 && priority<=99) &&
+            (!fair_slice_us || (policy==CpuPolicy::Other && *fair_slice_us>=100 && *fair_slice_us<=100000));
     }
     bool operator==(const ThreadSchedule& other) const {
-        return cpu==other.cpu && policy==other.policy && priority==other.priority;
+        return cpu==other.cpu && policy==other.policy && priority==other.priority &&
+               fair_slice_us==other.fair_slice_us;
     }
 };
 

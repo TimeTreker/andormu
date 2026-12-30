@@ -65,7 +65,7 @@ Node document(std::istream& in, const std::string& kind) {
 using namespace yaml;
 namespace {
 ThreadSchedule thread_schedule(const Node& n) {
-    fields(n,{"cpu","policy","priority"});
+    fields(n,{"cpu","policy","priority","fair_slice_us"});
     ThreadSchedule t;
     if (n["cpu"]) {
         const auto cpu = number(n,"cpu");
@@ -82,6 +82,12 @@ ThreadSchedule thread_schedule(const Node& n) {
         const auto priority = number(n,"priority");
         if (priority>99) throw std::invalid_argument("CPU priority outside 0..99");
         t.priority = static_cast<int>(priority);
+    }
+    if (n["fair_slice_us"]) {
+        const auto us = number(n,"fair_slice_us",100);
+        if (us>100000 || t.policy!=CpuPolicy::Other)
+            throw std::invalid_argument("fair_slice_us requires other and 100..100000 us");
+        t.fair_slice_us = static_cast<int>(us);
     }
     if (!t.valid()) throw std::invalid_argument("expected priority 0 for other, 1..99 for fifo or rr");
     return t;

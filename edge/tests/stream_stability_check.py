@@ -77,6 +77,17 @@ class Stability(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, name+" growth"):
                 self.simulate(lambda s, t: s.update({name: delta}) if t >= 150 else None)
 
+    def test_invalid_schedule(self):
+        for args in (["--fair-slice-us", "100"], ["--guard", "--timer-slack-ns", "1"],
+                     ["--steady-minutes", "1", "--fair-slice-us", "99"],
+                     ["--steady-minutes", "1", "--fair-slice-us", "100001"],
+                     ["--steady-minutes", "1", "--timer-slack-ns", "0"],
+                     ["--steady-minutes", "1", "--timer-slack-ns", "1000001"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["test", "exe", "root", *args]), \
+                    patch.object(sys, "stderr", StringIO()), self.assertRaises(SystemExit) as error:
+                gate.main()
+            self.assertEqual(error.exception.code, 2)
+
     def test_incomplete(self):
         with self.assertRaisesRegex(RuntimeError, "exit=1"):
             self.simulate(failed=True)

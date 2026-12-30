@@ -608,7 +608,7 @@ void check_latency() {
 
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
-void campaign(const std::string& parent,std::string_view mode,Time minutes) {
+void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0) {
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -618,7 +618,10 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
     Directory dir(parent);
     auto graph = dag;
     graph.window_us = width;
+    if (slack) graph.graph.cpu.timer_slack_ns = slack;
+    if (slice) graph.graph.cpu.dispatcher.emplace().fair_slice_us = slice;
     for (auto& t : graph.graph.tasks) {
+        if (slice) graph.graph.cpu.workers[t.lane].fair_slice_us = slice;
         t.period = width/2;
         t.budget = StartLatency::budget;
         t.relative_deadline = 32000;
@@ -730,13 +733,21 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes) {
 }  // namespace
 
 int main(int argc,char** argv) {
-    if (argc==4 && std::string_view(argv[1])=="--steady") {
-        const std::string_view value(argv[3]);
-        Time minutes = 0;
-        const auto end = value.data()+value.size();
-        const auto parsed = std::from_chars(value.data(),end,minutes);
-        CHECK(parsed.ec==std::errc{} && parsed.ptr==end && minutes>=1 && minutes<=1440);
-        campaign(argv[2],"--steady",minutes);
+    if ((argc==4 || argc==6) && std::string_view(argv[1])=="--steady") {
+        auto number = [](std::string_view value) {
+            int n = 0;
+            const auto end = value.data()+value.size();
+            const auto parsed = std::from_chars(value.data(),end,n);
+            CHECK(parsed.ec==std::errc{} && parsed.ptr==end);
+            return n;
+        };
+        const int minutes = number(argv[3]);
+        const int slice = argc==6 ? number(argv[4]) : 0;
+        const int slack = argc==6 ? number(argv[5]) : 0;
+        CHECK(minutes>=1 && minutes<=1440);
+        CHECK(!slice || (slice>=100 && slice<=100000));
+        CHECK(slack>=0 && slack<=1000000);
+        campaign(argv[2],"--steady",minutes,slice,slack);
         return 0;
     }
     if (argc==3) {

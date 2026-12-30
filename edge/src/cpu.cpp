@@ -1628,13 +1628,21 @@ struct LocalScheduler::Impl {
                                      blocking ? &lane.first : nullptr);
                         if (trace && lane.first) ++trace->staged_receivers;
                     } else if (team) team->submit(item.first,[this,&lane]{ execute(lane,true); });
-                    else lane.worker = std::thread([this,&lane]{ execute(lane); });
+                    else {
+                        auto work = [this,&lane]{ execute(lane); };
+                        const auto it = plan.cpu().workers.find(item.first);
+                        if (it!=plan.cpu().workers.end() && it->second.fair_slice_us) {
+                            issue = detail::start_sliced_worker(lane.worker,it->second,item.first,work);
+                            if (issue) break;
+                        } else lane.worker = std::thread(work);
+                    }
                 }
                 if (trace) trace->submitted = timestamp();
                 // Thread creation and initial scheduling do not consume the first slot.
-                if (!prepared) changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
+                if (!issue && !prepared) changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
                 if (dispatch_error) std::rethrow_exception(dispatch_error);
-                if (!team) for (const auto& [name,params] : plan.cpu().workers) {
+                if (!issue && !team) for (const auto& [name,params] : plan.cpu().workers) {
+                    if (params.fair_slice_us) continue;
                     issue = detail::configure_thread(params,name,&lanes.at(name).worker);
                     if (issue) break;
                 }

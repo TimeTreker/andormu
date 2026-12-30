@@ -3,7 +3,7 @@ project(andormu_edge LANGUAGES CXX)
 option(ANDORMU_EDGE_WITNESS "Build the Linux GPU journal witness and TLS client" OFF)
 add_library(andormu_edge
   src/inputs.cpp src/timeline.cpp src/compiler.cpp src/simulator.cpp
-  src/periodic.cpp src/validator.cpp src/cpu.cpp src/rolling.cpp src/identity.cpp
+  src/periodic.cpp src/validator.cpp src/cpu.cpp src/cpu_slice.cpp src/rolling.cpp src/identity.cpp
   src/global.cpp src/gpu.cpp src/pool.cpp src/modes.cpp src/state.cpp src/transition.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(andormu_edge PRIVATE src/ipc.cpp src/runtime.cpp src/gpu_ipc.cpp src/arbiter.cpp

@@ -68,6 +68,10 @@ std::uint64_t fingerprint(const Plan& plan) {
             h.optional(t.cpu);
             h.byte(static_cast<unsigned char>(t.policy));
             h.add(static_cast<std::uint64_t>(t.priority));
+            if (t.fair_slice_us) {
+                h.add("fair-slice-us-v1");
+                h.add(*t.fair_slice_us);
+            }
         };
         h.optional(cpu.timer_slack_ns);
         h.byte(cpu.dispatcher.has_value());
