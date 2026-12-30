@@ -1,5 +1,6 @@
 #include "andormu/edge/stream_service.hpp"
 #include "durable.hpp"
+#include "image_lock.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -182,6 +183,8 @@ int master(ipc::Channel& channel,pid_t parent,const Dag& dag,const OperatorRegis
     StreamHooks hooks;
     hooks.checkpoint = options.checkpoint;
     hooks.audit_dispatch = options.audit_dispatch;
+    hooks.audit_locks = options.audit_dispatch;
+    hooks.worker_image_lock_bytes = options.limits.image_lock_bytes;
     hooks.audit_worker_queue = options.audit_dispatch;
     hooks.stop = options.stop;
     hooks.retired = [&](Time index,const DeploymentReport& frame) {
@@ -211,8 +214,11 @@ int master(ipc::Channel& channel,pid_t parent,const Dag& dag,const OperatorRegis
     };
     Result<StreamReport> outcome = Diagnostic{Error::Capacity,{},"stream process limit unavailable"};
     if (constrain(RLIMIT_NOFILE,options.limits.open_files) &&
-        constrain(RLIMIT_AS,options.limits.address_space_bytes))
-        outcome = deploy_stream(dag,registry,layout,run,windows,codec,std::move(hooks),timeout);
+        constrain(RLIMIT_AS,options.limits.address_space_bytes)) {
+        if (!detail::lock_startup_image(options.limits.image_lock_bytes))
+            outcome = Diagnostic{Error::Capacity,{},"cannot lock stream startup image within limit"};
+        else outcome = deploy_stream(dag,registry,layout,run,windows,codec,std::move(hooks),timeout);
+    }
     if (const auto* issue = std::get_if<Diagnostic>(&outcome))
         return send_error(channel,*issue) ? 0 : 1;
     const auto& result = std::get<StreamReport>(outcome);

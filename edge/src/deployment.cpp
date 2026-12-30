@@ -3,6 +3,7 @@
 #include "andormu/edge/yaml.hpp"
 #include "exchange.hpp"
 #include "master_window.hpp"
+#include "image_lock.hpp"
 #include "validated_stamps.hpp"
 #include "worker_window.hpp"
 #include "rolling_team.hpp"
@@ -1956,6 +1957,20 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
         }
         if (h.decision>=0) text += " decision_us="+std::to_string(h.decision);
         if (h.dispatched>=0) text += " dispatched_us="+std::to_string(h.dispatched);
+        const auto& e = h.execution;
+        if (e.begin>=0 && e.end>=e.begin) {
+            text += " callback_begin_us="+std::to_string(e.begin)+
+                    " callback_end_us="+std::to_string(e.end)+
+                    " posting_us="+std::to_string(e.posting);
+            const auto& a = e.activity;
+            if (a.cpu_ns>=0)
+                text += " callback_cpu_ns="+std::to_string(a.cpu_ns)+
+                        " callback_voluntary="+std::to_string(a.voluntary)+
+                        " callback_involuntary="+std::to_string(a.involuntary);
+            if (a.minor_faults>=0 && a.major_faults>=0)
+                text += " minor_faults="+std::to_string(a.minor_faults)+
+                        " major_faults="+std::to_string(a.major_faults);
+        }
     }
     if (sample->issue) text += " issue="+std::to_string(static_cast<unsigned>(*sample->issue));
     if (sample->issue==Error::MissedSlot)
@@ -2094,6 +2109,8 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 plan.inputs.clear();
                 plan.local_inputs.clear();
                 plan.origins.clear();
+                // mlock is not inherited across fork.
+                if (!detail::lock_startup_image(hooks.worker_image_lock_bytes)) _exit(1);
                 try { _exit(stream_worker(std::move(b),parent,run,owner,slice,registry,timeout,
                                           dag,layout,plan,exchange,cut,
                                           openings.data() ? &openings.data()[owner.domain-1].sample : nullptr,

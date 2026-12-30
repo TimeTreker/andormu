@@ -227,6 +227,11 @@ void timing_failure(bool guarded) {
         CHECK(stamp(" checking_us=")<=stamp(" checked_us="));
         CHECK(stamp(" checked_us=")<=stamp(" decision_us="));
         CHECK(stamp(" decision_us=")<=stamp(" dispatched_us="));
+        CHECK(stamp(" dispatched_us=")<=stamp(" callback_begin_us="));
+        CHECK(stamp(" callback_begin_us=")<=stamp(" callback_end_us="));
+        CHECK(stamp(" callback_end_us=")<=stamp(" posting_us="));
+        CHECK(stamp(" minor_faults=")>=0 && stamp(" major_faults=")>=0);
+        CHECK(stamp(" callback_voluntary=")>=1);
     }
     CHECK(issue.detail.find(" missed_at=")==std::string::npos);
     CHECK(issue.detail.find(" constraint=budget limit_us=690000 observed_us=")!=std::string::npos);
@@ -555,7 +560,8 @@ void resources() {
         return supervise_stream(dag,registry(Interrupt::None,period,true),layout,first,2,codec,options);
     };
     for (auto limit : {StreamServiceLimits{1,256}, StreamServiceLimits{2,255},
-                       StreamServiceLimits{2,256,1}, StreamServiceLimits{2,256,128,1}}) {
+                       StreamServiceLimits{2,256,1}, StreamServiceLimits{2,256,128,1},
+                       StreamServiceLimits{2,256,128,0,1}}) {
         options.limits = limit;
         CHECK(failed(launch(),Error::Capacity));
         CHECK(std::filesystem::is_empty(dir.path));
@@ -667,7 +673,7 @@ void check_latency() {
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
 void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0,
-              bool audit=false,int poll=0,int control=0) {
+              bool audit=false,int poll=0,int control=0,int lock_kib=0) {
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -698,7 +704,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
     }
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
     options.audit_dispatch = audit;
-    if (soak) options.limits = {2,256,128,memory_cap};
+    if (soak) options.limits = {2,256,128,memory_cap,static_cast<std::uint64_t>(lock_kib)*1024};
     bool terminate_master = false;
     std::optional<Directory> ledger;
     if (guarded) {
@@ -816,7 +822,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || argc==8 || argc==9) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || argc==8 || argc==9 || argc==10) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -829,13 +835,15 @@ int main(int argc,char** argv) {
         const int slack = argc>=6 ? number(argv[5]) : 0;
         const int audit = argc>=8 ? number(argv[6]) : 0;
         const int poll = argc>=8 ? number(argv[7]) : 0;
-        const int control = argc==9 ? number(argv[8]) : 0;
+        const int control = argc>=9 ? number(argv[8]) : 0;
+        const int lock_kib = argc==10 ? number(argv[9]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
         CHECK((audit==0 || audit==1) && poll>=0 && poll<=1000);
         CHECK(control>=0 && control<=4);
-        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll,control);
+        CHECK(lock_kib>=0);
+        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll,control,lock_kib);
         return 0;
     }
     if (argc==3) {

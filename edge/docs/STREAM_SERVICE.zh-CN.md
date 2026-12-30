@@ -34,7 +34,7 @@ Result<StreamServiceReport> serve(const Dag& dag, const OperatorRegistry& regist
 
 并行准备的连续窗出现计时拒绝时，`previous_cut_us` 记录上窗采集与保存合计，`after_cut_us` 记录保存完成至下一窗准备开始的间隔，含观察者和监督确认。以下余量均以本窗目标时刻减去事件时刻。依次用 `prepare_lead_us`、`ready_lead_us`、`joined_lead_us` 表示准备开始、最后一个 Ready 到达和 Master 确认持久化屏障完成。后两者之差也包含线程调度等开销，不能作为磁盘同步耗时。
 
-需要进一步区分授权后延迟时，设置 `StreamServiceOptions::audit_dispatch = true`。每次启动 Master 都传给同名的 `StreamHooks` 选项。服务同时开启 `audit_worker_queue`，由工作进程中的调度线程在启动时打开自己的 `/proc/thread-self/schedstat`，本线程持有一个额外的文件描述符。低层 `deploy_stream` 需显式同时指定两个选项才采样窗内就绪队列。当前窗按释放数分配有界记录，观察者可以检查 `frame.openings` 和 `frame.handoffs`。诊断默认关闭，采集会增加时钟读取、线程统计和内存开销，升级后应重新编译客户端。
+需要进一步区分授权后延迟时，设置 `StreamServiceOptions::audit_dispatch = true`。每次启动 Master 都传给同名的 `StreamHooks` 选项。服务同时开启 `audit_locks` 和 `audit_worker_queue`。锁审计包含回执与发布审计，仍受共享池容量检查约束。由工作进程中的调度线程在启动时打开自己的 `/proc/thread-self/schedstat`，本线程持有一个额外的文件描述符。低层 `deploy_stream` 需显式同时指定两个选项才采样窗内就绪队列。当前窗按释放数分配有界记录，观察者可以检查 `frame.openings` 和 `frame.handoffs`。诊断默认关闭，采集会增加时钟读取、线程统计和内存开销，升级后应重新编译客户端。
 
 审计开启时，拒绝消息从同一域和同一任务的记录提取下列字段，时间相对当前窗起点，以微秒计。负的 `received_us` 表示域提前收到了激活。只在有相应观测时输出。
 
@@ -45,6 +45,9 @@ Result<StreamServiceReport> serve(const Dag& dag, const OperatorRegistry& regist
 |`wait_begin_cpu`、`wait_end_cpu`、`wait_queue_ns`|等待前后所在的逻辑 CPU 与该线程两次读取 Linux `schedstat` 之间的就绪队列累计等待增量。CPU 编号只代表采样时刻，队列时间包含重新加锁期间的调度等待，无法推算纯锁等待。计数不可读、回退或本次为轮询时省略队列时间|
 |`checking_us`、`checked_us`|最近一次监督检查的起止，含解锁和重新加锁。可用时附带线程 CPU 纳秒及主动、非主动切换次数|
 |`decision_us`、`dispatched_us`|调度器决定和实际派发。派发前拒绝没有后者|
+|`callback_begin_us`、`callback_end_us`、`posting_us`|回调及结果处理起止和工作线程尝试提交回执的时刻。与 `finished_us` 比较时，先用后者减去 `begin_us` 转换为窗内偏移|
+|`callback_cpu_ns`、`callback_voluntary`、`callback_involuntary`|该段线程实际 CPU 用时及主动、非主动上下文切换次数|
+|`minor_faults`、`major_faults`|同一段的线程次缺页、主缺页增量。不能由次数推算等待时长|
 
 若已记录激活发送时间，`activate_lead_us` 等于该窗目标激活时刻减去 Master 尝试向该域发送指令的时刻。负数表示尝试发送时已经过了激活时刻。正数不能证明域已及时收到指令。`missed_slot` 的分类依据最终回执，无开始和结束时刻的 `missed_at=dispatcher` 表示派发前错槽。有结束时刻但未实际开始的 `missed_at=worker` 表示工作线程领取时已过期。两种情况都可能出现 `in_flight=0`。
 
@@ -117,6 +120,12 @@ CSV 的 window 是接续后的首个窗口，从 0 编号。commit_to_last_grant
 - 每个 Master 在打开检查点之前检查已有文件描述符和虚拟映射，以请求值和继承软限制的较小值设置 Linux 软硬限制并回读。工作进程继承这两项限制。准入或设置失败报告 Capacity。运行中用尽资源沿用相应的部署、分配和工作进程故障路径。
 - 监督器及其调用者的限制不变。地址空间包含共享映射与线程栈预留。独立进程的 RSS、文件系统占用和整组总量需要另行观测。内存检测工具会预留大范围映射，限额验证时应使用普通构建。
 
+### 启动时锁定程序映像
+
+`StreamServiceLimits::image_lock_bytes` 默认为 0。非零值要求每个新 Master 和工作域在各自的子进程内使用 `mlock`，锁定启动时主程序的 ELF 加载段和动态库的可执行、可写加载段，跳过内核提供的 vDSO。以页为单位向外取整，相邻段重叠的页保守地重复计费。先按进程核对预算，再逐段锁定。低层 `StreamHooks::worker_image_lock_bytes` 仅覆盖 fork 出的工作域。锁定失败时禁止就绪，子进程退出释放锁定的页。不会提高系统锁页限额，不修改调用者、监督器或外层管理进程。
+
+仅覆盖启动时已加载的指定段。堆、线程栈、后续加载的模块、运行中分配的缓冲区和磁盘 I/O 仍可能受内存压力影响。选择时应按目标二进制和实际库版本核对 `RLIMIT_MEMLOCK`。该配置不应视为消除缺页或抢占的保证。
+
 ## 监督器崩溃恢复
 
 调用方选择 `options.guard = StreamGuard{"/private/service/run-17"};` 后成为最外层服务管理进程。指定一个已创建的空目录，独立于检查点。默认仍使用原有的单层监督器。
@@ -181,6 +190,8 @@ taskset -c 12-19 "${run[@]}" --steady-minutes 3 > steady.json
 在相同的无重启模式下，`--audit-dispatch` 启用上述诊断并检查每个窗口的记录数量。`--interior-poll-us N` 直接使用部署参数 `interior_poll_us`，范围 1 到 1000 微秒。仅调度器在窗内释放时刻之前轮询，遇到监督检查或中断仍需返回，任务不能提前执行。两项均默认关闭。
 
 `--control-cpus N` 仅用于该八 CPU 长稳试验，可选 1 到 4。驱动仍在升序前四个 CPU 上持续施加负载，Master 和两个域调度器通过现有 `stream_master_cpus` 共享模式使用最后 N 个 CPU。工作线程仍能在全部八个 CPU 上运行。各 CPU 都允许系统其他工作，不申请独占，也不改变调度优先级。Master 在每次提交时检查 CPU 集合，开启派发诊断后还检查每次已记录的窗内等待前后所在的 CPU。该选项未设置时不改变亲和性。报告用 `control_cpus` 列出选定的编号，未指定时为 `null`。比较不同放置方式时应分别报告结果。
+
+可选 `--lock-image-kib N` 给每个 Master 和工作域指定上述锁页预算。驱动从各进程的 `VmLck` 采样，检查单进程峰值不超过预算，且完整进程树中恰好三个进程有锁页的样本数至少为预定时长秒数的四倍。原 RSS、虚拟内存和计时门槛不变。
 
 无重启模式由唯一 Master 在提交回调中统计启动延迟，单位为微秒。每个实例用实际开始时刻减去计划时刻。计划在窗口起点的计入 `opening`，其余计入 `interior`。两个固定直方图各有 18000 个计数格，覆盖测试预算内所有可能的合法延迟。服务退出并通过末点检查后，父进程按向上取整的样本秩输出 P50、P95、P99、P99.9、最大值和至少 1 ms 的次数。`min_activate_lead_us` 是所有域及窗口中最小的激活发送余量。驱动要求两个样本数分别为 2N−1 和 2N，缺项、乱序或分位数与慢启动计数矛盾均拒绝。这里 N 是总窗口数。启动延迟与激活余量只作诊断，不替代原有计时和资源判定。程序和驱动需使用同版本。
 

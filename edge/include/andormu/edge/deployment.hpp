@@ -345,6 +345,7 @@ struct StreamHooks {
     // with offer sends after sealing. The standby checks its primary's PID.
     // Do not multiplex subsequent previews on this endpoint.
     ipc::Channel* commit_notices = nullptr;
+    std::uint64_t worker_image_lock_bytes = 0; // forked domains only, before Register
 };
 struct StreamReport {
     Time windows = 0;

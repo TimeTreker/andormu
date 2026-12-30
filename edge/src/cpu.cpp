@@ -1254,7 +1254,15 @@ struct LocalScheduler::Impl {
         end = std::chrono::duration_cast<Micros>(finish-epoch).count();
         out = {};
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(finish-start);
-        if (measured) after.record(before,elapsed.count(),out);
+        if (measured) {
+            after.record(before,elapsed.count(),out);
+#ifdef __linux__
+            if (after.usage.ru_minflt>=before.usage.ru_minflt && after.usage.ru_majflt>=before.usage.ru_majflt) {
+                out.minor_faults = after.usage.ru_minflt-before.usage.ru_minflt;
+                out.major_faults = after.usage.ru_majflt-before.usage.ru_majflt;
+            }
+#endif
+        }
     }
 
     void dispatch_due(Lock& lock,Steady::time_point permit_until,MailboxRelease* release=nullptr) {

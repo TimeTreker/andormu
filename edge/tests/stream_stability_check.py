@@ -12,7 +12,7 @@ import stream_stability as gate
 
 
 class Stability(unittest.TestCase):
-    def simulate(self, mutate=lambda sample, tick: None, *, failed=False, lost=False):
+    def simulate(self, mutate=lambda sample, tick: None, *, failed=False, lost=False, lock=None):
         clock = SimpleNamespace(tick=0)
         service = SimpleNamespace(pid=1, returncode=int(failed),
                                   poll=lambda: None if clock.tick < 300 else int(failed))
@@ -31,7 +31,16 @@ class Stability(unittest.TestCase):
         clock.monotonic = lambda: clock.tick/5
         clock.sleep = advance
         with patch.object(gate, "time", clock), patch.object(gate, "snapshot", snapshot):
-            return gate.measure(service, load, None, 600, True, True)
+            return gate.measure(service, load, None, 600, True, True, lock)
+
+    def test_locked_image(self):
+        def pinned(s, t):
+            s.update(locked_processes=3, max_locked_kib=4096)
+        self.assertEqual(self.simulate(pinned, lock=4096)["locked_full"], 300)
+        with self.assertRaisesRegex(RuntimeError, "max_locked_kib over budget"):
+            self.simulate(pinned, lock=4095)
+        with self.assertRaisesRegex(RuntimeError, "insufficient locked samples"):
+            self.simulate(lambda s, t: pinned(s, t) if t > 61 else None, lock=4096)
 
     def test_descriptor_exit_race(self):
         proc = Path("/proc/example")
@@ -78,7 +87,9 @@ class Stability(unittest.TestCase):
                 self.simulate(lambda s, t: s.update({name: delta}) if t >= 150 else None)
 
     def test_invalid_schedule(self):
-        for args in (["--control-cpus", "4"], ["--steady-minutes", "1", "--control-cpus", "0"],
+        for args in (["--lock-image-kib", "10"], ["--steady-minutes", "1", "--lock-image-kib", "0"],
+                     ["--steady-minutes", "1", "--lock-image-kib", "2147483648"],
+                     ["--control-cpus", "4"], ["--steady-minutes", "1", "--control-cpus", "0"],
                      ["--steady-minutes", "1", "--control-cpus", "5"],
                      ["--audit-dispatch"], ["--guard", "--interior-poll-us", "10"],
                      ["--steady-minutes", "1", "--interior-poll-us", "0"],

@@ -54,7 +54,9 @@ def snapshot(pid, root):
         descriptors = descriptor_count(proc)
         if descriptors is None:
             return None
-        stats.update(processes=1, threads=int(status["Threads"]),
+        locked = int(status["VmLck"].split()[0])
+        stats["max_locked_kib"] = max(stats["max_locked_kib"], locked)
+        stats.update(locked_processes=int(locked > 0), processes=1, threads=int(status["Threads"]),
                      descriptors=descriptors,
                      rss_kib=int(status["VmRSS"].split()[0]),
                      virtual_kib=int(status["VmSize"].split()[0]))
@@ -63,7 +65,7 @@ def snapshot(pid, root):
     return stats
 
 
-def measure(service, load, root, windows, guarded, steady):
+def measure(service, load, root, windows, guarded, steady, lock_kib=None):
     limits = dict(LIMITS)
     if guarded:
         limits["processes"] += 1
@@ -71,7 +73,9 @@ def measure(service, load, root, windows, guarded, steady):
     duration = windows//10
     start = time.monotonic()
     peak = Counter()
-    samples = full = races = 0
+    samples = full = races = locked_full = 0
+    if lock_kib:
+        limits.update(locked_processes=3, max_locked_kib=lock_kib)
     edges = [Counter(), Counter()]
     while service.poll() is None:
         if any(p.poll() is not None for p in load):
@@ -89,6 +93,8 @@ def measure(service, load, root, windows, guarded, steady):
         samples += 1
         if sample["processes"] == limits["processes"]:
             full += 1
+            if lock_kib and sample["locked_processes"] == 3:
+                locked_full += 1
             elapsed = time.monotonic()-start
             if steady and (elapsed < duration/10 or elapsed > 0.9*duration):
                 edge = edges[int(elapsed > 0.9*duration)]
@@ -102,6 +108,10 @@ def measure(service, load, root, windows, guarded, steady):
         raise RuntimeError(f"service exit={service.returncode} full={full} peak={peak}")
     result = dict(samples=samples, full=full, races=races, peak=peak, limits=limits,
                   elapsed_s=round(time.monotonic()-start, 3))
+    if lock_kib:
+        if locked_full < 4*duration:
+            raise RuntimeError(f"insufficient locked samples: {locked_full}")
+        result.update(locked_full=locked_full)
     if steady:
         if min(edge["count"] for edge in edges) < duration//3:
             raise RuntimeError("insufficient samples at run boundaries")
@@ -156,12 +166,14 @@ def main():
     parser.add_argument("--audit-dispatch", action="store_true", help="trace steady control checks and dispatch waits")
     parser.add_argument("--interior-poll-us", type=int, help="steady dispatcher polling before interior releases")
     parser.add_argument("--control-cpus", type=int, help="share the last N CPUs between Master and dispatchers")
+    parser.add_argument("--lock-image-kib", type=int, help="require startup image locks within this per-process cap")
     args = parser.parse_args()
     steady = args.steady_minutes
     if steady is not None and not 1 <= steady <= 1440:
         parser.error("steady duration must be between 1 and 1440 minutes")
     if (args.fair_slice_us is not None or args.timer_slack_ns is not None or
-            args.audit_dispatch or args.interior_poll_us is not None or args.control_cpus is not None) and not steady:
+            args.audit_dispatch or args.interior_poll_us is not None or args.control_cpus is not None or
+            args.lock_image_kib is not None) and not steady:
         parser.error("scheduler settings require --steady-minutes")
     if args.fair_slice_us is not None and not 100 <= args.fair_slice_us <= 100000:
         parser.error("fair slice must be between 100 and 100000 microseconds")
@@ -171,6 +183,8 @@ def main():
         parser.error("interior poll must be between 1 and 1000 microseconds")
     if args.control_cpus is not None and not 1 <= args.control_cpus <= 4:
         parser.error("control CPU count must be between 1 and 4")
+    if args.lock_image_kib is not None and not 1 <= args.lock_image_kib <= 2147483647:
+        parser.error("image lock budget must be a positive 32-bit integer")
     windows = 600*steady if steady else 1800 if args.guard else 6000
     mode = "--steady" if steady else "--guard-soak" if args.guard else "--soak"
     cpus = sorted(os.sched_getaffinity(0))
@@ -190,20 +204,23 @@ def main():
             command = [args.executable.resolve(), mode, root]
             if steady:
                 command.extend(map(str, (steady, args.fair_slice_us or 0, args.timer_slack_ns or 0)))
-                if args.audit_dispatch or args.interior_poll_us or args.control_cpus:
+                if args.audit_dispatch or args.interior_poll_us or args.control_cpus or args.lock_image_kib:
                     command.extend(map(str, (int(args.audit_dispatch), args.interior_poll_us or 0)))
-                if args.control_cpus:
-                    command.append(str(args.control_cpus))
+                if args.control_cpus or args.lock_image_kib:
+                    command.append(str(args.control_cpus or 0))
+                if args.lock_image_kib:
+                    command.append(str(args.lock_image_kib))
             service = stack.enter_context(subprocess.Popen(command, stdout=trace))
             stack.callback(stop, service)
-            result = measure(service, load, root, windows, bool(args.guard or steady), steady)
+            result = measure(service, load, root, windows, bool(args.guard or steady), steady, args.lock_image_kib)
             trace.seek(0)
             rows = []
             if steady:
                 result.update(read_latency(trace, windows), fair_slice_us=args.fair_slice_us,
                               timer_slack_ns=args.timer_slack_ns, audit_dispatch=args.audit_dispatch,
                               interior_poll_us=args.interior_poll_us,
-                              control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None)
+                              control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None,
+                              lock_image_kib=args.lock_image_kib)
             else:
                 if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
                     raise RuntimeError("missing service result")

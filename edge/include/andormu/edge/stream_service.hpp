@@ -10,6 +10,7 @@ struct StreamServiceLimits {
     std::size_t pool_payload_bytes = 0; // configured slots * slot_bytes, excludes metadata
     std::uint64_t open_files = 0;       // RLIMIT_NOFILE
     std::uint64_t address_space_bytes = 0; // RLIMIT_AS, virtual memory
+    std::uint64_t image_lock_bytes = 0; // nonzero requires locking startup ELF segments within this cap
 };
 
 // Opt-in Linux service manager. The caller must own no other children.

@@ -128,6 +128,7 @@ struct OpeningHandoff {
     // a successful interval without a context switch.
     struct Activity {
         Time cpu_ns = -1, voluntary = -1, involuntary = -1;
+        Time minor_faults = -1, major_faults = -1;
     };
     Time checking = -1;
     Activity supervision{}, notification{};
