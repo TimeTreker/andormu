@@ -33,6 +33,20 @@ class Stability(unittest.TestCase):
         with patch.object(gate, "time", clock), patch.object(gate, "snapshot", snapshot):
             return gate.measure(service, load, None, 600, True, True)
 
+    def test_descriptor_exit_race(self):
+        proc = Path("/proc/example")
+        with patch.object(gate.os, "listdir", return_value=["0", "2"]):
+            self.assertEqual(gate.descriptor_count(proc), 2)
+        with patch.object(gate.os, "listdir", side_effect=PermissionError):
+            with patch.object(Path, "read_text", return_value="State: Z\n"):
+                self.assertIsNone(gate.descriptor_count(proc))
+            with patch.object(Path, "read_text", return_value="VmSize: 40 kB\n"):
+                with self.assertRaises(PermissionError):
+                    gate.descriptor_count(proc)
+            with patch.object(Path, "read_text", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    gate.descriptor_count(proc)
+
     def test_start_latency(self):
         trace = ("phase,count,p50_us,p95_us,p99_us,p999_us,max_us,ge_1ms\n"
                  "opening,1199,20,200,790,1100,1400,2\n"

@@ -25,6 +25,17 @@ while not select.select([sys.stdin], [], [], 0)[0]:
 """
 
 
+def descriptor_count(proc):
+    try:
+        return len(os.listdir(proc / "fd"))
+    except PermissionError:
+        # Linux may revoke fd access between reading status and reaping.
+        # Only a vanished address space makes this an incomplete sample.
+        if any(line.startswith("VmSize:") for line in (proc / "status").read_text().splitlines()):
+            raise
+        return None
+
+
 def snapshot(pid, root):
     stats = Counter()
     pending = [pid]
@@ -40,8 +51,11 @@ def snapshot(pid, root):
         status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
         if "VmSize" not in status:
             return None  # exiting
+        descriptors = descriptor_count(proc)
+        if descriptors is None:
+            return None
         stats.update(processes=1, threads=int(status["Threads"]),
-                     descriptors=len(os.listdir(proc / "fd")),
+                     descriptors=descriptors,
                      rss_kib=int(status["VmRSS"].split()[0]),
                      virtual_kib=int(status["VmSize"].split()[0]))
     for path in root.glob("*/*"):
