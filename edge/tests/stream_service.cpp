@@ -54,7 +54,7 @@ const PayloadCodec codec{
         return *static_cast<const unsigned char*>(p);
     }};
 
-enum class Interrupt { None, Worker, Master, Budget };
+enum class Interrupt { None, Worker, Master, Budget, FinalBudget };
 
 struct Sequence final : StatefulOperator, Checkpointable {
     Interrupt interrupt;
@@ -68,9 +68,9 @@ struct Sequence final : StatefulOperator, Checkpointable {
         ++count;
         if (c.inputs.empty()) {
             if (count!=tick+1) return {};
-            if (tick==2 && interrupt==Interrupt::Budget) {
+            if ((tick==2 && interrupt==Interrupt::Budget) || (tick==4 && interrupt==Interrupt::FinalBudget)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(115));
-            } else if (tick==2 && interrupt!=Interrupt::None) {
+            } else if (tick==2 && (interrupt==Interrupt::Worker || interrupt==Interrupt::Master)) {
                 if (interrupt==Interrupt::Worker) {
                     raise(SIGKILL);
                     return {};
@@ -210,7 +210,15 @@ void timing_failure(bool guarded) {
     CHECK(issue.task=="produce/2");
     CHECK(issue.detail.find("window=1 epoch=30 version=2 begin_us=600000 ")!=std::string::npos);
     CHECK(issue.detail.find(" planned_us=600000 ")!=std::string::npos);
-    CHECK(issue.detail.find(" activate_lead_us=")!=std::string::npos);
+    auto stamp = [&](const char* field) {
+        const auto pos = issue.detail.find(field);
+        CHECK(pos!=std::string::npos);
+        return std::stoll(issue.detail.substr(pos+std::string_view(field).size()));
+    };
+    CHECK(stamp(" previous_cut_us=")>=0 && stamp(" after_cut_us=")>=0);
+    CHECK(stamp(" prepare_lead_us=")>=stamp(" ready_lead_us="));
+    CHECK(stamp(" ready_lead_us=")>=stamp(" joined_lead_us="));
+    CHECK(stamp(" joined_lead_us=")>=stamp(" activate_lead_us="));
     CHECK(issue.detail.find(" missed_at=")==std::string::npos);
     CHECK(issue.detail.find(" constraint=budget limit_us=690000 observed_us=")!=std::string::npos);
     CHECK(!inspect_stream_checkpoint(state.path));
@@ -226,6 +234,22 @@ void timing_failure(bool guarded) {
 void faults() {
     timing_failure(false);
     timing_failure(true);
+    {
+        // The planner was joined in the second window. A synchronous
+        // final marker must never report that earlier join's timestamp.
+        Directory state;
+        StreamServiceOptions options{{state.path,"sequence-v1"},0};
+        auto groups = layout;
+        groups.checkpoint_planner_per_window = true;
+        const auto result = supervise_stream(dag,registry(Interrupt::FinalBudget),groups,first,3,codec,options);
+        CHECK(failed(result,Error::CallbackFailed));
+        const auto& issue = std::get<Diagnostic>(result);
+        CHECK(issue.task=="produce/4" && issue.detail.find(" window=2 ")!=std::string::npos);
+        CHECK(issue.detail.find(" activate_lead_us=")!=std::string::npos);
+        CHECK(issue.detail.find(" joined_lead_us=")==std::string::npos);
+        CHECK(!inspect_stream_checkpoint(state.path));
+        no_children();
+    }
     // Neither a worker loss nor a Master crash in window two permits
     // falling back to the first commit while the next intent is visible.
     for (auto action : {Interrupt::Worker,Interrupt::Master}) {

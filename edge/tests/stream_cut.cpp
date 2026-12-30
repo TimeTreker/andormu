@@ -386,6 +386,11 @@ void snapshot_lifetime(bool renew=false,bool planner=false) {
             const auto& exit = trace.planner_exit;
             // Persistent planners and an unstaged final window have no
             // per-window join. A preceding window's stamp must not leak.
+            if (index) {
+                CHECK(trace.intent_durable);
+                const bool synchronous = !mixed && index+1==windows;
+                CHECK(bool(trace.intent_queued)==!synchronous && bool(trace.ready)==!synchronous);
+            }
             if (mixed || index+1==windows)
                 CHECK(!exit.tid && !exit.returned && !exit.joining && !exit.joined && !exit.final_intent);
             else CHECK(exit.tid>0 && exit.returned>0 && exit.returned<=exit.joined &&
@@ -1420,13 +1425,13 @@ void cancel_reservation(bool warmed) {
 
 // An intent failure after the preceding cut must deny the second preview
 // and every activation, even if the group has already reported Ready.
-void intent_failure(bool final=false) {
+void intent_failure(bool final=false,bool preview=true) {
     Directory dir;
     int offers = 0;
     StreamHooks hooks;
     CommitTrace trace;
     hooks.commit_trace = &trace;
-    hooks.offer = [&](RunId run,const ipc::Packet&) {
+    if (preview) hooks.offer = [&](RunId run,const ipc::Packet&) {
         CHECK(run==first);
         ++offers;
     };
@@ -1436,19 +1441,46 @@ void intent_failure(bool final=false) {
         return std::filesystem::create_directory(dir.path+"/pending");
     };
     auto groups = layout;
-    if (final) groups.checkpoint_planner_per_window = true;
-    else {
+    if (final) groups.checkpoint_planner_per_window = preview;
+    else if (preview) {
         groups.intent_poll_us = 1000;
         groups.unlock_intent_notify = true;
     }
     const auto result = launch(dir,first,final ? 2 : 3,Mode::Normal,hooks,"counter-v1",groups);
-    CHECK(failed(result,Error::WorkerUnavailable) && offers==1);
+    CHECK(failed(result,Error::WorkerUnavailable) && offers==(preview ? 1 : 0));
     CHECK(trace.ready && trace.intent_started && !trace.intent_durable && !trace.grant_slack_us);
     CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
     CHECK(!trace.intent_file_sync_us && !trace.intent_directory_sync_us);
     CHECK(!trace.collecting && !trace.durable && ticks(dir)=="0\n1\n");
     const auto point = inspect_stream_checkpoint(dir.path);
     CHECK(point && point->previous==first);
+    CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
+}
+
+// No preview consumer or standby. Each grant still needs both the
+// authenticated Ready messages and this window's durable marker.
+void plain_handoff() {
+    Directory dir;
+    StreamHooks hooks;
+    CommitTrace trace;
+    hooks.commit_trace = &trace;
+    int count = 0;
+    hooks.retired = [&](Time index,const DeploymentReport& report) {
+        CHECK(index==count++ && trace.durable);
+        if (!index) {
+            CHECK(!trace.intent_queued);
+            return true;
+        }
+        CHECK(trace.intent_queued && trace.intent_queued<=trace.intent_started);
+        CHECK(trace.intent_started<=trace.intent_durable && trace.intent_queued<=trace.ready);
+        for (const auto& [_,domain] : report.runtime.domains) {
+            CHECK(domain.ready_received_us<=trace.ready && trace.ready<=domain.activate_sending_us);
+            CHECK(trace.intent_durable<=domain.activate_sending_us);
+        }
+        return true;
+    };
+    const auto result = launch(dir,first,3,Mode::Normal,hooks);
+    CHECK(expect_report(__func__,__LINE__,result).timing_pass() && count==3);
     CHECK(waitpid(-1,nullptr,WNOHANG)<0 && errno==ECHILD);
 }
 
@@ -1881,6 +1913,9 @@ int main(int argc,char** argv) {
     }
     if (argc==2 && std::string_view(argv[1])=="--planner-exit") {
         intent_failure(true);
+        intent_failure(true,false);
+        intent_failure(false,false);
+        plain_handoff();
         coverage_rotation(false,false);
         return 0;
     }

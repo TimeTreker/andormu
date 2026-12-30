@@ -1,0 +1,39 @@
+First draft with extra final publisher
+taskset -c 13-21 ctest --test-dir build-sanitize -j3 -LE hardware --output-on-failure
+ 4/88 Test #15: stream_cut .......................***Failed    0.49 sec
+16/88 Test #19: stream_seal ......................***Failed   10.68 sec
+17/88 Test #18: stream_planner_exit ..............   Passed    7.09 sec
+36/88 Test #16: stream_coverage ..................***Failed    4.69 sec
+Threads=2 samples=21 elapsed_us=2095 last_read_us=2088 observer_cpu_ns=2090260 voluntary=0 involuntary=0
+window=1 collecting_us=1294443589947 durable_us=1294443590800 observation_us=1294443590822
+planner_tid=2520442 returned_us=1294443589495 joining_us=1294443589502 joined_us=1294443589896 final_intent=0
+task 2519982 State:     R (running)
+task 2520442 State:     R (running)
+last_present_us=3174 first_absent_us=3360 lookup_error=0
+97% tests passed, 3 tests failed out of 88
+         15 - stream_cut (Failed)
+         16 - stream_coverage (Failed)
+         19 - stream_seal (Failed)
+
+Final code, concurrent
+taskset -c 13-21 ctest --test-dir build-sanitize -j3 -LE hardware --output-on-failure
+ 1/88 Test #19: stream_seal ......................   Passed   18.62 sec
+ 2/88 Test #15: stream_cut .......................   Passed   22.48 sec
+ 3/88 Test #16: stream_coverage ..................   Passed   23.09 sec
+18/88 Test #18: stream_planner_exit ..............***Failed    6.26 sec
+Threads=2 samples=15 elapsed_us=2006 last_read_us=1998 observer_cpu_ns=1994219 voluntary=0 involuntary=0
+task 2541089 State:     R (running)
+task 2541361 unavailable
+99% tests passed, 1 tests failed out of 88
+         18 - stream_planner_exit (Failed)
+
+Final code, serial
+taskset -c 13-21 ctest --test-dir build-sanitize -j1 -LE hardware --output-on-failure
+15/88 Test #15: stream_cut .......................   Passed   22.53 sec
+16/88 Test #16: stream_coverage ..................   Passed   23.16 sec
+18/88 Test #18: stream_planner_exit ..............   Passed    7.18 sec
+19/88 Test #19: stream_seal ......................   Passed   18.76 sec
+
+Installed SDK client, synthetic budget violation with and without a guard
+produce/2 stream timing failed before cut window=1 epoch=30 version=2 begin_us=600000 domain=2 planned_us=600000 started_us=600207 finished_us=715340 activate_lead_us=298127 previous_cut_us=235 after_cut_us=32 prepare_lead_us=298920 ready_lead_us=298170 joined_lead_us=298165 constraint=budget limit_us=690000 observed_us=690111 in_flight=1
+produce/2 stream timing failed before cut window=1 epoch=30 version=2 begin_us=600000 domain=2 planned_us=600000 started_us=600278 finished_us=715399 activate_lead_us=298372 previous_cut_us=274 after_cut_us=291 prepare_lead_us=298828 ready_lead_us=298454 joined_lead_us=298450 constraint=budget limit_us=690000 observed_us=690077 in_flight=1

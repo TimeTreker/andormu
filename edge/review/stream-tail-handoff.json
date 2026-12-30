@@ -1,0 +1,265 @@
+{
+  "base": "86b8100",
+  "candidate": "T504",
+  "kernel": "7.0.0-48-generic",
+  "build": "Release SDK, YAML=ON DAG_HOST=OFF CUDA=OFF",
+  "order": "h0/h3 baseline (pre-overlap), h1/h2 candidate (sdk/test_stream_service). Planned 120s each, 100ms graph, 100us SCHED_OTHER slice and 1ns dispatcher timer slack, guarded, disk checkpoints, 8 CPUs (23-30) with 4 CPU competitors (23-26). Same driver. h3 failed early, no histogram available.",
+  "binaries": {
+    "pre-overlap": "5e41e5e0b3051e3fab8048583d0728c7f6af635cf4f2b5325dd578f445be1136",
+    "sdk/test_stream_service": "9ac5f042500b3367630e71af9c7d2e9d17defe081388a93a4232dceb1f84bbe1",
+    "pre-driver.py": "411ed93918b9ea8c6138c467c310bf2aa58a46418f282ced57ff51a70a3a5fa2"
+  },
+  "measurements": [
+    {
+      "run": "h0",
+      "end": "2026-12-30T11:01:24+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          60
+        ],
+        "elapsed_s": 120.17,
+        "fair_slice_us": 100,
+        "full": 592,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.03,
+          "rss_kib": 55.932,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": -2972,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 19760,
+          "threads": 10,
+          "virtual_kib": 348160
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 592,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 9,
+            "max_us": 1615,
+            "p50_us": 100,
+            "p95_us": 319,
+            "p999_us": 1394,
+            "p99_us": 494
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 13,
+            "max_us": 3042,
+            "p50_us": 115,
+            "p95_us": 347,
+            "p999_us": 1710,
+            "p99_us": 584
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "h1",
+      "end": "2026-12-30T11:03:25+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          60
+        ],
+        "elapsed_s": 120.181,
+        "fair_slice_us": 100,
+        "full": 592,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.03,
+          "rss_kib": 32.881,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 37964,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 28672,
+          "files": 5,
+          "processes": 5,
+          "rss_kib": 20248,
+          "threads": 10,
+          "virtual_kib": 348200
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 592,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 2,
+            "max_us": 1481,
+            "p50_us": 89,
+            "p95_us": 316,
+            "p999_us": 679,
+            "p99_us": 470
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 14,
+            "max_us": 1642,
+            "p50_us": 114,
+            "p95_us": 415,
+            "p999_us": 1519,
+            "p99_us": 560
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "h2",
+      "end": "2026-12-30T11:05:25+08:00",
+      "result": {
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.131,
+        "fair_slice_us": 100,
+        "full": 591,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.051,
+          "rss_kib": 30.644,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 36303,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 49,
+          "disk_bytes": 24576,
+          "files": 4,
+          "processes": 5,
+          "rss_kib": 20124,
+          "threads": 10,
+          "virtual_kib": 348200
+        },
+        "races": 1,
+        "restarts": 0,
+        "samples": 591,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 1,
+            "max_us": 1588,
+            "p50_us": 87,
+            "p95_us": 287,
+            "p999_us": 796,
+            "p99_us": 587
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 2,
+            "max_us": 1616,
+            "p50_us": 116,
+            "p95_us": 383,
+            "p999_us": 919,
+            "p99_us": 609
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "h3",
+      "end": "2026-12-30T11:05:25+08:00",
+      "failure": "consume/2126 stream timing failed before cut window=1063 epoch=30 version=1064 begin_us=106300000 domain=1 planned_us=106300000 activate_lead_us=46992 issue=28 missed_at=dispatcher constraint=missed_slot limit_us=106318000 observed_us=106331537 in_flight=0\nconfirmed_windows=1063 confirmed_tasks=4251 restarts=0 supervisor_losses=0\n<edge>/tests/stream_service.cpp:696 failed: std::holds_alternative<StreamServiceReport>(result)\nTraceback (most recent call last):\n  File \"<edge>/benchmarks/stream_stability.py\", line 208, in <module>\n    main()\n    ~~~~^^\n  File \"<edge>/benchmarks/stream_stability.py\", line 187, in main\n    result = measure(service, load, root, windows, bool(args.guard or steady), steady)\n  File \"<edge>/benchmarks/stream_stability.py\", line 102, in measure\n    raise RuntimeError(f\"service exit={service.returncode} full={full} peak={peak}\")\nRuntimeError: service exit=1 full=523 peak=Counter({'virtual_kib': 348160, 'disk_bytes': 24576, 'rss_kib': 19920, 'descriptors': 49, 'threads': 10, 'processes': 5, 'files': 4})\n"
+    }
+  ]
+}

@@ -1873,10 +1873,18 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
         return Diagnostic{Error::WorkerUnavailable,{},e.what()};
     }
 }
+
+// Monotonic stamps only. Neither a full storage trace nor a history is
+// required to distinguish late preparation from a blocked activation.
+struct HandoffTimes {
+    Time collecting = 0, committed = 0, preparing = 0, joined = 0;
+};
+
 // Preserve one representative occurrence through both service relays.
 // Prefer a measured violation over a downstream cancellation, then the
 // earliest planned occurrence. This ordering does not establish causality.
-static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,Time index,RunId run) {
+static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,Time index,RunId run,
+                               const HandoffTimes& handoff_times) {
     const ipc::Progress* sample = nullptr;
     const TimingEvent* event = nullptr;
     std::uint64_t domain = 0;
@@ -1901,6 +1909,16 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
     const auto sent = frame.runtime.domains.at(domain).activate_sending_us;
     if (sent && frame.runtime.activation)
         text += " activate_lead_us="+std::to_string(frame.runtime.activation-sent);
+    if (frame.runtime.activation && handoff_times.joined) {
+        Time ready = 0;
+        for (const auto& item : frame.runtime.domains)
+            ready = std::max(ready,item.second.ready_received_us);
+        text += " previous_cut_us="+std::to_string(handoff_times.committed-handoff_times.collecting)+
+                " after_cut_us="+std::to_string(handoff_times.preparing-handoff_times.committed)+
+                " prepare_lead_us="+std::to_string(frame.runtime.activation-handoff_times.preparing)+
+                " ready_lead_us="+std::to_string(frame.runtime.activation-ready)+
+                " joined_lead_us="+std::to_string(frame.runtime.activation-handoff_times.joined);
+    }
     if (sample->issue) text += " issue="+std::to_string(static_cast<unsigned>(*sample->issue));
     if (sample->issue==Error::MissedSlot)
         text += sample->finished ? " missed_at=worker" : " missed_at=dispatcher";
@@ -2114,6 +2132,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             ahead.prepare_presync(*cut);
         if (place_master && !layout.stream_place_master_planner && !placement_guard.enter())
             return Diagnostic{Error::WorkerUnavailable,{},"cannot set stream Master CPU"};
+        HandoffTimes handoff_times;
         Time origin = cut ? cut->origin : 0;
         while (!windows || total.windows<windows) {
             if (hooks.stop && hooks.stop()) { total.requested_stop = true; break; }
@@ -2124,7 +2143,9 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             // handoff still needs a new, credential-checked Activate frame.
             const bool more = !windows || total.windows+1<windows;
             auto* handoff = cut && total.windows ? hooks.commit_trace : nullptr;
-            if (handoff) handoff->preparing = now_us();
+            handoff_times.joined = 0; // A synchronous final marker has no join.
+            if (cut && total.windows) handoff_times.preparing = now_us();
+            if (handoff) handoff->preparing = handoff_times.preparing;
             if (openings.data()) frame.transition.preparing = now_us();
             Time sending[16]{}; // placement caps the process count before launch
             const bool reorder = total.windows && !layout.stream_prepare_order.empty();
@@ -2139,9 +2160,13 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             }
             if (handoff) handoff->prepare_sent = now_us();
             if (openings.data()) frame.transition.prepare_sent = now_us();
-            // Only an incumbent with an activation guard can overlap these
-            // steps. Recovery must verify the old cut and restore first.
-            const bool overlap = cut && total.windows && (hooks.offer || hooks.coverage);
+            // Only a continuing primary can publish while the Master
+            // collects Ready. Fresh launches and recovery keep their order.
+            // Reuse the persistent planner or the one needed by the next
+            // plan. Don't create a final thread solely for a plain marker.
+            const bool preview_needed = hooks.offer || hooks.coverage;
+            const bool overlap = cut && total.windows &&
+                (preview_needed || more || !layout.checkpoint_planner_per_window);
             if (total.windows) {
                 ++run.version;
                 std::optional<StreamIntent> publish;
@@ -2227,7 +2252,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
             std::optional<Diagnostic> refused;
             ipc::Packet preview;
             ActivationGuard arm;
-            if (recovering || timed_first || hooks.offer || hooks.coverage) arm = [&](Time at) {
+            if (recovering || timed_first || overlap || preview_needed) arm = [&](Time at) {
                 auto reject = [&](Error code,const char* detail) {
                     refused = Diagnostic{code,{},detail};
                     return ActivationDecision::Deny;
@@ -2236,9 +2261,11 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 // The rolling preview only reads immutable identity and our
                 // private boundary. Encode it while the planner syncs the
                 // marker. Keep every callback and send behind the join.
-                if (overlap) preview = cut->preview(run,at-frame.begin_us,boundary,expires);
+                if (overlap && preview_needed)
+                    preview = cut->preview(run,at-frame.begin_us,boundary,expires);
                 if (overlap && !ahead.await_intent())
                     return reject(Error::WorkerUnavailable,"stream intent not durable");
+                if (overlap) handoff_times.joined = now_us();
                 if (promoting) {
                     auto* trace = hooks.takeover_trace;
                     if (trace) trace->prepared = now_us();
@@ -2291,7 +2318,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                     if (!cut->begin(run))
                         return reject(Error::WorkerUnavailable,"recovery intent not durable");
                 }
-                if (hooks.offer || hooks.coverage) {
+                if (preview_needed) {
                     if (!overlap) preview = cut->preview(run,at-frame.begin_us,boundary,expires);
                     if (preview.empty()) return reject(Error::Capacity,"standby preview too large");
                     if (hooks.offer) hooks.offer(run,preview);
@@ -2405,7 +2432,7 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                     // Move only the drained report, never the shared membership.
                     Diagnostic issue{Error::CallbackFailed,{},message};
                     if (reason==CutFailure::Timing) {
-                        describe_rejection(issue,frame,base+total.windows-1,run);
+                        describe_rejection(issue,frame,base+total.windows-1,run,handoff_times);
                         if (hooks.rejected_timing) hooks.rejected_timing->emplace(std::move(frame.runtime));
                     }
                     return issue;
@@ -2447,9 +2474,11 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 if (hint && layout.hint_before_collect) wake_planner();
                 detail::DurableFile::SealHint before_seal;
                 if (hint && layout.hint_before_seal) before_seal = std::ref(wake_planner);
+                handoff_times.collecting = now_us();
                 if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace,before_seal))
                     return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");
+                handoff_times.committed = now_us();
                 // A best-effort hint can only advance a directory barrier.
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)
