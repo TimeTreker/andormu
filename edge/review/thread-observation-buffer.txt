@@ -1,0 +1,41 @@
+2026-12-31 08:06:48 to 08:07:55 +08. Before d1f9a19 vs fixed buffer. All probes exited 1.
+taskset -c 44-49 edge_thread_exit 60000 (old-release)
+iteration=800 tid=1382783 return_to_join_us=19 threads=2 samples=73 elapsed_us=2002 last_read_us=2000 observer_cpu_ns=1999915 voluntary=0 involuntary=0 last_present_us=2079 first_absent_us=2327 lookup_error=0 later=State:	R (running)
+iteration=5428 tid=1387416 return_to_join_us=8 threads=2 samples=2 elapsed_us=4304 last_read_us=27 observer_cpu_ns=37238 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=4367 lookup_error=0 later=unavailable
+iteration=6336 tid=1388324 return_to_join_us=8 threads=2 samples=2 elapsed_us=4113 last_read_us=28 observer_cpu_ns=38850 voluntary=0 involuntary=1 last_present_us=-1 first_absent_us=4155 lookup_error=0 later=unavailable
+iteration=11539 tid=1393541 return_to_join_us=20 threads=2 samples=76 elapsed_us=2027 last_read_us=2024 observer_cpu_ns=2025202 voluntary=0 involuntary=0 last_present_us=3583 first_absent_us=3758 lookup_error=0 later=State:	R (running)
+iteration=15350 tid=1397354 return_to_join_us=18 threads=2 samples=86 elapsed_us=2002 last_read_us=1999 observer_cpu_ns=1999963 voluntary=0 involuntary=0 last_present_us=3207 first_absent_us=3380 lookup_error=0 later=State:	R (running)
+iteration=34462 tid=1416536 return_to_join_us=21 threads=2 samples=75 elapsed_us=2013 last_read_us=2010 observer_cpu_ns=2010839 voluntary=0 involuntary=0 last_present_us=2926 first_absent_us=3082 lookup_error=0 later=State:	R (running)
+iteration=49379 tid=1431565 return_to_join_us=20 threads=2 samples=75 elapsed_us=2014 last_read_us=2011 observer_cpu_ns=2011491 voluntary=0 involuntary=0 last_present_us=2750 first_absent_us=2924 lookup_error=0 later=State:	R (running)
+iteration=49716 tid=1431906 return_to_join_us=18 threads=2 samples=67 elapsed_us=2011 last_read_us=2009 observer_cpu_ns=1874498 voluntary=0 involuntary=1 last_present_us=3191 first_absent_us=3363 lookup_error=0 later=State:	R (running)
+joined=60000 missed=8
+Command exited with non-zero status 1
+wall_s=7.83 user_s=1.35 system_s=6.87
+taskset -c 44-49 edge_thread_exit 60000 (new-release)
+iteration=4530 tid=1447015 return_to_join_us=19 threads=2 samples=92 elapsed_us=2016 last_read_us=2014 observer_cpu_ns=2014142 voluntary=0 involuntary=0 last_present_us=3892 first_absent_us=4066 lookup_error=0 later=State:	R (running)
+iteration=15005 tid=1457639 return_to_join_us=18 threads=2 samples=102 elapsed_us=2003 last_read_us=2001 observer_cpu_ns=2001238 voluntary=0 involuntary=0 last_present_us=3570 first_absent_us=3745 lookup_error=0 later=State:	R (running)
+iteration=20883 tid=1463519 return_to_join_us=27 threads=2 samples=91 elapsed_us=2014 last_read_us=2012 observer_cpu_ns=2012224 voluntary=0 involuntary=0 last_present_us=3309 first_absent_us=3481 lookup_error=0 later=State:	R (running)
+iteration=22615 tid=1465273 return_to_join_us=19 threads=2 samples=91 elapsed_us=2007 last_read_us=2004 observer_cpu_ns=2004635 voluntary=0 involuntary=0 last_present_us=3429 first_absent_us=3604 lookup_error=0 later=State:	R (running)
+iteration=23378 tid=1466044 return_to_join_us=20 threads=2 samples=90 elapsed_us=2003 last_read_us=1999 observer_cpu_ns=2001277 voluntary=0 involuntary=0 last_present_us=3097 first_absent_us=3273 lookup_error=0 later=State:	R (running)
+iteration=35438 tid=1478176 return_to_join_us=19 threads=2 samples=88 elapsed_us=2015 last_read_us=2013 observer_cpu_ns=2013622 voluntary=0 involuntary=0 last_present_us=3108 first_absent_us=3287 lookup_error=0 later=State:	R (running)
+iteration=46756 tid=1489528 return_to_join_us=18 threads=2 samples=90 elapsed_us=2013 last_read_us=2011 observer_cpu_ns=2011252 voluntary=0 involuntary=0 last_present_us=3294 first_absent_us=3469 lookup_error=0 later=State:	R (running)
+iteration=55044 tid=1497884 return_to_join_us=19 threads=2 samples=90 elapsed_us=2003 last_read_us=2001 observer_cpu_ns=2001524 voluntary=0 involuntary=0 last_present_us=3598 first_absent_us=3772 lookup_error=0 later=State:	R (running)
+joined=60000 missed=8
+Command exited with non-zero status 1
+wall_s=6.95 user_s=0.85 system_s=6.86
+taskset -c 44-49 edge_thread_exit 60000 (new-asan)
+iteration=5966 tid=1508903 return_to_join_us=120 threads=2 samples=61 elapsed_us=2013 last_read_us=2010 observer_cpu_ns=2010080 voluntary=0 involuntary=0 last_present_us=3024 first_absent_us=3208 lookup_error=0 later=State:	R (running)
+iteration=6144 tid=1509087 return_to_join_us=93 threads=2 samples=61 elapsed_us=2015 last_read_us=2011 observer_cpu_ns=2011485 voluntary=0 involuntary=0 last_present_us=3417 first_absent_us=3606 lookup_error=0 later=State:	R (running)
+iteration=6208 tid=1509153 return_to_join_us=112 threads=2 samples=63 elapsed_us=2030 last_read_us=2026 observer_cpu_ns=2027006 voluntary=0 involuntary=0 last_present_us=2691 first_absent_us=2869 lookup_error=0 later=State:	R (running)
+iteration=6821 tid=1509793 return_to_join_us=99 threads=2 samples=62 elapsed_us=2012 last_read_us=2008 observer_cpu_ns=2008856 voluntary=0 involuntary=0 last_present_us=2862 first_absent_us=3040 lookup_error=0 later=State:	R (running)
+iteration=47007 tid=1550177 return_to_join_us=98 threads=2 samples=62 elapsed_us=2009 last_read_us=2004 observer_cpu_ns=2005357 voluntary=0 involuntary=0 last_present_us=3423 first_absent_us=3612 lookup_error=0 later=State:	R (running)
+joined=60000 missed=5
+Command exited with non-zero status 1
+wall_s=23.31 user_s=4.48 system_s=19.48
+taskset -c 44-49 edge_thread_exit 60000 (old-asan)
+iteration=4961 tid=1568197 return_to_join_us=141 threads=2 samples=32 elapsed_us=2042 last_read_us=2039 observer_cpu_ns=2039840 voluntary=0 involuntary=0 last_present_us=3008 first_absent_us=3185 lookup_error=0 later=State:	R (running)
+iteration=37568 tid=1601637 return_to_join_us=172 threads=2 samples=22 elapsed_us=2034 last_read_us=2029 observer_cpu_ns=2030567 voluntary=0 involuntary=0 last_present_us=3812 first_absent_us=4013 lookup_error=0 later=State:	R (running)
+iteration=59254 tid=1623498 return_to_join_us=84 threads=2 samples=23 elapsed_us=2004 last_read_us=1999 observer_cpu_ns=2001535 voluntary=0 involuntary=0 last_present_us=3285 first_absent_us=3470 lookup_error=0 later=State:	R (running)
+joined=60000 missed=3
+Command exited with non-zero status 1
+wall_s=28.51 user_s=8.89 system_s=20.29

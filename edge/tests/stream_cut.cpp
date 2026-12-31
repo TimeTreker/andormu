@@ -1531,6 +1531,25 @@ void check_thread_observation() {
     static_assert(test::decide(2,1,2ms)==Observation::Timeout);
     static_assert(test::decide(1,2,2ms)==Observation::Accept);
     static_assert(test::decide(1,2,2ms+1ns)==Observation::Timeout);
+    {
+        Directory dir;
+        const auto file = dir.path+"/status";
+        auto write_status = [&](int length,const char* value) {
+            std::ofstream out(file);
+            out << std::string(length,'x') << "\nThreads:\t" << value;
+            CHECK(out.good());
+        };
+        write_status(4090,"11\n");
+        const int fd = open(file.c_str(),O_RDONLY|O_CLOEXEC);
+        CHECK(fd>=0 && test::read_thread_count(fd)==11);
+        write_status(4085,"123\n");
+        CHECK(test::read_thread_count(fd)==123);
+        for (auto bad : {"1","1x\n","0\n","-1\n","4294967296\n"}) {
+            write_status(20,bad);
+            CHECK(test::read_thread_count(fd)==0);
+        }
+        CHECK(close(fd)==0);
+    }
     std::promise<void> release;
     auto done = release.get_future();
     std::promise<pid_t> started;
