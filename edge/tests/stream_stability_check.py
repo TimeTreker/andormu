@@ -87,7 +87,9 @@ class Stability(unittest.TestCase):
                 self.simulate(lambda s, t: s.update({name: delta}) if t >= 150 else None)
 
     def test_invalid_schedule(self):
-        for args in (["--rtkit-nice", "-10"], ["--steady-minutes", "1", "--rtkit-nice", "0"],
+        for args in (["--steady-minutes", "1", "--workers-on-control"],
+                     ["--workers-on-control", "--control-cpus", "4"],
+                     ["--rtkit-nice", "-10"], ["--steady-minutes", "1", "--rtkit-nice", "0"],
                      ["--steady-minutes", "1", "--rtkit-nice", "-21"],
                      ["--lock-image-kib", "10"], ["--steady-minutes", "1", "--lock-image-kib", "0"],
                      ["--steady-minutes", "1", "--lock-image-kib", "2147483648"],

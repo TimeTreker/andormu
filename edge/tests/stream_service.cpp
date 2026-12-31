@@ -676,10 +676,11 @@ struct SteadySettings {
     int slice = 0, slack = 0;
     bool audit = false;
     int poll = 0, control = 0, lock_kib = 0, nice = 0;
+    bool workers_on_control = false;
 };
 
 void campaign(const std::string& parent,std::string_view mode,Time minutes,SteadySettings settings={}) {
-    const auto [slice,slack,audit,poll,control,lock_kib,nice] = settings;
+    const auto [slice,slack,audit,poll,control,lock_kib,nice,workers_on_control] = settings;
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -711,6 +712,10 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
             if (CPU_ISSET(static_cast<std::size_t>(cpu),&allowed)) groups.stream_master_cpus.insert(cpu);
         CHECK(int(groups.stream_master_cpus.size())==control);
         groups.stream_share_master_cpus = true;
+        if (workers_on_control) {
+            for (const auto& task : graph.graph.tasks)
+                groups.stream_lane_cpus.emplace(task.lane,groups.stream_master_cpus);
+        }
     }
     StreamServiceOptions options{{dir.path,"sequence-soak-v1"},restarts};
     options.audit_dispatch = audit;
@@ -832,7 +837,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || (argc>=8 && argc<=11)) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || (argc>=8 && argc<=12)) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -847,7 +852,8 @@ int main(int argc,char** argv) {
         const int poll = argc>=8 ? number(argv[7]) : 0;
         const int control = argc>=9 ? number(argv[8]) : 0;
         const int lock_kib = argc>=10 ? number(argv[9]) : 0;
-        const int nice = argc==11 ? number(argv[10]) : 0;
+        const int nice = argc>=11 ? number(argv[10]) : 0;
+        const int shared = argc==12 ? number(argv[11]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
@@ -855,7 +861,8 @@ int main(int argc,char** argv) {
         CHECK(control>=0 && control<=4);
         CHECK(lock_kib>=0);
         CHECK(nice>=-20 && nice<=0);
-        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice});
+        CHECK(!shared || (shared==1 && control));
+        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice,shared!=0});
         return 0;
     }
     if (argc==3) {
