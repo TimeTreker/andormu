@@ -1,0 +1,82 @@
+{
+  "revision": "76080b4569946211e84258b38467456ab11e20a3",
+  "inputs_sha256": {
+    "stream_stability.py": "d6f1eb513179575354294b276422a9c7f98f25efbbf7fa2a1c2c2450cae666d6",
+    "test_stream_service": "16663e8fdf38732ea15498dd32cdde7ebbbc839d36d083f79181ab828c111570",
+    "run.sh": "57b59cf9caf8d264fdd90b1851c48bf5fbed1a590ba34caf08c6ccaf5ff5315b"
+  },
+  "command": "/usr/bin/taskset -c 23-30 /usr/bin/python3 -B stream_stability.py ./test_stream_service state --steady-minutes 1440 --fair-slice-us 100 --timer-slack-ns 1 --audit-dispatch --control-cpus 4 --lock-image-kib 8192 --workers-on-control",
+  "build": {
+    "type": "Release",
+    "ANDORMU_EDGE_YAML": "ON",
+    "ANDORMU_EDGE_RTKIT": "OFF",
+    "ANDORMU_EDGE_DAG_HOST": "OFF",
+    "ANDORMU_EDGE_CUDA": "OFF"
+  },
+  "started": "2026-12-31T08:28:48+08:00",
+  "finished": "2026-12-31T09:23:16+08:00",
+  "wall_seconds": 3268,
+  "exit_code": 1,
+  "result": null,
+  "stderr": [
+    "consume/65347 stream timing failed before cut window=32673 epoch=30 version=32674 begin_us=3267300000 domain=1 planned_us=3267350000 activate_lead_us=45723 previous_cut_us=1664 after_cut_us=230 prepare_lead_us=47183 ready_lead_us=46292 joined_lead_us=45736 received_us=-45699 opening_return_us=44 wait=timeout wait_begin_us=42395 wait_until_us=50000 wait_return_us=78371 wait_begin_cpu=28 wait_end_cpu=28 wait_queue_ns=28342326 checking_us=78378 checked_us=78390 check_cpu_ns=6495 check_voluntary=0 check_involuntary=0 decision_us=78392 issue=28 missed_at=dispatcher constraint=missed_slot limit_us=3267368000 observed_us=3267378392 in_flight=0",
+    "confirmed_windows=32673 confirmed_tasks=130691 restarts=0 supervisor_losses=0",
+    "<edge>/tests/stream_service.cpp:800 failed: std::holds_alternative<StreamServiceReport>(result)",
+    "Traceback (most recent call last):",
+    "  File \"<run>/stream_stability.py\", line 248, in <module>",
+    "    main()",
+    "    ~~~~^^",
+    "  File \"<run>/stream_stability.py\", line 223, in main",
+    "    result = measure(service, load, root, windows, bool(args.guard or steady), steady, args.lock_image_kib)",
+    "  File \"<run>/stream_stability.py\", line 108, in measure",
+    "    raise RuntimeError(f\"service exit={service.returncode} full={full} peak={peak}\")",
+    "RuntimeError: service exit=1 full=16063 peak=Counter({'virtual_kib': 348512, 'disk_bytes': 45056, 'rss_kib': 30252, 'max_locked_kib': 6016, 'descriptors': 51, 'threads': 10, 'processes': 5, 'files': 5, 'locked_processes': 3})"
+  ],
+  "service_exit": 1,
+  "full": 16063,
+  "peak": {
+    "virtual_kib": 348512,
+    "disk_bytes": 45056,
+    "rss_kib": 30252,
+    "max_locked_kib": 6016,
+    "descriptors": 51,
+    "threads": 10,
+    "processes": 5,
+    "files": 5,
+    "locked_processes": 3
+  },
+  "confirmation": {
+    "confirmed_windows": 32673,
+    "confirmed_tasks": 130691,
+    "restarts": 0,
+    "supervisor_losses": 0
+  },
+  "pressure-before": {
+    "cpu": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=2936985168",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "memory": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=348876763",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=346066004"
+    ],
+    "io": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=16475541040",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=14677159264"
+    ]
+  },
+  "pressure-after": {
+    "cpu": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=2939738483",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
+    ],
+    "memory": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=348876764",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=346066005"
+    ],
+    "io": [
+      "some avg10=0.00 avg60=0.00 avg300=0.00 total=16476625223",
+      "full avg10=0.00 avg60=0.00 avg300=0.00 total=14678153791"
+    ]
+  }
+}
