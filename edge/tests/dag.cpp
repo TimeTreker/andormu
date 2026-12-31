@@ -90,6 +90,17 @@ int main(int argc, char** argv) {
                             "fair_slice_us: 100, policy: fifo, priority: 2",
                             "fair_slice_us: 100, policy: rr, priority: 1"})
         CHECK(failed(with_cpu("{dispatcher: {"+std::string(bad)+"}}"),Error::InvalidGraph));
+    auto preferred = std::get<Dag>(with_cpu("{dispatcher: {rtkit_nice: -10}, workers: {"+
+                                            lane+": {rtkit_nice: -5}}}"));
+    auto normal = std::get<Graph>(expand(preferred.graph,{0,3*dag.window_us}));
+    CHECK(normal.cpu.dispatcher->rtkit_nice==-10 && normal.cpu.workers.at(lane).rtkit_nice==-5);
+    const auto preferred_plan = std::get<Plan>(compile(normal));
+    normal.cpu.workers.at(lane).rtkit_nice = -6;
+    CHECK(validate(normal,preferred_plan)->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(normal)))!=fingerprint(preferred_plan));
+    for (const auto* bad : {"rtkit_nice: 0","rtkit_nice: -21","rtkit_nice: 4294967295",
+                            "rtkit_nice: -1, policy: fifo, priority: 1"})
+        CHECK(failed(with_cpu("{dispatcher: {"+std::string(bad)+"}}"),Error::InvalidGraph));
     auto waiting = std::get<Dag>(with_cpu(
         "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4}}"));
     auto limited = std::get<Dag>(with_cpu("{admission: {max_in_flight: 8, reserve_cpus: 2}}"));

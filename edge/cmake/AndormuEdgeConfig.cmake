@@ -1,4 +1,8 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
+if(@ANDORMU_EDGE_RTKIT@)
+  find_dependency(PkgConfig)
+  pkg_check_modules(EDGE_DBUS REQUIRED IMPORTED_TARGET dbus-1)
+endif()
 find_dependency(yaml-cpp CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/AndormuEdgeTargets.cmake")

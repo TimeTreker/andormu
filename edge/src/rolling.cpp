@@ -57,8 +57,8 @@ std::optional<Diagnostic> WindowTeam::start(const TemplateGraph& graph,bool noti
         free_at.emplace(task.lane,0);
         estimates.emplace(task.lane,0);
         const auto config = graph.cpu.workers.find(task.lane);
-        if (config!=graph.cpu.workers.end() && config->second.fair_slice_us) {
-            if (auto d = start_sliced_worker(worker.thread,config->second,task.lane,
+        if (config!=graph.cpu.workers.end() && config->second.configure_on_self()) {
+            if (auto d = start_configured_worker(worker.thread,config->second,task.lane,
                                              [&worker,once]{worker.work(once);})) return d;
         } else {
             worker.thread = std::thread(&Worker::work,&worker,once);

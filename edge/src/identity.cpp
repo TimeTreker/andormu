@@ -72,6 +72,10 @@ std::uint64_t fingerprint(const Plan& plan) {
                 h.add("fair-slice-us-v1");
                 h.add(*t.fair_slice_us);
             }
+            if (t.rtkit_nice) {
+                h.add("rtkit-nice-v1");
+                h.add(static_cast<std::uint64_t>(*t.rtkit_nice));
+            }
         };
         h.optional(cpu.timer_slack_ns);
         h.byte(cpu.dispatcher.has_value());

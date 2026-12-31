@@ -153,6 +153,23 @@ int main() {
     CHECK(std::holds_alternative<CpuReport>(run()) && armed && called);
     CHECK(failed(run(CpuClock::Manual),Error::InvalidProgram) && !armed && !called);
     const auto valid = graph.cpu;
+    for (const int level : {-21,-20,-1,0,1}) {
+        auto request = *valid.dispatcher;
+        request.rtkit_nice = level;
+        CHECK(request.valid()==(level>=-20 && level<0));
+        request.policy = CpuPolicy::Fifo;
+        request.priority = 1;
+        CHECK(!request.valid());
+    }
+#ifndef ANDORMU_EDGE_RTKIT
+    // Never contact the system bus during unattended tests.
+    graph.cpu.workers.at("io").rtkit_nice = -10;
+    CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
+    graph.cpu = valid;
+    graph.cpu.dispatcher->rtkit_nice = -10;
+    CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
+    graph.cpu = valid;
+#endif
     graph.cpu.dispatcher->fair_slice_us = 100;
     graph.cpu.workers.at("io").fair_slice_us = 200;
     const bool supported = std::async(std::launch::async,[] {

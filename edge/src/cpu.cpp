@@ -1651,8 +1651,8 @@ struct LocalScheduler::Impl {
                     else {
                         auto work = [this,&lane]{ execute(lane); };
                         const auto it = plan.cpu().workers.find(item.first);
-                        if (it!=plan.cpu().workers.end() && it->second.fair_slice_us) {
-                            issue = detail::start_sliced_worker(lane.worker,it->second,item.first,work);
+                        if (it!=plan.cpu().workers.end() && it->second.configure_on_self()) {
+                            issue = detail::start_configured_worker(lane.worker,it->second,item.first,work);
                             if (issue) break;
                         } else lane.worker = std::thread(work);
                     }
@@ -1662,7 +1662,7 @@ struct LocalScheduler::Impl {
                 if (!issue && !prepared) changed.wait(lock,[&] { return dispatch_error || ready_workers == lanes.size(); });
                 if (dispatch_error) std::rethrow_exception(dispatch_error);
                 if (!issue && !team) for (const auto& [name,params] : plan.cpu().workers) {
-                    if (params.fair_slice_us) continue;
+                    if (params.configure_on_self()) continue;
                     issue = detail::configure_thread(params,name,&lanes.at(name).worker);
                     if (issue) break;
                 }

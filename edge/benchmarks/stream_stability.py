@@ -167,13 +167,14 @@ def main():
     parser.add_argument("--interior-poll-us", type=int, help="steady dispatcher polling before interior releases")
     parser.add_argument("--control-cpus", type=int, help="share the last N CPUs between Master and dispatchers")
     parser.add_argument("--lock-image-kib", type=int, help="require startup image locks within this per-process cap")
+    parser.add_argument("--rtkit-nice", type=int, help="request negative nice on steady dispatchers and workers")
     args = parser.parse_args()
     steady = args.steady_minutes
     if steady is not None and not 1 <= steady <= 1440:
         parser.error("steady duration must be between 1 and 1440 minutes")
     if (args.fair_slice_us is not None or args.timer_slack_ns is not None or
             args.audit_dispatch or args.interior_poll_us is not None or args.control_cpus is not None or
-            args.lock_image_kib is not None) and not steady:
+            args.lock_image_kib is not None or args.rtkit_nice is not None) and not steady:
         parser.error("scheduler settings require --steady-minutes")
     if args.fair_slice_us is not None and not 100 <= args.fair_slice_us <= 100000:
         parser.error("fair slice must be between 100 and 100000 microseconds")
@@ -185,6 +186,8 @@ def main():
         parser.error("control CPU count must be between 1 and 4")
     if args.lock_image_kib is not None and not 1 <= args.lock_image_kib <= 2147483647:
         parser.error("image lock budget must be a positive 32-bit integer")
+    if args.rtkit_nice is not None and not -20 <= args.rtkit_nice < 0:
+        parser.error("RealtimeKit nice must be between -20 and -1")
     windows = 600*steady if steady else 1800 if args.guard else 6000
     mode = "--steady" if steady else "--guard-soak" if args.guard else "--soak"
     cpus = sorted(os.sched_getaffinity(0))
@@ -204,12 +207,13 @@ def main():
             command = [args.executable.resolve(), mode, root]
             if steady:
                 command.extend(map(str, (steady, args.fair_slice_us or 0, args.timer_slack_ns or 0)))
-                if args.audit_dispatch or args.interior_poll_us or args.control_cpus or args.lock_image_kib:
-                    command.extend(map(str, (int(args.audit_dispatch), args.interior_poll_us or 0)))
-                if args.control_cpus or args.lock_image_kib:
-                    command.append(str(args.control_cpus or 0))
-                if args.lock_image_kib:
-                    command.append(str(args.lock_image_kib))
+                extras = [int(args.audit_dispatch), args.interior_poll_us or 0, args.control_cpus or 0,
+                          args.lock_image_kib or 0, args.rtkit_nice or 0]
+                # Preserve the shorter command line for older binaries when possible.
+                while len(extras) > 2 and not extras[-1]:
+                    extras.pop()
+                if any(extras):
+                    command.extend(map(str, extras))
             service = stack.enter_context(subprocess.Popen(command, stdout=trace))
             stack.callback(stop, service)
             result = measure(service, load, root, windows, bool(args.guard or steady), steady, args.lock_image_kib)
@@ -220,7 +224,7 @@ def main():
                               timer_slack_ns=args.timer_slack_ns, audit_dispatch=args.audit_dispatch,
                               interior_poll_us=args.interior_poll_us,
                               control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None,
-                              lock_image_kib=args.lock_image_kib)
+                              lock_image_kib=args.lock_image_kib, rtkit_nice=args.rtkit_nice)
             else:
                 if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
                     raise RuntimeError("missing service result")

@@ -16,14 +16,18 @@ struct ThreadSchedule {
     int priority = 0;
     std::optional<int> fair_slice_us{}; // Linux SCHED_OTHER, verified on the target thread
 
+    std::optional<int> rtkit_nice{}; // request only on an explicitly enabled Linux build
+
+    bool configure_on_self() const { return fair_slice_us || rtkit_nice; }
     bool valid() const {
         return (!cpu || (*cpu>=0 && *cpu<1024)) && policy<=CpuPolicy::RoundRobin &&
             (policy==CpuPolicy::Other ? priority==0 : priority>0 && priority<=99) &&
-            (!fair_slice_us || (policy==CpuPolicy::Other && *fair_slice_us>=100 && *fair_slice_us<=100000));
+            (!fair_slice_us || (policy==CpuPolicy::Other && *fair_slice_us>=100 && *fair_slice_us<=100000)) &&
+            (!rtkit_nice || (policy==CpuPolicy::Other && *rtkit_nice>=-20 && *rtkit_nice<0));
     }
     bool operator==(const ThreadSchedule& other) const {
         return cpu==other.cpu && policy==other.policy && priority==other.priority &&
-               fair_slice_us==other.fair_slice_us;
+               fair_slice_us==other.fair_slice_us && rtkit_nice==other.rtkit_nice;
     }
 };
 

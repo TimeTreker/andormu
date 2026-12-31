@@ -1,0 +1,787 @@
+{
+  "base": "069dd5c + T512",
+  "kernel": "7.0.0-48-generic",
+  "build": "Release SDK YAML=ON RTKIT=ON DAG_HOST=OFF CUDA=OFF",
+  "order": "120s each, inherited, -10, -10, inherited, -5, inherited, inherited, -5. Same binary and CPU sets. Four competitors, guarded disk, slice 100 us, slack 1 ns, image cap 8192 KiB. Nice applies to dispatchers and workers only.",
+  "binaries": {
+    "rt/test_stream_service": "8a211ef0342534da6b38ca15bb152d2291396f2c23e63b306fdf58955477ebc1"
+  },
+  "measurements": [
+    {
+      "run": "nice0",
+      "end": "2026-12-31T07:50:31+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          58
+        ],
+        "elapsed_s": 120.104,
+        "fair_slice_us": 100,
+        "full": 589,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 589,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.48,
+          "rss_kib": 32.61,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 19534,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30144,
+          "threads": 10,
+          "virtual_kib": 350304
+        },
+        "races": 2,
+        "restarts": 0,
+        "rtkit_nice": null,
+        "samples": 589,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 4,
+            "max_us": 1644,
+            "p50_us": 202,
+            "p95_us": 435,
+            "p999_us": 1126,
+            "p99_us": 717
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 3,
+            "max_us": 1714,
+            "p50_us": 244,
+            "p95_us": 480,
+            "p999_us": 1256,
+            "p99_us": 737
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice1",
+      "end": "2026-12-31T07:52:32+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.147,
+        "fair_slice_us": 100,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.136,
+          "rss_kib": 32.746,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 36426,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 28672,
+          "files": 5,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30444,
+          "threads": 10,
+          "virtual_kib": 415840
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": -10,
+        "samples": 590,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 40,
+            "max_us": 2090,
+            "p50_us": 216,
+            "p95_us": 457,
+            "p999_us": 1221,
+            "p99_us": 1073
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 53,
+            "max_us": 1399,
+            "p50_us": 250,
+            "p95_us": 502,
+            "p999_us": 1192,
+            "p99_us": 1083
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice2",
+      "end": "2026-12-31T07:54:32+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          58,
+          59
+        ],
+        "elapsed_s": 120.118,
+        "fair_slice_us": 100,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.166,
+          "rss_kib": 32.414,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 38543,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30364,
+          "threads": 10,
+          "virtual_kib": 415840
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": -10,
+        "samples": 590,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 25,
+            "max_us": 2157,
+            "p50_us": 225,
+            "p95_us": 447,
+            "p999_us": 1251,
+            "p99_us": 1042
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 36,
+            "max_us": 1383,
+            "p50_us": 254,
+            "p95_us": 478,
+            "p999_us": 1351,
+            "p99_us": 1138
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice3",
+      "end": "2026-12-31T07:56:32+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.126,
+        "fair_slice_us": 100,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.102,
+          "rss_kib": 36.475,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 17891,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30432,
+          "threads": 10,
+          "virtual_kib": 350304
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": null,
+        "samples": 590,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 1,
+            "max_us": 1473,
+            "p50_us": 209,
+            "p95_us": 448,
+            "p999_us": 969,
+            "p99_us": 557
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 6,
+            "max_us": 1541,
+            "p50_us": 246,
+            "p95_us": 478,
+            "p999_us": 1427,
+            "p99_us": 602
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice4",
+      "end": "2026-12-31T07:58:50+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          58,
+          59
+        ],
+        "elapsed_s": 120.137,
+        "fair_slice_us": 100,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.004,
+          "rss_kib": 30.966,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 23057,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30512,
+          "threads": 10,
+          "virtual_kib": 415840
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": -5,
+        "samples": 590,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 11,
+            "max_us": 3030,
+            "p50_us": 206,
+            "p95_us": 436,
+            "p999_us": 1956,
+            "p99_us": 924
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 14,
+            "max_us": 1144,
+            "p50_us": 257,
+            "p95_us": 490,
+            "p999_us": 1113,
+            "p99_us": 958
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice5",
+      "end": "2026-12-31T08:00:51+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.086,
+        "fair_slice_us": 100,
+        "full": 589,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 589,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.0,
+          "rss_kib": 35.661,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 37566,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 28672,
+          "files": 5,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30408,
+          "threads": 10,
+          "virtual_kib": 350304
+        },
+        "races": 2,
+        "restarts": 0,
+        "rtkit_nice": null,
+        "samples": 589,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 11,
+            "max_us": 1604,
+            "p50_us": 199,
+            "p95_us": 433,
+            "p999_us": 1469,
+            "p99_us": 682
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 14,
+            "max_us": 1598,
+            "p50_us": 241,
+            "p95_us": 459,
+            "p999_us": 1483,
+            "p99_us": 619
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice6",
+      "end": "2026-12-31T08:02:51+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.098,
+        "fair_slice_us": 100,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.0,
+          "rss_kib": 31.661,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 20397,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 28672,
+          "files": 5,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30328,
+          "threads": 10,
+          "virtual_kib": 350304
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": null,
+        "samples": 590,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 3,
+            "max_us": 1818,
+            "p50_us": 206,
+            "p95_us": 442,
+            "p999_us": 1112,
+            "p99_us": 580
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 1,
+            "max_us": 1490,
+            "p50_us": 248,
+            "p95_us": 493,
+            "p999_us": 774,
+            "p99_us": 603
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    },
+    {
+      "run": "nice7",
+      "end": "2026-12-31T08:04:52+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          60
+        ],
+        "elapsed_s": 120.259,
+        "fair_slice_us": 100,
+        "full": 591,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 591,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.146,
+          "rss_kib": 40.0,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 20989,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 5,
+          "locked_processes": 3,
+          "max_locked_kib": 6232,
+          "processes": 5,
+          "rss_kib": 30604,
+          "threads": 10,
+          "virtual_kib": 415840
+        },
+        "races": 1,
+        "restarts": 0,
+        "rtkit_nice": -5,
+        "samples": 591,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 15,
+            "max_us": 1972,
+            "p50_us": 211,
+            "p95_us": 468,
+            "p999_us": 1711,
+            "p99_us": 957
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 12,
+            "max_us": 1748,
+            "p50_us": 252,
+            "p95_us": 512,
+            "p999_us": 1092,
+            "p99_us": 926
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200
+      }
+    }
+  ]
+}

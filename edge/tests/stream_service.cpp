@@ -672,8 +672,14 @@ void check_latency() {
 
 // Optional wall-clock qualification. Keep its 100 ms contract independent
 // of both the functional tests and any application deployment.
-void campaign(const std::string& parent,std::string_view mode,Time minutes,int slice=0,int slack=0,
-              bool audit=false,int poll=0,int control=0,int lock_kib=0) {
+struct SteadySettings {
+    int slice = 0, slack = 0;
+    bool audit = false;
+    int poll = 0, control = 0, lock_kib = 0, nice = 0;
+};
+
+void campaign(const std::string& parent,std::string_view mode,Time minutes,SteadySettings settings={}) {
+    const auto [slice,slack,audit,poll,control,lock_kib,nice] = settings;
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -684,9 +690,13 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
     auto graph = dag;
     graph.window_us = width;
     if (slack) graph.graph.cpu.timer_slack_ns = slack;
-    if (slice) graph.graph.cpu.dispatcher.emplace().fair_slice_us = slice;
+    if (slice || nice) {
+        auto& dispatcher = graph.graph.cpu.dispatcher.emplace();
+        if (slice) dispatcher.fair_slice_us = slice;
+        if (nice) dispatcher.rtkit_nice = nice;
+    }
     for (auto& t : graph.graph.tasks) {
-        if (slice) graph.graph.cpu.workers[t.lane].fair_slice_us = slice;
+        if (slice || nice) graph.graph.cpu.workers[t.lane] = *graph.graph.cpu.dispatcher;
         t.period = width/2;
         t.budget = StartLatency::budget;
         t.relative_deadline = 32000;
@@ -733,9 +743,9 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
         const auto generation = minutes ? 0 : static_cast<std::uint64_t>(index/batch);
         const RunId expected{first.session+generation,first.master_boot+generation,
                              first.epoch+generation,1+static_cast<std::uint64_t>(minutes ? index : index%batch)};
-        if (control) {
+        if (settings.control) {
             cpu_set_t actual;
-            if (sched_getaffinity(0,sizeof(actual),&actual) || CPU_COUNT(&actual)!=control) return false;
+            if (sched_getaffinity(0,sizeof(actual),&actual) || CPU_COUNT(&actual)!=settings.control) return false;
             for (int cpu : groups.stream_master_cpus)
                 if (!CPU_ISSET(static_cast<std::size_t>(cpu),&actual)) return false;
             for (const auto& [id,h] : frame.handoffs) {
@@ -744,7 +754,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
                     !groups.stream_master_cpus.count(h.wait.end_cpu)) return false;
             }
         }
-        if (audit && (frame.openings.size()!=2 || frame.handoffs.size()!=std::size_t(index ? 4 : 3)))
+        if (settings.audit && (frame.openings.size()!=2 || frame.handoffs.size()!=std::size_t(index ? 4 : 3)))
             return false;
         Time last_grant = 0;
         for (const auto& [id,domain] : frame.runtime.domains) {
@@ -822,7 +832,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,int s
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || argc==8 || argc==9 || argc==10) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || (argc>=8 && argc<=11)) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -836,14 +846,16 @@ int main(int argc,char** argv) {
         const int audit = argc>=8 ? number(argv[6]) : 0;
         const int poll = argc>=8 ? number(argv[7]) : 0;
         const int control = argc>=9 ? number(argv[8]) : 0;
-        const int lock_kib = argc==10 ? number(argv[9]) : 0;
+        const int lock_kib = argc>=10 ? number(argv[9]) : 0;
+        const int nice = argc==11 ? number(argv[10]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
         CHECK((audit==0 || audit==1) && poll>=0 && poll<=1000);
         CHECK(control>=0 && control<=4);
         CHECK(lock_kib>=0);
-        campaign(argv[2],"--steady",minutes,slice,slack,audit!=0,poll,control,lock_kib);
+        CHECK(nice>=-20 && nice<=0);
+        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice});
         return 0;
     }
     if (argc==3) {

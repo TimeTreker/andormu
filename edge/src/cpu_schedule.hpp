@@ -13,6 +13,7 @@
 namespace andormu::edge::detail {
 // These operations always address the calling thread, never a saved TID.
 bool set_fair_slice(int us) noexcept;
+bool request_normal_priority(int level) noexcept;
 int fair_slice_ns() noexcept;
 
 inline std::optional<Diagnostic> check_cpu_headroom(const CpuAdmission& limits) {
@@ -68,6 +69,8 @@ inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,
         return fail("verify scheduling policy",rc);
     if (mode!=policy || applied.sched_priority!=params.priority)
         return Diagnostic{Error::WorkerUnavailable,name,"CPU scheduling policy mismatch"};
+    if (params.rtkit_nice && (worker || !request_normal_priority(*params.rtkit_nice)))
+        return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested RealtimeKit nice level"};
     if (params.fair_slice_us && (worker || !set_fair_slice(*params.fair_slice_us)))
         return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested SCHED_OTHER slice"};
     return {};
@@ -77,11 +80,11 @@ inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,
 #endif
 }
 
-// Linux's slice API addresses a kernel thread ID. Configure in the new
+// Linux's time slice and broker APIs use thread IDs. Configure in the new
 // thread itself, acknowledge before entering the normal worker barrier,
-// and keep the legacy startup path untouched when no slice is requested.
+// and keep the legacy startup path for plain affinity and policy.
 template<class Work>
-std::optional<Diagnostic> start_sliced_worker(std::thread& worker,ThreadSchedule params,
+std::optional<Diagnostic> start_configured_worker(std::thread& worker,ThreadSchedule params,
                                               std::string name,Work work) {
     std::promise<std::optional<Diagnostic>> ready;
     auto result = ready.get_future();
