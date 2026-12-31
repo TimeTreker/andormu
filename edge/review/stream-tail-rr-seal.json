@@ -1,0 +1,487 @@
+{
+  "base": "18f4442 + T518",
+  "kernel": "7.0.0-48-generic",
+  "build": "Release SDK YAML=ON RTKIT=ON DAG_HOST=OFF CUDA=OFF",
+  "order": "120s each. Original publication, sealed 4 KiB with primary intent rewrite twice, original publication. Same binary, 4 SCHED_RR threads at priority 1 with RLIMIT_RTTIME 20000 us, master and lanes on 27-30, competitors on 23-26, 1 ns dispatcher timer slack, 8 MiB image lock cap per process.",
+  "binaries": {
+    "rt/test_stream_service": "4170e070ec06ed3c5f748261ea95598972233f133210a7d6ec86700b651be17d"
+  },
+  "measurements": [
+    {
+      "run": "rrseal0",
+      "end": "2027-01-01T07:10:12+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "checkpoint": {
+          "count": 1200,
+          "ge_10ms": 220,
+          "max_collect_us": 976,
+          "max_cut_us": 44080,
+          "max_directory_sync_us": 23030,
+          "max_file_sync_us": 26373,
+          "max_save_us": 43900,
+          "max_seal_sync_us": 0
+        },
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          58,
+          60
+        ],
+        "elapsed_s": 120.266,
+        "fair_slice_us": null,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.922,
+          "rss_kib": 33.655,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": -896,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6248,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 30460,
+          "threads": 10,
+          "virtual_kib": 415920
+        },
+        "races": 1,
+        "restarts": 0,
+        "rr_full": 590,
+        "rtkit_nice": null,
+        "rtkit_rr": true,
+        "rttime_limit_us": 20000,
+        "samples": 590,
+        "sealed_checkpoint": false,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 0,
+            "max_us": 892,
+            "p50_us": 158,
+            "p95_us": 320,
+            "p999_us": 763,
+            "p99_us": 423
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 2,
+            "max_us": 1073,
+            "p50_us": 152,
+            "p95_us": 315,
+            "p999_us": 780,
+            "p99_us": 402
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200,
+        "worker_cpus": [
+          27,
+          28,
+          29,
+          30
+        ]
+      }
+    },
+    {
+      "run": "rrseal1",
+      "end": "2027-01-01T07:12:13+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "checkpoint": {
+          "count": 1200,
+          "ge_10ms": 0,
+          "max_collect_us": 967,
+          "max_cut_us": 6722,
+          "max_directory_sync_us": 952,
+          "max_file_sync_us": 6248,
+          "max_save_us": 6659,
+          "max_seal_sync_us": 2969
+        },
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.11,
+        "fair_slice_us": null,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.051,
+          "rss_kib": 32.475,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 27661,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 50,
+          "disk_bytes": 8192,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6248,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 30496,
+          "threads": 10,
+          "virtual_kib": 415920
+        },
+        "races": 1,
+        "restarts": 0,
+        "rr_full": 590,
+        "rtkit_nice": null,
+        "rtkit_rr": true,
+        "rttime_limit_us": 20000,
+        "samples": 590,
+        "sealed_checkpoint": true,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 0,
+            "max_us": 740,
+            "p50_us": 152,
+            "p95_us": 317,
+            "p999_us": 537,
+            "p99_us": 406
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 0,
+            "max_us": 707,
+            "p50_us": 156,
+            "p95_us": 327,
+            "p999_us": 626,
+            "p99_us": 443
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200,
+        "worker_cpus": [
+          27,
+          28,
+          29,
+          30
+        ]
+      }
+    },
+    {
+      "run": "rrseal2",
+      "end": "2027-01-01T07:14:13+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "checkpoint": {
+          "count": 1200,
+          "ge_10ms": 0,
+          "max_collect_us": 3907,
+          "max_cut_us": 5716,
+          "max_directory_sync_us": 1298,
+          "max_file_sync_us": 5186,
+          "max_save_us": 5610,
+          "max_seal_sync_us": 2088
+        },
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.136,
+        "fair_slice_us": null,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": 0.017,
+          "rss_kib": 35.458,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 39617,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 50,
+          "disk_bytes": 8192,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6248,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 30660,
+          "threads": 10,
+          "virtual_kib": 415920
+        },
+        "races": 1,
+        "restarts": 0,
+        "rr_full": 590,
+        "rtkit_nice": null,
+        "rtkit_rr": true,
+        "rttime_limit_us": 20000,
+        "samples": 590,
+        "sealed_checkpoint": true,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 0,
+            "max_us": 866,
+            "p50_us": 169,
+            "p95_us": 339,
+            "p999_us": 783,
+            "p99_us": 450
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 0,
+            "max_us": 946,
+            "p50_us": 167,
+            "p95_us": 349,
+            "p999_us": 623,
+            "p99_us": 488
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200,
+        "worker_cpus": [
+          27,
+          28,
+          29,
+          30
+        ]
+      }
+    },
+    {
+      "run": "rrseal3",
+      "end": "2027-01-01T07:16:14+08:00",
+      "result": {
+        "audit_dispatch": true,
+        "checkpoint": {
+          "count": 1200,
+          "ge_10ms": 1,
+          "max_collect_us": 1122,
+          "max_cut_us": 10868,
+          "max_directory_sync_us": 6397,
+          "max_file_sync_us": 4247,
+          "max_save_us": 10776,
+          "max_seal_sync_us": 0
+        },
+        "control_cpus": [
+          27,
+          28,
+          29,
+          30
+        ],
+        "cpus": [
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30
+        ],
+        "edge_samples": [
+          59,
+          59
+        ],
+        "elapsed_s": 120.186,
+        "fair_slice_us": null,
+        "full": 590,
+        "interior_poll_us": null,
+        "limits": {
+          "descriptors": 128,
+          "disk_bytes": 1048576,
+          "files": 8,
+          "locked_processes": 3,
+          "max_locked_kib": 8192,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 131072,
+          "threads": 24,
+          "virtual_kib": 3276800
+        },
+        "load_cpus": [
+          23,
+          24,
+          25,
+          26
+        ],
+        "lock_image_kib": 8192,
+        "locked_full": 590,
+        "max_commit_to_grant_us": null,
+        "mean_growth": {
+          "descriptors": -0.119,
+          "rss_kib": 33.085,
+          "threads": 0.0
+        },
+        "min_activate_lead_us": 36813,
+        "min_grant_slack_us": null,
+        "peak": {
+          "descriptors": 51,
+          "disk_bytes": 24576,
+          "files": 4,
+          "locked_processes": 3,
+          "max_locked_kib": 6248,
+          "processes": 5,
+          "rr_threads": 4,
+          "rss_kib": 30396,
+          "threads": 10,
+          "virtual_kib": 415920
+        },
+        "races": 1,
+        "restarts": 0,
+        "rr_full": 590,
+        "rtkit_nice": null,
+        "rtkit_rr": true,
+        "rttime_limit_us": 20000,
+        "samples": 590,
+        "sealed_checkpoint": false,
+        "start_latency": {
+          "interior": {
+            "count": 2400,
+            "ge_1ms": 0,
+            "max_us": 723,
+            "p50_us": 158,
+            "p95_us": 328,
+            "p999_us": 579,
+            "p99_us": 410
+          },
+          "opening": {
+            "count": 2399,
+            "ge_1ms": 0,
+            "max_us": 723,
+            "p50_us": 166,
+            "p95_us": 330,
+            "p999_us": 541,
+            "p99_us": 440
+          }
+        },
+        "supervisor_losses": 0,
+        "tasks": 4799,
+        "timer_slack_ns": 1,
+        "windows": 1200,
+        "worker_cpus": [
+          27,
+          28,
+          29,
+          30
+        ]
+      }
+    }
+  ]
+}

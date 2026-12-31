@@ -150,6 +150,12 @@ struct DeploymentReport {
         Time supervising = 0, supervised = 0, retiring = 0;
         std::array<std::size_t,16> prepare_order{}; // one-based domains in actual send order
     } transition{};
+    // Successful, audited cuts only. Sync durations are subsets of save.
+    struct CheckpointTiming {
+        Time collect_us = 0, save_us = 0;
+        Time file_sync_us = 0, directory_sync_us = 0, seal_sync_us = 0;
+    };
+    std::optional<CheckpointTiming> checkpoint_timing{};
 };
 
 struct DispatchPhase {

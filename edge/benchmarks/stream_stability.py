@@ -144,7 +144,7 @@ def measure(service, load, root, windows, guarded, steady, lock_kib=None, rr=Fal
     return result
 
 
-def read_latency(trace, windows):
+def read_latency(trace, windows, audit=False):
     fields = ("count", "p50_us", "p95_us", "p99_us", "p999_us", "max_us", "ge_1ms")
     if trace.readline().strip() != "phase," + ",".join(fields):
         raise RuntimeError("missing steady latency header")
@@ -162,9 +162,24 @@ def read_latency(trace, windows):
                 raise RuntimeError("inconsistent steady latency tail")
         phases[phase] = dict(zip(fields, (count, *quantiles, slow)))
     row = trace.readline().strip().split(",")
-    if len(row) != 2 or row[0] != "min_activate_lead_us" or trace.read():
+    if len(row) != 2 or row[0] != "min_activate_lead_us":
         raise RuntimeError("invalid steady latency footer")
-    return dict(start_latency=phases, min_activate_lead_us=int(row[1]))
+    result = dict(start_latency=phases, min_activate_lead_us=int(row[1]))
+    if audit:
+        fields = ("count", "ge_10ms", "max_cut_us", "max_collect_us", "max_save_us",
+                  "max_file_sync_us", "max_directory_sync_us", "max_seal_sync_us")
+        row = trace.readline().strip().split(",")
+        if len(row) != 1+len(fields) or row[0] != "checkpoint":
+            raise RuntimeError("missing checkpoint statistics")
+        values = list(map(int, row[1:]))
+        count, slow, cut, collect, save, *syncs = values
+        if (count != windows or min(values) < 0 or slow > count or bool(slow) != (cut >= 10000)
+                or not max(collect, save) <= cut <= collect+save or max(syncs) > save):
+            raise RuntimeError("invalid checkpoint statistics")
+        result["checkpoint"] = dict(zip(fields, values))
+    if trace.read():
+        raise RuntimeError("unexpected steady output")
+    return result
 
 
 def stop(process):
@@ -191,7 +206,11 @@ def main():
                         help="restrict both workers to the selected control CPU set")
     parser.add_argument("--rtkit-rr", action="store_true",
                         help="request priority-1 RR for four steady threads with a 20 ms realtime CPU cap")
+    parser.add_argument("--sealed-checkpoint", action="store_true",
+                        help="use the verified 4 KiB sealed checkpoint and primary intent rewrite")
     args = parser.parse_args()
+    if args.sealed_checkpoint and not args.audit_dispatch:
+        parser.error("--sealed-checkpoint requires --audit-dispatch")
     if args.rtkit_rr and (not args.steady_minutes or args.fair_slice_us is not None or args.rtkit_nice is not None):
         parser.error("--rtkit-rr requires steady mode without fair slice or nice")
     if args.workers_on_control and args.control_cpus is None:
@@ -236,7 +255,7 @@ def main():
                 command.extend(map(str, (steady, args.fair_slice_us or 0, args.timer_slack_ns or 0)))
                 extras = [int(args.audit_dispatch), args.interior_poll_us or 0, args.control_cpus or 0,
                           args.lock_image_kib or 0, args.rtkit_nice or 0, int(args.workers_on_control),
-                          int(args.rtkit_rr)]
+                          int(args.rtkit_rr), int(args.sealed_checkpoint)]
                 # Preserve the shorter command line for older binaries when possible.
                 while len(extras) > 2 and not extras[-1]:
                     extras.pop()
@@ -249,13 +268,13 @@ def main():
             trace.seek(0)
             rows = []
             if steady:
-                result.update(read_latency(trace, windows), fair_slice_us=args.fair_slice_us,
+                result.update(read_latency(trace, windows, args.audit_dispatch), fair_slice_us=args.fair_slice_us,
                               timer_slack_ns=args.timer_slack_ns, audit_dispatch=args.audit_dispatch,
                               interior_poll_us=args.interior_poll_us,
                               control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None,
                               worker_cpus=cpus[-args.control_cpus:] if args.workers_on_control else cpus,
                               lock_image_kib=args.lock_image_kib, rtkit_nice=args.rtkit_nice,
-                              rtkit_rr=args.rtkit_rr)
+                              rtkit_rr=args.rtkit_rr, sealed_checkpoint=args.sealed_checkpoint)
             else:
                 if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
                     raise RuntimeError("missing service result")

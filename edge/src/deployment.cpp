@@ -1882,6 +1882,7 @@ Result<DeploymentReport> deploy(const Dag& dag,const OperatorRegistry& registry,
 // required to distinguish late preparation from a blocked activation.
 struct HandoffTimes {
     Time collecting = 0, committed = 0, preparing = 0, joined = 0;
+    std::optional<DeploymentReport::CheckpointTiming> previous{};
 };
 
 // Preserve one representative occurrence through both service relays.
@@ -1913,6 +1914,14 @@ static void describe_rejection(Diagnostic& issue,const DeploymentReport& frame,T
     const auto sent = frame.runtime.domains.at(domain).activate_sending_us;
     if (sent && frame.runtime.activation)
         text += " activate_lead_us="+std::to_string(frame.runtime.activation-sent);
+    if (handoff_times.previous) {
+        const auto& t = *handoff_times.previous;
+        text += " previous_collect_us="+std::to_string(t.collect_us)+
+                " previous_save_us="+std::to_string(t.save_us)+
+                " previous_file_sync_us="+std::to_string(t.file_sync_us)+
+                " previous_dir_sync_us="+std::to_string(t.directory_sync_us)+
+                " previous_seal_sync_us="+std::to_string(t.seal_sync_us);
+    }
     if (frame.runtime.activation && handoff_times.joined) {
         Time ready = 0;
         for (const auto& item : frame.runtime.domains)
@@ -2529,11 +2538,22 @@ static Result<StreamReport> run_stream_with_placement(MasterPlacement& placement
                 if (hint && layout.hint_before_collect) wake_planner();
                 detail::DurableFile::SealHint before_seal;
                 if (hint && layout.hint_before_seal) before_seal = std::ref(wake_planner);
+                // Keep a single completed cut for the next rejection. Never
+                // expose a partially written image as a successful sample.
+                std::optional<CommitTrace> timing;
+                auto* measured = trace;
+                if (hooks.audit_dispatch && !measured) measured = &timing.emplace();
                 handoff_times.collecting = now_us();
-                if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,trace,before_seal))
-                    return reject(trace && trace->saving ? CutFailure::Save : CutFailure::Collection,
+                if (!cut->commit(frame,links,run,origin,boundary,expires,exchange,timeout,measured,before_seal))
+                    return reject(measured && measured->saving ? CutFailure::Save : CutFailure::Collection,
                                   "stream cut incomplete, recovery blocked");
                 handoff_times.committed = now_us();
+                if (hooks.audit_dispatch) {
+                    frame.checkpoint_timing = DeploymentReport::CheckpointTiming{
+                        measured->saving-measured->collecting,measured->durable-measured->saving,
+                        measured->file_sync_us,measured->directory_sync_us,measured->seal_sync_us};
+                    handoff_times.previous = frame.checkpoint_timing;
+                }
                 // A best-effort hint can only advance a directory barrier.
                 // If absent, the standby syncs as usual after promotion.
                 if (hooks.coverage && layout.standby_presync)

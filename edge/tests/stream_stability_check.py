@@ -69,6 +69,13 @@ class Stability(unittest.TestCase):
                  "opening,1199,20,200,790,1100,1400,2\n"
                  "interior,1200,10,20,30,40,200,0\n"
                  "min_activate_lead_us,-15\n")
+        row = "checkpoint,600,1,10000,500,9900,2000,8900,7000\n"
+        audited = gate.read_latency(StringIO(trace+row), 600, True)
+        self.assertEqual(audited["checkpoint"]["max_cut_us"], 10000)
+        for bad in ("", row.replace("600", "599"), row.replace("10000", "9999"),
+                    row.replace("9900", "950"), row.replace("7000", "9999"), row+row):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                gate.read_latency(StringIO(trace+bad), 600, True)
         result = gate.read_latency(StringIO(trace), 600)
         self.assertEqual(result["min_activate_lead_us"], -15)
         self.assertEqual(result["start_latency"]["opening"]["p999_us"], 1100)
@@ -95,7 +102,8 @@ class Stability(unittest.TestCase):
                 self.simulate(lambda s, t: s.update({name: delta}) if t >= 150 else None)
 
     def test_invalid_schedule(self):
-        for args in (["--rtkit-rr"], ["--rtkit-rr", "--steady-minutes", "1", "--rtkit-nice", "-10"],
+        for args in (["--sealed-checkpoint"], ["--steady-minutes", "1", "--sealed-checkpoint"],
+                     ["--rtkit-rr"], ["--rtkit-rr", "--steady-minutes", "1", "--rtkit-nice", "-10"],
                      ["--rtkit-rr", "--steady-minutes", "1", "--fair-slice-us", "100"],
                      ["--steady-minutes", "1", "--workers-on-control"],
                      ["--workers-on-control", "--control-cpus", "4"],

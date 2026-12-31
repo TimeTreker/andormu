@@ -218,6 +218,13 @@ void timing_failure(bool guarded) {
         return std::stoll(issue.detail.substr(pos+std::string_view(field).size()));
     };
     CHECK(stamp(" previous_cut_us=")>=0 && stamp(" after_cut_us=")>=0);
+    CHECK((issue.detail.find(" previous_collect_us=")!=std::string::npos)==guarded);
+    if (guarded) {
+        const auto save = stamp(" previous_save_us=");
+        CHECK(stamp(" previous_collect_us=")+save<=stamp(" previous_cut_us="));
+        CHECK(stamp(" previous_file_sync_us=")+stamp(" previous_dir_sync_us=")<=save);
+        CHECK(!stamp(" previous_seal_sync_us="));
+    }
     CHECK(stamp(" prepare_lead_us=")>=stamp(" ready_lead_us="));
     CHECK(stamp(" ready_lead_us=")>=stamp(" joined_lead_us="));
     CHECK(stamp(" joined_lead_us=")>=stamp(" activate_lead_us="));
@@ -604,6 +611,23 @@ struct StartLatency {
     static constexpr Time budget = 18000;
     std::array<std::uint32_t,budget> opening{}, interior{};
     Time min_lead = INT64_MAX;
+    Time cuts = 0, slow_cuts = 0, max_cut = 0;
+    DeploymentReport::CheckpointTiming peak{};
+
+    bool checkpoint(const DeploymentReport::CheckpointTiming& t) {
+        if (t.collect_us<0 || t.save_us<0 || t.file_sync_us<0 || t.directory_sync_us<0 || t.seal_sync_us<0 ||
+            t.file_sync_us+t.directory_sync_us+t.seal_sync_us>t.save_us) return false;
+        ++cuts;
+        const auto cut = t.collect_us+t.save_us;
+        slow_cuts += cut>=10000;
+        max_cut = std::max(max_cut,cut);
+        peak.collect_us = std::max(peak.collect_us,t.collect_us);
+        peak.save_us = std::max(peak.save_us,t.save_us);
+        peak.file_sync_us = std::max(peak.file_sync_us,t.file_sync_us);
+        peak.directory_sync_us = std::max(peak.directory_sync_us,t.directory_sync_us);
+        peak.seal_sync_us = std::max(peak.seal_sync_us,t.seal_sync_us);
+        return true;
+    }
 
     bool observe(const DeploymentReport& frame) {
         for (const auto& [id,domain] : frame.runtime.domains) {
@@ -638,11 +662,24 @@ struct StartLatency {
         row("opening",opening,2*windows-1);
         row("interior",interior,2*windows);
         out << "min_activate_lead_us," << min_lead << '\n';
+        if (cuts) {
+            CHECK(cuts==windows);
+            out << "checkpoint," << cuts << ',' << slow_cuts << ',' << max_cut << ','
+                << peak.collect_us << ',' << peak.save_us << ',' << peak.file_sync_us << ','
+                << peak.directory_sync_us << ',' << peak.seal_sync_us << '\n';
+        }
     }
 };
 
 void check_latency() {
     StartLatency latency;
+    CHECK(!latency.checkpoint({1,2,2,1,0}));
+    CHECK(!latency.checkpoint({-1,2,0,0,0}));
+    CHECK(latency.checkpoint({100,9900,2000,0,7000}));
+    CHECK(latency.checkpoint({500,9000,100,8900,0}));
+    CHECK(latency.cuts==2 && latency.slow_cuts==1 && latency.max_cut==10000);
+    CHECK(latency.peak.collect_us==500 && latency.peak.save_us==9900 && latency.peak.seal_sync_us==7000);
+    latency = {};
     DeploymentReport frame;
     frame.runtime.activation = 123;
     auto& domain = frame.runtime.domains[1];
@@ -676,11 +713,11 @@ struct SteadySettings {
     int slice = 0, slack = 0;
     bool audit = false;
     int poll = 0, control = 0, lock_kib = 0, nice = 0;
-    bool workers_on_control = false, rtkit_rr = false;
+    bool workers_on_control = false, rtkit_rr = false, sealed = false;
 };
 
 void campaign(const std::string& parent,std::string_view mode,Time minutes,SteadySettings settings={}) {
-    const auto [slice,slack,audit,poll,control,lock_kib,nice,workers_on_control,rr] = settings;
+    const auto [slice,slack,audit,poll,control,lock_kib,nice,workers_on_control,rr,sealed] = settings;
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -706,6 +743,11 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
     const auto log = dir.path+"/commits";
     auto groups = layout;
     groups.interior_poll_us = poll;
+    if (sealed) {
+        groups.checkpoint_reserve_bytes = 4096;
+        groups.checkpoint_sealed_4k = true;
+        groups.rewrite_primary_intent = true;
+    }
     if (control) {
         cpu_set_t allowed;
         CHECK(!sched_getaffinity(0,sizeof(allowed),&allowed) && CPU_COUNT(&allowed)==8);
@@ -773,6 +815,8 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
             frame.end_us!=frame.begin_us+width || last_grant>now) return false;
         // A single long-lived Master keeps a cursor and fixed histograms.
         if (minutes) {
+            if (settings.audit && (!frame.checkpoint_timing || !latency->checkpoint(*frame.checkpoint_timing)))
+                return false;
             if (!index) origin = frame.runtime.activation;
             return index==observed_windows++ && frame.runtime.activation==origin+index*width &&
                    latency->observe(frame);
@@ -838,7 +882,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || (argc>=8 && argc<=13)) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || (argc>=8 && argc<=14)) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -855,7 +899,9 @@ int main(int argc,char** argv) {
         const int lock_kib = argc>=10 ? number(argv[9]) : 0;
         const int nice = argc>=11 ? number(argv[10]) : 0;
         const int shared = argc>=12 ? number(argv[11]) : 0;
-        const int rr = argc==13 ? number(argv[12]) : 0;
+        const int rr = argc>=13 ? number(argv[12]) : 0;
+        const int sealed = argc==14 ? number(argv[13]) : 0;
+        CHECK(!sealed || (sealed==1 && audit==1));
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
@@ -873,7 +919,7 @@ int main(int argc,char** argv) {
             CHECK(!setrlimit(RLIMIT_RTTIME,&cap));
             CHECK(!getrlimit(RLIMIT_RTTIME,&cap) && cap.rlim_cur==20000 && cap.rlim_max==20000);
         }
-        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice,shared!=0,rr!=0});
+        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice,shared!=0,rr!=0,sealed!=0});
         return 0;
     }
     if (argc==3) {
