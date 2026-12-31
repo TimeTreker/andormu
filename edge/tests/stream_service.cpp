@@ -676,11 +676,11 @@ struct SteadySettings {
     int slice = 0, slack = 0;
     bool audit = false;
     int poll = 0, control = 0, lock_kib = 0, nice = 0;
-    bool workers_on_control = false;
+    bool workers_on_control = false, rtkit_rr = false;
 };
 
 void campaign(const std::string& parent,std::string_view mode,Time minutes,SteadySettings settings={}) {
-    const auto [slice,slack,audit,poll,control,lock_kib,nice,workers_on_control] = settings;
+    const auto [slice,slack,audit,poll,control,lock_kib,nice,workers_on_control,rr] = settings;
     using namespace std::chrono;
     constexpr Time width = 100000, batch = 50;
     const bool guarded = mode=="--guard-soak" || minutes;
@@ -691,13 +691,14 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
     auto graph = dag;
     graph.window_us = width;
     if (slack) graph.graph.cpu.timer_slack_ns = slack;
-    if (slice || nice) {
+    if (slice || nice || rr) {
         auto& dispatcher = graph.graph.cpu.dispatcher.emplace();
+        if (rr) dispatcher = ThreadSchedule{{},CpuPolicy::RealtimeKitRoundRobin,1};
         if (slice) dispatcher.fair_slice_us = slice;
         if (nice) dispatcher.rtkit_nice = nice;
     }
     for (auto& t : graph.graph.tasks) {
-        if (slice || nice) graph.graph.cpu.workers[t.lane] = *graph.graph.cpu.dispatcher;
+        if (slice || nice || rr) graph.graph.cpu.workers[t.lane] = *graph.graph.cpu.dispatcher;
         t.period = width/2;
         t.budget = StartLatency::budget;
         t.relative_deadline = 32000;
@@ -837,7 +838,7 @@ void campaign(const std::string& parent,std::string_view mode,Time minutes,Stead
 }  // namespace
 
 int main(int argc,char** argv) {
-    if ((argc==4 || argc==6 || (argc>=8 && argc<=12)) && std::string_view(argv[1])=="--steady") {
+    if ((argc==4 || argc==6 || (argc>=8 && argc<=13)) && std::string_view(argv[1])=="--steady") {
         auto number = [](std::string_view value) {
             int n = 0;
             const auto end = value.data()+value.size();
@@ -853,7 +854,8 @@ int main(int argc,char** argv) {
         const int control = argc>=9 ? number(argv[8]) : 0;
         const int lock_kib = argc>=10 ? number(argv[9]) : 0;
         const int nice = argc>=11 ? number(argv[10]) : 0;
-        const int shared = argc==12 ? number(argv[11]) : 0;
+        const int shared = argc>=12 ? number(argv[11]) : 0;
+        const int rr = argc==13 ? number(argv[12]) : 0;
         CHECK(minutes>=1 && minutes<=1440);
         CHECK(!slice || (slice>=100 && slice<=100000));
         CHECK(slack>=0 && slack<=1000000);
@@ -862,7 +864,16 @@ int main(int argc,char** argv) {
         CHECK(lock_kib>=0);
         CHECK(nice>=-20 && nice<=0);
         CHECK(!shared || (shared==1 && control));
-        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice,shared!=0});
+        if (rr) {
+            CHECK(rr==1 && !slice && !nice);
+            // Only this test process and its descendants. Never raise an inherited cap.
+            rlimit cap{};
+            CHECK(!getrlimit(RLIMIT_RTTIME,&cap) && cap.rlim_cur>=20000 && cap.rlim_max>=20000);
+            cap = {20000,20000};
+            CHECK(!setrlimit(RLIMIT_RTTIME,&cap));
+            CHECK(!getrlimit(RLIMIT_RTTIME,&cap) && cap.rlim_cur==20000 && cap.rlim_max==20000);
+        }
+        campaign(argv[2],"--steady",minutes,{slice,slack,audit!=0,poll,control,lock_kib,nice,shared!=0,rr!=0});
         return 0;
     }
     if (argc==3) {

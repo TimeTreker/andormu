@@ -101,6 +101,16 @@ int main(int argc, char** argv) {
     for (const auto* bad : {"rtkit_nice: 0","rtkit_nice: -21","rtkit_nice: 4294967295",
                             "rtkit_nice: -1, policy: fifo, priority: 1"})
         CHECK(failed(with_cpu("{dispatcher: {"+std::string(bad)+"}}"),Error::InvalidGraph));
+    auto realtime = std::get<Dag>(with_cpu("{dispatcher: {policy: rtkit_rr, priority: 1}}"));
+    auto rr = std::get<Graph>(expand(realtime.graph,{0,3*dag.window_us}));
+    CHECK(rr.cpu.dispatcher->policy==CpuPolicy::RealtimeKitRoundRobin);
+    const auto rt_plan = std::get<Plan>(compile(rr));
+    rr.cpu.dispatcher->policy = CpuPolicy::RoundRobin;
+    CHECK(validate(rr,rt_plan)->code==Error::PlanMismatch);
+    CHECK(fingerprint(std::get<Plan>(compile(rr)))!=fingerprint(rt_plan));
+    for (const auto* bad : {"priority: 0","priority: 100","priority: 1, fair_slice_us: 100",
+                            "priority: 1, rtkit_nice: -10"})
+        CHECK(failed(with_cpu("{dispatcher: {policy: rtkit_rr, "+std::string(bad)+"}}"),Error::InvalidGraph));
     auto waiting = std::get<Dag>(with_cpu(
         "{adaptive_wait: {min_us: 80, max_us: 500, max_polling_workers: 4}}"));
     auto limited = std::get<Dag>(with_cpu("{admission: {max_in_flight: 8, reserve_cpus: 2}}"));

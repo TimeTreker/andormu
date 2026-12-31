@@ -13,7 +13,7 @@
 namespace andormu::edge::detail {
 // These operations always address the calling thread, never a saved TID.
 bool set_fair_slice(int us) noexcept;
-bool request_normal_priority(int level) noexcept;
+bool request_broker_priority(CpuPolicy policy,int level) noexcept;
 int fair_slice_ns() noexcept;
 
 inline std::optional<Diagnostic> check_cpu_headroom(const CpuAdmission& limits) {
@@ -57,6 +57,11 @@ inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,
         if (!CPU_EQUAL(&mask,&applied))
             return Diagnostic{Error::WorkerUnavailable,name,"CPU affinity mismatch"};
     }
+    if (params.policy==CpuPolicy::RealtimeKitRoundRobin) {
+        if (worker || !params.valid() || !request_broker_priority(params.policy,params.priority))
+            return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested RealtimeKit SCHED_RR"};
+        return {};
+    }
     const int policy = params.policy==CpuPolicy::Fifo ? SCHED_FIFO :
                        params.policy==CpuPolicy::RoundRobin ? SCHED_RR : SCHED_OTHER;
     sched_param request{};
@@ -69,7 +74,7 @@ inline std::optional<Diagnostic> configure_thread(const ThreadSchedule& params,
         return fail("verify scheduling policy",rc);
     if (mode!=policy || applied.sched_priority!=params.priority)
         return Diagnostic{Error::WorkerUnavailable,name,"CPU scheduling policy mismatch"};
-    if (params.rtkit_nice && (worker || !request_normal_priority(*params.rtkit_nice)))
+    if (params.rtkit_nice && (worker || !request_broker_priority(params.policy,*params.rtkit_nice)))
         return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested RealtimeKit nice level"};
     if (params.fair_slice_us && (worker || !set_fair_slice(*params.fair_slice_us)))
         return Diagnostic{Error::WorkerUnavailable,name,"cannot verify requested SCHED_OTHER slice"};

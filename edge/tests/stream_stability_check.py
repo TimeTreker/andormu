@@ -12,7 +12,7 @@ import stream_stability as gate
 
 
 class Stability(unittest.TestCase):
-    def simulate(self, mutate=lambda sample, tick: None, *, failed=False, lost=False, lock=None):
+    def simulate(self, mutate=lambda sample, tick: None, *, failed=False, lost=False, lock=None, rr=False):
         clock = SimpleNamespace(tick=0)
         service = SimpleNamespace(pid=1, returncode=int(failed),
                                   poll=lambda: None if clock.tick < 300 else int(failed))
@@ -22,7 +22,8 @@ class Stability(unittest.TestCase):
             self.assertEqual(seconds, 0.2)
             clock.tick += 1
 
-        def snapshot(pid, root):
+        def snapshot(pid, root, verify_rr):
+            self.assertEqual(verify_rr, rr)
             sample = Counter(processes=5, threads=10, descriptors=49, rss_kib=20000,
                              virtual_kib=350000, files=4, disk_bytes=24576)
             mutate(sample, clock.tick)
@@ -31,7 +32,14 @@ class Stability(unittest.TestCase):
         clock.monotonic = lambda: clock.tick/5
         clock.sleep = advance
         with patch.object(gate, "time", clock), patch.object(gate, "snapshot", snapshot):
-            return gate.measure(service, load, None, 600, True, True, lock)
+            return gate.measure(service, load, None, 600, True, True, lock, rr)
+
+    def test_realtime(self):
+        self.assertEqual(self.simulate(lambda s, t: s.update(rr_threads=4), rr=True)["rr_full"], 300)
+        with self.assertRaisesRegex(RuntimeError, "expected four"):
+            self.simulate(lambda s, t: s.update(rr_threads=3 if t == 120 else 4), rr=True)
+        with self.assertRaisesRegex(RuntimeError, "rr_threads over budget"):
+            self.simulate(lambda s, t: s.update(rr_threads=5 if t == 1 else 4), rr=True)
 
     def test_locked_image(self):
         def pinned(s, t):
@@ -87,7 +95,9 @@ class Stability(unittest.TestCase):
                 self.simulate(lambda s, t: s.update({name: delta}) if t >= 150 else None)
 
     def test_invalid_schedule(self):
-        for args in (["--steady-minutes", "1", "--workers-on-control"],
+        for args in (["--rtkit-rr"], ["--rtkit-rr", "--steady-minutes", "1", "--rtkit-nice", "-10"],
+                     ["--rtkit-rr", "--steady-minutes", "1", "--fair-slice-us", "100"],
+                     ["--steady-minutes", "1", "--workers-on-control"],
                      ["--workers-on-control", "--control-cpus", "4"],
                      ["--rtkit-nice", "-10"], ["--steady-minutes", "1", "--rtkit-nice", "0"],
                      ["--steady-minutes", "1", "--rtkit-nice", "-21"],

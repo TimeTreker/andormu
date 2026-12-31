@@ -270,7 +270,7 @@ spec:
       imu_io: {policy: rr, priority: 1}
 ```
 
-`dispatcher` 和各 `workers.<lane>` 均接受 `cpu`（可选的逻辑 CPU 编号 0 到 1023）、`policy`（默认 other）以及 `priority`（other 必须为 0，fifo 和 rr 必须指定 1 到 99）。例如 `dispatcher: {cpu: 12}` 仅适用于启动线程允许使用 CPU 12 的主机。绑核不独占核心。timer_slack_ns 仅作用于调度线程，范围 1 到 1000000，不能保证唤醒时刻。
+`dispatcher` 和各 `workers.<lane>` 均接受 `cpu`（可选的逻辑 CPU 编号 0 到 1023）、`policy`（默认 other）以及 `priority`（other 必须为 0，fifo、rr 和 rtkit_rr 必须指定 1 到 99）。例如 `dispatcher: {cpu: 12}` 仅适用于启动线程允许使用 CPU 12 的主机。绑核不独占核心。timer_slack_ns 仅作用于调度线程，范围 1 到 1000000，不能保证唤醒时刻。
 
 仅支持单调时钟。显式配置调度线程或 timer slack 时会创建私有调度线程，包括 arm、监督和观察者回调。各工作线程在调度线程改动前创建，空闲等待期间完成设置及回读校验。任何错误都会在 arm 或 Ready 之前停止启动，返回 WorkerUnavailable，不降级重试。调用线程设置不变。配置参与计划指纹，qualify 在摘要中记录已通过启动校验的配置。部署时应为系统服务和监督线程保留运行时间，避免高优先级忙等使其饥饿。可先用 other 测量，再在已有实时权限的专用主机验证实时策略。
 
@@ -305,6 +305,21 @@ cpu:
 ```
 
 `rtkit_nice` 允许 −20 到 −1。线程启动时仅为自身通过系统总线请求 `MakeThreadHighPriority`，关闭连接后核对实际策略和 nice 值。未编入支持、服务拒绝或读回不一致会在就绪前返回 `WorkerUnavailable`。配置写入计划指纹，不更改全机参数。常驻组每次启动配置一次，窗口切换时不再访问总线。服务或管理员可在启动后撤回优先级，运行期计时约束仍由调度器逐任务判断。
+
+### 服务授权的实时轮转调度
+
+`policy: rtkit_rr` 是显式的 Linux 部署选项，使用同一可选构建和系统服务。示例放在部署 YAML 的 `spec` 下。原有 `policy: rr` 沿用直接请求内核的路径。两种请求使用不同的计划指纹，均不自动降级。
+
+```yaml
+cpu:
+  dispatcher: {policy: rtkit_rr, priority: 1}
+  workers:
+    io: {policy: rtkit_rr, priority: 1}
+```
+
+调用进程须预先设置非零软限和有限的 `RLIMIT_RTTIME` 硬限，且满足本机服务的授权条件。SDK 只读进程限额。线程自行请求 `MakeThreadRealtime`，在就绪前验证实际策略为 `SCHED_RR`、优先级精确匹配且已设置 `SCHED_RESET_ON_FORK`，防止新线程继承实时策略。不能同时设置 `fair_slice_us` 或 `rtkit_nice`。启动后策略可被外部撤销。
+
+仅在受信任且执行时间有界的图上验证，优先从最低优先级和受限的 CPU 集合开始。实时线程可能延迟低优先级工作，等待低优先级持有的锁仍可能超时。进程的实时 CPU 时间上限约束未阻塞的实时执行，超限可能导致进程退出。任务预算、等待和截止时间仍按单调时钟检查。
 
 ## 验证与范围
 

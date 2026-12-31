@@ -7,8 +7,8 @@
 #include <string>
 
 namespace andormu::edge {
-enum class CpuPolicy : std::uint8_t { Other, Fifo, RoundRobin };
-inline constexpr std::array cpu_policy_names{"other","fifo","rr"};
+enum class CpuPolicy : std::uint8_t { Other, Fifo, RoundRobin, RealtimeKitRoundRobin };
+inline constexpr std::array cpu_policy_names{"other","fifo","rr","rtkit_rr"};
 
 struct ThreadSchedule {
     std::optional<int> cpu{};
@@ -18,9 +18,9 @@ struct ThreadSchedule {
 
     std::optional<int> rtkit_nice{}; // request only on an explicitly enabled Linux build
 
-    bool configure_on_self() const { return fair_slice_us || rtkit_nice; }
+    bool configure_on_self() const { return fair_slice_us || rtkit_nice || policy==CpuPolicy::RealtimeKitRoundRobin; }
     bool valid() const {
-        return (!cpu || (*cpu>=0 && *cpu<1024)) && policy<=CpuPolicy::RoundRobin &&
+        return (!cpu || (*cpu>=0 && *cpu<1024)) && policy<=CpuPolicy::RealtimeKitRoundRobin &&
             (policy==CpuPolicy::Other ? priority==0 : priority>0 && priority<=99) &&
             (!fair_slice_us || (policy==CpuPolicy::Other && *fair_slice_us>=100 && *fair_slice_us<=100000)) &&
             (!rtkit_nice || (policy==CpuPolicy::Other && *rtkit_nice>=-20 && *rtkit_nice<0));

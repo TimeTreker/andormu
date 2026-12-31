@@ -36,7 +36,7 @@ def descriptor_count(proc):
         return None
 
 
-def snapshot(pid, root):
+def snapshot(pid, root, rr=False):
     stats = Counter()
     pending = [pid]
     seen = set()
@@ -48,6 +48,13 @@ def snapshot(pid, root):
         proc = Path("/proc") / str(current)
         for item in (proc / "task").iterdir():
             pending.extend(map(int, (item / "children").read_text().split()))
+            if rr:
+                tid = int(item.name)
+                policy = os.sched_getscheduler(tid)
+                if policy == (os.SCHED_RR | os.SCHED_RESET_ON_FORK) and os.sched_getparam(tid).sched_priority == 1:
+                    stats["rr_threads"] += 1
+                elif (policy & ~os.SCHED_RESET_ON_FORK) != os.SCHED_OTHER:
+                    raise RuntimeError(f"unexpected scheduler on service thread {tid}")
         status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
         if "VmSize" not in status:
             return None  # exiting
@@ -65,7 +72,7 @@ def snapshot(pid, root):
     return stats
 
 
-def measure(service, load, root, windows, guarded, steady, lock_kib=None):
+def measure(service, load, root, windows, guarded, steady, lock_kib=None, rr=False):
     limits = dict(LIMITS)
     if guarded:
         limits["processes"] += 1
@@ -76,6 +83,9 @@ def measure(service, load, root, windows, guarded, steady, lock_kib=None):
     samples = full = races = locked_full = 0
     if lock_kib:
         limits.update(locked_processes=3, max_locked_kib=lock_kib)
+    rr_full = 0
+    if rr:
+        limits["rr_threads"] = 4
     edges = [Counter(), Counter()]
     while service.poll() is None:
         if any(p.poll() is not None for p in load):
@@ -84,7 +94,7 @@ def measure(service, load, root, windows, guarded, steady, lock_kib=None):
             raise TimeoutError("service did not exit")
         time.sleep(0.2)
         try:
-            sample = snapshot(service.pid, root)
+            sample = snapshot(service.pid, root, rr)
         except (FileNotFoundError, ProcessLookupError):
             sample = None
         if sample is None:
@@ -96,6 +106,11 @@ def measure(service, load, root, windows, guarded, steady, lock_kib=None):
             if lock_kib and sample["locked_processes"] == 3:
                 locked_full += 1
             elapsed = time.monotonic()-start
+            if rr:
+                if sample["rr_threads"] == 4:
+                    rr_full += 1
+                elif 1 <= elapsed < duration-1:
+                    raise RuntimeError(f"expected four priority-1 RR threads, found {sample['rr_threads']}")
             if steady and (elapsed < duration/10 or elapsed > 0.9*duration):
                 edge = edges[int(elapsed > 0.9*duration)]
                 edge.update(sample)
@@ -112,6 +127,10 @@ def measure(service, load, root, windows, guarded, steady, lock_kib=None):
         if locked_full < 4*duration:
             raise RuntimeError(f"insufficient locked samples: {locked_full}")
         result.update(locked_full=locked_full)
+    if rr:
+        if rr_full < 4*duration:
+            raise RuntimeError(f"insufficient realtime samples: {rr_full}")
+        result.update(rr_full=rr_full, rttime_limit_us=20000)
     if steady:
         if min(edge["count"] for edge in edges) < duration//3:
             raise RuntimeError("insufficient samples at run boundaries")
@@ -170,7 +189,11 @@ def main():
     parser.add_argument("--rtkit-nice", type=int, help="request negative nice on steady dispatchers and workers")
     parser.add_argument("--workers-on-control", action="store_true",
                         help="restrict both workers to the selected control CPU set")
+    parser.add_argument("--rtkit-rr", action="store_true",
+                        help="request priority-1 RR for four steady threads with a 20 ms realtime CPU cap")
     args = parser.parse_args()
+    if args.rtkit_rr and (not args.steady_minutes or args.fair_slice_us is not None or args.rtkit_nice is not None):
+        parser.error("--rtkit-rr requires steady mode without fair slice or nice")
     if args.workers_on_control and args.control_cpus is None:
         parser.error("--workers-on-control requires --control-cpus")
     steady = args.steady_minutes
@@ -212,7 +235,8 @@ def main():
             if steady:
                 command.extend(map(str, (steady, args.fair_slice_us or 0, args.timer_slack_ns or 0)))
                 extras = [int(args.audit_dispatch), args.interior_poll_us or 0, args.control_cpus or 0,
-                          args.lock_image_kib or 0, args.rtkit_nice or 0, int(args.workers_on_control)]
+                          args.lock_image_kib or 0, args.rtkit_nice or 0, int(args.workers_on_control),
+                          int(args.rtkit_rr)]
                 # Preserve the shorter command line for older binaries when possible.
                 while len(extras) > 2 and not extras[-1]:
                     extras.pop()
@@ -220,7 +244,8 @@ def main():
                     command.extend(map(str, extras))
             service = stack.enter_context(subprocess.Popen(command, stdout=trace))
             stack.callback(stop, service)
-            result = measure(service, load, root, windows, bool(args.guard or steady), steady, args.lock_image_kib)
+            result = measure(service, load, root, windows, bool(args.guard or steady), steady,
+                             args.lock_image_kib, args.rtkit_rr)
             trace.seek(0)
             rows = []
             if steady:
@@ -229,7 +254,8 @@ def main():
                               interior_poll_us=args.interior_poll_us,
                               control_cpus=cpus[-args.control_cpus:] if args.control_cpus else None,
                               worker_cpus=cpus[-args.control_cpus:] if args.workers_on_control else cpus,
-                              lock_image_kib=args.lock_image_kib, rtkit_nice=args.rtkit_nice)
+                              lock_image_kib=args.lock_image_kib, rtkit_nice=args.rtkit_nice,
+                              rtkit_rr=args.rtkit_rr)
             else:
                 if trace.readline().strip() != "window,commit_to_last_grant_us,grant_slack_us":
                     raise RuntimeError("missing service result")

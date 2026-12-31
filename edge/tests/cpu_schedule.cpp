@@ -163,6 +163,13 @@ int main() {
     }
 #ifndef ANDORMU_EDGE_RTKIT
     // Never contact the system bus during unattended tests.
+    const ThreadSchedule rr{{},CpuPolicy::RealtimeKitRoundRobin,1};
+    graph.cpu.workers.at("io") = rr;
+    CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
+    graph.cpu = valid;
+    graph.cpu.dispatcher = rr;
+    CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
+    graph.cpu = valid;
     graph.cpu.workers.at("io").rtkit_nice = -10;
     CHECK(failed(run(),Error::WorkerUnavailable) && !armed && !called);
     graph.cpu = valid;

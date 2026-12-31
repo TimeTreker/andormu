@@ -95,7 +95,7 @@ ThreadSchedule thread_schedule(const Node& n) {
             throw std::invalid_argument("fair_slice_us requires other and 100..100000 us");
         t.fair_slice_us = static_cast<int>(us);
     }
-    if (!t.valid()) throw std::invalid_argument("expected priority 0 for other, 1..99 for fifo or rr");
+    if (!t.valid()) throw std::invalid_argument("expected priority 0 for other, 1..99 for fifo, rr or rtkit_rr");
     return t;
 }
 
